@@ -11,6 +11,7 @@ import {
   FIXED_CHAT,
   FIXED_CHAT_BUTTON_Y,
   FIXED_CHAT_CONTROLS,
+  FIXED_CHAT_DISPLAY,
   FIXED_CHAT_SCROLL_ARROW,
   FIXED_CHAT_SCROLL_THUMB_MIN,
   FIXED_CHAT_SCROLLAREA,
@@ -30,6 +31,7 @@ const renderChatbox = (
   onToggle = vi.fn(),
   messages: readonly ChatLogEntry[] = [],
   transparent = false,
+  scrollbarLeft = false,
 ) => {
   const placement = chatboxPlacement({
     layout: 'fixed',
@@ -46,6 +48,7 @@ const renderChatbox = (
       scale={placement.scale}
       visible={visible}
       transparent={transparent}
+      scrollbarLeft={scrollbarLeft}
       onToggle={onToggle}
       messages={messages}
     />,
@@ -508,6 +511,22 @@ describe('Chatbox', () => {
 
       expect(document.querySelector('.chatbox__scrollarea')).toBeNull();
       expect(document.querySelector('.chatbox__scrollbar')).toBeNull();
+    });
+
+    it.each([false, true])('divides the display between messages and scrollbar (scrollbar left: %s)', (left) => {
+      renderChatbox(true, vi.fn(), SOL_LINES, false, left);
+      const span = (selector: string) => {
+        const style = document.querySelector<HTMLElement>(selector)?.style;
+        const start = Number.parseFloat(style?.left ?? '') / SCALE;
+        return [start, start + Number.parseFloat(style?.width ?? '') / SCALE];
+      };
+      const area = span('.chatbox__scrollarea');
+      const bar = span('.chatbox__scrollbar');
+      const [first, second] = left ? [bar, area] : [area, bar];
+
+      expect(first[0]).toBe(FIXED_CHAT_DISPLAY.x);
+      expect(second[0]).toBe(first[1]);
+      expect(second[1]).toBe(FIXED_CHAT_DISPLAY.x + FIXED_CHAT_DISPLAY.width);
     });
 
     it('scrolls back through history on the wheel, 45px a notch, and no further than the top', () => {

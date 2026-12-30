@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -76,7 +76,7 @@ describe('readExistingManifest', () => {
 
 describe('isMirrorConsistent', () => {
   let tmpDir: string;
-  let diskPath: string;
+  let packPath: string;
   let keysPath: string;
 
   const validManifest: Manifest = {
@@ -89,14 +89,14 @@ describe('isMirrorConsistent', () => {
     builds: [{ major: 237, minor: null }],
     size: 100,
     fetchedAt: '2026-04-11T19:11:33.126Z',
-    diskZipSha256: 'abc123',
-    diskZipBytes: 100,
+    packSha256: 'abc123',
+    packBytes: 100,
     source: 'https://archive.openrs2.org/caches/2509',
   };
 
   beforeEach(() => {
     tmpDir = mkdtempSync(path.join(tmpdir(), 'fetch-cache-consistency-'));
-    diskPath = path.join(tmpDir, 'disk.zip');
+    packPath = path.join(tmpDir, 'cache.pack');
     keysPath = path.join(tmpDir, 'keys.json');
   });
 
@@ -104,32 +104,32 @@ describe('isMirrorConsistent', () => {
     rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it('returns true when files exist and disk.zip size matches manifest', () => {
-    writeFileSync(diskPath, Buffer.alloc(100));
+  it('returns true when files exist and cache.pack size matches manifest', () => {
+    writeFileSync(packPath, Buffer.alloc(100));
     writeFileSync(keysPath, '[]');
-    expect(isMirrorConsistent(validManifest, diskPath, keysPath)).toBe(true);
+    expect(isMirrorConsistent(validManifest, packPath, keysPath)).toBe(true);
   });
 
-  it('returns false when disk.zip is missing', () => {
+  it('returns false when cache.pack is missing', () => {
     writeFileSync(keysPath, '[]');
-    expect(isMirrorConsistent(validManifest, diskPath, keysPath)).toBe(false);
+    expect(isMirrorConsistent(validManifest, packPath, keysPath)).toBe(false);
   });
 
   it('returns false when keys.json is missing', () => {
-    writeFileSync(diskPath, Buffer.alloc(100));
-    expect(isMirrorConsistent(validManifest, diskPath, keysPath)).toBe(false);
+    writeFileSync(packPath, Buffer.alloc(100));
+    expect(isMirrorConsistent(validManifest, packPath, keysPath)).toBe(false);
   });
 
-  it('returns false when disk.zip size mismatches manifest (partial write)', () => {
-    writeFileSync(diskPath, Buffer.alloc(50));
+  it('returns false when cache.pack size mismatches manifest (partial write)', () => {
+    writeFileSync(packPath, Buffer.alloc(50));
     writeFileSync(keysPath, '[]');
-    expect(isMirrorConsistent(validManifest, diskPath, keysPath)).toBe(false);
+    expect(isMirrorConsistent(validManifest, packPath, keysPath)).toBe(false);
   });
 
-  it('returns false when disk.zip is larger than manifest claims', () => {
-    writeFileSync(diskPath, Buffer.alloc(200));
+  it('returns false when cache.pack is larger than manifest claims', () => {
+    writeFileSync(packPath, Buffer.alloc(200));
     writeFileSync(keysPath, '[]');
-    expect(isMirrorConsistent(validManifest, diskPath, keysPath)).toBe(false);
+    expect(isMirrorConsistent(validManifest, packPath, keysPath)).toBe(false);
   });
 });
 
@@ -150,7 +150,7 @@ describe('verifying and re-staging the mirror', () => {
 
   /** The mirror as trim-cache leaves it: TRIMMED, recording FULL as what it was cut from. */
   function writeTrimmedMirror(overrides: Partial<Manifest> = {}): void {
-    writeFileSync(paths.diskZipPath, TRIMMED);
+    writeFileSync(paths.packPath, TRIMMED);
     writeFileSync(paths.keysPath, '[]');
     const manifest: Manifest = {
       id: PIN.id,
@@ -161,8 +161,8 @@ describe('verifying and re-staging the mirror', () => {
       timestamp: '2026-11-18T14:45:05.401534Z',
       builds: [{ major: 242, minor: null }],
       fetchedAt: '2026-11-24T00:00:00.000Z',
-      diskZipSha256: sha(TRIMMED),
-      diskZipBytes: TRIMMED.length,
+      packSha256: sha(TRIMMED),
+      packBytes: TRIMMED.length,
       source: 'test',
       trimmed: true,
       trimmedFromSha256: PIN.diskZipSha256,
@@ -175,6 +175,7 @@ describe('verifying and re-staging the mirror', () => {
 
   const verify = () =>
     verifyMirror(readExistingManifest(paths.manifestPath)!, {
+      packPath: paths.packPath,
       diskZipPath: paths.diskZipPath,
       keysPath: paths.keysPath,
       pin: PIN,
@@ -190,6 +191,7 @@ describe('verifying and re-staging the mirror', () => {
     paths = {
       dir,
       manifestPath: path.join(dir, 'manifest.json'),
+      packPath: path.join(dir, 'cache.pack'),
       diskZipPath: path.join(dir, 'disk.zip'),
       keysPath: path.join(dir, 'keys.json'),
     };
@@ -205,18 +207,18 @@ describe('verifying and re-staging the mirror', () => {
     writeTrimmedMirror();
     expect(await verify()).toBeNull();
     expect(await stage()).toBe('kept');
-    expect(readFileSync(paths.diskZipPath)).toEqual(TRIMMED);
+    expect(readFileSync(paths.packPath)).toEqual(TRIMMED);
   });
 
   it.each([
     [
-      'a corrupt zip of the same length',
+      'a corrupt pack of the same length',
       () => {
         const corrupt = Buffer.from(TRIMMED);
         corrupt[3] ^= 0xff;
-        writeFileSync(paths.diskZipPath, corrupt);
+        writeFileSync(paths.packPath, corrupt);
       },
-      /disk\.zip has sha256 [0-9a-f]{64}, not the [0-9a-f]{64} its manifest records/,
+      /cache\.pack has sha256 [0-9a-f]{64}, not the [0-9a-f]{64} its manifest records/,
     ],
     [
       'a wrong upstream hash',
@@ -228,6 +230,11 @@ describe('verifying and re-staging the mirror', () => {
       () => writeFileSync(paths.keysPath, '[{"mapsquare":1,"key":[1,2,3,4]}]'),
       /keys\.json is not the pinned key list/,
     ],
+    [
+      'a zip left beside the pack, which would ship',
+      () => writeFileSync(paths.diskZipPath, 'left over'),
+      /a disk\.zip is left beside the trimmed cache\.pack/,
+    ],
   ])('refuses %s, and setup copies the full cache over it', async (_name, corrupt, reason) => {
     writeTrimmedMirror();
     corrupt();
@@ -236,6 +243,7 @@ describe('verifying and re-staging the mirror', () => {
     expect(await stage()).toBe('copied');
     // The straight copy is the pinned cache, untrimmed, for trim-cache to trim.
     expect(readFileSync(paths.diskZipPath)).toEqual(FULL);
+    expect(existsSync(paths.packPath)).toBe(false);
     expect(readFileSync(paths.keysPath, 'utf-8')).toBe('[]');
     const manifest = readExistingManifest(paths.manifestPath)!;
     expect(manifest.trimmed).toBeUndefined();

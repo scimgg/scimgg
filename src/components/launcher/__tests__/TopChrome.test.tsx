@@ -538,33 +538,162 @@ describe('the launcher row', () => {
     expect((await waitFor(() => screen.getByRole('tooltip'))).textContent).toBe('Menu');
   });
 
-  it('shows no card for a labeled launcher with nothing more to say, and none for touch', async () => {
-    // Modern: labeled.
-    renderChrome({ fixed: false, layoutKey: 'modern' });
-    fireEvent.pointerEnter(launcher('Practice'), { pointerType: 'mouse' });
-    fireEvent.pointerEnter(launcher('Menu'), { pointerType: 'mouse' });
-    await new Promise((resolve) => setTimeout(resolve, 450));
-    expect(screen.queryByRole('tooltip')).toBeNull();
-    // Fixed 1x: icons, and still no card for touch.
-    cleanup();
-    renderChrome();
-    fireEvent.pointerEnter(launcher('Replay'), { pointerType: 'touch' });
-    await new Promise((resolve) => setTimeout(resolve, 450));
-    expect(screen.queryByRole('tooltip')).toBeNull();
+  it('shows no card for a labeled launcher with nothing more to say, and none for touch', () => {
+    // Stepped past the hover card's dwell (350 ms), which a card would wait out before opening.
+    vi.useFakeTimers();
+    try {
+      // Modern: labeled.
+      renderChrome({ fixed: false, layoutKey: 'modern' });
+      fireEvent.pointerEnter(launcher('Practice'), { pointerType: 'mouse' });
+      fireEvent.pointerEnter(launcher('Menu'), { pointerType: 'mouse' });
+      act(() => vi.advanceTimersByTime(450));
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      // Fixed 1x: icons, and still no card for touch.
+      cleanup();
+      renderChrome();
+      fireEvent.pointerEnter(launcher('Replay'), { pointerType: 'touch' });
+      act(() => vi.advanceTimersByTime(450));
+      expect(screen.queryByRole('tooltip')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it('opens the menu once by itself on a first lobby visit, and reports it', () => {
-    const onOpenedOnce = vi.fn();
-    const { rerender } = renderChrome({
-      menu: { items: <button type="button">Training</button>, pinned: false, openOnce: true, onOpenedOnce },
+  describe('Explore encounters', () => {
+    /** The lobby's row: Menu, Practice, Explore and a recording to replay. */
+    const lobbyChrome = (overrides: Partial<ComponentProps<typeof TopChrome>> = {}) =>
+      renderChrome({ debugActions: [], explore: { open: false, onOpen: vi.fn() }, ...overrides });
+    const names = () => [...(row()?.querySelectorAll('button') ?? [])].map((button) => button.dataset.launcher);
+
+    it('stands beside Practice with its glyph and full label, and is absent outside the lobby', () => {
+      const { rerender } = lobbyChrome({ fixed: false, layoutKey: 'modern' });
+      expect(names()).toEqual(['menu', 'practice', 'explore', 'replay']);
+      const explore = launcher('Explore encounters');
+      expect(explore).toHaveTextContent('Explore encounters');
+      expect(explore.querySelector('[data-glyph="explore"]')).not.toBeNull();
+      expect(explore).toHaveClass('launcher-btn--featured');
+      rerender({ explore: null });
+      expect(names()).toEqual(['menu', 'practice', 'replay']);
     });
-    expect(pane()?.dataset.pane).toBe('menu');
-    expect(onOpenedOnce).toHaveBeenCalledOnce();
-    // Dismissed like any menu, and not reopened.
-    fireEvent.pointerDown(document.body);
-    expect(pane()).toBeNull();
-    rerender({ menu: { items: <button type="button">Training</button>, pinned: false, openOnce: false } });
-    expect(pane()).toBeNull();
+
+    it('keeps its label where the other launchers turn to icons, until the scene has no room for it', () => {
+      const wide = vi.mocked(HTMLElement.prototype.getBoundingClientRect);
+      wide.mockImplementation(function (this: HTMLElement) {
+        if (this.classList.contains('launcher-btn--icon')) return rect(0, 0, 28, 28);
+        if (this.classList.contains('launcher-btn--featured')) return rect(0, 0, 175, 28);
+        if (this.classList.contains('launcher-btn')) return rect(0, 0, 100, 28);
+        return rect(0, 0, 0, 0);
+      });
+      // Fixed 1x: 100px labels pass half its 504px of room, so the rest are icons.
+      const { rerender } = lobbyChrome();
+      expect(launcher('Menu').textContent).toBe('');
+      expect(launcher('Explore encounters')).toHaveTextContent('Explore encounters');
+      // 8 + 28 + 4 + 28 + 4: Explore, then Replay one gap after its label.
+      expect(lefts()).toEqual(['8px', '40px', '72px', '251px']);
+      // Beside the Settings drawer 188px are left.
+      rerender({ settings: { open: true, inset: 320 } });
+      expect(launcher('Explore encounters').textContent).toBe('');
+      expect(lefts()).toEqual(['324px', '356px', '388px', '420px']);
+    });
+
+    it('leaves the other labels in place when the whole row fits', () => {
+      lobbyChrome();
+      expect(launcher('Menu')).toHaveTextContent('Menu');
+      expect(launcher('Practice')).toHaveTextContent('Practice');
+      expect(launcher('Explore encounters')).toHaveTextContent('Explore encounters');
+    });
+
+    it('keeps a gap before the measured minimap, giving up the other labels first', () => {
+      const map = document.createElement('div');
+      map.dataset.tutorial = 'minimap';
+      frame.append(map);
+      let x = 300;
+      map.getBoundingClientRect = () => rect(x, 0, 202, 167);
+      const { rerender } = lobbyChrome({ fixed: false });
+      expect(forms()).toEqual(['text', 'text', 'text', 'text']);
+      // Four 70px labels and three gaps need 300px including the outside gaps.
+      x = 299;
+      rerender({ fixed: false, layoutKey: 'closer' });
+      expect(forms()).toEqual(['icon', 'icon', 'text', 'icon']);
+      x = 173;
+      rerender({ fixed: false, layoutKey: 'tight' });
+      expect(forms()).toEqual(['icon', 'icon', 'icon', 'icon']);
+      // A moved block below the launchers is not on their line.
+      map.getBoundingClientRect = () => rect(x, 32, 202, 167);
+      rerender({ fixed: false, layoutKey: 'below' });
+      expect(forms()).toEqual(['text', 'text', 'text', 'text']);
+    });
+
+    it('keeps the row in the visible window between the two drawers', () => {
+      lobbyChrome({
+        fixed: false,
+        settings: { open: true, inset: 320 },
+        plugins: { open: true, inset: 320, onToggle: vi.fn() },
+      });
+      expect(forms()).toEqual(['icon', 'icon', 'icon', 'icon']);
+      expect(lefts()).toEqual(['324px', '356px', '388px', '420px']);
+    });
+
+    it('is all icons over the lobby of a Fixed frame whose chat is collapsed, clear of its statues', async () => {
+      const onOpen = vi.fn();
+      const explore = { open: false, onOpen };
+      const { rerender } = lobbyChrome({ explore, chatboxVisible: true });
+      expect(forms()).toEqual(['text', 'text', 'text', 'text']);
+
+      rerender({ explore, chatboxVisible: false });
+      expect(forms()).toEqual(['icon', 'icon', 'icon', 'icon']);
+      // 28px each, 8..132.
+      expect(lefts()).toEqual(['8px', '40px', '72px', '104px']);
+      // The same button, named on hover as every icon launcher is.
+      const button = launcher('Explore encounters');
+      expect(button.querySelector('[data-glyph="explore"]')).not.toBeNull();
+      fireEvent.pointerEnter(button, { pointerType: 'mouse' });
+      expect(await screen.findByRole('tooltip')).toHaveTextContent('Explore encounters');
+      fireEvent.click(button);
+      expect(onOpen).toHaveBeenCalledOnce();
+
+      rerender({ explore, chatboxVisible: true });
+      expect(forms()).toEqual(['text', 'text', 'text', 'text']);
+    });
+
+    it('keeps its labels with the chat collapsed in a resizable lobby, a Fixed fight, or beside the Fixed frame', () => {
+      const labeled = ['text', 'text', 'text', 'text'];
+      const { rerender } = lobbyChrome({ fixed: false, chatboxVisible: false });
+      expect(forms()).toEqual(labeled);
+      rerender({ fixed: true, chatboxVisible: false, explore: null });
+      expect(forms()).toEqual(labeled.slice(1));
+      // Room above the frame for the whole row: it covers nothing.
+      frame.getBoundingClientRect = () => rect(300, 100, 765, 503);
+      cleanup();
+      lobbyChrome({ chatboxVisible: false });
+      expect(forms()).toEqual(labeled);
+      expect(lefts()[0]).toBe('4px');
+    });
+
+    it('asks App to open the gallery, closing an open pane', () => {
+      const onOpen = vi.fn();
+      lobbyChrome({ explore: { open: false, onOpen } });
+      fireEvent.click(launcher('Practice'));
+      expect(pane()).not.toBeNull();
+      fireEvent.click(launcher('Explore encounters'));
+      expect(onOpen).toHaveBeenCalledOnce();
+      expect(pane()).toBeNull();
+    });
+  });
+
+  it('goes out of sight whole under another view, FPS readout included, and returns as it was', () => {
+    const { rerender } = renderChrome({ showFps: true });
+    fireEvent.click(launcher('Practice'));
+    const before = { lefts: lefts(), pane: pane(), left: pane()?.style.left };
+    expect(document.querySelector('.fps-overlay')).not.toBeNull();
+    rerender({ showFps: true, hidden: true });
+    expect(row()).not.toBeVisible();
+    expect(pane()).not.toBeVisible();
+    expect(document.querySelector('.fps-overlay')).toBeNull();
+    rerender({ showFps: true, hidden: false });
+    expect(row()).toBeVisible();
+    expect(pane()).toBeVisible();
+    expect({ lefts: lefts(), pane: pane(), left: pane()?.style.left }).toEqual(before);
   });
 
   it('moves right past the open Settings drawer and stays usable, its pane with it', () => {
@@ -604,7 +733,7 @@ describe('the launcher row', () => {
   it('hides the row and a pinned menu under a full-window Plugins drawer, not a side one', () => {
     const { rerender } = renderChrome({
       elevated: true,
-      menu: { items: <button type="button">Training</button>, pinned: true },
+      menu: { items: <button type="button">Lessons</button>, pinned: true },
       plugins: { open: true, inset: 0, onToggle: vi.fn() },
     });
     for (const item of row()?.children ?? []) expect(item).toHaveAttribute('data-tucked', 'true');
@@ -612,7 +741,7 @@ describe('the launcher row', () => {
 
     rerender({
       elevated: true,
-      menu: { items: <button type="button">Training</button>, pinned: true },
+      menu: { items: <button type="button">Lessons</button>, pinned: true },
       plugins: { open: true, inset: 320, onToggle: vi.fn() },
     });
     for (const item of row()?.children ?? []) expect(item).not.toHaveAttribute('data-tucked', 'true');
@@ -705,6 +834,21 @@ describe('the launcher row', () => {
         'Modifiers are off while you watch a replay.',
       );
     });
+  });
+
+  it('measures Lessons before Replay and toggles the chooser from its compact launcher', () => {
+    const onToggle = vi.fn();
+    const { rerender } = renderChrome();
+    expect(within(row() as HTMLElement).queryByRole('button', { name: 'Lessons' })).toBeNull();
+    rerender({ training: { open: false, onToggle } });
+    expect(launcher('Lessons').querySelector('svg')?.dataset.glyph).toBe('training');
+    expect(launcher('Lessons').parentElement?.nextElementSibling).toContainElement(launcher('Replay'));
+    expect(launcher('Lessons').tabIndex).toBe(-1);
+    fireEvent.click(launcher('Lessons'));
+    expect(onToggle).toHaveBeenCalledOnce();
+    expect(pane()).toBeNull();
+    rerender({ training: { open: true, onToggle } });
+    expect(launcher('Lessons')).toHaveAttribute('aria-expanded', 'true');
   });
 
   describe('Loadout', () => {
@@ -860,7 +1004,7 @@ describe('the panes', () => {
   });
 
   it('keeps a pinned menu up while no other pane is open (a tutorial points into it)', () => {
-    renderChrome({ menu: { items: <button type="button">Training</button>, pinned: true } });
+    renderChrome({ menu: { items: <button type="button">Lessons</button>, pinned: true } });
     expect(pane()?.dataset.pane).toBe('menu');
     fireEvent.click(launcher('Practice'));
     expect(pane()?.dataset.pane).toBe('practice');
@@ -869,14 +1013,14 @@ describe('the panes', () => {
   });
 
   it("leaves the player's own menu as they left it when a drill starts or ends", () => {
-    // What a drill changes in the menu App hands it: its Training cluster gains Exit; it is never pinned.
-    const idle = { items: <button type="button">Training</button>, pinned: false };
+    // What a drill changes in the menu App hands it: its Lessons cluster gains Exit; it is never pinned.
+    const idle = { items: <button type="button">Lessons</button>, pinned: false };
     const drilling = {
       keepOpenDuringPlay: true,
       items: (
         <>
-          <button type="button">Training</button>
-          <button type="button">Exit Training</button>
+          <button type="button">Lessons</button>
+          <button type="button">Exit lesson</button>
         </>
       ),
       pinned: false,
@@ -1620,10 +1764,10 @@ describe('during the Getting Started tour', () => {
         </button>
         <div className="tutorials-button-anchor">
           <button type="button" className="controls-toggle-open">
-            Training
+            Lessons
           </button>
           {director.spotlightActive && (
-            <button type="button" aria-label="Exit tutorial" onClick={director.exitTutorial}>
+            <button type="button" aria-label="Exit tour" onClick={director.exitTutorial}>
               ×
             </button>
           )}
@@ -1662,7 +1806,7 @@ describe('during the Getting Started tour', () => {
   const description = () => document.querySelector('.driver-popover-description')?.textContent;
   const spotlit = () => document.querySelector('.driver-active-element');
   const next = () => fireEvent.click(document.querySelector('.driver-popover-next-btn') as HTMLElement);
-  const exit = () => screen.queryByRole('button', { name: 'Exit tutorial' });
+  const exit = () => screen.queryByRole('button', { name: 'Exit tour' });
   // Driver.js finishes a highlight (and a step its action listener) on the next frame.
   const highlighted = () => act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
   const pressable = (element: Element | null) => element !== null && getComputedStyle(element).pointerEvents !== 'none';
@@ -1697,7 +1841,7 @@ describe('during the Getting Started tour', () => {
     for (const readout of ['DPS', 'Max hit', 'Tick']) {
       expect(within(spotlit() as HTMLElement).getByText(readout, { selector: '.launcher-stats__label' })).toBeDefined();
     }
-    // Training and its Exit are one press away: the Menu launcher takes clicks under the overlay,
+    // Lessons and its Exit are one press away: the Menu launcher takes clicks under the overlay,
     // undimmed, while the rest of the row does not.
     expect(document.body).toHaveClass('driver-active');
     expect(pressable(launcher('Menu'))).toBe(true);

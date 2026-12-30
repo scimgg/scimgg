@@ -40,6 +40,7 @@ import {
 } from '../types/simulation';
 import { log } from '../util/Logger';
 import { cloneInventory } from '../util/loadoutUtils';
+import { offeredPartners, type PartnerChoice, runsWithPartners } from './partnerChoices';
 import type { UseReplayReturn } from './useReplay';
 import type { SceneState } from './useSimulationWiring';
 
@@ -86,7 +87,9 @@ export interface EncounterSetupView {
    */
   readonly modifiersSaved: boolean;
   readonly startingHp: number | undefined;
-  /** Mechanics (account unlocks aside) and starting hitpoints equal the defaults, with no saved modifiers. */
+  /** The simulated partners a run starts with; none in a tutorial, which is always solo. */
+  readonly partners: readonly PartnerChoice[];
+  /** Mechanics (account unlocks aside) and starting hitpoints equal the defaults, with no saved modifiers or partners. */
   readonly isDefault: boolean;
 }
 
@@ -136,6 +139,7 @@ interface UseEncounterManagerParams {
   mechanicsConfigPerEncounter: Record<string, Partial<MechanicsConfig>>;
   modifiersPerEncounter: Record<string, EncounterModifierSelection>;
   startingHpPerEncounter: Record<string, number>;
+  partnersPerEncounter: Record<string, readonly PartnerChoice[]>;
   objTypeLoader: ObjTypeLoader | null;
   playerStats: PlayerStats;
   setEncounterEquipment: (encounterKind: string, equipment: PlayerEquipment) => void;
@@ -144,6 +148,7 @@ interface UseEncounterManagerParams {
   updateMechanicsConfigPerEncounter: (next: Record<string, Partial<MechanicsConfig>>) => void;
   updateModifiersPerEncounter: (next: Record<string, EncounterModifierSelection>) => void;
   updateStartingHpPerEncounter: (next: Record<string, number>) => void;
+  updatePartnersPerEncounter: (next: Record<string, readonly PartnerChoice[]>) => void;
 }
 
 export interface UseEncounterManagerReturn {
@@ -173,11 +178,12 @@ export interface UseEncounterManagerReturn {
   /**
    * Opens the configurer on the saved setup, with `mechanics` (an Inferno setup link's) and a
    * retired kind's own run setup (the Zuk statue's wave 69) saved over it first: only their keys.
+   * An encounter with a lobby card is described by its descriptor, as is one given no description.
    */
   handleConfigureEncounter: (
     kind: string,
     displayName: string,
-    description: string,
+    description?: string,
     mechanics?: Partial<MechanicsConfig>,
   ) => void;
   handleExitFadeTransitionEnd: () => void;
@@ -196,20 +202,24 @@ export interface UseEncounterManagerReturn {
   resetEncounterModifiers: (encounterKind: string) => void;
   /**
    * A new engine for restarting the active scene's run, where the restart's setup builds a
-   * different encounter than `current` was built with (a modifier set saved, edited or reset since);
-   * null where resetting `current` starts the same setup. A set that follows the setup is resolved by
-   * the encounter itself, so a changed start wave alone needs no new engine. `runMechanics` are a
-   * practice restart's run-only mechanics. The engine keeps `current`'s intro setting and
-   * completion ownership; its loadout and recording are the restart's to set.
+   * different encounter than `current` was built with (a modifier set saved, edited or reset since) or
+   * other simulated partners than are in its run; null where resetting `current` starts the same setup. A set
+   * that follows the setup is resolved by the encounter itself, so a changed start wave alone needs no
+   * new engine. `runMechanics` are a practice restart's run-only mechanics. The engine keeps `current`'s
+   * intro setting and completion ownership; its loadout and recording are the restart's to set. Never null for a
+   * `current` rebuilt `fromReplay`: a reset would keep the recorder's stats and starting hitpoints.
    */
   createRestartEngine: (
     current: SimulationEngine,
     runMechanics?: Readonly<Partial<MechanicsConfig>>,
+    fromReplay?: boolean,
   ) => SimulationEngine | null;
   saveEncounterStartingHp: (encounterKind: string, hitpoints: number) => void;
+  /** Save who fights beside the player in `encounterKind`; none is solo. The next run starts with them. */
+  saveEncounterPartners: (encounterKind: string, partners: readonly PartnerChoice[]) => void;
   /**
-   * Reset `encounterKind`'s saved mechanics, modifiers and starting hitpoints to the defaults
-   * (account unlocks, worn gear and sibling variants untouched). Returns the undo, which puts those three
+   * Reset `encounterKind`'s saved mechanics, modifiers, starting hitpoints and partners to the defaults
+   * (account unlocks, worn gear and sibling variants untouched). Returns the undo, which puts those four
    * entries back as they were, over whatever else has been saved since.
    */
   resetSavedSetup: (encounterKind: string) => () => void;
@@ -228,10 +238,13 @@ export interface UseEncounterManagerReturn {
    */
   sceneLoadId: number;
   sceneState: SceneState;
-  selectedLobbyEncounter: LobbyEncounterCard | null;
+  selectedLobbyEncounter: SelectedEncounter | null;
   setSceneState: Dispatch<SetStateAction<SceneState>>;
-  setSelectedLobbyEncounter: Dispatch<SetStateAction<LobbyEncounterCard | null>>;
+  setSelectedLobbyEncounter: Dispatch<SetStateAction<SelectedEncounter | null>>;
 }
+
+/** The encounter whose setup is open, as its header names and describes it. */
+type SelectedEncounter = LobbyEncounterCard & { description: string };
 
 /** A run's modifiers: the selection, and whether it is the player's saved one or the setup's default. */
 interface RunModifiers {
@@ -297,6 +310,7 @@ export function useEncounterManager({
   mechanicsConfigPerEncounter,
   modifiersPerEncounter,
   startingHpPerEncounter,
+  partnersPerEncounter,
   objTypeLoader,
   playerStats,
   setEncounterEquipment,
@@ -305,6 +319,7 @@ export function useEncounterManager({
   updateMechanicsConfigPerEncounter,
   updateModifiersPerEncounter,
   updateStartingHpPerEncounter,
+  updatePartnersPerEncounter,
   devHarness,
 }: UseEncounterManagerParams): UseEncounterManagerReturn {
   // Guard repeated here (not taken on trust from the caller) so the bundler can
@@ -312,7 +327,7 @@ export function useEncounterManager({
   const harnessMode = import.meta.env.DEV && devHarness === true;
   const [sceneState, setSceneState] = useState<SceneState>({ kind: 'lobby' });
   const [sceneLoadId, setSceneLoadId] = useState(0);
-  const [selectedLobbyEncounter, setSelectedLobbyEncounter] = useState<LobbyEncounterCard | null>(null);
+  const [selectedLobbyEncounter, setSelectedLobbyEncounter] = useState<SelectedEncounter | null>(null);
   // The scene's tutorial setup, if it is in one. Read through its ref by the operations, so several
   // in one handler (Train's entry, then Tutorial Mode's start) compose before React renders.
   const [tutorial, setTutorialState] = useState<TutorialSetup | null>(null);
@@ -326,8 +341,14 @@ export function useEncounterManager({
     return setup?.kind === kind ? setup : null;
   }, []);
   // The latest saved maps, for an undo that runs after other edits have been saved.
-  const savedMapsRef = useRef({ mechanicsConfigPerEncounter, modifiersPerEncounter, startingHpPerEncounter });
-  savedMapsRef.current = { mechanicsConfigPerEncounter, modifiersPerEncounter, startingHpPerEncounter };
+  const savedMaps = {
+    mechanicsConfigPerEncounter,
+    modifiersPerEncounter,
+    startingHpPerEncounter,
+    partnersPerEncounter,
+  };
+  const savedMapsRef = useRef(savedMaps);
+  savedMapsRef.current = savedMaps;
   // Owner-keyed like the viewport's loaded flags: LOCs loaded for one map square are
   // only exposed while that square is still the one requested, so the render that brings
   // a new encounter already reads "no LOCs yet" instead of the previous map's.
@@ -436,6 +457,12 @@ export function useEncounterManager({
     [startingHpPerEncounter],
   );
 
+  const getSetupPartners = useCallback(
+    (encounterKind: string, setup: TutorialSetup | null): readonly PartnerChoice[] =>
+      setup ? [] : offeredPartners(encounterKind, partnersPerEncounter[encounterKind]),
+    [partnersPerEncounter],
+  );
+
   const getSetupLoadout = useCallback(
     (encounterKind: string): EncounterLoadout => {
       const presetsKey = presetsKeyFor(encounterKind);
@@ -454,6 +481,7 @@ export function useEncounterManager({
       const defaults = mergeMechanicsConfig(getEncounterDefaultMechanicsConfig(encounterKind));
       const modifiers = getSetupModifiers(encounterKind, setup);
       const startingHp = getSetupStartingHp(encounterKind, setup);
+      const partners = getSetupPartners(encounterKind, setup);
       const descriptor = encounterRegistry.getDescriptorForKind(encounterKind);
       const variant = descriptor?.variants?.find((entry) => entry.encounterKind === encounterKind);
       const mechanicsAreDefault = [...new Set([...Object.keys(mechanics), ...Object.keys(defaults)])].every(
@@ -469,7 +497,9 @@ export function useEncounterManager({
         modifiers,
         modifiersSaved,
         startingHp,
-        isDefault: mechanicsAreDefault && !modifiersSaved && startingHp === variant?.startingHitpoints,
+        partners,
+        isDefault:
+          mechanicsAreDefault && !modifiersSaved && startingHp === variant?.startingHitpoints && partners.length === 0,
       };
     },
     [
@@ -477,6 +507,7 @@ export function useEncounterManager({
       getSetupMechanics,
       getSetupModifiers,
       getSetupStartingHp,
+      getSetupPartners,
       modifiersPerEncounter,
     ],
   );
@@ -554,6 +585,7 @@ export function useEncounterManager({
         mapSquareOffsets: descriptor.mapSquareOffsets,
         extraLocs,
         excludedStaticLocIds: descriptor.collision?.excludedStaticLocIds,
+        level: descriptor.mapLevel,
       })
       .then((config) => {
         if (cancelled) return;
@@ -594,6 +626,7 @@ export function useEncounterManager({
 
       const descriptor = encounterRegistry.getDescriptorForKind(encounterKind);
       const startHp = getSetupStartingHp(encounterKind, opts.tutorial);
+      const partners = getSetupPartners(encounterKind, opts.tutorial);
       const mechanics = { ...getSetupMechanicsOverrides(encounterKind, opts.tutorial), ...opts.mechanics };
       // The default follows the mechanics this run starts with, an entry's own included.
       const modifiers: RunModifiers =
@@ -617,6 +650,7 @@ export function useEncounterManager({
         enableIntro: harnessMode ? false : (opts.enableIntro ?? encounterEnablesIntro(encounterKind)),
         stats: playerStats,
         ...(startHp === undefined ? {} : { startHp }),
+        partners,
         inventory: bindings?.playerInventoryRef.current ?? createEmptyInventory(),
         equipment: bindings?.playerEquipmentRef.current ?? {},
         combatSupplies: bindings?.playerCombatSuppliesRef.current ?? createEmptyCombatSupplies(),
@@ -630,6 +664,7 @@ export function useEncounterManager({
       getSetupMechanicsOverrides,
       resolveRunModifiers,
       getSetupStartingHp,
+      getSetupPartners,
       objTypeLoader,
       playerStats,
       harnessMode,
@@ -790,12 +825,22 @@ export function useEncounterManager({
     [startingHpPerEncounter, updateStartingHpPerEncounter],
   );
 
+  const saveEncounterPartners = useCallback(
+    (encounterKind: string, partners: readonly PartnerChoice[]) => {
+      updatePartnersPerEncounter(
+        withEntry(partnersPerEncounter, encounterKind, partners.length > 0 ? partners : undefined),
+      );
+    },
+    [partnersPerEncounter, updatePartnersPerEncounter],
+  );
+
   const resetSavedSetup = useCallback(
     (encounterKind: string): (() => void) => {
       const before = {
         mechanics: mechanicsConfigPerEncounter[encounterKind],
         modifiers: modifiersPerEncounter[encounterKind],
         startingHp: startingHpPerEncounter[encounterKind],
+        partners: partnersPerEncounter[encounterKind],
       };
       keepLoadoutThroughReset(encounterKind, before.mechanics ?? {});
       resetEncounterMechanicsConfig(encounterKind);
@@ -805,6 +850,9 @@ export function useEncounterManager({
       if (encounterKind in startingHpPerEncounter) {
         updateStartingHpPerEncounter(withEntry(startingHpPerEncounter, encounterKind, undefined));
       }
+      if (encounterKind in partnersPerEncounter) {
+        updatePartnersPerEncounter(withEntry(partnersPerEncounter, encounterKind, undefined));
+      }
       return () => {
         const latest = savedMapsRef.current;
         updateMechanicsConfigPerEncounter(
@@ -812,16 +860,19 @@ export function useEncounterManager({
         );
         updateModifiersPerEncounter(withEntry(latest.modifiersPerEncounter, encounterKind, before.modifiers));
         updateStartingHpPerEncounter(withEntry(latest.startingHpPerEncounter, encounterKind, before.startingHp));
+        updatePartnersPerEncounter(withEntry(latest.partnersPerEncounter, encounterKind, before.partners));
       };
     },
     [
       keepLoadoutThroughReset,
       mechanicsConfigPerEncounter,
       modifiersPerEncounter,
+      partnersPerEncounter,
       resetEncounterMechanicsConfig,
       startingHpPerEncounter,
       updateMechanicsConfigPerEncounter,
       updateModifiersPerEncounter,
+      updatePartnersPerEncounter,
       updateStartingHpPerEncounter,
     ],
   );
@@ -885,7 +936,11 @@ export function useEncounterManager({
   );
 
   const createRestartEngine = useCallback(
-    (current: SimulationEngine, runMechanics: Readonly<Partial<MechanicsConfig>> = {}): SimulationEngine | null => {
+    (
+      current: SimulationEngine,
+      runMechanics: Readonly<Partial<MechanicsConfig>> = {},
+      fromReplay = false,
+    ): SimulationEngine | null => {
       if (sceneState.kind !== 'encounter') return null;
       const scene = sceneState;
       const kind = scene.encounterKind;
@@ -893,7 +948,13 @@ export function useEncounterManager({
       // The same setup a fresh entry resolves, at the mechanics the restarted run starts with.
       const modifiers = resolveRunModifiers(kind, setup, { ...getSetupMechanics(kind, setup), ...runMechanics });
       const { bootstrap, completionOwnership } = current.getRunConfig();
-      if (builtWithModifiers(bootstrap?.encounterConfig, kind, modifiers)) return null;
+      if (
+        !fromReplay &&
+        builtWithModifiers(bootstrap?.encounterConfig, kind, modifiers) &&
+        runsWithPartners(bootstrap, kind, getSetupPartners(kind, setup))
+      ) {
+        return null;
+      }
       const engine = buildEngineForScene(scene, {
         tutorial: setup,
         modifiers,
@@ -902,7 +963,7 @@ export function useEncounterManager({
       engine.setCompletionOwnership(completionOwnership);
       return engine;
     },
-    [buildEngineForScene, getSetupMechanics, resolveRunModifiers, sceneState, tutorialFor],
+    [buildEngineForScene, getSetupMechanics, getSetupPartners, resolveRunModifiers, sceneState, tutorialFor],
   );
 
   const handleMechanicsConfigChange = useCallback(
@@ -942,7 +1003,7 @@ export function useEncounterManager({
   }, [setTutorial]);
 
   const handleConfigureEncounter = useCallback(
-    (requestedKind: string, displayName: string, description: string, mechanics?: Partial<MechanicsConfig>) => {
+    (requestedKind: string, displayName: string, description?: string, mechanics?: Partial<MechanicsConfig>) => {
       // A retired kind (the Zuk statue's `zuk`) configures the encounter that owns it, at the run
       // setup it stands for (wave 69). That and a link's `mechanics` are saved over the saved setup,
       // key by key: neither may cost the player the rest of it.
@@ -950,11 +1011,14 @@ export function useEncounterManager({
       const kind = entryPoint?.kind ?? requestedKind;
       mergeSavedMechanics(kind, { ...entryPoint?.mechanics, ...mechanics });
       const card = Object.values(LOBBY_NPC_ENCOUNTERS).find((entry) => entry.encounterKind === requestedKind);
-      if (card) {
-        setSelectedLobbyEncounter({ ...card, encounterKind: kind });
-        return;
-      }
-      setSelectedLobbyEncounter({ encounterKind: kind, displayName, description });
+      // A card is named by its statue, and described by the encounter it opens.
+      setSelectedLobbyEncounter({
+        displayName,
+        ...card,
+        encounterKind: kind,
+        description:
+          (card ? undefined : description) ?? encounterRegistry.getDescriptorForKind(kind)?.description ?? '',
+      });
     },
     [mergeSavedMechanics],
   );
@@ -981,6 +1045,7 @@ export function useEncounterManager({
     resetEncounterModifiers,
     createRestartEngine,
     saveEncounterStartingHp,
+    saveEncounterPartners,
     resetSavedSetup,
     persistEquipmentEncounterKind,
     getActiveSetupLoadout: getSetupLoadout,

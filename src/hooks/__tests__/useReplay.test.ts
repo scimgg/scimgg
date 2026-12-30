@@ -13,7 +13,7 @@ import {
 } from '../../core/ReplayRecorder';
 import type { ReplayMenuState } from '../../core/replayMenu';
 import type { ReplayOverlays, ReplayPresentationState } from '../../core/replayPresentation';
-import { ReplayTakeoverWork } from '../../core/replayTakeover';
+import { REPLAY_TAKEOVER_LIMITS, ReplayTakeoverWork } from '../../core/replayTakeover';
 import type { EngineAction } from '../../core/SimulationEngine';
 import { type EngineRunConfig, SimulationEngine } from '../../core/SimulationEngine';
 import { EQUIPMENT_PRESETS } from '../../data/playerPresets';
@@ -52,6 +52,7 @@ import {
   type Coordinate,
   createDefaultPrayerState,
   type MechanicsConfig,
+  type PartnerState,
   type SimulationState,
 } from '../../types/simulation';
 import { animationFrames } from '../../util/animationFrames';
@@ -68,6 +69,16 @@ vi.mock('../../util/viewportBounds', async (importOriginal) => {
 });
 
 const BOUNDS: GameFrameRect = { left: 0, top: 0, width: 100, height: 100 };
+const EMPTY_OVERLAYS: ReplayOverlays = {
+  tileMarkers: [],
+  showTileMarkers: true,
+  showTileMarkerLabels: false,
+  lineMarkers: [],
+  showLineMarkers: false,
+  showLineMarkerLabels: false,
+  lineMarkerWidth: 1,
+};
+
 const RUN_CONFIG: EngineRunConfig = {
   completionOwnership: 'encounter-owned',
   encounter: { kind: 'yama_p3', seeds: {} },
@@ -767,6 +778,7 @@ describe('useReplay core playback', () => {
       actionAt?: (tick: number) => EngineAction | undefined;
       beforeTick?: (engine: SimulationEngine, tick: number) => void;
       getPresentationState?: () => ReplayPresentationState;
+      getOverlays?: () => ReplayOverlays | null;
     }) {
       // A retired kind (`zuk`) records as the encounter that owns it, at its run setup, as entering does.
       const entry = resolveEncounterEntry(options.encounter?.kind ?? 'yama_p3');
@@ -799,6 +811,7 @@ describe('useReplay core playback', () => {
           objTypeLoader: null,
           onTakeOver,
           getPresentationState: options.getPresentationState,
+          getOverlays: options.getOverlays,
         }),
       );
       act(() => {
@@ -836,7 +849,8 @@ describe('useReplay core playback', () => {
 
     describe('replay practice', () => {
       async function finishRestore(result: { current: ReturnType<typeof useReplay> }) {
-        await waitFor(() => expect(result.current.replayPractice.busy).toBe(false));
+        // The hook draws nothing, so only the poll sees it: 50 ms, the default, is most of the wait.
+        await waitFor(() => expect(result.current.replayPractice.busy).toBe(false), { interval: 1 });
       }
 
       /** Practice tick `tick` (frame index == tick in these runs): the engine restores `tick − 1`. */
@@ -1032,6 +1046,68 @@ describe('useReplay core playback', () => {
         expect(engineRef.current.currentTick).toBe(9);
         expect(diffResumableState(recordedTarget, engineRef.current.getState())).toEqual([]);
         expect(result.current.replayPractice.message).toBeNull();
+      });
+
+      it.each([
+        true,
+        false,
+      ])("records a taken-over run with the viewer's own overlays, recorded ones: %s", async (had) => {
+        const overlays = (showTileMarkers: boolean): ReplayOverlays => ({
+          tileMarkers: [],
+          showTileMarkers,
+          showTileMarkerLabels: false,
+          lineMarkers: [],
+          showLineMarkers: false,
+          showLineMarkerLabels: false,
+          lineMarkerWidth: 1,
+        });
+        let current: ReplayOverlays | null = had ? overlays(true) : null;
+        const { result } = recordRealRun({ ticks: 10, getOverlays: () => current });
+        const recording = result.current.exportReplayData();
+        act(() => result.current.loadExternalReplay(recording));
+        current = overlays(false);
+        act(() => result.current.controlProps.onSeek(6));
+        await act(async () => {
+          await result.current.controlProps.onTakeOver();
+        });
+
+        const branch = result.current.exportReplayData();
+        expect(branch.overlays).toEqual(overlays(false));
+        expect(branch.capture?.overlays).toEqual({ provenance: 'bounded-v1', stoppedAtMs: null, reason: null });
+      });
+
+      it('leaves a taken-over run without overlays when the viewer has none, never with the original ones', async () => {
+        let current: ReplayOverlays | null = EMPTY_OVERLAYS;
+        const { result } = recordRealRun({ ticks: 10, getOverlays: () => current });
+        const recording = result.current.exportReplayData();
+        expect(recording.overlays).toEqual(EMPTY_OVERLAYS);
+        act(() => result.current.loadExternalReplay(recording));
+        current = null;
+        act(() => result.current.controlProps.onSeek(6));
+        await act(async () => {
+          await result.current.controlProps.onTakeOver();
+        });
+
+        const branch = result.current.exportReplayData();
+        expect(branch).not.toHaveProperty('overlays');
+        expect(branch.capture.overlays.provenance).toBe('not-recorded');
+      });
+
+      it('leaves the recording and its overlays alone when Take Over fails', async () => {
+        let current: ReplayOverlays | null = EMPTY_OVERLAYS;
+        const { result, onTakeOver } = recordRealRun({ ticks: 10, corruptBootstrap: true, getOverlays: () => current });
+        const recording = result.current.exportReplayData();
+        act(() => result.current.loadExternalReplay(recording));
+        const loaded = result.current.exportReplayData();
+        current = { ...EMPTY_OVERLAYS, showTileMarkers: false };
+        act(() => result.current.controlProps.onSeek(6));
+        await act(async () => {
+          await result.current.controlProps.onTakeOver();
+        });
+
+        expect(onTakeOver).not.toHaveBeenCalled();
+        expect(result.current.exportReplayData()).toEqual(loaded);
+        expect(result.current.displayOverlays).toEqual(EMPTY_OVERLAYS);
       });
 
       it('opens Change at the saved frame in ordinary paused replay, and an earlier successful takeover clears it', async () => {
@@ -1812,6 +1888,33 @@ describe('useReplay core playback', () => {
       expect(onTakeOver).toHaveBeenCalledOnce();
     });
 
+    it('says plainly when a partner makes the recording too long to rebuild, and changes nothing', async () => {
+      const { result, engine, engineRef, onTakeOver } = recordRealRun({ ticks: 1, encounter: { kind: 'zuk' } });
+      const { runConfig, ...recording } = result.current.exportReplayData();
+      const last = REPLAY_TAKEOVER_LIMITS.maxPartnerTicks + 2;
+      const [baseline] = recording.frames;
+      const state = { ...baseline.state, partners: [{ alive: true }] as unknown as PartnerState[] };
+      act(() =>
+        result.current.loadExternalReplay({
+          ...recording,
+          runConfig: { ...runConfig!, bootstrap: { ...runConfig!.bootstrap!, partners: [] } },
+          frames: Array.from({ length: last + 1 }, (_, currentTick) => ({
+            ...baseline,
+            startMs: currentTick * 600,
+            state: { ...state, currentTick },
+          })),
+        }),
+      );
+      act(() => result.current.controlProps.onSeek(last));
+      await act(async () => await result.current.controlProps.onTakeOver());
+
+      expect(result.current.controlProps.takeOverError).toBe(
+        'This is too far into the fight to take over with a simulated partner. Choose an earlier tick.',
+      );
+      expect(onTakeOver).not.toHaveBeenCalled();
+      expect(engineRef.current).toBe(engine);
+    });
+
     it('refuses a bounded mid-prefix registration failure without forking or replacing the live engine', async () => {
       const { result, engine, engineRef, onTakeOver } = recordRealRun({
         ticks: 0,
@@ -1878,6 +1981,85 @@ describe('useReplay core playback', () => {
       expect(engineRef.current).toBe(engine);
       expect(onTakeOver).not.toHaveBeenCalled();
       expect(result.current.replayMode).toBe(true);
+    });
+
+    const wardenPathLevels = ['wardensZebakPathLevel', 'wardensBabaPathLevel'];
+    const wardenSwitches = ['wardensZebakAttacks', 'wardensBabaAttacks', 'wardensLightning', 'wardensFallingFloor'];
+    const wardens = { kind: 'wardens', start: { wardensStart: 'enrage' }, version: 3 };
+    it.each([
+      {
+        ...wardens,
+        encounterVersion: 1,
+        before: 'his practice switches',
+        missing: [...wardenSwitches, ...wardenPathLevels],
+      },
+      { ...wardens, encounterVersion: 2, before: 'his path levels', missing: wardenPathLevels },
+      {
+        kind: 'whisperer',
+        start: { whispererStartPhase: 'enrage' },
+        version: 22,
+        encounterVersion: 15,
+        before: 'her practice switches',
+        missing: ['whispererTentacles', 'whispererVolleys', 'whispererBind'],
+      },
+    ])('plays back a $kind recording from before $before, and refuses to take it over', async ({
+      kind,
+      start,
+      version,
+      encounterVersion,
+      missing,
+    }) => {
+      const { result, engine, engineRef, onTakeOver } = recordRealRun({
+        ticks: 12,
+        encounter: { kind },
+        recordedMechanics: { infiniteHealth: true, ...start },
+      });
+      const data = result.current.exportReplayData();
+      const withoutMissing = <T extends Partial<MechanicsConfig>>(config: T) =>
+        Object.fromEntries(Object.entries(config).filter(([key]) => !missing.includes(key))) as T;
+      const { bootstrap } = data.runConfig!;
+      expect(bootstrap?.encounterVersion).toBe(version);
+      expect(Object.keys(bootstrap!.mechanicsConfig)).toEqual(expect.arrayContaining(missing));
+      act(() =>
+        result.current.loadExternalReplay({
+          ...data,
+          runConfig: {
+            ...data.runConfig!,
+            bootstrap: {
+              ...bootstrap!,
+              encounterVersion,
+              mechanicsConfig: withoutMissing(bootstrap!.mechanicsConfig),
+            },
+          },
+          frames: data.frames.map((frame) => {
+            // Recordings from before his path levels hold none in their snapshots either.
+            const encounter = structuredClone(frame.state.encounter);
+            if (encounter.kind === 'wardens') {
+              Reflect.deleteProperty(encounter.state, 'zebakPathLevel');
+              Reflect.deleteProperty(encounter.state, 'babaPathLevel');
+            }
+            return {
+              ...frame,
+              state: {
+                ...frame.state,
+                mechanicsConfig: withoutMissing(frame.state.mechanicsConfig),
+                encounter,
+              },
+            };
+          }),
+        }),
+      );
+      act(() => result.current.controlProps.onSeek(8));
+      expect(result.current.replayMode).toBe(true);
+      expect(result.current.displayState).toMatchObject({ currentTick: 8, encounter: { kind } });
+
+      await act(async () => await result.current.controlProps.onTakeOver());
+
+      expect(onTakeOver).not.toHaveBeenCalled();
+      expect(engineRef.current).toBe(engine);
+      expect(result.current.replayMode).toBe(true);
+      act(() => result.current.controlProps.onSeek(10));
+      expect(result.current.displayState.currentTick).toBe(10);
     });
 
     it('stays in replay when reconstruction throws unexpectedly', async () => {
@@ -2024,8 +2206,9 @@ describe('useReplay core playback', () => {
       // The spawn commands land at the start of ticks 81 and 82, so the first heal follows on 89.
       expect(futureHeals[0]).toMatchObject({ tick: 89, targetId: 'zuk' });
       expect(engine['worldState'].getNpc('zuk')?.vitals.hp).toBeGreaterThan(600);
+      // Healing back above 600 before Jad keeps the pre-Jad pause.
       expect(candidate.getEncounterSnapshot()).toMatchObject({
-        state: { zuk: { setTimer: null, timerPaused: false } },
+        state: { zuk: { setTimer: 342, timerPaused: true } },
       });
     });
 
@@ -2620,6 +2803,45 @@ describe('useReplay core playback', () => {
 
       expect(result.current.controlProps.isPlaying).toBe(false);
       expect(result.current.displayEvents).toEqual(frame1Events);
+    });
+
+    it('marks each step, jump and scrub as a seek on the frame store, and playing and pausing as none', () => {
+      const { result } = createHook();
+      seedRecording(
+        result,
+        [1, 2, 3, 4].map((tick) => ({ tick, input: [32, 37], state: makeState(tick), events: [] })),
+      );
+      act(() => result.current.controlProps.onEnterReplay());
+      const store = result.current.replayFrameStore;
+      const { controlProps } = result.current;
+      let revision = store.getSeekRevision();
+      for (const [seek, playheadMs] of [
+        [controlProps.onJumpToStart, 0],
+        [controlProps.onStepForward, 600],
+        [controlProps.onStepForward, 1200],
+        [controlProps.onStepBack, 600],
+        [() => controlProps.onPreviewSeek(2), 1200],
+        [() => controlProps.onSeek(2), 1200],
+      ] as const) {
+        act(() => seek());
+        expect(store.getSnapshot().playheadMs).toBe(playheadMs);
+        expect(store.getSeekRevision()).toBeGreaterThan(revision);
+        revision = store.getSeekRevision();
+      }
+
+      let nowMs = 1000;
+      vi.spyOn(performance, 'now').mockImplementation(() => nowMs);
+      const callbacks: FrameRequestCallback[] = [];
+      vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => callbacks.push(callback));
+      act(() => result.current.controlProps.onPlayPause());
+      for (let frame = 0; frame < 5; frame++) {
+        nowMs += 100;
+        act(() => callbacks.at(-1)?.(nowMs));
+      }
+      expect(store.getSnapshot().playheadMs).toBeGreaterThan(1200);
+      act(() => result.current.controlProps.onPlayPause());
+      act(() => result.current.controlProps.onPlayPause());
+      expect(store.getSeekRevision()).toBe(revision);
     });
 
     it('exposes the active replay frame viewport state while entering and seeking', () => {
@@ -4858,6 +5080,47 @@ describe('useReplay core playback', () => {
 });
 
 describe('useReplay overlay snapshot', () => {
+  it('never lets the viewer’s own setup reach a recording on screen', () => {
+    const { result } = createOverlayHook(() => OVERLAYS);
+    const viewer = { ...OVERLAYS, tileMarkers: [], showTileMarkers: false };
+    act(() => {
+      result.current.startRun(RUN_CONFIG, result.current.displayState);
+      result.current.controlProps.onEnterReplay();
+      result.current.refreshOverlays(viewer);
+    });
+    expect(result.current.displayOverlays).toEqual(OVERLAYS);
+
+    const recording = result.current.exportReplayData();
+    act(() => {
+      result.current.loadExternalReplay(recording);
+      result.current.refreshOverlays(viewer);
+    });
+    expect(result.current.exportReplayData().overlays).toEqual(OVERLAYS);
+  });
+
+  it.each([
+    { fight: 'not started', started: false },
+    { fight: 'started', started: true },
+  ])('takes a change made while watching once back in the live run, its fight $fight', ({ started }) => {
+    let live = OVERLAYS;
+    const { result } = createOverlayHook(() => live);
+    const state = result.current.displayState;
+    act(() => {
+      result.current.startRun(RUN_CONFIG, state);
+      if (started) {
+        result.current.recordFrame(1, state.playerPosition, { ...state, currentTick: 1 }, [
+          { type: 'attack_started', eventId: 1, tick: 1, sourceId: 'player', targetId: 'boss' } as unknown as GameEvent,
+        ]);
+      }
+    });
+    act(() => result.current.controlProps.onEnterReplay());
+    live = { ...OVERLAYS, showTileMarkerLabels: true };
+    act(() => result.current.refreshOverlays(live));
+    expect(result.current.displayOverlays).toEqual(OVERLAYS);
+    act(() => result.current.controlProps.onExitReplay());
+    expect(result.current.exportReplayData().overlays).toEqual(started ? OVERLAYS : live);
+  });
+
   const OVERLAYS: ReplayOverlays = {
     tileMarkers: [{ x: 31, y: 37, color: '#3BA9FF', opacity: 1 }],
     showTileMarkers: true,

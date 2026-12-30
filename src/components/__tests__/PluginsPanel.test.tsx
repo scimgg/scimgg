@@ -5,9 +5,10 @@ import { join } from 'node:path';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PLUGIN_DESCRIPTIONS } from '../../data/pluginDescriptions';
+import { PLUGIN_DESCRIPTIONS, type PluginKey } from '../../data/pluginDescriptions';
+import { REPLAY_PLUGIN_POLICY, type ReplayPluginPolicy } from '../../data/replayPluginPolicy';
 import { buildZukControls } from '../../encounters/zuk/controls';
-import { loadUnifiedKeybindStore } from '../../hooks/keybindStore';
+import { loadUnifiedKeybindStore, saveKeybindingChanges } from '../../hooks/keybindStore';
 import { ANTI_DRAG_DEFAULTS } from '../../hooks/useAntiDrag';
 import { BOSS_HEALTH_BAR_DEFAULTS } from '../../hooks/useBossHealthBarSettings';
 import { PERSISTED_SETTINGS_DEFAULTS } from '../../hooks/usePersistedSettings';
@@ -100,12 +101,15 @@ const baseProps: React.ComponentProps<typeof PluginsPanel> = {
   onDeactivateAllLinePresets: noop,
   onRemoveLineMarker: noop,
   onClearAllLineMarkers: noop,
+  onImportLineMarkers: noop,
   npcHighlights: [],
   showNpcHighlights: true,
   onToggleShowNpcHighlights: noop,
   onRemoveNpcHighlight: noop,
   onRemoveAllNpcHighlightsForNpc: noop,
   onClearAllNpcHighlights: noop,
+  animationSmoothingEnabled: PERSISTED_SETTINGS_DEFAULTS.animationSmoothingEnabled,
+  onAnimationSmoothingToggle: noop,
   antiDragEnabled: ANTI_DRAG_DEFAULTS.enabled,
   onAntiDragToggle: noop,
   dragOnShiftOnly: ANTI_DRAG_DEFAULTS.onShiftOnly,
@@ -122,6 +126,13 @@ const baseProps: React.ComponentProps<typeof PluginsPanel> = {
   onXpDropsGroupedToggle: noop,
   xpDropsShowIcons: XP_DROP_DEFAULTS.showIcons,
   onXpDropsShowIconsToggle: noop,
+  xpDropsOnTarget: XP_DROP_DEFAULTS.onTarget,
+  onXpDropsOnTargetToggle: noop,
+  xpDropsOffsetX: XP_DROP_DEFAULTS.offsetX,
+  xpDropsOffsetY: XP_DROP_DEFAULTS.offsetY,
+  onXpDropsOffsetChange: noop,
+  xpDropsFontSize: XP_DROP_DEFAULTS.fontSize,
+  onXpDropsFontSizeChange: noop,
   xpDropsSpeed: XP_DROP_DEFAULTS.speed,
   onXpDropsSpeedChange: noop,
   bossHealthBarEnabled: BOSS_HEALTH_BAR_DEFAULTS.enabled,
@@ -196,6 +207,10 @@ const baseProps: React.ComponentProps<typeof PluginsPanel> = {
   onTickAudioMetronomeToggle: noop,
   tickAudioMetronomeTock: PERSISTED_SETTINGS_DEFAULTS.tickAudioMetronomeTock,
   onTickAudioMetronomeTockToggle: noop,
+  visualTicksEnabled: PERSISTED_SETTINGS_DEFAULTS.visualTicksEnabled,
+  onVisualTicksToggle: noop,
+  visualTicks: PERSISTED_SETTINGS_DEFAULTS.visualTicks,
+  onVisualTicksChange: noop,
   tickAudioMetronomeVolume: PERSISTED_SETTINGS_DEFAULTS.tickAudioMetronomeVolume,
   onTickAudioMetronomeVolumeChange: noop,
   tileGridEnabled: PERSISTED_SETTINGS_DEFAULTS.tileGridEnabled,
@@ -215,6 +230,10 @@ const baseProps: React.ComponentProps<typeof PluginsPanel> = {
   entityHider: PERSISTED_SETTINGS_DEFAULTS.entityHider,
   onEntityHiderOptionToggle: noop,
   tzhaarHpTrackerEnabled: PERSISTED_SETTINGS_DEFAULTS.tzhaarHpTrackerEnabled,
+  tobMistakesEnabled: PERSISTED_SETTINGS_DEFAULTS.tobMistakesEnabled,
+  onTobMistakesToggle: noop,
+  annoyanceMuteEnabled: PERSISTED_SETTINGS_DEFAULTS.annoyanceMuteEnabled,
+  onAnnoyanceMuteToggle: noop,
   onTzhaarHpTrackerToggle: noop,
   tzhaarHpTracker: PERSISTED_SETTINGS_DEFAULTS.tzhaarHpTracker,
   onTzhaarHpTrackerChange: noop,
@@ -226,10 +245,18 @@ const baseProps: React.ComponentProps<typeof PluginsPanel> = {
   onColosseumAdditionsToggle: noop,
   colosseumAdditions: PERSISTED_SETTINGS_DEFAULTS.colosseumAdditions,
   onColosseumAdditionsChange: noop,
+  leviathanAdditionsEnabled: PERSISTED_SETTINGS_DEFAULTS.leviathanAdditionsEnabled,
+  onLeviathanAdditionsToggle: noop,
+  leviathanAdditions: PERSISTED_SETTINGS_DEFAULTS.leviathanAdditions,
+  onLeviathanAdditionsChange: noop,
   vardorvisAdditionsEnabled: PERSISTED_SETTINGS_DEFAULTS.vardorvisAdditionsEnabled,
   onVardorvisAdditionsToggle: noop,
   vardorvisAdditions: PERSISTED_SETTINGS_DEFAULTS.vardorvisAdditions,
   onVardorvisAdditionsChange: noop,
+  whispererAdditionsEnabled: PERSISTED_SETTINGS_DEFAULTS.whispererAdditionsEnabled,
+  onWhispererAdditionsToggle: noop,
+  whispererAdditions: PERSISTED_SETTINGS_DEFAULTS.whispererAdditions,
+  onWhispererAdditionsChange: noop,
   uiScale: PERSISTED_SETTINGS_DEFAULTS.uiScale,
   onUiScaleChange: noop,
   stretchedModePluginEnabled: PERSISTED_SETTINGS_DEFAULTS.stretchedModePluginEnabled,
@@ -712,7 +739,8 @@ describe('PluginsPanel descriptions', () => {
     fireEvent.click(metronome.querySelector('.plugin-title-btn') as HTMLButtonElement);
     const body = metronome.querySelector('.plugin-body');
     expect(body?.children[0]?.className).toBe('plugin-description');
-    expect(body?.children[1]?.className).toBe('plugin-off-note');
+    expect(body?.children[1]?.className).toBe('plugin-credit');
+    expect(body?.children[2]?.className).toBe('plugin-off-note');
   });
 });
 
@@ -720,6 +748,33 @@ it('does not present simulation restart controls as a plugin', () => {
   render(<PluginsPanel {...baseProps} />);
   expect(screen.queryByText('Replay Practice')).toBeNull();
   expect(screen.queryByRole('spinbutton', { name: 'Ticks to go back' })).toBeNull();
+});
+
+describe('PluginsPanel Plugin Hub credits', () => {
+  it('credits and links the Plugin Hub plugin a row is based on', () => {
+    const { container } = render(<PluginsPanel {...baseProps} />);
+    const row = expandPluginRow(container, 'Visual Ticks');
+    expect(within(row).getByRole('link', { name: 'Visual Ticks' })).toHaveAttribute(
+      'href',
+      'https://runelite.net/plugin-hub/show/visual-ticks',
+    );
+    expect(row.querySelector('.plugin-credit')?.textContent).toBe(
+      'Based on the RuneLite plugin Visual Ticks by Nerdpuff.',
+    );
+  });
+
+  it('credits every plugin a row combines', () => {
+    const { container } = render(<PluginsPanel {...baseProps} encounterKind="vardorvis" />);
+    const row = expandPluginRow(container, 'Vardorvis Additions');
+    expect(row.querySelector('.plugin-credit')?.textContent).toBe(
+      'Based on the RuneLite plugins DT2 Boss Utilities by DominickCobb and zom, and Vardorvis Projectiles by InfernoStats.',
+    );
+  });
+
+  it('credits nothing on a row with no Plugin Hub counterpart', () => {
+    const { container } = render(<PluginsPanel {...baseProps} />);
+    expect(expandPluginRow(container, 'Tile Markers').querySelector('.plugin-credit')).toBeNull();
+  });
 });
 
 describe('PluginsPanel Status Bars values', () => {
@@ -772,6 +827,22 @@ describe('PluginsPanel Status Bars values', () => {
     fireEvent.click(reset);
 
     expect(onStatusBarsShowValuesToggle).toHaveBeenCalledOnce();
+  });
+});
+
+describe('PluginsPanel Animation Smoothing', () => {
+  it('shows the setting on its switch and reports a toggle', () => {
+    const onAnimationSmoothingToggle = vi.fn();
+    const props = { ...baseProps, onAnimationSmoothingToggle };
+    const view = render(<PluginsPanel {...props} />);
+    const toggle = () => view.getByRole('switch', { name: 'Animation Smoothing' });
+
+    expect(toggle().getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(toggle());
+    expect(onAnimationSmoothingToggle).toHaveBeenCalledOnce();
+
+    view.rerender(<PluginsPanel {...props} animationSmoothingEnabled />);
+    expect(toggle().getAttribute('aria-checked')).toBe('true');
   });
 });
 
@@ -877,6 +948,35 @@ describe('PluginsPanel Inferno and Colosseum Additions', () => {
   });
 });
 
+describe('PluginsPanel Leviathan Additions', () => {
+  it('shows only at the Leviathan, with its defaults, and reports one changed option', () => {
+    const onChange = vi.fn();
+    const { container } = render(
+      <PluginsPanel {...baseProps} encounterKind="leviathan" onLeviathanAdditionsChange={onChange} />,
+    );
+    expect(outline(container).slice(0, 3)).toEqual(['# Leviathan', 'Leviathan Additions', '# General']);
+    const row = expandPluginRow(container, 'Leviathan Additions');
+    const tornado = within(row).getByRole('combobox', { name: 'Tornado' }) as HTMLSelectElement;
+    const pathfinder = within(row).getByRole('combobox', { name: 'Pathfinder area' }) as HTMLSelectElement;
+    const [tornadoColor, pathfinderColor] = row.querySelectorAll<HTMLInputElement>('input[type="color"]');
+
+    expect([tornado.value, pathfinder.value]).toEqual(['trueTile', 'trueTile']);
+    expect(Array.from(tornado.options, (option) => option.textContent)).toEqual(['Off', 'True tile', 'Tile']);
+    expect([tornadoColor.value, pathfinderColor.value]).toEqual(['#ffd400', '#b04dff']);
+
+    fireEvent.change(tornado, { target: { value: 'tile' } });
+    fireEvent.change(pathfinder, { target: { value: 'off' } });
+    fireEvent.change(pathfinderColor, { target: { value: '#00FF00' } });
+
+    const defaults = PERSISTED_SETTINGS_DEFAULTS.leviathanAdditions;
+    expect(onChange.mock.calls).toEqual([
+      [{ ...defaults, tornadoMarker: 'tile' }],
+      [{ ...defaults, pathfinderArea: 'off' }],
+      [{ ...defaults, pathfinderColor: '#00ff00' }],
+    ]);
+  });
+});
+
 describe('PluginsPanel Vardorvis Additions', () => {
   it('shows only at Vardorvis, under his name, with its defaults, and reports one changed option', () => {
     const onChange = vi.fn();
@@ -948,6 +1048,34 @@ describe('PluginsPanel Vardorvis Additions', () => {
   });
 });
 
+describe('PluginsPanel Whisperer Additions', () => {
+  it('shows only at the Whisperer, under her name, off by default, and reports a changed style', () => {
+    const onChange = vi.fn();
+    const { container } = render(
+      <PluginsPanel {...baseProps} encounterKind="whisperer" onWhispererAdditionsChange={onChange} />,
+    );
+    expect(outline(container).slice(0, 3)).toEqual(['# Whisperer', 'Whisperer Additions', '# General']);
+    expect(PERSISTED_SETTINGS_DEFAULTS.whispererAdditionsEnabled).toBe(false);
+    const row = expandPluginRow(container, 'Whisperer Additions');
+    const style = within(row).getByRole('combobox', { name: 'Projectile style' }) as HTMLSelectElement;
+    expect(style.value).toBe('cox');
+    expect(Array.from(style.options, (option) => option.textContent)).toEqual([
+      'Default',
+      'Inferno',
+      'CoX',
+      'ToB',
+      'ToA',
+    ]);
+    fireEvent.change(style, { target: { value: 'inferno' } });
+    fireEvent.click(checkboxByLabel(row, 'Pillar hitpoints'));
+    const defaults = PERSISTED_SETTINGS_DEFAULTS.whispererAdditions;
+    expect(onChange.mock.calls).toEqual([
+      [{ ...defaults, projectileStyle: 'inferno' }],
+      [{ ...defaults, pillarHitpoints: false }],
+    ]);
+  });
+});
+
 function scalePicker(row: HTMLElement): HTMLElement {
   const picker = row.querySelector<HTMLElement>('[role="radiogroup"][aria-label="Interface scaling"]');
   if (!picker) throw new Error('Interface scaling picker not found');
@@ -972,6 +1100,23 @@ describe('PluginsPanel Stretched Mode scale', () => {
     expect(caps).toHaveLength(1);
     expect(caps[0]?.textContent).toBe('Alt + Scroll');
     expect(caps[0]?.parentElement?.textContent).toBe('Alt + Scroll over the game UI');
+  });
+
+  it('names the bound Adjust layout key in the resize shortcut, and drops it when unbound', () => {
+    const bindLayout = (value: string) =>
+      act(() => {
+        saveKeybindingChanges([{ target: { domain: 'ui', action: 'adjustLayout' }, value }], true);
+      });
+    try {
+      const { container } = render(<PluginsPanel {...baseProps} />);
+      const row = expandStretchedMode(container);
+      bindLayout('l');
+      expect(row.querySelector('kbd.kbd')?.textContent).toBe('L + Scroll');
+      bindLayout('');
+      expect(row.querySelector('kbd.kbd')).toBeNull();
+    } finally {
+      deleteSetting('osrs-unified-keybinds');
+    }
   });
 
   it('offers the Fixed layout scale in place of the UI scale in the Fixed layout', () => {
@@ -1206,6 +1351,33 @@ describe('PluginsPanel Camera right-click movement', () => {
   });
 });
 
+describe('PluginsPanel tile marker list', () => {
+  it('lists one tile’s markers of two regions apart, and removes the one asked for', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const onRemoveMarker = vi.fn();
+    const marker = { x: 23, y: 25, color: '#123456', opacity: 1 };
+    const tileMarkers = [
+      { ...marker, regionId: 10595 },
+      { ...marker, regionId: 9571 },
+      { ...marker, x: 24, label: 'both' },
+    ];
+    const { container } = render(
+      <PluginsPanel {...baseProps} tileMarkers={tileMarkers} onRemoveMarker={onRemoveMarker} />,
+    );
+    const items = expandTileMarkers(container).querySelectorAll<HTMLElement>('.tile-marker-panel-item');
+    const texts = [...items].map((item) => item.querySelector('.tile-marker-panel-item-text'));
+    const shown = ['[23, 25] region 10595', '[23, 25] region 9571', '[24, 25] "both"'];
+    expect(texts.map((text) => text?.textContent)).toEqual(shown);
+    expect(texts.map((text) => text?.getAttribute('title'))).toEqual(shown);
+    // React reports duplicate keys here.
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
+
+    fireEvent.click(within(items[1]).getByRole('button', { name: 'Remove marker' }));
+    expect(onRemoveMarker).toHaveBeenCalledExactlyOnceWith(23, 25, 9571);
+  });
+});
+
 describe('PluginsPanel tile marker width', () => {
   it('shows the current width and commits a value inside the range', () => {
     const onTileMarkerWidthChange = vi.fn();
@@ -1271,6 +1443,210 @@ describe('PluginsPanel tile marker width', () => {
     const { container } = render(<PluginsPanel {...baseProps} markersReadOnly />);
 
     expect(borderWidthInput(expandTileMarkers(container)).disabled).toBe(true);
+  });
+});
+
+describe('PluginsPanel Line Markers import', () => {
+  it('imports from its own button, except while a replay owns the markers', () => {
+    const onImportLineMarkers = vi.fn();
+    const panel = (markersReadOnly: boolean) => (
+      <PluginsPanel
+        {...baseProps}
+        onImportLineMarkers={onImportLineMarkers}
+        lineImportStatus="Imported 2 lines"
+        markersReadOnly={markersReadOnly}
+      />
+    );
+    const { rerender } = render(panel(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Line Markers' }));
+    const button = screen.getByRole<HTMLButtonElement>('button', { name: 'Import' });
+    fireEvent.click(button);
+    expect(onImportLineMarkers).toHaveBeenCalledOnce();
+    expect(screen.getByText('Imported 2 lines')).not.toBeNull();
+
+    rerender(panel(true));
+    expect(button.disabled).toBe(true);
+  });
+});
+
+describe('PluginsPanel replay plugin settings', () => {
+  function rowNamed(container: HTMLElement, name: string): HTMLElement {
+    const row = Array.from(container.querySelectorAll<HTMLElement>('.plugin-row')).find(
+      (candidate) => candidate.querySelector('.plugin-name')?.textContent === name,
+    );
+    if (!row) throw new Error(`${name} row not found`);
+    return row;
+  }
+
+  it("shows a carried plugin as the recorder's, refusing its toggle and options", () => {
+    const { container } = render(<PluginsPanel {...baseProps} pluginsReadOnly />);
+    const row = rowNamed(container, 'Tile Grid');
+    fireEvent.click(row.querySelector<HTMLButtonElement>('.plugin-title-btn') as HTMLButtonElement);
+
+    expect(row.querySelector<HTMLButtonElement>('.plugin-header [role="switch"]')?.disabled).toBe(true);
+    expect(row.textContent).toContain("This replay is using its recorder's settings.");
+    // The rows themselves, so they stay the body's own flex children, at its spacing.
+    const settingRows = [...row.querySelectorAll('.setting-row')];
+    expect(settingRows.length).toBeGreaterThan(2);
+    for (const settingRow of settingRows) {
+      expect(settingRow).toHaveAttribute('inert');
+      expect(settingRow.parentElement).toHaveClass('plugin-body');
+    }
+  });
+
+  const RECORDED = "This replay is using its recorder's settings.";
+  const toggleOf = (row: HTMLElement) => row.querySelector<HTMLButtonElement>('.plugin-header [role="switch"]');
+  const lockedKeys = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll<HTMLElement>('.plugin-row'))
+      .filter((row) => toggleOf(row)?.disabled)
+      .map((row) => row.dataset.searchId?.replace('plugins.', ''))
+      .sort();
+  const shownKeysWith = (container: HTMLElement, policies: readonly ReplayPluginPolicy[]) =>
+    Array.from(container.querySelectorAll<HTMLElement>('.plugin-row'))
+      .filter((row) => toggleOf(row))
+      .map((row) => row.dataset.searchId?.replace('plugins.', '') ?? '')
+      .filter((key) => policies.includes(REPLAY_PLUGIN_POLICY[key as PluginKey]))
+      .sort();
+
+  it.each([
+    { props: { replaying: true }, policies: ['unavailable'] },
+    { props: { replaying: true, pluginsReadOnly: true }, policies: ['unavailable', 'snapshot'] },
+    { props: { replaying: true, markersReadOnly: true }, policies: ['unavailable', 'markers'] },
+    { props: { replaying: true, layoutReadOnly: true }, policies: ['unavailable', 'layout'] },
+    { props: {}, policies: [] },
+  ] satisfies { props: object; policies: ReplayPluginPolicy[] }[])('locks exactly the $policies rows for $props', ({
+    props,
+    policies,
+  }) => {
+    for (const encounterKind of ['inferno', 'sol_heredit', 'leviathan', 'vardorvis', 'verzik', 'lobby']) {
+      const view = render(
+        <PluginsPanel
+          {...baseProps}
+          {...props}
+          encounterKind={encounterKind}
+          setTimer={{ enabled: true, onToggle: noop }}
+        />,
+      );
+      expect(lockedKeys(view.container)).toEqual(shownKeysWith(view.container, policies));
+      view.unmount();
+    }
+  });
+
+  // The encounter adds its own rows and the layout changes the shared ones, so each is varied alone.
+  it.each([
+    ...['inferno', 'sol_heredit', 'leviathan', 'vardorvis', 'verzik'].map((encounterKind) => ({
+      encounterKind,
+      props: {},
+    })),
+    { encounterKind: 'inferno', props: { fixedLayout: true } },
+    { encounterKind: 'inferno', props: { mobileLayout: true } },
+  ])('locks every control of every locked row, leaving only links, exports and list scrolling: $encounterKind $props', ({
+    encounterKind,
+    props,
+  }) => {
+    const { container } = render(
+      <PluginsPanel
+        {...baseProps}
+        replaying
+        pluginsReadOnly
+        markersReadOnly
+        layoutReadOnly
+        {...props}
+        encounterKind={encounterKind}
+        setTimer={{ enabled: true, onToggle: noop }}
+        inventoryTagCount={2}
+        npcHighlights={[{ npcName: 'Yama', npcTypeId: 1, mode: 'trueTile', color: '#123456' }]}
+        tileMarkers={[{ x: 1, y: 2, color: '#123456', opacity: 1 }]}
+        lineMarkers={[{ x: 1, y: 2, orientation: 'vertical', color: '#123456', opacity: 1 }]}
+      />,
+    );
+    const open: (string | null)[] = [];
+    for (const row of container.querySelectorAll<HTMLElement>('.plugin-row')) {
+      if (!toggleOf(row)?.disabled) continue;
+      fireEvent.click(row.querySelector('.plugin-title-btn') ?? expect.fail('Missing the row title'));
+      for (const control of row.querySelectorAll<HTMLButtonElement>(
+        '.plugin-body :is(button, input, select, textarea)',
+      )) {
+        if (!control.disabled && !control.closest('[inert]')) open.push(control.textContent);
+      }
+      expect(row.querySelector('.tile-marker-panel-list')?.closest('[inert]') ?? null).toBeNull();
+    }
+    expect(open.sort()).toEqual(
+      [
+        'Export',
+        'Infobox position and appearance',
+        ...('mobileLayout' in props ? ['Edit mobile interface size in Settings'] : []),
+      ].sort(),
+    );
+  });
+
+  it("shows the recorder's compact orbs, but the viewer's own Stretched Mode, disabled", () => {
+    const { container } = render(
+      <PluginsPanel {...baseProps} replaying layoutReadOnly compactOrbsLayout="vertical" uiScale={1.5} />,
+    );
+    const orbs = expandPluginRow(container, 'Compact Orbs');
+    expect(orbs.textContent).toContain(RECORDED);
+    expect(orbs.querySelector('[aria-checked="true"]:not([role="switch"])')?.textContent).toContain('Vertical');
+
+    const stretched = expandPluginRow(container, 'Stretched Mode');
+    expect(stretched.textContent).toContain('Your settings below apply when it ends.');
+    expect(stretched.textContent).not.toContain(RECORDED);
+    const controls = [
+      ...stretched.querySelectorAll<HTMLButtonElement | HTMLInputElement>('.plugin-body button, input'),
+    ];
+    expect(controls.length).toBeGreaterThan(3);
+    expect(controls.filter((control) => !control.disabled)).toEqual([]);
+    expect(within(stretched).getByLabelText('UI scale')).toHaveValue(150);
+  });
+
+  it("disables only the recorder's own debug overlays", () => {
+    const { container } = render(<PluginsPanel {...baseProps} replaying layoutReadOnly pluginsReadOnly />);
+    const debug = expandPluginRow(container, 'Debug Overlays');
+    const disabled = [...debug.querySelectorAll<HTMLButtonElement>('[role="checkbox"]')]
+      .filter((box) => box.disabled)
+      .map((box) => box.textContent);
+    expect(disabled).toEqual(['Coordinate Overlay', 'NPC Attack Timer Metronome']);
+  });
+
+  it('says what a replay cannot show, and keeps its toggle', () => {
+    const { container } = render(<PluginsPanel {...baseProps} replaying prayerFlickEnabled />);
+    const row = expandPluginRow(container, 'Prayer Flick Helper');
+    expect(row.textContent).toContain('Not available in replays.');
+    expect(toggleOf(row)).toHaveAttribute('aria-checked', 'true');
+    expect(toggleOf(row)).toBeDisabled();
+  });
+
+  it("keeps a locked marker row's note and export, without an apply-when-enabled hint or a reset", () => {
+    const { container } = render(
+      <PluginsPanel
+        {...baseProps}
+        replaying
+        markersReadOnly
+        showTileMarkers={false}
+        showTileMarkerLabels={false}
+        tileMarkers={[{ x: 1, y: 2, color: '#123456', opacity: 1 }]}
+      />,
+    );
+    const row = expandPluginRow(container, 'Tile Markers');
+    expect(row.textContent).toContain('This replay is drawing its own markers.');
+    expect(row.textContent).not.toContain('Changes apply when enabled');
+    expect(within(row).getByRole('button', { name: 'Export' })).toBeEnabled();
+    expect(row.querySelector('.setting-row__reset')).toBeNull();
+  });
+
+  it('paints a recorded swatch as a color only, never as an image to load', () => {
+    const { container } = render(
+      <PluginsPanel
+        {...baseProps}
+        pluginsReadOnly
+        npcHighlights={[{ npcName: 'Yama', npcTypeId: 1, mode: 'trueTile', color: 'url(https://example.com/a.png)' }]}
+      />,
+    );
+    const swatch = expandPluginRow(container, 'NPC Highlights').querySelector<HTMLElement>(
+      '.tile-marker-panel-item-swatch',
+    );
+    expect(swatch?.style.backgroundImage).toBeFalsy();
+    expect(swatch?.getAttribute('style') ?? '').not.toContain('background:');
   });
 });
 
@@ -1403,6 +1779,54 @@ describe('PluginsPanel Tick Counter colors', () => {
   });
 });
 
+describe('PluginsPanel XP Drops offset', () => {
+  it('edits each axis, only while drops are shown on their target', () => {
+    const onXpDropsOffsetChange = vi.fn();
+    const panel = (onTarget: boolean) => (
+      <PluginsPanel {...baseProps} xpDropsOnTarget={onTarget} onXpDropsOffsetChange={onXpDropsOffsetChange} />
+    );
+    const { container, rerender } = render(panel(false));
+    fireEvent.click(screen.getByRole('button', { name: 'XP Drops' }));
+    const inputs = container.querySelectorAll<HTMLInputElement>('.tick-offset-fields input[type="number"]');
+    expect([...inputs].map((input) => input.disabled)).toEqual([true, true]);
+
+    rerender(panel(true));
+    fireEvent.change(inputs[0], { target: { value: '3' } });
+    fireEvent.change(inputs[1], { target: { value: '-15' } });
+    expect(onXpDropsOffsetChange.mock.calls).toEqual([
+      ['x', 3],
+      ['y', -15],
+    ]);
+  });
+});
+
+describe('PluginsPanel XP Drops font size', () => {
+  it('changes the size within its bounds and resets it', () => {
+    const onXpDropsFontSizeChange = vi.fn();
+    const panel = (fontSize: number) => (
+      <PluginsPanel {...baseProps} xpDropsFontSize={fontSize} onXpDropsFontSizeChange={onXpDropsFontSizeChange} />
+    );
+    const { container, rerender } = render(panel(XP_DROP_DEFAULTS.fontSize));
+    fireEvent.click(screen.getByRole('button', { name: 'XP Drops' }));
+    const row = container.querySelector<HTMLElement>(`[data-search-id="${pluginSearchId('xpDrops', 'Font Size')}"]`);
+    const input = row?.querySelector<HTMLInputElement>('input[type="number"]');
+    if (!row || !input) throw new Error('XP Drops font size row not found');
+    expect(row.textContent).toContain('Font Size:');
+    expect(input).toHaveValue(16);
+    expect(row.classList.contains('setting-row--modified')).toBe(false);
+
+    for (const value of ['7', '73', '', '24']) fireEvent.change(input, { target: { value } });
+    expect(onXpDropsFontSizeChange.mock.calls).toEqual([[24]]);
+
+    rerender(panel(24));
+    expect(row.classList.contains('setting-row--modified')).toBe(true);
+    const reset = row.querySelector<HTMLButtonElement>('.setting-row__reset');
+    if (!reset) throw new Error('Reset button not found');
+    fireEvent.click(reset);
+    expect(onXpDropsFontSizeChange).toHaveBeenLastCalledWith(16);
+  });
+});
+
 describe('PluginsPanel Tick Counter offset', () => {
   const offsetInputs = (row: HTMLElement) =>
     row.querySelectorAll<HTMLInputElement>('.tick-offset-fields input[type="number"]');
@@ -1484,7 +1908,31 @@ describe('PluginsPanel Tick Counter offset', () => {
 });
 
 describe('PluginsPanel groups', () => {
-  const setTimer = { enabled: false, readOnly: false, onToggle: noop };
+  it('shows the enabled ToB Mistake Tracker only at Verzik', () => {
+    const onToggle = vi.fn();
+    const view = render(<PluginsPanel {...baseProps} encounterKind="verzik" onTobMistakesToggle={onToggle} />);
+    expect(outline(view.container).slice(0, 3)).toEqual(['# Verzik Vitur', 'ToB Mistake Tracker', '# General']);
+    const toggle = screen.getByRole('switch', { name: 'ToB Mistake Tracker' });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(toggle);
+    expect(onToggle).toHaveBeenCalledOnce();
+    view.rerender(<PluginsPanel {...baseProps} encounterKind="lobby" />);
+    expect(screen.queryByRole('switch', { name: 'ToB Mistake Tracker' })).toBeNull();
+  });
+
+  it('shows the enabled Annoyance Mute only at Xarpus', () => {
+    const onToggle = vi.fn();
+    const view = render(<PluginsPanel {...baseProps} encounterKind="xarpus" onAnnoyanceMuteToggle={onToggle} />);
+    expect(outline(view.container).slice(0, 3)).toEqual(['# Xarpus', 'Annoyance Mute', '# General']);
+    const toggle = screen.getByRole('switch', { name: 'Annoyance Mute' });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(toggle);
+    expect(onToggle).toHaveBeenCalledOnce();
+    view.rerender(<PluginsPanel {...baseProps} encounterKind="verzik" />);
+    expect(screen.queryByRole('switch', { name: 'Annoyance Mute' })).toBeNull();
+  });
+
+  const setTimer = { enabled: false, onToggle: noop };
 
   it('leads the Inferno with its plugins under its name, each saying where it acts, then the general list', () => {
     const { container } = render(<PluginsPanel {...baseProps} encounterKind="inferno" setTimer={setTimer} />);
@@ -1534,11 +1982,12 @@ describe('PluginsPanel groups', () => {
   ])('lists no encounter plugins and no group headings in %s', (encounterKind) => {
     const { container } = render(<PluginsPanel {...baseProps} encounterKind={encounterKind} setTimer={setTimer} />);
     const items = outline(container);
-    expect(items[0]).toBe('Anti Drag');
+    expect(items[0]).toBe('Animation Smoothing');
     expect(items.some((item) => item.startsWith('# '))).toBe(false);
     for (const name of [
       'Colosseum Additions',
       'Inferno Additions',
+      'Leviathan Additions',
       'TzHaar HP Tracker',
       'Zuk Set Timer',
       'Vardorvis Additions',
@@ -1583,7 +2032,7 @@ describe('PluginsPanel Zuk Set Timer', () => {
   it('keeps shortcuts editable while the timer is off and reports conflicts', () => {
     const onToggle = vi.fn();
     const view = render(
-      <PluginsPanel {...baseProps} encounterKind="inferno" setTimer={{ enabled: false, readOnly: false, onToggle }} />,
+      <PluginsPanel {...baseProps} encounterKind="inferno" setTimer={{ enabled: false, onToggle }} />,
     );
     fireEvent.click(view.getByRole('button', { name: 'Zuk Set Timer' }));
     const field = view.getByRole('button', { name: 'Rebind Zuk Set Timer: Advance timer' });
@@ -1603,7 +2052,7 @@ describe('PluginsPanel Zuk Set Timer', () => {
   it('keeps replay controls readable but prevents changing the timer or its bindings', () => {
     const onToggle = vi.fn();
     const view = render(
-      <PluginsPanel {...baseProps} encounterKind="inferno" setTimer={{ enabled: true, readOnly: true, onToggle }} />,
+      <PluginsPanel {...baseProps} encounterKind="inferno" replaying setTimer={{ enabled: true, onToggle }} />,
     );
     fireEvent.click(view.getByRole('button', { name: 'Zuk Set Timer' }));
     expect(view.getByRole('switch', { name: 'Zuk Set Timer' })).toBeDisabled();
@@ -1614,11 +2063,7 @@ describe('PluginsPanel Zuk Set Timer', () => {
 
   it('releases capture and preserves bindings when leaving the encounter hides the row', () => {
     const view = render(
-      <PluginsPanel
-        {...baseProps}
-        encounterKind="inferno"
-        setTimer={{ enabled: true, readOnly: false, onToggle: vi.fn() }}
-      />,
+      <PluginsPanel {...baseProps} encounterKind="inferno" setTimer={{ enabled: true, onToggle: vi.fn() }} />,
     );
     fireEvent.click(view.getByRole('button', { name: 'Zuk Set Timer' }));
     fireEvent.click(view.getByRole('button', { name: 'Rebind Zuk Set Timer: Advance timer' }));
@@ -1629,6 +2074,21 @@ describe('PluginsPanel Zuk Set Timer', () => {
     expect(view.queryByRole('button', { name: 'Zuk Set Timer' })).toBeNull();
     expect(isCapturingKeybind()).toBe(false);
     expect(loadUnifiedKeybindStore().plugins.zukSetTimerAdvance).toBe('Z');
+  });
+});
+
+describe('PluginsPanel restart count shortcuts', () => {
+  it.each([
+    'Visual Ticks',
+    'Tick Counter',
+  ])('shows the %s shortcut but does not record one during a replay, outside Inferno too', (plugin) => {
+    const { container } = render(<PluginsPanel {...baseProps} replaying />);
+    const row = within(expandPluginRow(container, plugin));
+    const field = row.getByRole('button', { name: 'Rebind Tick plugins: Restart count' });
+    expect(field).toBeDisabled();
+    expect(row.getByText('Exit replay to edit bindings.')).toBeVisible();
+    fireEvent.click(field);
+    expect(isCapturingKeybind()).toBe(false);
   });
 });
 
@@ -1732,11 +2192,7 @@ describe('PluginsPanel reveal anchors', () => {
 
   it('anchors every row under its own plugins.<key> id', () => {
     const { container } = render(
-      <PluginsPanel
-        {...baseProps}
-        encounterKind="inferno"
-        setTimer={{ enabled: false, readOnly: false, onToggle: noop }}
-      />,
+      <PluginsPanel {...baseProps} encounterKind="inferno" setTimer={{ enabled: false, onToggle: noop }} />,
     );
     const ids = Array.from(container.querySelectorAll<HTMLElement>('.plugin-row'), (row) => row.dataset.searchId);
     expect(ids.every((id) => id?.startsWith('plugins.'))).toBe(true);
@@ -1791,16 +2247,20 @@ describe('PluginsPanel settings-search anchors', () => {
   function renderedAnchors(): Set<string> {
     const anchors = new Set<string>();
     const collect = (container: HTMLElement) => {
-      // Expand every row so the options inside are rendered.
-      for (const button of Array.from(container.querySelectorAll<HTMLButtonElement>('.plugin-title-btn'))) {
-        if (button.closest('.plugin-row')?.getAttribute('data-expanded') !== 'true') fireEvent.click(button);
-      }
+      // Expand every row so the options inside are rendered: one commit for all of them, as each
+      // row's toggle is its own key in the panel's expanded state.
+      const collapsed = Array.from(container.querySelectorAll<HTMLButtonElement>('.plugin-title-btn')).filter(
+        (button) => button.closest('.plugin-row')?.getAttribute('data-expanded') !== 'true',
+      );
+      act(() => {
+        for (const button of collapsed) fireEvent.click(button);
+      });
       for (const el of Array.from(container.querySelectorAll<HTMLElement>('[data-search-id]'))) {
         if (el.dataset.searchId) anchors.add(el.dataset.searchId);
       }
       cleanup();
     };
-    const setTimer = { enabled: true, readOnly: false, onToggle: noop };
+    const setTimer = { enabled: true, onToggle: noop };
     const preset = { id: 'p', name: 'Preset', description: '', encounterKind: 'yama_p3' };
     // The encounter plugins (the Inferno's, then Colosseum Additions), Zuk's timer, an encounter's
     // presets, and the outline color are shown only some of the time;
@@ -1817,20 +2277,25 @@ describe('PluginsPanel settings-search anchors', () => {
       ).container,
     );
     collect(render(<PluginsPanel {...baseProps} encounterKind="sol_heredit" fixedLayout />).container);
+    collect(render(<PluginsPanel {...baseProps} encounterKind="leviathan" />).container);
     collect(render(<PluginsPanel {...baseProps} encounterKind="vardorvis" />).container);
+    collect(render(<PluginsPanel {...baseProps} encounterKind="whisperer" />).container);
+    collect(render(<PluginsPanel {...baseProps} encounterKind="verzik" />).container);
+    collect(render(<PluginsPanel {...baseProps} encounterKind="xarpus" />).container);
     return anchors;
   }
 
-  it('has an anchor for every Plugins entry in the search index', () => {
+  it('has an anchor for every Plugins entry in the search index, and indexes every other it renders, except the ones search leaves out on purpose', () => {
     const anchors = renderedAnchors();
     const missing = SETTINGS_SEARCH_ENTRIES.filter((entry) => entry.panel === 'plugins' && !anchors.has(entry.id));
-    expect(missing.map((entry) => entry.id)).toEqual([]);
-  });
+    expect(
+      missing.map((entry) => entry.id),
+      'indexed, with no anchor',
+    ).toEqual([]);
 
-  it('indexes every anchor it renders, except the ones search leaves out on purpose', () => {
     const indexed = new Set(SETTINGS_SEARCH_ENTRIES.map((entry) => entry.id));
-    const unindexed = [...renderedAnchors()].filter((id) => !indexed.has(id)).sort();
-    expect(unindexed).toEqual(
+    const unindexed = [...anchors].filter((id) => !indexed.has(id)).sort();
+    expect(unindexed, 'rendered, not indexed').toEqual(
       [
         // Development tooling (entries.ts leaves Debug Overlays out).
         ...[

@@ -268,6 +268,113 @@ describe('pending hit actor instances', () => {
   });
 });
 
+describe('NPC hits whose protection prayer the encounter overrides at the prayer check', () => {
+  /** A 10-damage ranged hit launched on 0 against a player praying Protect from Missiles, checked and landing on 2. */
+  function land(pierces?: CombatBridge['npcHitProtectionOverride']) {
+    const world = new WorldState();
+    const source = makeNpc();
+    const target = makePlayer();
+    target.activePrayer = PrayerType.ProtectRange;
+    world.actors.set(source.id, source);
+    world.actors.set(target.id, target);
+    const system = new CombatSystem({ enablePendingHits: true });
+    const reports: DamageAppliedInfo[] = [];
+    const bridge: CombatBridge = {
+      events: new TickEvents(),
+      onDamageApplied: (info) => reports.push(info),
+      ...(pierces === undefined ? {} : { npcHitProtectionOverride: pierces }),
+    };
+    system.processAttackRequest(
+      world,
+      {
+        attacker: source,
+        target,
+        attack: {
+          style: 'range',
+          attackKind: 'range_arrow',
+          rolledDamage: 10,
+          accuracySucceeded: true,
+          impactDelayTicks: 2,
+          prayerCheckAt: 'impact',
+        },
+      },
+      bridge,
+    );
+    for (let tick = 0; tick <= 2; tick++) {
+      world.tick = tick;
+      system.processPendingHits(world, bridge);
+    }
+    return { target, reports };
+  }
+
+  it('lands a bypassed hit against the correct prayer, asking once on its check tick', () => {
+    const pierces = vi.fn<NonNullable<CombatBridge['npcHitProtectionOverride']>>(() => ({ type: 'bypass' }));
+    const { target, reports } = land(pierces);
+
+    expect(pierces).toHaveBeenCalledExactlyOnceWith({
+      attackerId: 'yama',
+      style: 'range',
+      launchTick: 0,
+    });
+    expect(target.vitals.hp).toBe(89);
+    expect(reports).toEqual([expect.objectContaining({ effectiveDamage: 10, prayedCorrectly: true })]);
+  });
+
+  it('lets through only the share an overriding reduction gives', () => {
+    const { target, reports } = land(() => ({ type: 'reduce', value: 0.25 }));
+    expect(target.vitals.hp).toBe(97);
+    expect(reports).toEqual([expect.objectContaining({ effectiveDamage: 2, prayedCorrectly: true })]);
+  });
+
+  it('blocks the same hit without the hook, or when the hook declines', () => {
+    for (const pierces of [undefined, () => null]) {
+      const { target, reports } = land(pierces);
+      expect(target.vitals.hp).toBe(99);
+      expect(reports).toEqual([expect.objectContaining({ effectiveDamage: 0, prayedCorrectly: true })]);
+    }
+  });
+
+  it('never asks about a hit on an NPC', () => {
+    const world = new WorldState();
+    const source = makePlayer();
+    const target = makeNpc();
+    world.actors.set(source.id, source);
+    world.actors.set(target.id, target);
+    const system = new CombatSystem({ enablePendingHits: true });
+    const pierces = vi.fn<NonNullable<CombatBridge['npcHitProtectionOverride']>>(() => ({ type: 'bypass' }));
+    const reports: DamageAppliedInfo[] = [];
+    const bridge: CombatBridge = {
+      events: new TickEvents(),
+      onDamageApplied: (info) => reports.push(info),
+      npcHitProtectionOverride: pierces,
+    };
+    system.processAttackRequest(
+      world,
+      {
+        attacker: source,
+        target,
+        attack: {
+          style: 'range',
+          attackKind: 'range_arrow',
+          rolledDamage: 10,
+          accuracySucceeded: true,
+          impactDelayTicks: 2,
+          prayerCheckAt: 'impact',
+        },
+      },
+      bridge,
+    );
+    for (let tick = 0; tick <= 2; tick++) {
+      world.tick = tick;
+      system.processPendingHits(world, bridge);
+    }
+
+    expect(pierces).not.toHaveBeenCalled();
+    expect(target.vitals.hp).toBe(990);
+    expect(reports).toEqual([expect.objectContaining({ effectiveDamage: 10 })]);
+  });
+});
+
 describe('pending hit queue order', () => {
   type HitDraft = Parameters<typeof enqueueTestPendingHit>[2];
 
@@ -1218,6 +1325,27 @@ describe('CombatSystem', () => {
         ),
       );
     });
+  });
+
+  it('keeps a bridge-resolved miss that splashes free of a block splat on the player', () => {
+    const system = new CombatSystem();
+    const world = makeWorldState(10);
+    const attacker = world.actors.get('yama');
+    const target = world.getPlayer();
+    if (!attacker || !target) throw new Error('Expected combat fixtures');
+    const bridge = makeBridge({
+      resolveAttack: () => ({
+        style: 'magic',
+        rolledDamage: 0,
+        accuracySucceeded: false,
+        impactDelayTicks: 0,
+        splashesOnMiss: true,
+      }),
+    });
+    system.processAttack(world, attacker, target, bridge);
+    const events = bridge.events.flush();
+    expect(events.some((event) => event.type === 'hit_applied')).toBe(true);
+    expect(events.some((event) => event.type === 'hitsplat_spawned')).toBe(false);
   });
 
   describe('processAttackRequest', () => {
@@ -3340,6 +3468,21 @@ describe('CombatSystem — scheduled attack cycle + perfect-dodge speedup', () =
       expect(system.getAppliedAttackSpeedup('player')).toBe(0);
     });
 
+    it('is given back to the delay it shortened when a later attack made through that delay is waived', () => {
+      const { system, world, attacker, target, bridge } = setupAttacker();
+      system.processAttack(world, attacker, target, bridge); // tick 10 -> nextTick 15, cycle 5
+      system.speedUpNextAttack('player', 1, 10); // -> 14, cycle 4, applied 1
+      world.tick = 11;
+      expect(system.processAttack(world, attacker, target, bridge, { ignoreAttackDelay: true })).toBe(true);
+      system.waiveLastAttackDelay('player', 11);
+      expect(system.getNextAttackTick('player')).toBe(14);
+      expect(system.getScheduledAttackCycle('player')).toBe(4);
+      expect(system.getAppliedAttackSpeedup('player')).toBe(1);
+      // The window is the same one, so the same dodge takes nothing more off it.
+      system.speedUpNextAttack('player', 1, 11);
+      expect(system.getNextAttackTick('player')).toBe(14);
+    });
+
     it('clears applied speedup on reset()', () => {
       const { system, world, attacker, target, bridge } = setupAttacker();
       system.processAttack(world, attacker, target, bridge);
@@ -3403,9 +3546,37 @@ describe('CombatSystem encounter target hit resolution', () => {
       attackKind: 'melee_crush',
       damage: 20,
       accurate: true,
+      launchTick: 10,
     });
     expect(target.vitals.hp).toBe(993);
     expect(splats).toEqual(['yama 7 damage']);
+  });
+
+  it('names a queued hit by its own launch tick, shared by every splat of that launch', () => {
+    const world = makeWorldState(10);
+    const player = world.getPlayer();
+    const target = world.actors.get('yama') as NpcActor | undefined;
+    if (!player || !target) throw new Error('Expected combat fixtures');
+    const resolve = vi.fn((hit: TargetHitParams): TargetHitResolution => ({ kind: 'damage', damage: hit.damage }));
+    const system = new CombatSystem({ random: () => 0, enablePendingHits: true });
+    for (const impactTick of [10, 11]) {
+      enqueueTestPendingHit(world, system, {
+        sourceId: player.id,
+        targetId: target.id,
+        style: 'magic',
+        attackKind: 'magic_fire',
+        launchTick: 7,
+        impactTick,
+        rolledDamage: 5,
+        accuracySucceeded: true,
+      });
+    }
+    const bridge = makeBridge({ resolveTargetHitDamage: resolve });
+    system.processPendingHitsForTarget(world, bridge, target);
+    world.tick = 11;
+    system.processPendingHitsForTarget(world, bridge, target);
+
+    expect(resolve.mock.calls.map(([hit]) => hit.launchTick)).toEqual([7, 7]);
   });
 
   it.each([-3, 2.9, Number.NaN, Number.POSITIVE_INFINITY])('cleans a returned damage of %s', (damage) => {
@@ -3478,6 +3649,200 @@ describe('CombatSystem encounter target hit resolution', () => {
     expect(damaged.target.debuffs?.boundUntilTick).toBeDefined();
     expect(damaged.target.burnStacks).toHaveLength(1);
     expect(damaged.player.vitals.hp).toBeLessThan(99);
+  });
+});
+
+/**
+ * Hitsplat 43 (RuneLite `HitsplatID.DAMAGE_MAX_ME`): the captures show it only on NPCs the player hit,
+ * each hit judged against its own maximum (a scythe's three as `43:40 43:20 43:10`, or `16:17 16:1
+ * 43:10`, colosseum-sol-heredit-packet-data.txt t4102 and t4120), and at a maximum an encounter's
+ * multiplier raised (the glyphic captures' 83 from a 49 base, `contracts.test.ts`).
+ */
+describe('max-hit splats', () => {
+  function splatsOf(
+    attack: Partial<AttackResolution>,
+    options: { hp?: number; bridge?: Partial<CombatBridge>; resolveDamage?: (damage: number) => number } = {},
+  ) {
+    const world = makeWorldState(10);
+    const player = world.getPlayer();
+    const target = world.actors.get('yama') as NpcActor | undefined;
+    if (!player || !target) throw new Error('Expected combat fixtures');
+    if (options.hp !== undefined) target.vitals = { ...target.vitals, hp: options.hp };
+    const resolveDamage = options.resolveDamage;
+    const bridge = makeBridge({
+      ...options.bridge,
+      ...(resolveDamage === undefined
+        ? {}
+        : {
+            resolveTargetHitDamage: (hit: TargetHitParams) => ({
+              kind: 'damage' as const,
+              damage: resolveDamage(hit.damage),
+            }),
+          }),
+    });
+    new CombatSystem({ random: () => 0 }).processAttackRequest(
+      world,
+      {
+        attacker: player,
+        target,
+        attack: { style: 'melee', attackKind: 'melee_slash', accuracySucceeded: true, impactDelayTicks: 0, ...attack },
+      } as Parameters<CombatSystem['processAttackRequest']>[1],
+      bridge,
+    );
+    return bridge.events
+      .flush()
+      .flatMap((event) => (isCoreEvent(event, 'hitsplat_spawned') ? [[event.amount, event.maxHit ?? false]] : []));
+  }
+
+  it('marks a hit that deals its own maximum, and no other', () => {
+    expect(splatsOf({ rolledDamage: 40, maxDamage: 40 })).toEqual([[40, true]]);
+    expect(splatsOf({ rolledDamage: 39, maxDamage: 40 })).toEqual([[39, false]]);
+    // A hit with no maximum (a thrall's, recoil, a burn) never shows it.
+    expect(splatsOf({ rolledDamage: 40 })).toEqual([[40, false]]);
+  });
+
+  it("scales the maximum by the swing's multipliers, as the roll is", () => {
+    expect(splatsOf({ rolledDamage: 49, maxDamage: 49 }, { bridge: { outgoingDamageMultiplier: 1.713 } })).toEqual([
+      [83, true],
+    ]);
+  });
+
+  it('does not mark a maximum roll the target lowered: its rule, or its remaining hitpoints', () => {
+    expect(
+      splatsOf({ rolledDamage: 40, maxDamage: 40 }, { resolveDamage: (damage) => Math.floor(damage * 0.67) }),
+    ).toEqual([[26, false]]);
+    expect(splatsOf({ rolledDamage: 40, maxDamage: 40 }, { hp: 12 })).toEqual([[12, false]]);
+  });
+
+  // Leviathan doubles magic at the wound and in the pathfinder's area; no capture shows a 43 on a
+  // doubled hit, so a hit its target changed is never marked.
+  it('does not mark a hit its target doubled: from half its maximum, nor from its maximum', () => {
+    const doubled = { resolveDamage: (damage: number) => damage * 2 };
+    expect(splatsOf({ style: 'magic', rolledDamage: 15, maxDamage: 30 }, doubled)).toEqual([[30, false]]);
+    expect(splatsOf({ style: 'magic', rolledDamage: 30, maxDamage: 30 }, doubled)).toEqual([[60, false]]);
+    // The wound passes ranged through unchanged, and its maximum still shows (LEVIATHAN_WOUND_HITS).
+    expect(splatsOf({ rolledDamage: 30, maxDamage: 30 }, { resolveDamage: (damage) => damage })).toEqual([[30, true]]);
+  });
+
+  it('does not mark a miss, or a hit whose maximum is 0', () => {
+    expect(splatsOf({ rolledDamage: 0, maxDamage: 40, accuracySucceeded: false })).toEqual([[0, false]]);
+    // The player's accurate 0 lands as 1, above a maximum of 0.
+    expect(splatsOf({ rolledDamage: 0, maxDamage: 0 })).toEqual([[1, false]]);
+  });
+
+  // An opal or pearl bolt's bonus on a shot that missed. Any other miss deals 0, whatever it rolled.
+  it('deals a miss its damage only when the attack says so, scaled and with no minimum', () => {
+    const miss = { rolledDamage: 9, accuracySucceeded: false };
+    expect(splatsOf(miss)).toEqual([[0, false]]);
+    expect(splatsOf({ ...miss, dealsDamageOnMiss: true })).toEqual([[9, false]]);
+    expect(splatsOf({ ...miss, dealsDamageOnMiss: true }, { bridge: { outgoingDamageMultiplier: 0.5 } })).toEqual([
+      [4, false],
+    ]);
+    expect(splatsOf({ ...miss, dealsDamageOnMiss: true }, { bridge: { outgoingDamageMultiplier: 0.1 } })).toEqual([
+      [0, false],
+    ]);
+  });
+
+  it('carries the maximum on a queued hit to its impact', () => {
+    const world = makeWorldState(10);
+    const player = world.getPlayer();
+    const target = world.actors.get('yama') as NpcActor | undefined;
+    if (!player || !target) throw new Error('Expected combat fixtures');
+    const system = new CombatSystem({ random: () => 0, enablePendingHits: true });
+    for (const [rolledDamage, maxDamage] of [
+      [20, 20],
+      [10, 20],
+    ] as const) {
+      enqueueTestPendingHit(world, system, {
+        sourceId: player.id,
+        targetId: target.id,
+        style: 'melee',
+        attackKind: 'melee_slash',
+        launchTick: 9,
+        impactTick: 10,
+        rolledDamage,
+        maxDamage,
+        accuracySucceeded: true,
+      });
+    }
+    const bridge = makeBridge();
+    system.processPendingHitsForTarget(world, bridge, target);
+    expect(
+      bridge.events
+        .flush()
+        .flatMap((event) => (isCoreEvent(event, 'hitsplat_spawned') ? [[event.amount, event.maxHit ?? false]] : [])),
+    ).toEqual([
+      [20, true],
+      [10, false],
+    ]);
+  });
+});
+
+/**
+ * Hitsplats 17 and 13 (`otherSource`): in the captures only on an NPC another NPC hit (nibblers on the
+ * pillars, inferno-waves-1-68-packet-data.txt P:592; a collapse on its nibblers; Zuk's shield), never on the player, and
+ * never from the player's thrall (Duke: every thrall hit is 16).
+ */
+describe('other-source splats', () => {
+  function splatOf(attackerId: string, targetId: string, options: { creditedToId?: string } = {}) {
+    const world = makeWorldState(10);
+    const pillar = makeNpcActor({ id: 'pillar', position: [10, 10] });
+    world.actors.set(pillar.id, pillar);
+    const attacker = world.actors.get(attackerId);
+    const target = world.actors.get(targetId);
+    if (!attacker || !target) throw new Error('Expected combat fixtures');
+    const bridge = makeBridge();
+    new CombatSystem({ random: () => 0 }).processAttackRequest(
+      world,
+      {
+        attacker,
+        target,
+        attack: {
+          style: 'typeless',
+          attackKind: 'typeless',
+          accuracySucceeded: true,
+          impactDelayTicks: 0,
+          rolledDamage: 4,
+          ...(options.creditedToId === undefined ? {} : { creditedToId: options.creditedToId }),
+        },
+      } as Parameters<CombatSystem['processAttackRequest']>[1],
+      bridge,
+    );
+    const [splat] = bridge.events.flush().filter((event) => isCoreEvent(event, 'hitsplat_spawned'));
+    return splat;
+  }
+
+  it("marks an NPC's hit on another NPC", () => {
+    expect(splatOf('yama', 'pillar')).toMatchObject({ targetId: 'pillar', amount: 4, otherSource: true });
+  });
+
+  it('marks the block of a queued NPC hit that lands on an NPC already at 0', () => {
+    const world = makeWorldState(10);
+    const pillar = makeNpcActor({ id: 'pillar', position: [10, 10], vitals: { hp: 0, maxHp: 255 } });
+    world.actors.set(pillar.id, pillar);
+    recordNpcLethalTransition(pillar, 9, 'hit-queue');
+    const system = new CombatSystem({ random: () => 0, enablePendingHits: true });
+    enqueueTestPendingHit(world, system, {
+      sourceId: 'yama',
+      targetId: pillar.id,
+      style: 'melee',
+      attackKind: 'melee_crush',
+      launchTick: 9,
+      impactTick: 10,
+      rolledDamage: 4,
+      accuracySucceeded: true,
+    });
+    const bridge = makeBridge();
+    system.processPendingHits(world, bridge, 'npc');
+    expect(bridge.events.flush().filter((event) => isCoreEvent(event, 'hitsplat_spawned'))).toEqual([
+      expect.objectContaining({ amount: 0, hitsplatType: 'block', otherSource: true }),
+    ]);
+  });
+
+  it("leaves the player's own hits, their thrall's, and every hit on the player unmarked", () => {
+    expect(splatOf('player', 'pillar')).not.toHaveProperty('otherSource');
+    expect(splatOf('yama', 'pillar', { creditedToId: 'player' })).not.toHaveProperty('otherSource');
+    expect(splatOf('yama', 'player')).not.toHaveProperty('otherSource');
   });
 });
 
@@ -3632,6 +3997,94 @@ describe('recoil', () => {
       attackKind: 'typeless',
       damage: 3,
       accurate: true,
+      launchTick: 10,
+    });
+  });
+
+  describe('from Echo boots', () => {
+    const ECHO_BOOTS = 28945;
+
+    function bootsFixture(
+      npcPosition: [number, number],
+      { ring = null, size = 1 }: { ring?: number | null; size?: number } = {},
+    ) {
+      const setup = fixture(ring);
+      setup.player.equipment = { ...setup.player.equipment, boots: ECHO_BOOTS };
+      setup.player.position = [20, 20];
+      setup.npc.position = npcPosition;
+      setup.npc.size = size;
+      return setup;
+    }
+
+    // "the boots deal 1 recoil damage to any target that damages the player" (/w/Echo_boots).
+    it.each([1, 9, 38])('reflects 1 off a hit of %i, on the next tick', (damage) => {
+      const { world, npcHit, nextTick } = bootsFixture([21, 20]);
+      npcHit(damage);
+      expect(world.pendingHits).toEqual([
+        expect.objectContaining({ sourceId: 'player', rolledDamage: 1, impactTick: 11, recoil: true }),
+      ]);
+      expect(nextTick()).toEqual([expect.objectContaining({ amount: 1 })]);
+    });
+
+    it('reflects nothing off a 0', () => {
+      const { world, npcHit } = bootsFixture([21, 20]);
+      npcHit(0);
+      expect(world.pendingHits).toEqual([]);
+    });
+
+    // "limited to a 3x3 square centred on the player" (/w/Echo_boots).
+    it.each<[string, [number, number], number, number]>([
+      ['under the player', [20, 20], 1, 1],
+      ['on a diagonal', [21, 21], 1, 1],
+      ['two tiles east', [22, 20], 1, 0],
+      ['a 5x5 whose near edge is adjacent', [15, 18], 5, 1],
+      ['a 5x5 whose near edge is two tiles away', [14, 18], 5, 0],
+    ])('reaches only the 3x3 square around the player: %s', (_name, position, size, hits) => {
+      const { world, npcHit } = bootsFixture(position, { size });
+      npcHit(24);
+      expect(world.pendingHits).toHaveLength(hits);
+    });
+
+    // Simulator policy: the square is checked where the player stands as the hit lands, not at its launch.
+    it.each<[string, [number, number], [number, number], number]>([
+      ['in at launch, out as it lands', [20, 20], [23, 20], 0],
+      ['out at launch, in as it lands', [23, 20], [20, 20], 1],
+    ])('checks the square as a projectile lands: %s', (_name, atLaunch, atImpact, hits) => {
+      const { world, player, npc, system, bridge } = bootsFixture([19, 20]);
+      player.position = atLaunch;
+      system.processAttackRequest(
+        world,
+        {
+          attacker: npc,
+          target: player,
+          attack: {
+            style: 'magic',
+            attackKind: 'magic_fire',
+            rolledDamage: 24,
+            accuracySucceeded: true,
+            impactDelayTicks: 2,
+          },
+        },
+        bridge,
+      );
+      player.position = atImpact;
+      world.tick += 2;
+      system.processPendingHitsForTarget(world, bridge, player);
+      expect(world.pendingHits.filter((pending) => pending.recoil === true)).toHaveLength(hits);
+    });
+
+    it('reflects beside a recoil ring as a separate hit', () => {
+      const { npc, npcHit, nextTick } = bootsFixture([21, 20], { ring: RING_OF_RECOIL });
+      npcHit(24);
+      expect(nextTick()).toEqual([expect.objectContaining({ amount: 3 }), expect.objectContaining({ amount: 1 })]);
+      expect(npc.vitals.hp).toBe(46);
+    });
+
+    it('reflects nothing onto an NPC immune to recoil', () => {
+      const { world, npc, npcHit } = bootsFixture([21, 20]);
+      Object.assign(npc, { immuneToRecoil: true });
+      npcHit(24);
+      expect(world.pendingHits).toEqual([]);
     });
   });
 });

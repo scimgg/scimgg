@@ -62,7 +62,7 @@ export function dampedInfoboxScale(uiScale: number): number {
  *
  * We do NOT touch the DraggablePanel `scale` prop to achieve this (that is the
  * shared global scale the strip reads AND writes back via onScaleChange;
- * bending it would corrupt GamePanel/Minimap and the Alt+scroll round-trip).
+ * bending it would corrupt GamePanel/Minimap and the wheel resize round-trip).
  * The same factor feeds the panel geometry below, so the snap rect always
  * matches what is painted. Clamped to <=1 so the strip never grows FASTER than
  * the linear baseline; a non-positive uiScale degrades to parity (1).
@@ -81,7 +81,7 @@ interface InfoBoxPanelProps {
    * `null` (or undefined) = the free strip's default: flush above the GamePanel's
    * default slot, left-aligned with it, at the current UI scale. Once the user
    * drags, the parent passes a concrete UIPosition here and the strip stays where
-   * they put it; Alt+right-click hands back `null`.
+   * they put it; a layout right-click hands back `null`.
    */
   position?: UIPosition | null;
   onPositionChange?: (position: UIPosition | null) => void;
@@ -255,9 +255,9 @@ export const InfoBoxPanel: React.FC<InfoBoxPanelProps> = ({
   chatboxAnchor,
 }) => {
   // Mirror GamePanel/Minimap: read scale from TooltipContext directly so the
-  // strip stays in sync with the rest of the UI when the user Alt+scrolls
+  // strip stays in sync with the rest of the UI when the user wheel-resizes
   // anywhere. Treating scale as a prop made this panel a write-only consumer
-  // — it would render at the right scale on mount but Alt+scroll over the
+  // — it would render at the right scale on mount but the wheel resize over the
   // strip itself only mutated DraggablePanel-local state and desynced from
   // the persisted setting.
   const { setScale: setUiScale } = useTooltip();

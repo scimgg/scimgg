@@ -1,10 +1,10 @@
 import { z } from 'zod';
-import { encounterReplayVersion } from '../encounters/catalog';
+import { encounterPartnerVersion, encounterReplayVersion } from '../encounters/catalog';
 import type { PlayerEquipment } from '../rs/model/PlayerModelLoader';
-import type { CombatSupplies } from '../types/encounterLoadout';
+import type { CombatSupplies, EncounterLoadout } from '../types/encounterLoadout';
 import type { Inventory } from '../types/inventory';
 import { INVENTORY_SIZE } from '../types/inventory';
-import type { PlayerStats } from '../types/playerState';
+import { PLAYER_STAT_KEYS, type PlayerStats } from '../types/playerState';
 import type { Coordinate, MechanicsConfig } from '../types/simulation';
 import type { EncounterCompletionOwnership } from './encounters/types';
 import { MAX_REPLAY_BOOTSTRAP_ATTACK_STYLES, ReplaySafetyError } from './replaySafety';
@@ -54,6 +54,27 @@ export interface EngineRunBootstrap {
   readonly prepotApplied: boolean;
   /** Seeds every combat roll for the run. See `SimulationEngine.rollCombat`. */
   readonly combatSeed: number;
+  /**
+   * The simulated partners in the fight, in slot order; absent in a solo run, never empty. Only who they are is
+   * recorded. What they did is not an input: a reconstruction has them decide it all again.
+   */
+  readonly partners?: readonly PartnerBootstrap[];
+  /** The encounter's `partnerReplayVersion` (`encounters/catalog.ts`). Present exactly when `partners` is. */
+  readonly partnerVersion?: number;
+}
+
+/** One simulated partner as its run started. */
+export interface PartnerBootstrap {
+  /** 1 and up, and its own: it names the actor (`partnerActorId`), the turn order and the roll stream. */
+  readonly slot: number;
+  readonly roleId: string;
+  /** Every parameter the role has, defaults included, so a changed default cannot change a recording. */
+  readonly params: Readonly<Record<string, number>>;
+  /** Every choice the role offers, as this run had it. */
+  readonly options: Readonly<Record<string, boolean>>;
+  readonly loadout: EncounterLoadout;
+  readonly stats: PlayerStats;
+  readonly startPosition: Readonly<Coordinate>;
 }
 
 // Version 11 is the bootstrap of a recording under the retired `zuk` kind (`encounterSeed`), where
@@ -81,7 +102,46 @@ export interface EngineRunBootstrap {
 // Version 25: a blowpipe fires the dart its supplies hold (`combatSupplies.blowpipe`), adding that
 // dart's ranged strength, rather than always dragon darts; recordings already carried the dart
 // (the amethyst-dart presets among them), which was ignored before. Version 24 plays back only.
-export const ENGINE_RUN_BOOTSTRAP_VERSION = 25;
+// Version 26: NPC registration starts natural HP regeneration, using the NPC's interval or the
+// shared default. Version 25 plays back only.
+// Version 27: the charged Webweaver bow (27655) fires and has Swarm; an imported setup could already
+// carry it, which attacked as if unarmed before. Version 26 plays back only.
+// Version 28: a charged Dizana's quiver adds its Sunfire bonus to arrows and bolts fired from the
+// ammunition slot too, not only from the quiver's own slot. Version 27 plays back only.
+// Version 29: a drain on one of the player's skills (a brew, Xeric's aid (+), an encounter drain)
+// stops at level 1 instead of 0. Version 28 plays back only.
+// Version 30: the Blue Moon spear (28988) attacks with Bladed Staff styles and has Break Shackles,
+// and its Last Man Standing copy (29849) takes the styles without the special; an imported setup
+// could already carry either, which attacked as if unarmed before. Version 29 plays back only.
+// Version 31: a red-X interaction holds the NPC the player stands under only if it is the NPC the
+// player last attacked or clicked an option on, so a pending Take no longer holds any NPC, and a
+// scenery-object click joins the red-X interactions. Version 30 plays back only.
+// Version 32: Overload (+) shocks the player 2, 4, 6, 8 and 10 ticks after the drink, each hit landing
+// a tick after its shock, instead of hitting on the drink tick and every 2 ticks after. Version 31
+// plays back only.
+// Version 33: many more foods can be eaten (`data/foods.ts`); an imported setup could already carry
+// them, and clicking one did nothing before. Version 32 plays back only.
+// Version 34: the magic shortbow and its (i) (861, 12788) fire arrows and have Snapshot; an imported setup
+// could already carry them, which attacked as if unarmed before. Every bow that fires arrows also fires
+// ice arrows (78), which none did. Version 33 plays back only.
+// Version 35: the Keris partisan of the sun (27291) attacks with Partisan styles and has Tumeken's Light,
+// refused outside the Tombs of Amascut; an imported setup could already carry it, which attacked as if
+// unarmed before. Version 34 plays back only.
+// Version 36: Tumeken's shadow (27275) multiplies the worn magic bonuses for its built-in spell only, not
+// for a spell cast with it in hand. Version 35 plays back only.
+// Version 37: Infinite Run Energy (`infiniteStamina`) keeps run energy full in every fight; before, it only
+// skipped an encounter's own drains, so running still emptied it. With it off, nothing changed. Version 36
+// plays back only.
+// Version 38: opal, pearl, sapphire, emerald, dragonstone and onyx bolts (e) have their effects, the onyx
+// ascension bolts included, each rolling its chance off the combat stream; before, only ruby and diamond
+// bolts had one. Version 37 plays back only.
+// Version 39: Echo boots (28945) recoil 1 onto an NPC beside the player that damages them; an imported
+// setup could already carry them, which reflected nothing before. Version 38 plays back only.
+// Version 40: a poison or venom hit on a player lands on the tick after its counter steps, not on that tick.
+// Version 39 plays back only.
+// Simulated partners (`partners`, `partnerVersion`) came without a bump: a solo run has neither field and
+// re-simulates as before, and no recording had partners to be misread.
+export const ENGINE_RUN_BOOTSTRAP_VERSION = 40;
 
 export interface EngineRunConfig {
   completionOwnership: EncounterCompletionOwnership;
@@ -101,10 +161,29 @@ export interface EngineRunConfig {
  * reconstruction feeds it straight into a live engine, so it is parsed here instead of being
  * asserted: a malformed `combatSeed` would otherwise poison every roll of the resumed fight.
  *
- * Leaf shapes (stats, inventory, equipment, supplies) are passed through rather than
- * re-declared: they are the engine's own types, and a second declaration here would be a
- * second place to update every time one of them gains a field.
+ * The user's own leaf shapes (stats, inventory, equipment, supplies) are passed through rather than
+ * re-declared: they are the engine's own types, and a second declaration here would be a second place
+ * to update every time one of them gains a field. A simulated partner's are checked, all but its supplies
+ * and what an item carries beside its id, which `recordedPartners` and the engine read.
  */
+const itemIdSchema = z.number().int().positive();
+/** Its base is a level the game has: the work of projecting an attack grows with it. */
+const statSchema = z.strictObject({ current: z.number().int().nonnegative(), max: z.number().int().min(1).max(99) });
+/** Checked closely, unlike the user's own: a bad number here would only show as a partner that never dies. */
+const partnerBootstrapSchema = z.strictObject({
+  slot: z.number().int().positive(),
+  roleId: z.string().min(1),
+  params: z.record(z.string(), z.number().int()),
+  options: z.record(z.string(), z.boolean()),
+  loadout: z.strictObject({
+    equipment: z.record(z.string(), itemIdSchema.optional()),
+    inventory: z.array(z.looseObject({ id: itemIdSchema }).nullable()).length(INVENTORY_SIZE),
+    supplies: z.looseObject({}),
+  }),
+  stats: z.record(z.enum(PLAYER_STAT_KEYS), statSchema),
+  startPosition: z.tuple([z.number().int(), z.number().int()]),
+});
+
 const engineRunBootstrapSchema = z.object({
   version: z.number().int(),
   encounterVersion: z.number().int().positive().optional(),
@@ -120,6 +199,8 @@ const engineRunBootstrapSchema = z.object({
   attackStylePerCategory: z.record(z.string(), z.number()),
   prepotApplied: z.boolean(),
   combatSeed: z.number().int().nonnegative(),
+  partners: z.array(partnerBootstrapSchema).min(1).optional(),
+  partnerVersion: z.number().int().positive().optional(),
 });
 
 /**
@@ -169,7 +250,9 @@ export function assertReplayTakeoverBootstrap(raw: unknown): void {
 
 /**
  * Null when the recording has no bootstrap or carries one this engine cannot use: written under
- * another engine epoch, or under another epoch of its encounter, or for a retired or unknown kind.
+ * another engine epoch, or under another epoch of its encounter or of its partners, or for a retired
+ * or unknown kind. Whether the encounter still has the recorded partners' roles is the factory's to
+ * check (`encounters/partnerRoster.ts`), since core knows no encounter.
  */
 export function resolveRunBootstrap(runConfig: EngineRunConfig | null): EngineRunBootstrap | null {
   if (!runConfig) return null;
@@ -178,5 +261,9 @@ export function resolveRunBootstrap(runConfig: EngineRunConfig | null): EngineRu
   // Untrusted input: a hand-edited recording can drop the encounter the type promises.
   const kind: unknown = runConfig.encounter?.kind;
   if (typeof kind !== 'string' || parsed.encounterVersion !== encounterReplayVersion(kind)) return null;
+  const { partners, partnerVersion } = parsed.bootstrap;
+  // An epoch without partners has lost them, and must not come back as a solo fight.
+  const expected = partners === undefined ? undefined : encounterPartnerVersion(kind);
+  if (partnerVersion !== expected) return null;
   return parsed.bootstrap;
 }

@@ -5,7 +5,7 @@ import { type ActorFrame, PerformanceCache } from '../performance';
 import { pointerCues, pointerTarget, spokenLines } from '../pointer';
 import { readingTicks, spokenTicks } from '../reading';
 import { decision, protect, tech, walkTo } from '../tech';
-import { prayerSwitch, waveLane } from './sessionFixtures';
+import { prayerSwitch, waveLane } from './lessonFixtures';
 import { engineFor, saveArena } from './testEngine';
 
 let restoreArena: () => void = () => {};
@@ -194,5 +194,15 @@ describe('pointer cues', () => {
     });
     expect(pointerTarget(action({ type: 'attackTarget', targetId: null }), before)).toMatchObject({ kind: 'none' });
     expect(pointerTarget(walkTo([3, 4]), before)).toEqual({ kind: 'tile', tile: [3, 4] });
+    // A scenery object is named by its key; the presenter finds it in the displayed encounter.
+    expect(pointerTarget(action({ type: 'locInteraction', key: 'shrine' }), before)).toEqual({
+      kind: 'object',
+      key: 'shrine',
+    });
+    // A Take points at the pile, by its id: the presenter finds where it lies now.
+    expect(pointerTarget(action({ type: 'pickupGroundItem', groundItemId: 'gi-1' }), before)).toEqual({
+      kind: 'ground-item',
+      groundItemId: 'gi-1',
+    });
   });
 });

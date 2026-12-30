@@ -1,10 +1,14 @@
 #version 300 es
 precision highp float;
 
+// UNTEXTURED: the renderer's variant for vertex arrays without texture IDs; see scene-base.vert.glsl.
 layout(location = 0) in vec3 a_position;
 layout(location = 1) in vec3 a_normal;
+// Read by some animations as well as for texturing.
 layout(location = 2) in vec2 a_texCoord;
+#ifndef UNTEXTURED
 layout(location = 3) in float a_textureId;
+#endif
 layout(location = 4) in float a_hslColor;
 layout(location = 5) in vec2 a_tileCoord;
 layout(location = 6) in float a_alpha;
@@ -16,8 +20,17 @@ uniform float u_zBias;
 uniform float u_priorityStepNdc;
 uniform vec4 u_animParams;
 
+// Effects from 12 up are the lobby's alone, and match LOBBY_EFFECT in lobbyConstants.ts.
+const float EFFECT_DUST = 12.0;
+const float EFFECT_RUINS = 14.0;
+const float EFFECT_STATUE = 15.0;
+const float EFFECT_REFLECTION = 16.0;
+const float EFFECT_STAR_BELT = 17.0;
+const float EFFECT_PIER_REFLECTIONS = 19.0;
+
 const float OSRS_PALETTE_GAMMA = 0.6;
 
+#ifndef UNTEXTURED
 // Animated OSRS texture scroll - see scene-base.vert.glsl for the packing.
 #define TEXTURE_ANIM_MAX_LAYERS 256
 #define TEXTURE_ANIM_VEC4_COUNT 128
@@ -35,11 +48,14 @@ vec2 textureAnimationOffset(int layer) {
     vec2 anim = (lookupLayer & 1) == 0 ? layerPair.xy : layerPair.zw;
     return u_textureAnimTime * anim * TEXTURE_ANIM_UNIT;
 }
+#endif
 
 out vec3 v_normal;
 out vec3 v_worldPos;
+#ifndef UNTEXTURED
 out vec2 v_texCoord;
 flat out float v_textureId;
+#endif
 out vec4 v_color;
 
 float when_eq(float x, float y) {
@@ -184,8 +200,7 @@ void main() {
             float phase = fract(sin(dot(a_normal, vec3(127.1, 311.7, 74.7))) * 43758.5453);
             float localT = fract(u_currentTick * animSpeed + phase);
             float window = animAmp;
-            float visible = step(localT, window);
-            float progress = localT / max(window, 0.001);
+            float progress = min(1.0, localT / max(window, 0.001));
 
             // Compute tangent direction along the sky dome surface
             vec3 n = normalize(a_normal);
@@ -198,16 +213,12 @@ void main() {
             vec3 lateral = length(crossVec) > 0.001 ? normalize(crossVec) : vec3(0.0, 1.0, 0.0);
             vec3 moveDir = normalize(fallDir + lateral * (lateralSeed - 0.5) * 1.2);
 
-            // Dynamic stretching: Head moves full distance, tail lags behind
-            float headMove = progress * 8.0;
-            float tailMove = max(0.0, progress - 0.15) * 5.0;
-            float dist = mix(tailMove, headMove, a_alpha);
-
-            pos += moveDir * dist * visible;
-
-            // Bright flash with smooth fade-out (intensity tied to alpha for fading tail)
-            float intensity = visible * pow(1.0 - progress, 1.5) * a_alpha;
-            animAlpha *= intensity;
+            // Draw out a wake, then let it catch up as the meteor burns out. Keep
+            // flight independent of debug opacity; hide both ends of the cycle.
+            float wake = smoothstep(0.0, 0.38, progress) * (1.0 - smoothstep(0.55, 1.0, progress));
+            pos += moveDir * (progress * 8.0 - a_texCoord.x * wake);
+            pos += cross(n, moveDir) * a_texCoord.y;
+            animAlpha *= smoothstep(0.0, 0.14, progress) * (1.0 - smoothstep(0.36, 1.0, progress));
         } else if (animType < 9.5) {
             // 9.0 = vortex spin (rotation center in u_animParams.zw)
             vec2 center = u_animParams.zw;
@@ -249,47 +260,76 @@ void main() {
             float shimmer = 1.0 + 0.15 * sin(u_currentTick * 0.5 + h * 10.0);
             
             animAlpha = a_alpha * envelope * shimmer * isActive;
-        } else if (animType < 11.5) {
-            vec4 eye = inverse(u_viewProjMatrix)[2];
-            vec3 view = normalize(eye.xyz - eye.w * pos);
-            // Grazing sightlines fade at the side of a shaft and when seen end-on.
-            float chord = dot(normalize(a_normal), view);
-            animAlpha *= chord * chord;
-        } else if (animType < 12.5) {
-            // Two overlapping lateral drifts. Only the light cycles; a mote never
-            // snaps back to its starting position when its glow has faded.
+        } else if (animType == EFFECT_DUST) {
+            // A single southbound current carries silver flecks and ash through the broken causeway.
             float seed = a_normal.z;
-            vec2 phase = fract(seed * vec2(29.7, 11.1)) * 6.2831853;
             float seconds = u_currentTick * animSpeed;
-            float rate = a_texCoord.y;
-            float drift = seconds * rate * 1.25;
-            pos.xy += vec2(1.1, 0.91) * sin(drift * vec2(0.105, 0.13) + phase)
-                    + vec2(0.42, 0.38) * sin(drift * vec2(0.185, 0.205) + phase.yx);
-            float lift = mix(0.025, 0.23, smoothstep(0.65, 1.45, rate));
-            pos.z += lift * sin(drift * 0.27 + phase.x + phase.y);
-            float radius = a_texCoord.x;
-            float light = 1.0 - smoothstep(0.67, 1.06, distance(pos.xy, a_normal.xy) / radius);
-            float glint = smoothstep(0.35, 0.98, sin(seconds * mix(1.25, 1.9, seed) + phase.x));
-            animAlpha *= mix(0.06, mix(0.43, 1.0, glint), light);
+            float life = a_texCoord.y;
+            float age = fract(seconds / life + seed);
+            float eddy = 0.76 * seconds + 31.0 * seed;
+            pos.xy += a_normal.xy * (age - 0.5) + vec2(0.45 * sin(eddy), 0.18 * cos(eddy));
+            pos.z += a_texCoord.x * age + 0.22 * sin(eddy * 1.4);
+            float glint = smoothstep(0.48, 0.98, sin(eddy * 2.31));
+            float envelope = smoothstep(0.0, 0.23, age) * (1.0 - smoothstep(0.48, 1.0, age));
+            animAlpha *= envelope * (0.58 + 0.42 * glint);
+        } else if (animType == EFFECT_RUINS) {
+            // Lobby ruins roll about their own long axes. a_normal is a point
+            // on the axis; a_texCoord is the signed rate (radians per second)
+            // times the axis's (run, rise) in the vertical plane across the
+            // outward direction from the arena center in u_animParams.zw.
+            // Rotate the rest pose, never an accumulated offset.
+            vec2 outward = normalize(a_normal.xy - u_animParams.zw);
+            float rate = length(a_texCoord);
+            vec3 axis = vec3(vec2(-outward.y, outward.x) * a_texCoord.x, a_texCoord.y) / max(rate, 1e-6);
+            float angle = u_currentTick * animSpeed * rate;
+            vec3 arm = pos - a_normal;
+            pos = a_normal + arm * cos(angle) + cross(axis, arm) * sin(angle)
+                + axis * dot(axis, arm) * (1.0 - cos(angle));
+        } else if (animType == EFFECT_REFLECTION) {
+            // Lobby figure mirrored in the glass: brightest at the feet, gone at
+            // u_animParams.w below them. u_animParams.z is the model height that
+            // meets the glass (+Y is down); nothing under it may rise out of the floor.
+            float depth = (u_animParams.z - pos.y) / u_animParams.w;
+            float fade = clamp(1.0 - depth, 0.0, 1.0);
+            animAlpha *= u_animParams.y * fade * fade * step(-0.02, depth);
         }
     }
 
     gl_Position = u_viewProjMatrix * vec4(pos, 1.0);
-    if (animType > 11.5 && animType < 12.5) {
-        // Expand after projection so the bevel stays legible at oblique angles.
-        // Keep the feather wide enough to sample at distance, but not a blob up close.
+    v_normal = a_normal;
+    v_worldPos = a_position;
+    if (animType == EFFECT_STAR_BELT || animType == EFFECT_PIER_REFLECTIONS) {
+        // Recover the eye from the three orthogonal rows of the sky's view-projection.
+        vec3 right = vec3(u_viewProjMatrix[0].x, u_viewProjMatrix[1].x, u_viewProjMatrix[2].x);
+        vec3 up = vec3(u_viewProjMatrix[0].y, u_viewProjMatrix[1].y, u_viewProjMatrix[2].y);
+        vec3 forward = vec3(u_viewProjMatrix[0].w, u_viewProjMatrix[1].w, u_viewProjMatrix[2].w);
+        vec3 eye = -right * (u_viewProjMatrix[3].x / dot(right, right))
+                   -up * (u_viewProjMatrix[3].y / dot(up, up)) - forward * u_viewProjMatrix[3].w;
+        vec3 center = vec3(u_animParams.zw, a_normal.z);
+        float height = eye.z - center.z;
+        if (animType == EFFECT_STAR_BELT) v_normal.z = a_texCoord.x;
+        // Interpolate the ray's intersection with the glass before the divide.
+        // Otherwise the rim swells and blurs when the eye is close to the last pane.
+        float drop = eye.z - pos.z;
+        v_worldPos = vec3((eye.xy-center.xy)*drop + height*(pos.xy-eye.xy), drop);
+    }
+    if (animType == EFFECT_DUST) {
+        // Leave room for the soft penumbra without losing a distant grain to undersampling.
         vec2 viewport = max(u_animParams.zw, vec2(1.0));
         float focalY = length(vec3(u_viewProjMatrix[0].y, u_viewProjMatrix[1].y, u_viewProjMatrix[2].y));
         float pixelsPerTile = viewport.y * 0.5 * focalY / max(gl_Position.w, 0.001);
-        gl_Position.xy += gl_Position.w * 2.0 * a_tileCoord * clamp(pixelsPerTile, 30.0, 41.0) / viewport;
+        float grainScale = clamp(viewport.y / 900.0, 0.54, 1.0);
+        gl_Position.xy += gl_Position.w * 2.0 * a_tileCoord * clamp(pixelsPerTile, 29.0 * grainScale, 53.0 * grainScale) / viewport;
     }
     gl_Position.z += u_zBias * gl_Position.w;
     gl_Position.z += a_priority * u_priorityStepNdc * gl_Position.w;
 
-    v_normal = a_normal;
-    v_worldPos = a_position;
+#ifdef UNTEXTURED
+    const float a_textureId = 0.0;
+#else
     v_texCoord = a_texCoord + textureAnimationOffset(int(a_textureId));
     v_textureId = a_textureId;
+#endif
 
     int hsl = int(a_hslColor);
     float hasTexture = step(0.5, a_textureId);
@@ -297,4 +337,21 @@ void main() {
 
     v_color = noTexture * vec4(hslToRgb(hsl), animAlpha)
             + hasTexture * vec4(vec3(float(hsl & 0x7F) / 127.0), animAlpha);
+    if (animType == EFFECT_STATUE) {
+        v_color.a *= u_animParams.z;
+        // Reconstruct position relative to the eye, in model units. The right,
+        // up and forward rows are orthogonal (the statue has a uniform scale).
+        // This avoids inverting the MVP to get the view ray for rim lighting.
+        vec3 right = vec3(u_viewProjMatrix[0].x, u_viewProjMatrix[1].x, u_viewProjMatrix[2].x);
+        vec3 up = vec3(u_viewProjMatrix[0].y, u_viewProjMatrix[1].y, u_viewProjMatrix[2].y);
+        vec3 forward = vec3(u_viewProjMatrix[0].w, u_viewProjMatrix[1].w, u_viewProjMatrix[2].w);
+        vec3 ray = right * (gl_Position.x / dot(right, right))
+                 + up * (gl_Position.y / dot(up, up))
+                 + forward * (gl_Position.w / dot(forward, forward));
+        // Apply the rotational part of applyLobbyBossTransforms.
+        float c = cos(u_animParams.w), s = sin(u_animParams.w);
+        v_worldPos = vec3(c * ray.x + s * ray.z, c * ray.z - s * ray.x, -ray.y);
+        // Keep contact shadows from catching the key.
+        v_normal = vec3(0.0, smoothstep(0.62, 0.96, a_alpha), 0.0);
+    }
 }

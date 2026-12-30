@@ -51,7 +51,6 @@ import { perfFlags } from '../../../util/PerfFlags';
 import type { Projection2D } from '../../core/camera';
 import type { NpcMesh3DCommand } from '../../core/commands';
 import { createSpotAnimMeshParts } from '../../effects/spotAnimMeshParts';
-import { FLOOR_EFFECT_DEPTH_BIAS } from '../../effects/spotAnimRenderPolicy';
 import { registerType, seed, typeEntry } from '../../npc/__tests__/npcFacingTestHarness';
 import type { FrameClipRef, NpcAnimationSet } from '../../npc/animationTypes';
 import { NpcAnimationController } from '../../npc/NpcAnimationController';
@@ -215,7 +214,7 @@ function recordSol(): ReplayRecorderData {
   recorder.startRun(engine.getRunConfig());
   recorder.recordPresentationState(1, 0, ReplayPresentationStateSchema.parse(validPresentationSample().state));
   for (let tick = 0; tick <= 16; tick++) {
-    if (tick > 0) engine.advanceTick(engine.getState().playerPosition);
+    if (tick > 0) engine.advanceTick(engine.playerPosition);
     const state = engine.getState();
     recorder.recordFrame(tick, state.playerPosition, state, engine.getLastTickEvents(), { recordedAtMs: tick * 600 });
   }
@@ -434,11 +433,12 @@ describe('Colosseum presentation lifecycle', () => {
     expect(resolved?.yaw2048).toBeCloseTo(matrix ? (Math.atan2(matrix[8], matrix[0]) * 2048) / (2 * Math.PI) : 0);
   });
 
-  it('biases floor tile effects ahead of the terrain but leaves effects riding Sol unbiased', () => {
+  it('draws height-0 effects, on tiles and riding Sol, as ground graphics and raised ones where they are sent, unbiased', () => {
     const { scene, draw } = fixture();
     vi.spyOn(scene['spotAnimRenderer'], 'isLoaded').mockReturnValue(true);
     vi.spyOn(scene['spotAnimRenderer'], 'getFrameLengths').mockReturnValue([120]);
     const upsert = vi.spyOn(scene['spotAnimRenderer'], 'upsert');
+    const tile: { kind: 'tile'; position: [number, number] } = { kind: 'tile', position: [30, 30] };
     const event: GameEvent = {
       type: 'encounter_visual',
       eventId: 1,
@@ -447,24 +447,26 @@ describe('Colosseum presentation lifecycle', () => {
       projectiles: [],
       graphics: [
         { spotAnimId: 2668, target: { kind: 'attached', actorId: SOL_ACTOR_ID }, delayCycles: 0, height: 0 },
-        {
-          spotAnimId: COLOSSEUM_SPOTANIMS.solMelee[0],
-          target: { kind: 'tile', position: [30, 30] },
-          delayCycles: 0,
-          height: 0,
-        },
+        { spotAnimId: COLOSSEUM_SPOTANIMS.solMelee[0], target: tile, delayCycles: 0, height: 0 },
+        { spotAnimId: COLOSSEUM_SPOTANIMS.beeJarImpact, target: tile, delayCycles: 0, height: 1 },
+        { spotAnimId: COLOSSEUM_SPOTANIMS.crystalImpact, target: tile, delayCycles: 0, height: 128 },
       ],
     };
     draw(0, { events: [event] });
-    const styles = new Map(upsert.mock.calls.map(([request]) => [request.instanceId, request.style]));
-    expect(styles.get('cue-1-graphic-0')).toBeUndefined();
+    const requests = new Map(upsert.mock.calls.map(([request]) => [request.instanceId, request]));
+    expect(requests.get('cue-1-graphic-0')).toMatchObject({
+      style: { ground: true },
+      heightOffsetMode: 'sequence',
+    });
     // Sol's melee puffs may also be left out of views that cannot see them (an iOS-only view).
-    expect(styles.get('cue-1-graphic-1')).toEqual({ depthBias: FLOOR_EFFECT_DEPTH_BIAS, cullOutsideView: true });
-  });
-
-  it('opts Sol into the floor depth bias his shield slam needs', () => {
-    const sol = SOL_HEREDIT_RENDER_CONFIG.preloadNpcTypes?.find((type) => type.npcTypeId === SOL_NPC_ID);
-    expect(sol?.depthBias).toBe(FLOOR_EFFECT_DEPTH_BIAS);
+    expect(requests.get('cue-1-graphic-1')).toMatchObject({
+      style: { cullOutsideView: true, ground: true },
+      heightOffsetMode: 'sequence',
+    });
+    // The bee jar's impact (sent a unit up) and the crystal impact (128 up) need no floor bias.
+    for (const id of ['cue-1-graphic-2', 'cue-1-graphic-3']) {
+      expect(requests.get(id)).toMatchObject({ style: undefined, heightOffsetMode: 'actor' });
+    }
   });
 
   it.each(['live', 'replay'] as const)('inherits shared model culling for tile and actor graphics in %s', (mode) => {
@@ -506,7 +508,7 @@ describe('Colosseum presentation lifecycle', () => {
     const event = visual({
       graphics: [
         ...graphics,
-        { spotAnimId: attachedId, target: { kind: 'attached', actorId: SOL_ACTOR_ID }, delayCycles: 3, height: 0 },
+        { spotAnimId: attachedId, target: { kind: 'attached', actorId: SOL_ACTOR_ID }, delayCycles: 3, height: 128 },
       ],
     });
     const upsert = vi.spyOn(renderer, 'upsert');
@@ -525,14 +527,9 @@ describe('Colosseum presentation lifecycle', () => {
     for (const [index, cue] of event.graphics.entries()) {
       const request = upsert.mock.calls.find(([value]) => value.instanceId === `cue-1-graphic-${index}`)?.[0];
       expect(request?.style).toEqual(
-        cue.target.kind === 'attached'
-          ? undefined
-          : {
-              depthBias: FLOOR_EFFECT_DEPTH_BIAS,
-              ...((COLOSSEUM_SPOTANIMS.solMelee as readonly number[]).includes(cue.spotAnimId)
-                ? { cullOutsideView: true }
-                : {}),
-            },
+        cue.target.kind === 'tile' && (COLOSSEUM_SPOTANIMS.solMelee as readonly number[]).includes(cue.spotAnimId)
+          ? { cullOutsideView: true }
+          : undefined,
       );
       expect(request).toMatchObject({
         lifecycle: { kind: 'oneShot', startTick: 3 / 30, durationTicks: 120 / 30 },
@@ -553,7 +550,8 @@ describe('Colosseum presentation lifecycle', () => {
         expect(command.positions).toBe(source?.positions);
         expect(command.perVertexAlphas).toBe(source?.perVertexAlphas);
         expect(command.perVertexHslColors).toBe(source?.perVertexHslColors);
-        expect(command.depthBias).toBe(cue.target.kind === 'attached' ? undefined : FLOOR_EFFECT_DEPTH_BIAS);
+        // Raised 128 up, these stand clear of the floor: no bias.
+        expect(command.depthBias).toBeUndefined();
       }
     }
     expect(perfFlags.skipTransparentSort).toBe(true);
@@ -1888,6 +1886,7 @@ describe('Colosseum waves 1-11 presentation', () => {
 
       draw(10.5, { simulationState: holding(state, 10, [MAGIC]) });
       expect(startOf(upsert, id(MAGIC))).toMatchObject({ kind: 'oneShot', startTick: 10 });
+      expect(upsert.mock.lastCall?.[0].onActor).toBe(true);
       const source = upsert.mock.lastCall?.[0].transform;
       const matrix = manager.getModelMatrix(PRIMARY_NPC_ACTOR_ID);
       expect(source?.kind === 'dynamic' ? source.resolve(10, 10.5, null)?.position : null).toEqual(

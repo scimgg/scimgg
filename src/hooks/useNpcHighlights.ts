@@ -59,21 +59,23 @@ function dedupeEntries(entries: NpcHighlightEntry[]): NpcHighlightEntry[] {
   return [...byKey.values()];
 }
 
+/** Stored or recorded highlight entries as trusted ones: malformed entries dropped, one per NPC and mode. */
+export function normalizeNpcHighlightEntries(raw: unknown): NpcHighlightEntry[] {
+  if (!Array.isArray(raw)) return [];
+  return dedupeEntries(
+    raw
+      .filter((entry): entry is Partial<NpcHighlightEntry> => entry !== null && typeof entry === 'object')
+      .map(normalizeEntry)
+      .filter((e): e is NpcHighlightEntry => e !== null),
+  );
+}
+
 function load(): NpcHighlightStorage {
   const stored = loadSetting<Record<string, unknown>>(STORAGE_KEY);
   if (!stored) return DEFAULTS;
 
-  let highlights: NpcHighlightEntry[] = [];
-  if (Array.isArray(stored.highlights)) {
-    highlights = dedupeEntries(
-      (stored.highlights as Partial<NpcHighlightEntry>[])
-        .map(normalizeEntry)
-        .filter((e): e is NpcHighlightEntry => e !== null),
-    );
-  }
-
   return {
-    highlights,
+    highlights: normalizeNpcHighlightEntries(stored.highlights),
     showHighlights: typeof stored.showHighlights === 'boolean' ? stored.showHighlights : DEFAULTS.showHighlights,
     lastColor: typeof stored.lastColor === 'string' ? stored.lastColor : DEFAULTS.lastColor,
     colorMenuEntries:
@@ -212,6 +214,7 @@ export function useNpcHighlights() {
     highlights,
     showHighlights,
     colorMenuEntries,
+    seededBossDefaults: state.seededBossDefaults,
     lastColor,
     groupedByNpc,
     toggleHighlight,

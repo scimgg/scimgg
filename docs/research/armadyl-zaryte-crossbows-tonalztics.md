@@ -50,13 +50,9 @@ roll then forces the effect. The page has no sound table.
   (`godwars_armadyl_spec`, [/w/List_of_sound_IDs/5001–6000](https://oldschool.runescape.wiki/w/List_of_sound_IDs/5001%E2%80%936000),
   rev 15411153) at 20 cycles in place of 2695 (14/14 clean). 20 of the 31 specials hit exactly 110,
   the passive's ruby cap.
-- **Not modeled:** the ruby proc's own sound, 2911 at 2 cycles (`blood_sacrifice`, "Ruby bolts (e)
-  Blood Sacrifice effect", [/w/List_of_sound_IDs/2001–3000](https://oldschool.runescape.wiki/w/List_of_sound_IDs/2001%E2%80%933000),
-  rev 15411138; 12/14 clean specials, and on Armadyl crossbow shots), because no bolt's proc reaches the
-  attack's sound. Only ruby and diamond bolt effects are modeled, from
-  [/w/Ruby_bolts_(e)](https://oldschool.runescape.wiki/w/Ruby_bolts_(e)) (rev 15358865) and
-  [/w/Diamond_bolts_(e)](https://oldschool.runescape.wiki/w/Diamond_bolts_(e)) (rev 15387821), which
-  roll regardless of accuracy.
+- **Bolt effects:** a ruby effect's own sound, 2911 at 2 cycles, plays beside the shot's (12/14 clean
+  specials, and on Armadyl crossbow shots). Every bolt's effect, the passive's strengthening of it and
+  its cue are in [enchanted-bolts.md](./enchanted-bolts.md).
 
 ## Dragon hunter crossbow
 

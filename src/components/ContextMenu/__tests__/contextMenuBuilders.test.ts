@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { LocWithType } from '../../../cache/CacheManager';
 import type { CacheInfo } from '../../../rs/cache/CacheInfo';
+import { LocModelType } from '../../../rs/config/loctype/LocModelType';
+import type { LocType } from '../../../rs/config/loctype/LocType';
 import { NpcType } from '../../../rs/config/npctype/NpcType';
 import type { NpcTypeLoader } from '../../../rs/config/npctype/NpcTypeLoader';
 import { ObjType } from '../../../rs/config/objtype/ObjType';
@@ -15,8 +18,12 @@ import {
   buildViewportContextMenu,
   type InventoryTagMenuContext,
   type LineMarkerContext,
+  type NpcHighlightMenuContext,
   type PickedNpc,
   type Ray3D,
+  rayFindInteractiveLoc,
+  rayFindInteractiveLocWithCoord,
+  rayFindLocInteraction,
   resolveViewportLeftClickSwap,
   resolveViewportRightClick,
   type TileMarkerContext,
@@ -288,6 +295,22 @@ describe('resolveViewportLeftClickSwap', () => {
     expect(actions(content)).not.toContain('Attack');
   });
 
+  it('routes Douse on an Olm Fire Wall NPC to the clicked actor', () => {
+    const onNpcActionByTarget = vi.fn();
+    const content = buildViewportContextMenu({
+      tile: TILE,
+      entityContext: npcEntityContext(['Douse']),
+      ray: RAY,
+      screenPx: SCREEN_PX,
+      onNpcActionByTarget,
+    });
+    const douse = content?.entries.find(({ action }) => action === 'Douse');
+    expect(douse?.clickType).toBe('red');
+    douse?.onClick?.();
+    expect(onNpcActionByTarget).toHaveBeenCalledWith('npc-1', TILE, 'Douse');
+    expect(actions(content)).not.toContain('Attack');
+  });
+
   it('returns nothing when no rule promotes an entry', () => {
     expect(
       resolveViewportLeftClickSwap({
@@ -388,6 +411,89 @@ describe('resolveViewportLeftClickSwap — an entity behind the nearest one', ()
   });
 });
 
+describe('an NPC with an option of its own', () => {
+  /** Yama as a statue of its own option, over an ordinary flare. */
+  const statueContext = (overrides: Partial<ViewportEntityContext> = {}): ViewportEntityContext => ({
+    ...stackedEntityContext(),
+    npcOwnOption: (actorId) => (actorId === 'yama' ? { action: 'Configure', target: 'Yama (Phase 3)' } : undefined),
+    onNpcOwnOption: vi.fn(),
+    npcMenuColor: () => '#ff0000',
+    attackTargetActorId: 'yama',
+    ...overrides,
+  });
+  const highlights = (): NpcHighlightMenuContext => ({
+    shiftKey: true,
+    isHighlighted: () => false,
+    getHighlightColor: () => undefined,
+    onToggleHighlight: vi.fn(),
+  });
+  const lines = (content: ReturnType<typeof buildViewportContextMenu>) =>
+    content?.entries.map(({ action, target }) => (target ? `${action} ${target}` : action));
+
+  it('offers only that option, in place of its ops, level and tags, and leaves the NPC behind it its own', () => {
+    const onNpcActionByTarget = vi.fn();
+    const entityContext = statueContext();
+    const content = buildViewportContextMenu({
+      tile: TILE,
+      entityContext,
+      ray: RAY,
+      screenPx: SCREEN_PX,
+      onNpcActionByTarget,
+      npcHighlightContext: highlights(),
+      tileMarkerContext: tileMarkerContext(),
+    });
+    expect(lines(content)).toEqual([
+      'Configure Yama (Phase 3)',
+      'Attack Void flare  (level-1)',
+      'Tag Void flare  (level-1)',
+      'Mark tile',
+      'Walk here',
+      'Examine Yama (Phase 3)',
+      'Examine Void flare  (level-1)',
+      'Cancel',
+    ]);
+    const [configure, attack] = content?.entries ?? [];
+    expect(configure).toMatchObject({ clickType: 'red' });
+    expect(configure?.targetColor).not.toBe('#ff0000');
+    expect(attack?.targetColor).toBe('#ff0000');
+
+    configure?.onClick?.();
+    expect(entityContext.onNpcOwnOption).toHaveBeenCalledExactlyOnceWith('yama', [30, 32]);
+    expect(onNpcActionByTarget).not.toHaveBeenCalled();
+    attack?.onClick?.();
+    expect(onNpcActionByTarget).toHaveBeenCalledExactlyOnceWith('flare', [31, 33], 'Attack');
+  });
+
+  it.each([
+    ['op-less', loaderFor({ 14176: npcType(14176, 'Yama', 700, []) })],
+    ['unreadable', loaderFor({})],
+    ['absent', undefined],
+  ])('needs nothing of its cache type (%s)', (_name, npcTypeLoader) => {
+    const content = buildViewportContextMenu({
+      tile: TILE,
+      entityContext: statueContext({ npcTypeLoader }),
+      ray: RAY,
+      screenPx: SCREEN_PX,
+    });
+    expect(lines(content)?.[0]).toBe('Configure Yama (Phase 3)');
+  });
+
+  it('is what a swap rule matches, and its Attack is not', () => {
+    const swap = (rules: string) =>
+      resolveViewportLeftClickSwap({
+        tile: TILE,
+        entityContext: statueContext(),
+        ray: RAY,
+        screenPx: SCREEN_PX,
+        customMenuSwaps: parseCustomMenuSwaps(rules),
+      });
+    expect(swap('configure,yama*')?.entry).toMatchObject({ action: 'Configure', target: 'Yama (Phase 3)' });
+    expect(swap('attack,yama*')).toBeNull();
+    expect(swap('attack,*')?.entry.target).toContain('Void flare');
+    expect(swap('walk here')?.kind).toBe('walk');
+  });
+});
+
 describe('buildViewportContextMenu — swaps alongside marker entries', () => {
   const markerMenu = (rules: string) =>
     buildViewportContextMenu({
@@ -464,6 +570,164 @@ function createNamedObjTypeLoader(name: string): ObjTypeLoader {
     clearCache() {},
   };
 }
+
+describe('an encounter-declared usable object', () => {
+  // A 3x3 object on raised ground: 4 world units up, where a level-0 box would never reach.
+  const ALTAR = {
+    key: 'altar',
+    locId: 26366,
+    position: [53, 58] as Coordinate,
+    sizeX: 3,
+    sizeY: 3,
+    name: 'Bandos altar',
+    option: 'Pray',
+    approachTiles: [[54, 57]] as Coordinate[],
+  };
+  const DOOR = {
+    ...ALTAR,
+    key: 'door',
+    position: [47, 42] as Coordinate,
+    sizeX: 1,
+    sizeY: 1,
+    name: 'Big door',
+    option: 'Open',
+  };
+  const GROUND_Z = 4;
+  const groundZ = () => GROUND_Z;
+  /** Straight down through (x, y) from well above the raised ground. */
+  const down = (x: number, y: number): Ray3D => ({ origin: { x, y, z: 20 }, direction: { x: 0, y: 0, z: -1 } });
+  /** Level through the box one unit above the raised ground, travelling north along x. */
+  const level = (x: number, z: number): Ray3D => ({ origin: { x, y: 0, z }, direction: { x: 0, y: 1, z: 0 } });
+
+  it('is hit anywhere over its own footprint, and nowhere beside it', () => {
+    expect(rayFindLocInteraction(down(54.5, 59.5), [ALTAR, DOOR], groundZ)?.key).toBe('altar');
+    expect(rayFindLocInteraction(down(55.9, 60.9), [ALTAR, DOOR], groundZ)?.key).toBe('altar');
+    expect(rayFindLocInteraction(down(47.5, 42.5), [ALTAR, DOOR], groundZ)?.key).toBe('door');
+    expect(rayFindLocInteraction(down(54.5, 57.5), [ALTAR, DOOR], groundZ)).toBeNull();
+    expect(rayFindLocInteraction(down(48.5, 42.5), [ALTAR, DOOR], groundZ)).toBeNull();
+    expect(rayFindLocInteraction(down(54.5, 59.5), undefined, groundZ)).toBeNull();
+  });
+
+  it('puts its click box on the ground it stands on, not at level 0', () => {
+    // A level ray one unit above the raised ground passes through the box only when the box is
+    // lifted to that ground; one unit above level 0 passes under it.
+    expect(rayFindLocInteraction(level(54.5, GROUND_Z + 1), [ALTAR], groundZ)?.key).toBe('altar');
+    expect(rayFindLocInteraction(level(54.5, 1), [ALTAR], groundZ)).toBeNull();
+    // With no ground function the box is the flat level-0 one the cache locs use.
+    expect(rayFindLocInteraction(level(54.5, 1), [ALTAR])?.key).toBe('altar');
+    expect(rayFindLocInteraction(level(54.5, GROUND_Z + 1), [ALTAR])).toBeNull();
+  });
+
+  it('heads the menu with its option as a red-X action, above Walk here, with its Examine below', () => {
+    const onLocInteraction = vi.fn();
+    const onTileClick = vi.fn();
+    const content = buildViewportContextMenu({
+      tile: [54, 59],
+      onTileClick,
+      ray: down(54.5, 59.5),
+      entityContext: { locInteractions: [ALTAR, DOOR], locGroundZ: groundZ, onLocInteraction },
+    });
+    expect((content?.entries ?? []).map((entry) => `${entry.action} ${entry.target ?? ''}`.trim())).toEqual([
+      'Pray Bandos altar',
+      'Walk here',
+      'Examine Bandos altar',
+      'Cancel',
+    ]);
+    const pray = content?.entries[0];
+    expect(pray?.clickType).toBe('red');
+    pray?.onClick?.();
+    expect(onLocInteraction).toHaveBeenCalledExactlyOnceWith('altar');
+    // Using the object is not a walk click.
+    expect(onTileClick).not.toHaveBeenCalled();
+  });
+
+  it('offers only Walk here on the tile in front of it: the floor is not the object', () => {
+    const content = buildViewportContextMenu({
+      tile: [54, 57],
+      onTileClick: vi.fn(),
+      ray: down(54.5, 57.5),
+      entityContext: { locInteractions: [ALTAR, DOOR], locGroundZ: groundZ, onLocInteraction: vi.fn() },
+    });
+    expect(actions(content)).toEqual(['Walk here', 'Cancel']);
+  });
+
+  it('falls back to the footprint tile when the menu is opened without a ray', () => {
+    const content = buildViewportContextMenu({
+      tile: [47, 42],
+      onTileClick: vi.fn(),
+      entityContext: { locInteractions: [ALTAR, DOOR], onLocInteraction: vi.fn() },
+    });
+    expect(actions(content)).toEqual(['Open', 'Walk here', 'Examine', 'Cancel']);
+  });
+
+  it('lifts cache interactive loc boxes onto locGroundZ and suppresses cache locs owned by locInteractions', () => {
+    const OLM_GROUND_Z = 6.25;
+    const olmGroundZ = () => OLM_GROUND_Z;
+    const barrierInteraction = {
+      key: 'olm-barrier',
+      locId: 29879,
+      position: [31, 33] as Coordinate,
+      sizeX: 4,
+      sizeY: 1,
+      approachTiles: [[32, 32] as Coordinate],
+      name: 'Mystical barrier',
+      option: 'Quick-pass',
+    };
+    const makeCacheLoc = (
+      id: number,
+      localX: number,
+      localY: number,
+      name: string,
+      actionsList: (string | null)[],
+      sizeX = 1,
+      sizeY = 1,
+    ): LocWithType => ({
+      location: { id, localX, localY, level: 0, type: 10, rotation: 0 },
+      locType: { id, name, isInteractive: 1, actions: actionsList, sizeX, sizeY } as LocType,
+      modelType: LocModelType.NORMAL,
+      mapSquareOffset: { x: 0, y: 0 },
+      terrainHeightPlanes: [],
+      terrainContextOrigin: { x: 0, y: 0 },
+    });
+    const cacheBarrier = makeCacheLoc(29879, 31, 33, 'Mystical barrier', ['Pass', 'Quick-pass'], 4, 1);
+    const cacheCrystal = makeCacheLoc(29999, 35, 35, 'Crystal', ['Touch'], 1, 1);
+
+    // Elevated cache loc hits at groundZ + 1 and misses at level 0 (no phantom box south of an elevated floor).
+    expect(rayFindInteractiveLoc(level(35.5, OLM_GROUND_Z + 1), [cacheCrystal], olmGroundZ)?.name).toBe('Crystal');
+    expect(rayFindInteractiveLocWithCoord(level(35.5, 1), [cacheCrystal], olmGroundZ)).toBeNull();
+
+    // Context menu lifts cache locs onto locGroundZ too.
+    const lowMenu = buildViewportContextMenu({
+      tile: [35, 31],
+      onTileClick: vi.fn(),
+      ray: level(35.5, 1),
+      entityContext: { locs: [cacheCrystal], locGroundZ: olmGroundZ },
+    });
+    expect(actions(lowMenu)).toEqual(['Walk here', 'Cancel']);
+
+    const raisedMenu = buildViewportContextMenu({
+      tile: [35, 35],
+      onTileClick: vi.fn(),
+      ray: level(35.5, OLM_GROUND_Z + 1),
+      entityContext: { locs: [cacheCrystal], locGroundZ: olmGroundZ },
+    });
+    expect(actions(raisedMenu)).toEqual(['Touch', 'Walk here', 'Examine', 'Cancel']);
+
+    // A cache loc anchored at a declared locInteraction never falls back to its raw cache actions ('Pass').
+    const barrierMenu = buildViewportContextMenu({
+      tile: [32, 33],
+      onTileClick: vi.fn(),
+      ray: level(32.5, 1),
+      entityContext: {
+        locs: [cacheBarrier],
+        locInteractions: [barrierInteraction],
+        locGroundZ: olmGroundZ,
+        onLocInteraction: vi.fn(),
+      },
+    });
+    expect(actions(barrierMenu)).toEqual(['Walk here', 'Cancel']);
+  });
+});
 
 describe('buildInventoryTagSubmenu', () => {
   it('passes the current inventory tag color to picker entries', () => {

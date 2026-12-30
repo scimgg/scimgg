@@ -9,7 +9,8 @@
  *
  * Reads the pinned full cache `npm run setup` downloads, iterates over all relevant SeqType IDs,
  * prints their frameSounds data, and writes src/audio/extracted-frame-sounds.json: the sound ids
- * those frames play, and which seqs and spotanims were checked. The frame tables themselves stay in
+ * those frames play, which seqs and spotanims were checked, and each base encounter's own frame
+ * sounds (`ENCOUNTER_FRAME_SOUND_IDS`, which the app warms per encounter). The frame tables themselves stay in
  * the cache. The JSON is written unformatted, so then run `npm run check` to format it. Re-run after
  * declaring a new clip; frameSoundManifest.test.ts fails until you do.
  */
@@ -26,10 +27,13 @@ import {
   WEAPON_COMBAT_VISUALS,
 } from '../src/data/weaponCombatVisuals.generated';
 import {
+  collectConfiguredNpcTypes,
   collectDeclaredLocFrameSoundSeqIds,
   collectDeclaredNpcSeqIds,
   collectDeclaredSpotAnimIds,
   collectLoadedNpcTypes,
+  ENCOUNTER_RENDER_CONFIGS,
+  type LoadedNpcType,
 } from '../src/encounters/renderConfigs';
 import { npcBaseSeqIds } from '../src/render/npc/npcBaseSeqIds';
 import type { CacheInfo } from '../src/rs/cache/CacheInfo';
@@ -124,18 +128,44 @@ function collectSpotAnimSeqIds(spotLoader: ArchiveSpotAnimTypeLoader, spotAnimId
 }
 
 /**
- * Every loaded NPC type's idle and walk, resolved as the renderer resolves them: the render config's
- * overrides, else the cache type's own. No render config names a cache default (Sol Heredit walks on
- * cache seq 10878), so only the cache can say what it is.
+ * The idle and walk of each of `types` (by default every type a scene loads), resolved as the
+ * renderer resolves them: the render config's overrides, else the cache type's own. No render config
+ * names a cache default (Sol Heredit walks on cache seq 10878), so only the cache can say what it is.
  */
-function collectNpcBaseSeqIds(npcLoader: ArchiveNpcTypeLoader): Map<number, string> {
+function collectNpcBaseSeqIds(
+  npcLoader: ArchiveNpcTypeLoader,
+  types: readonly LoadedNpcType[] = collectLoadedNpcTypes(),
+): Map<number, string> {
   const ids = new Map<number, string>();
-  for (const { npcTypeId, overrides, label } of collectLoadedNpcTypes()) {
+  for (const { npcTypeId, overrides, label } of types) {
     const { idleSeqId, walkSeqId } = npcBaseSeqIds(npcLoader.load(npcTypeId), overrides);
     if (idleSeqId >= 0 && !ids.has(idleSeqId)) ids.set(idleSeqId, `${label} idle`);
     if (walkSeqId >= 0 && !ids.has(walkSeqId)) ids.set(walkSeqId, `${label} walk`);
   }
   return ids;
+}
+
+/**
+ * Each base encounter's own sequences: its render config's NPC clips, the idle and walk its NPC
+ * types play, its scene-object LOC sequences and its spotanims' sequences. The player's clips and
+ * the lobby's bosses belong to no encounter.
+ */
+function collectEncounterSeqIds(
+  npcLoader: ArchiveNpcTypeLoader,
+  spotLoader: ArchiveSpotAnimTypeLoader,
+): Map<string, Set<number>> {
+  const byKind = new Map<string, Set<number>>();
+  for (const [kind, config] of ENCOUNTER_RENDER_CONFIGS) {
+    const own = new Map([[kind, config]]);
+    const seqIds = [
+      ...collectDeclaredNpcSeqIds(own).keys(),
+      ...collectNpcBaseSeqIds(npcLoader, collectConfiguredNpcTypes(own)).keys(),
+      ...collectDeclaredLocFrameSoundSeqIds(own).keys(),
+      ...collectSpotAnimSeqIds(spotLoader, new Set(collectDeclaredSpotAnimIds(own).keys())).keys(),
+    ];
+    byKind.set(kind, new Set(seqIds.filter((seqId) => seqId >= 0)));
+  }
+  return byKind;
 }
 
 function collectAllSeqIds(npcLoader: ArchiveNpcTypeLoader): Map<number, string> {
@@ -326,6 +356,16 @@ async function main(): Promise<void> {
     }
   }
 
+  const soundIdsBySeq = new Map(
+    results.map((r) => [r.seqId, r.frameSounds.flatMap((fs) => fs.sounds.map((s) => s.id))] as const),
+  );
+  const encounterSoundIds = Object.fromEntries(
+    [...collectEncounterSeqIds(npcLoader, spotLoader)].map(([kind, kindSeqIds]) => [
+      kind,
+      [...new Set([...kindSeqIds].flatMap((seqId) => soundIdsBySeq.get(seqId) ?? []))].sort((a, b) => a - b),
+    ]),
+  );
+
   const outputDir = join(resolve(SCRIPT_DIR, '..'), 'src', 'audio');
   const outputPath = join(outputDir, 'extracted-frame-sounds.json');
   const jsonOutput = {
@@ -337,6 +377,9 @@ async function main(): Promise<void> {
     // Every spotanim whose sequence was looked up, so tests can tell a newly played graphic (a special
     // attack's `graphicId`, say) from one this run already covered.
     checkedSpotAnimIds: [...spotAnimIds].sort((a, b) => a - b),
+    // Each base encounter's own frame sounds. The app warms these and the unassigned sounds
+    // (`SHARED_FRAME_SOUND_IDS`) once the encounter's scene has settled.
+    encounterSoundIds,
   };
   writeFileSync(outputPath, `${JSON.stringify(jsonOutput, null, 2)}\n`);
   console.log(`\nJSON output written to: ${outputPath}`);

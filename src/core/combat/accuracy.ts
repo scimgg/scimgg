@@ -146,7 +146,7 @@ function npcDefenceRoll(
   let level: number;
   switch (style) {
     case 'magic':
-      level = target.levels.magic;
+      level = target.magicDefenceUsesDefenceLevel ? target.levels.defence : target.levels.magic;
       break;
     case 'melee_stab':
     case 'melee_slash':

@@ -1,7 +1,7 @@
 /**
  * Where an encounter interface's interactive content may sit in the game view: the part of the view the client's chrome leaves clear, and the place a piece of content takes in it.
  *
- * The encounter interface slot covers the whole visible scene, so an interface's decoration (the Strangle's vine frame) frames the whole view, as in the client, where the interface is laid out in a root the size of the view. Only its interactive content keeps clear of the chrome drawn over the scene. On desktop the clear area is the whole view (Grid's `visibleSceneRect` already leaves out the drawers, and Fixed's scene is the frame's own); the desktop HUD is not dodged, so at a small window and a high UI scale the resizable side panel, minimap or chatbox can still cover the content. In the Mobile layout the native chrome is drawn over the scene: the clear area is the gameframe (the viewport less the safe area) with the map block, the left column, the tab rail and an open side panel to dodge.
+ * The encounter interface slot covers the whole visible scene, so an interface's decoration (the Strangle's vine frame) frames the whole view, as in the client, where the interface is laid out in a root the size of the view. Only its interactive content keeps clear of the chrome drawn over the scene. On desktop the clear area is the whole view (Grid's `visibleSceneRect` already leaves out the drawers, and Fixed's scene is the frame's own); of the desktop HUD only the boss HP bar is dodged, so at a small window and a high UI scale the resizable side panel, minimap or chatbox can still cover the content. In the Mobile layout the native chrome is drawn over the scene: the clear area is the gameframe (the viewport less the safe area) with the map block, the left column, the tab rail and an open side panel to dodge.
  */
 import { type OsmFrame, osmCssRect } from './osmFrame';
 import { type OsmSidePanelState, osmChromeRects } from './osmHud';
@@ -31,18 +31,24 @@ function intersect(a: Rect, b: Rect): Rect | null {
 }
 
 /**
- * The clear area of the slot box `view` (in the frame's CSS pixels), returned in the box's own pixels. `mobile` is the Mobile layout's chrome, null in every other layout.
+ * The clear area of the slot box `view` (in the frame's CSS pixels), returned in the box's own pixels. `mobile` is the Mobile layout's chrome, null in every other layout. `hud` is the HUD drawn over the view that content keeps clear of in any layout, where it is now on screen (the boss HP bar while it is shown), in the same pixels as `view`.
  */
-export function interfaceClearArea(view: Rect, mobile: MobileInterfaceChrome | null): InterfaceClearArea {
+export function interfaceClearArea(
+  view: Rect,
+  mobile: MobileInterfaceChrome | null,
+  hud: readonly Rect[] = [],
+): InterfaceClearArea {
   const whole: Rect = { x: 0, y: 0, width: view.width, height: view.height };
-  if (!mobile) return { bounds: whole, chrome: [] };
   const local = (rect: Rect): Rect => ({ ...rect, x: rect.x - view.x, y: rect.y - view.y });
-  const { frame } = mobile;
-  const gameframe = local(osmCssRect(frame, { x: 0, y: 0, width: frame.size.width, height: frame.size.height }));
-  const bounds = intersect(whole, gameframe) ?? whole;
-  const chrome = osmChromeRects(mobile)
-    .map(local)
-    .filter((rect) => intersect(rect, bounds) !== null);
+  let bounds = whole;
+  let native: Rect[] = [];
+  if (mobile) {
+    const { frame } = mobile;
+    const gameframe = local(osmCssRect(frame, { x: 0, y: 0, width: frame.size.width, height: frame.size.height }));
+    bounds = intersect(whole, gameframe) ?? whole;
+    native = osmChromeRects(mobile);
+  }
+  const chrome = [...native, ...hud].map(local).filter((rect) => intersect(rect, bounds) !== null);
   return { bounds, chrome };
 }
 

@@ -11,12 +11,13 @@ import type { LocType } from '../../rs/config/loctype/LocType';
 import type { Coordinate } from '../../types/simulation';
 import {
   buildViewportContextMenu,
+  filterInteractiveSceneryLocs,
   type Ray3D,
   rayFindInteractiveLoc,
   rayFindInteractiveLocWithCoord,
 } from '../ContextMenu';
 import { drawnTileMarkers, getSceneBuilderLifecycleKey } from '../Grid';
-import { getEncounterMapFootprint } from '../gridEncounterMapSquare';
+import { getEncounterLocInteractions, getEncounterMapFootprint } from '../gridEncounterMapSquare';
 
 describe('drawnTileMarkers', () => {
   const own = { x: 30, y: 38, color: '#00FFFF', opacity: 1 };
@@ -179,5 +180,25 @@ describe('interaction scenery — single-square encounters keep their own loc fi
     expect(resolveEncounterLocRenderOptions(getEncounterRenderConfig('sol_heredit'))).toBe(
       SOL_HEREDIT_RENDER_CONFIG.locRender,
     );
+  });
+
+  it("keeps Great Olm's anteroom scenery rendered while disabling its non-functional clickboxes and barrier fallback", () => {
+    const config = getEncounterRenderConfig('great_olm');
+    const locInteractions = getEncounterLocInteractions('great_olm');
+    const barrier = makeLoc(
+      31,
+      33,
+      29879,
+      makeLocType({ name: 'Mystical barrier', sizeX: 4, sizeY: 1, actions: ['Pass', 'Quick-pass'] }),
+      2,
+    );
+    const rope = makeLoc(32, 22, 29996, makeLocType({ name: 'Rope', sizeX: 1, sizeY: 3, actions: ['Climb-up'] }), 2);
+    const chest = makeLoc(28, 31, 29769, makeLocType({ name: 'Tiny storage unit', actions: ['Private', 'Build'] }), 2);
+    const steps = makeLoc(31, 59, 29778, makeLocType({ name: 'Steps', sizeX: 2, sizeY: 3, actions: ['Climb'] }), 2);
+    const rendered = [barrier, rope, chest, steps];
+
+    // All four remain in rendered static scenery; none leaks into fallback cache-LOC interaction.
+    const filtered = filterInteractiveSceneryLocs(rendered, new Set(), config?.nonInteractiveLocIds, locInteractions);
+    expect(filtered).toEqual([]);
   });
 });

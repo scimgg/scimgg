@@ -335,6 +335,25 @@ describe('left-slot tools', () => {
       'osm-tools__practice-content--single-choice',
     );
   });
+  it('explains special attacks without toggling them, even with Olm Attacks off', () => {
+    const controls = encounterControlsForKind('great_olm')!;
+    const props = { mechanicsToggles: controls.mechanicsToggles, onMechanicsConfigChange: vi.fn() };
+    const config = { infiniteHealth: false, ...controls.defaultMechanicsConfig };
+    const view = render(<Harness {...props} mechanicsConfig={config} />);
+    choose('Mechanics');
+    const specials = screen.getByRole('checkbox', { name: 'Special Attacks' });
+    expect(specials).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(specials);
+    expect(props.onMechanicsConfigChange).toHaveBeenCalledExactlyOnceWith({ ...config, olmSpecials: false });
+    view.rerender(<Harness {...props} mechanicsConfig={{ ...config, olmSpecials: false }} />);
+    expect(specials).toHaveAttribute('aria-checked', 'false');
+    view.rerender(<Harness {...props} mechanicsConfig={{ ...config, olmAttacks: false }} />);
+    const hint = tab('About Special Attacks');
+    fireEvent.pointerDown(hint, { pointerType: 'touch' });
+    fireEvent.click(hint);
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Prayer Spheres still occur when off.');
+    expect(props.onMechanicsConfigChange).toHaveBeenCalledOnce();
+  });
   it('keeps busy practice actions disabled', () => {
     render(<Harness replayPractice={makeReplayPractice({ startTick: 8, busy: true })} />);
     expect(screen.getByRole('button', { name: 'Restart from tick 8' })).toBeDisabled();

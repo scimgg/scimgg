@@ -2,13 +2,15 @@ import type React from 'react';
 import { type RefObject, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { EncounterCommand } from '../../core/encounters/commands';
-import type { DebugActionInfo, MechanicsToggleInfo } from '../../core/encounters/types';
+import type { ApplyBossHpPreset, DebugActionInfo, MechanicsToggleInfo } from '../../core/encounters/types';
 import type { SimulationEngine } from '../../core/SimulationEngine';
 import { encounterSetupStage } from '../../encounters/practiceChrome';
 import { ESC_PRIORITY, useEscapeLayer } from '../../hooks/useEscapeLayer';
+import { sceneInFrame } from '../../layout/chromeBreakpoints';
 import {
   type ChromeFrame,
   fpsPosition,
+  intersects,
   LAUNCHER_BUTTON_HEIGHT,
   launcherRowPosition,
   launcherRowUsesIcons,
@@ -75,6 +77,8 @@ export interface TopChromeProps {
   /** Grid's frame element: the game frame, in window pixels. */
   readonly frameRef: RefObject<HTMLElement | null>;
   readonly fixed: boolean;
+  /** Whether the chat is open (the default). Collapsed, Fixed's scene is taller and its lobby statues stand higher. */
+  readonly chatboxVisible?: boolean;
   /** The chrome's zoom (Auto). */
   readonly zoom: number;
   /**
@@ -94,6 +98,11 @@ export interface TopChromeProps {
    * cluster (with its Exit control) stays visible and usable, the rest dimmed.
    */
   readonly elevated?: boolean;
+  /**
+   * Another view has the whole frame (the lobby's Explore): the chrome is out of sight and reach, but
+   * still mounted and measured, so the row and any open pane come back exactly as they were.
+   */
+  readonly hidden?: boolean;
   readonly menu: {
     /** The menu's buttons (App owns what they open). */
     readonly items: React.ReactNode;
@@ -101,12 +110,6 @@ export interface TopChromeProps {
     readonly pinned: boolean;
     /** The player's open menu survives world gestures during training; never opens it for them. */
     readonly keepOpenDuringPlay?: boolean;
-    /**
-     * A new player's first lobby visit: the menu opens by itself, once, and `onOpenedOnce` records
-     * that it has. It closes like any menu (an item, a click outside, its launcher).
-     */
-    readonly openOnce?: boolean;
-    readonly onOpenedOnce?: () => void;
   };
   /**
    * Plugins, in the window's top-right corner, toggling its drawer, with the community links beside
@@ -115,6 +118,11 @@ export interface TopChromeProps {
    * covers the whole window (inset 0) hides it instead.
    */
   readonly plugins: { readonly open: boolean; readonly inset: number; readonly onToggle: () => void } | null;
+  /**
+   * Explore encounters, the lobby's way to every fight: App opens the gallery. Absent or null outside
+   * the lobby. It keeps its label where the other launchers are icons, as far as the scene has room.
+   */
+  readonly explore?: { readonly open: boolean; readonly onOpen: () => void } | null;
   /**
    * The encounter's run modifiers, where its descriptor offers any: a launcher that opens App's
    * modifier picker (`open` while it is up), which restarts the fight with the chosen set. Absent
@@ -128,6 +136,8 @@ export interface TopChromeProps {
    * (Tutorial Mode, or a lesson while training holds the run).
    */
   readonly loadout?: { readonly open: boolean; readonly onOpen: () => void } | null;
+  /** App offers the lesson chooser only for a live fight with lessons for this exact kind. */
+  readonly training?: { readonly open: boolean; readonly onToggle: () => void } | null;
   readonly showFps: boolean;
   readonly engine?: SimulationEngine;
   readonly simulationState: SimulationState;
@@ -144,7 +154,7 @@ export interface TopChromeProps {
   /** The encounter tool opening and closing, to hold the fight under it (`useEncounterTool`). */
   readonly onEncounterToolOpenChange?: (open: boolean) => void;
   readonly onSetBossHp: (hp: number) => void;
-  readonly onApplyBossHpPreset?: (hp: number) => void;
+  readonly onApplyBossHpPreset?: ApplyBossHpPreset;
   readonly replay: {
     readonly hasRecording: boolean;
     readonly isReplaying: boolean;
@@ -247,6 +257,8 @@ interface LauncherButtonProps {
   readonly iconName?: string;
   /** The row's icon form: the launcher's glyph in place of its label. */
   readonly iconOnly: boolean;
+  /** The row's main call to action: its glyph beside its label, on the lit fill. */
+  readonly featured?: boolean;
   readonly open: boolean;
   readonly toggles: boolean;
   readonly disabledReason?: string;
@@ -270,6 +282,7 @@ const LauncherButton: React.FC<LauncherButtonProps> = ({
   label,
   iconName = label,
   iconOnly,
+  featured = false,
   open,
   toggles,
   disabledReason,
@@ -305,7 +318,8 @@ const LauncherButton: React.FC<LauncherButtonProps> = ({
       <button
         ref={live ? setRef : undefined}
         type="button"
-        className={`launcher-btn${icon ? ' launcher-btn--icon' : ''}${glyph === 'menu' ? ' launcher-btn--menu' : ''}${open ? ' is-open' : ''}`}
+        tabIndex={-1}
+        className={`launcher-btn${icon ? ' launcher-btn--icon' : ''}${glyph === 'menu' ? ' launcher-btn--menu' : ''}${featured ? ' launcher-btn--featured' : ''}${open ? ' is-open' : ''}`}
         aria-label={live && icon ? iconName : undefined}
         aria-describedby={live && tip && !icon ? cardId : undefined}
         aria-expanded={toggles ? undefined : open}
@@ -315,7 +329,8 @@ const LauncherButton: React.FC<LauncherButtonProps> = ({
         data-launcher={glyph}
         onClick={live ? onClick : undefined}
       >
-        {icon ? <LauncherIcon glyph={icon} /> : label}
+        {(icon || featured) && <LauncherIcon glyph={glyph} />}
+        {!icon && label}
         {notice && !icon && (
           <span className="launcher-btn__notice" aria-hidden="true">
             !
@@ -332,15 +347,18 @@ const CORNER_LINKS = [...COMMUNITY_LINKS].reverse();
 
 /**
  * The chrome along the top of the game on desktop: the launcher row and the one pane it opens at a
- * time (Menu, Practice, Actions), the launchers that open App's choosers (Loadout, Modifiers),
+ * time (Menu, Practice, Actions), the launchers that open App's choosers (Explore, Loadout, Modifiers),
  * Replay, Plugins, and the FPS readout. Placement is
  * layout/topChromeLayout.ts; this measures the live frame, chat, boss bar, minimap and infobox rows
  * and lays the chrome out in window pixels.
  */
 export const TopChrome: React.FC<TopChromeProps> = (props) => {
   const { frameRef, fixed, zoom, layoutKey, menu, settings, plugins, replay, onRowChange, onPluginsChange } = props;
+  const hidden = props.hidden ?? false;
+  const explore = props.explore ?? null;
   const modifiers = props.modifiers ?? null;
   const loadout = props.loadout ?? null;
+  const training = props.training ?? null;
   // The open Settings drawer pushes the row right; one covering the whole window hides it.
   const leftInset = settings.open ? settings.inset : 0;
   const settingsTucked = settings.open && settings.inset === 0;
@@ -412,8 +430,10 @@ export const TopChrome: React.FC<TopChromeProps> = (props) => {
   });
   const hasActions = debugActions.length > 0;
   const hasPractice = practice.hasPracticeControls;
+  const hasExplore = explore !== null;
   const hasModifiers = modifiers !== null;
   const hasLoadout = loadout !== null;
+  const hasTraining = training !== null;
   const hasReplay = Boolean(replay?.hasRecording);
   // Replay is counted in the row's form wherever it can appear, before there is a recording: it
   // appears a tick into every fight and goes on reset, and must not flip the rest. Not where a combat
@@ -473,8 +493,10 @@ export const TopChrome: React.FC<TopChromeProps> = (props) => {
     hasSession,
     // The launchers the probes lay out, and the notice Replay may carry.
     hasPractice,
+    hasExplore,
     hasActions,
     hasLoadout,
+    hasTraining,
     hasModifiers,
     encounterTool.definition,
     replaySupported,
@@ -486,22 +508,52 @@ export const TopChrome: React.FC<TopChromeProps> = (props) => {
   const rowHeight = LAUNCHER_BUTTON_HEIGHT * zoom;
   // Two forms: all labeled, or every launcher (Menu too) as its icon. Decided on the labeled row
   // of every launcher the encounter can show (the probes), from the viewport alone: the boss bar and the rest place themselves around the row, never the other way round.
+  // Explore is left out of the in-fight width limit. The lobby checks the actual space left by the HUD below.
   const gap = HUD_TOOL_GAP * zoom;
-  const icons =
+  const probedKeys = launcherKeys(replaySupported);
+  const compactRow =
     measured !== null &&
     chromeFrame !== null &&
     launcherRowUsesIcons({
-      labelledWidth: rowLayout(measured.labelledWidths, gap).width,
+      labelledWidth: rowLayout(
+        measured.labelledWidths.filter((_, i) => probedKeys[i] !== 'explore'),
+        gap,
+      ).width,
       frame: chromeFrame,
       zoom,
       leftInset,
     });
+  const rowOf = (shown: readonly LauncherGlyph[], othersAsIcons: boolean, exploreIcon: boolean) =>
+    rowLayout(
+      shown.map((key, i) => {
+        const asIcon = key === 'explore' ? exploreIcon : othersAsIcons;
+        return (asIcon ? measured?.iconWidths[i] : measured?.labelledWidths[i]) ?? 0;
+      }),
+      gap,
+    );
+  let icons = compactRow;
+  let exploreAsIcon = false;
+  if (hasExplore && chromeFrame && measured) {
+    const scene = sceneInFrame(chromeFrame.rect, fixed, true);
+    const right = Math.min(scene.x + scene.width, measured.window.width - rightInset);
+    // Reserve Replay before it appears. In particular, an open drawer can push the minimap or
+    // Compact Orbs well inside the scene. Give up the other labels before losing Explore's name.
+    const fits = (compact: boolean) => {
+      const size = { width: rowOf(probedKeys, compact, false).width, height: rowHeight };
+      const row = { ...launcherRowPosition(size, chromeFrame, zoom, leftInset), ...size };
+      // With chat collapsed, Fixed's far statues reach the top of the frame.
+      if (fixed && props.chatboxVisible === false && intersects(row, chromeFrame.rect)) return false;
+      const padded = { ...row, width: row.width + gap };
+      return row.x + padded.width <= right && !measured.chrome.some((rect) => intersects(padded, rect));
+    };
+    if (!fits(icons)) {
+      exploreAsIcon = icons || !fits(true);
+      icons = true;
+    }
+  }
   // The live row: the shown launchers, a prefix of the probes' (only Replay, last, may be missing).
   const keys = launcherKeys(hasReplay && replaySupported);
-  const layout = rowLayout(
-    keys.map((_, i) => (icons ? measured?.iconWidths[i] : measured?.labelledWidths[i]) ?? 0),
-    gap,
-  );
+  const layout = rowOf(keys, icons, exploreAsIcon);
   const row: Rect | null =
     measured && chromeFrame
       ? {
@@ -638,18 +690,10 @@ export const TopChrome: React.FC<TopChromeProps> = (props) => {
     if ((pane === 'actions' && (!hasActions || replaying)) || (pane === 'practice' && !hasPractice)) setPane(null);
   }, [pane, hasActions, hasPractice, replaying]);
 
-  // A new player's first lobby visit opens the menu, once.
-  const { openOnce, onOpenedOnce } = menu;
-  useEffect(() => {
-    if (!openOnce) return;
-    setPane((current) => current ?? 'menu');
-    onOpenedOnce?.();
-  }, [openOnce, onOpenedOnce]);
-
   const zoomStyle = chromeZoomStyle(zoom);
   const at = (x: number, y: number): React.CSSProperties => ({ ...zoomStyle, left: x / zoom, top: y / zoom });
 
-  // The launchers, in order. Actions, Loadout and Modifiers come and go with the encounter, Replay
+  // The launchers, in order. Actions, Loadout, Modifiers and Training come and go with the encounter, Replay
   // with a recording; Replay is last, so the shown launchers are always a prefix of the probes'
   // (`withReplay` = supported). Loadout and Modifiers sit together: each opens a chooser that
   // restarts the fight.
@@ -657,15 +701,22 @@ export const TopChrome: React.FC<TopChromeProps> = (props) => {
     return [
       'menu',
       ...(hasPractice ? (['practice'] as const) : []),
+      ...(hasExplore ? (['explore'] as const) : []),
       ...(hasActions ? (['actions'] as const) : []),
       ...(hasLoadout ? (['loadout'] as const) : []),
       ...(hasModifiers ? (['modifiers'] as const) : []),
       ...(encounterTool.definition ? [encounterTool.definition.icon] : []),
+      ...(hasTraining ? (['training'] as const) : []),
       ...(withReplay ? (['replay'] as const) : []),
     ];
   }
 
-  const launcherButtons = (keys: readonly LauncherGlyph[], asIcons: boolean, live: boolean) =>
+  const launcherButtons = (
+    keys: readonly LauncherGlyph[],
+    asIcons: boolean,
+    live: boolean,
+    exploreIcon: boolean = asIcons,
+  ) =>
     keys.map((key) => {
       const common = { glyph: key, iconOnly: asIcons, live };
       if (key === encounterTool.definition?.icon)
@@ -711,6 +762,22 @@ export const TopChrome: React.FC<TopChromeProps> = (props) => {
               onClick={() => toggle('practice')}
             />
           );
+        case 'explore':
+          return (
+            <LauncherButton
+              key={key}
+              {...common}
+              iconOnly={exploreIcon}
+              featured
+              label="Explore encounters"
+              open={explore?.open ?? false}
+              toggles={false}
+              onClick={() => {
+                setPane(null);
+                explore?.onOpen();
+              }}
+            />
+          );
         case 'actions':
           return (
             <LauncherButton
@@ -753,6 +820,17 @@ export const TopChrome: React.FC<TopChromeProps> = (props) => {
               }}
             />
           );
+        case 'training':
+          return (
+            <LauncherButton
+              key={key}
+              {...common}
+              label="Lessons"
+              open={training?.open ?? false}
+              toggles={false}
+              onClick={() => training?.onToggle()}
+            />
+          );
         case 'replay':
           return (
             <LauncherButton
@@ -785,8 +863,10 @@ export const TopChrome: React.FC<TopChromeProps> = (props) => {
   }, [
     hasPractice,
     hasActions,
+    explore,
     loadout,
     modifiers,
+    training,
     replaySupported,
     replay,
     replaying,
@@ -795,15 +875,18 @@ export const TopChrome: React.FC<TopChromeProps> = (props) => {
     encounterTool.disabledReason,
     encounterTool.open,
   ]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: launcherButtons reads exactly these; keys follows hasPractice, hasActions, loadout, modifiers and hasReplay.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: launcherButtons reads exactly these; keys follows hasPractice, hasActions, explore, loadout, modifiers, training and hasReplay.
   const liveButtons = useMemo(
-    () => launcherButtons(keys, icons, true),
+    () => launcherButtons(keys, icons, true, exploreAsIcon),
     [
       icons,
+      exploreAsIcon,
       hasPractice,
       hasActions,
+      explore,
       loadout,
       modifiers,
+      training,
       hasReplay,
       replay,
       replaying,
@@ -838,6 +921,7 @@ export const TopChrome: React.FC<TopChromeProps> = (props) => {
     <div
       ref={rootRef}
       className={`top-chrome${props.elevated ? ' top-chrome--elevated' : ''}${sliding ? ' top-chrome--sliding' : ''}`}
+      style={hidden ? { visibility: 'hidden' } : undefined}
     >
       {/* Width probes of every launcher the encounter can show (Replay before its recording), all
           labeled and every launcher as its icon: the row's form and layout come from
@@ -1008,6 +1092,7 @@ export const TopChrome: React.FC<TopChromeProps> = (props) => {
       {/* Above the drawers, as it always was, so its own portal rather than this layer. */}
       {props.showFps &&
         !fpsOverDrawer &&
+        !hidden &&
         createPortal(<FpsOverlay visible backed position={fps} sliding={sliding} />, document.body)}
     </div>
   );

@@ -12,7 +12,11 @@ import { LobbyEncounter } from '../../../../encounters/lobby/LobbyEncounter';
 import type { RenderQueue } from '../../../core/commands';
 import { ReplayEffectIndex } from '../../../core/replayEffectIndex';
 import { EncounterCuePlayer } from '../../EncounterCuePlayer';
-import type { PlayerProjectileDescriptor } from '../../playerEffectDescriptors';
+import {
+  describePlayerEffects,
+  type PlayerProjectileDescriptor,
+  projectileEndCycle,
+} from '../../playerEffectDescriptors';
 import { advanceProjectileMotion } from '../../projectileMotion';
 import { ReplayProjectileWork } from '../../replayProjectileWork';
 import { SpotAnimRenderer } from '../../SpotAnimRenderer';
@@ -597,6 +601,118 @@ describe('ProjectileController', () => {
     expect(impact?.matrix.slice(12, 15)).toEqual([11, 1, 7.5]);
   });
 
+  // Ground 2 up, a model center 5 up and sequences that lift 1. The flight always ends at its own height
+  // above the ground (plus the sequence's 1); only an `actor` impact leaves out the 5 and the 1.
+  it.each([
+    { what: "Tumeken's shadow", weaponId: 27275, style: 'magic', flightEnd: 124, impactZ: 2 + 124 / 128 },
+    // Recorded at 124 on one-tile and four-tile targets alike (weaponCombatVisuals.ts).
+    {
+      what: "Tumeken's shadow on one tile",
+      weaponId: 27275,
+      style: 'magic',
+      size: 1,
+      flightEnd: 124,
+      impactZ: 2 + 124 / 128,
+    },
+    {
+      what: "Tumeken's shadow on four tiles",
+      weaponId: 27275,
+      style: 'magic',
+      size: 4,
+      flightEnd: 124,
+      impactZ: 2 + 124 / 128,
+    },
+    { what: 'the trident', weaponId: 12899, style: 'magic', flightEnd: 60, impactZ: 2 + 5 + 1 + 92 / 128 },
+    { what: 'the black chinchompa', weaponId: 11959, style: 'range', flightEnd: 146, impactZ: 2 + 5 + 1 + 92 / 128 },
+    {
+      what: 'the Scorching bow special',
+      weaponId: 29591,
+      style: 'range',
+      usingSpecialAttack: true,
+      flightEnd: 146,
+      impactZ: 2 + 5 + 1,
+    },
+    { what: 'Fire Wave', spellId: 'Fire Wave', style: 'magic', flightEnd: 124, impactZ: 2 + 5 + 1 + 124 / 128 },
+    { what: 'Ice Barrage', spellId: 'Ice Barrage', style: 'magic', flightEnd: 0, impactZ: 2 },
+    {
+      what: 'a trident splash',
+      weaponId: 12899,
+      style: 'magic',
+      accurate: false,
+      flightEnd: 60,
+      impactZ: 2 + 124 / 128,
+    },
+  ] as const)('ends the flight and stands the impact of $what each at its own height', (shot) => {
+    const { size = 3 } = shot;
+    const { controller, renderer, update, move } = flightFixture();
+    const state = new SimulationEngine({ encounter: new LobbyEncounter(), combatSeed: 1 }).getState();
+    const effects = describePlayerEffects({
+      state: { ...state, playerPosition: [0, 0], primaryNpcPosition: [10, 0], primaryNpcSize: size, npcs: [] },
+      events: [
+        {
+          type: 'attack_started',
+          eventId: 1,
+          tick: 0,
+          sourceId: 'player',
+          targetId: 'boss',
+          style: shot.style,
+          attackKind: shot.style === 'magic' ? 'magic_fire' : 'range_arrow',
+          weaponId: 'weaponId' in shot ? shot.weaponId : 0,
+          usingSpecialAttack: 'usingSpecialAttack' in shot,
+          ...('spellId' in shot ? { spellId: shot.spellId } : {}),
+          ...('accurate' in shot
+            ? {
+                spellCast: {
+                  sourcePosition: [0, 0],
+                  targetPosition: [10, 0],
+                  targetSize: size,
+                  accurate: shot.accurate,
+                },
+              }
+            : {}),
+        },
+      ],
+    });
+    const projectile = effects.find((effect) => effect.kind === 'projectile');
+    if (projectile?.kind !== 'projectile') expect.fail('Expected a projectile');
+    for (const [id, stand] of [
+      [projectile.visuals.projectileId, 1375],
+      [projectile.visuals.hitSpotanim, 444],
+    ] as const) {
+      const cache = renderer['meshCache'].get(stand);
+      if (!cache) expect.fail('Expected a stand-in mesh');
+      renderer['meshCache'].set(id, cache);
+    }
+    controller.setTerrainHeights(Array.from({ length: 65 }, () => new Int32Array(65).fill(-256)));
+    move([10, 0]);
+    controller.consumeDescriptor(projectile, 5);
+    const end = projectileEndCycle(projectile);
+
+    const flight = update((end - 0.0001) / 30).find((mesh) => mesh.id === 'effect-1375');
+    const impact = update(end / 30).find((mesh) => mesh.id === 'effect-444');
+
+    expect(flight?.matrix[14]).toBeCloseTo(2 + 1 + shot.flightEnd / 128, 3);
+    expect(impact?.matrix[12]).toBe(10 + size / 2);
+    expect(impact?.matrix[13]).toBe(size / 2);
+    expect(impact?.matrix[14]).toBeCloseTo(shot.impactZ, 5);
+  });
+
+  it('stands an impact on a multi-tile NPC on the ground under its centre, where its model stands', () => {
+    const impactZ = (heights: Int32Array[]) => {
+      const { controller, visuals, timing, update } = flightFixture();
+      controller.setTerrainHeights(heights);
+      controller.launchProjectile(visuals, 29000, [0, 0], [10, 0], 3, 5, 0, undefined, timing);
+      return update(2).find((mesh) => mesh.id === 'effect-444')?.matrix[14];
+    };
+    const flat = impactZ(Array.from({ length: 65 }, () => new Int32Array(65)));
+    // Ground that falls with the square of x: its centre x 11.5 lies between 1936 and 2304 (2120), where its
+    // footprint's corners x 10 and 13 would average 2152.
+    const sloped = impactZ(Array.from({ length: 65 }, (_, x) => new Int32Array(65).fill(16 * x * x)));
+
+    expect(flat).toBeDefined();
+    expect((sloped ?? 0) - (flat ?? 0)).toBeCloseTo(-2120 / 128);
+  });
+
   it('retains the old flight while the next launch is pending and lets both flights coexist', () => {
     const { controller, visuals, timing, update } = flightFixture();
     controller.launchProjectile(visuals, 29000, [0, 0], [10, 0], 1, 5, 0, undefined, {
@@ -696,7 +812,7 @@ describe('ProjectileController', () => {
     expect(impact[0]?.frame).toBe(30);
   });
 
-  it('applies depth bias to Demonbane impact spotanims', () => {
+  it('draws a Demonbane impact on the floor under its target as a ground graphic', () => {
     const controller = new ProjectileController();
     const renderer = new SpotAnimRenderer();
     vi.spyOn(renderer, 'isLoaded').mockReturnValue(true);
@@ -714,32 +830,81 @@ describe('ProjectileController', () => {
       expect.objectContaining({
         instanceId: expect.stringMatching(/^player-projectile-impact-/),
         spotAnimId: darkDemonbane.hitSpotanimId,
-        style: expect.objectContaining({
-          depthBias: 0.0005,
-        }),
+        style: { zIndex: 68, ground: true },
       }),
     );
   });
 
-  it('does not apply depth bias to unrelated impact spotanims', () => {
+  it('marks an impact on its target as an actor graphic, and one laid on a tile not', () => {
     const controller = new ProjectileController();
     const renderer = new SpotAnimRenderer();
     vi.spyOn(renderer, 'isLoaded').mockReturnValue(true);
     vi.spyOn(renderer, 'getFrameLengths').mockReturnValue([30, 30]);
     const upsert = vi.spyOn(renderer, 'upsert');
 
-    controller.scheduleImpactSpotanim(9999, 0, 10, [29, 28], 5, 0);
+    controller.scheduleImpactSpotanim(9998, 0, 10, [29, 28], 5, 0, 'yama');
+    controller.scheduleImpactSpotanim(9999, 0, 10, [29, 28], 1, 0);
+    controller.update(renderer, 10, 10.5, null, 1024);
+
+    expect(upsert.mock.calls.map(([{ spotAnimId, onActor }]) => [spotAnimId, onActor])).toEqual([
+      [9998, true],
+      [9999, false],
+    ]);
+  });
+
+  it('draws a raised impact where it is placed, unbiased', () => {
+    const controller = new ProjectileController();
+    const renderer = new SpotAnimRenderer();
+    vi.spyOn(renderer, 'isLoaded').mockReturnValue(true);
+    vi.spyOn(renderer, 'getFrameLengths').mockReturnValue([30, 30]);
+    const upsert = vi.spyOn(renderer, 'upsert');
+
+    controller.scheduleImpactSpotanim(9999, 96, 10, [29, 28], 5, 0);
     controller.update(renderer, 10, 10.5, null, 1024);
 
     expect(upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         instanceId: expect.stringMatching(/^player-projectile-impact-/),
         spotAnimId: 9999,
-        style: expect.not.objectContaining({
-          depthBias: expect.any(Number),
-        }),
+        style: { zIndex: 68 },
       }),
     );
+  });
+
+  it("keeps an impact sent at height 0 on the target's model centre off the ground graphic rule", () => {
+    const drawImpact = (discDepth: number, clearance: number) => {
+      const { controller, renderer, visuals, timing } = flightFixture();
+      const impactCache = renderer['meshCache'].get(444);
+      if (!impactCache) expect.fail('Expected impact cache');
+      impactCache.sunkenFloorDiscDepth = discDepth;
+      controller.setGroundGraphicClearanceResolver(() => clearance);
+      // The default presentation stands the impact on the NPC's model centre (50 up), plus a hit height of 0.
+      controller.launchProjectile(
+        { ...visuals, hitSpotanimHeight: 0 },
+        29000,
+        [0, 0],
+        [10, 0],
+        1,
+        50,
+        0,
+        undefined,
+        timing,
+      );
+      controller.update(renderer, 2, 2, null, 0, () => [10, 0]);
+      renderer.tick(2, 2);
+      const instance = [...renderer['activeInstances'].values()].find(({ spotAnimId }) => spotAnimId === 444);
+      const queue: RenderQueue = { replayPresentationReady: true, commands: [] };
+      renderer.render(queue);
+      const command = queue.commands.find((entry) => entry.kind === 'mesh3d' && entry.meshId === 'effect-444');
+      if (command?.kind !== 'mesh3d') expect.fail('Expected the impact');
+      return { style: instance?.style, z: command.modelMatrix[14], depthBias: command.depthBias };
+    };
+
+    const plain = drawImpact(0, 0);
+    expect(plain.style).toEqual({ zIndex: 68 });
+    expect(plain.depthBias).toBeUndefined();
+    // Neither a sunken disc nor a floor's clearance moves it.
+    expect(drawImpact(3, 4)).toEqual(plain);
   });
 
   it('launches the arrow projectile 11/128 tile along the source-to-target vector', () => {

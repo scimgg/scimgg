@@ -69,6 +69,14 @@ export function walkTo(tile: Tile): TakeInput {
   return { kind: 'walk', to: [tile[0], tile[1]] };
 }
 
+/**
+ * A click on the scenery object the encounter declares under `key` (`EncounterLocInteractionTarget.key`):
+ * the player walks to it and uses it, which a ground click to the same tile does not.
+ */
+export function clickObject(key: string): TakeInput {
+  return { kind: 'action', action: { type: 'locInteraction', key } };
+}
+
 const PROTECTION_PRAYERS = {
   magic: PrayerType.ProtectMagic,
   range: PrayerType.ProtectRange,
@@ -185,6 +193,17 @@ export function tech(definition: Tech): Tech {
   if (definition.topic !== undefined && (definition.topic.trim() === '' || /\n/.test(definition.topic))) {
     fail('topic', 'expected a one-line label for the mechanic or style it is about', 'topic');
   }
+  if (definition.purpose === 'method') {
+    if (definition.topic === undefined) {
+      fail('topic', "expected a method's name: the Techs of one method share it", 'topic');
+    } else if (!definition.situation.trainingMenu?.topics[definition.topic]?.trim()) {
+      fail(
+        'topic',
+        `expected the binding to give method '${definition.topic}' a line`,
+        `the binding's trainingMenu.topics: add '${definition.topic}' with one line saying what the method does`,
+      );
+    }
+  }
   if (definition.about !== undefined && (definition.about.trim() === '' || /\n/.test(definition.about))) {
     fail('about', 'expected one line saying what the learner can do after it', 'about');
   }
@@ -216,6 +235,21 @@ export function tech(definition: Tech): Tech {
   for (const [index, place] of (definition.places ?? []).entries()) {
     if (!Number.isInteger(place[0]) || !Number.isInteger(place[1])) {
       fail('places', `expected whole tiles, got [${place.join(',')}]`, `places[${index}]`);
+    }
+  }
+  if (definition.placeLabels !== undefined) {
+    const places = definition.places?.length ?? 0;
+    if (definition.placeLabels.length !== places) {
+      fail(
+        'placeLabels',
+        `expected one label for each of its ${places} places, got ${definition.placeLabels.length}`,
+        'placeLabels',
+      );
+    }
+    for (const [index, label] of definition.placeLabels.entries()) {
+      if (label.trim() === '' || label.includes('\n')) {
+        fail('placeLabels', `expected a one-line label, got ${JSON.stringify(label)}`, `placeLabels[${index}]`);
+      }
     }
   }
   for (const [index, tip] of (definition.tips ?? []).entries()) {
@@ -281,6 +315,18 @@ export function tech(definition: Tech): Tech {
       const { ending: practiceEnding } = section.endsWhen;
       if (practiceEnding !== undefined && (practiceEnding.trim() === '' || practiceEnding.includes('\n'))) {
         fail(where, "expected the endsWhen's ending to be one line for the learner", `${at}.endsWhen.ending`);
+      }
+      // The ending is what tells the learner the fight is now theirs to play on.
+      if (section.endsWhen.fightGoesOn === true && practiceEnding === undefined) {
+        fail(where, 'expected an ending on an endsWhen whose fight goes on', `${at}.endsWhen.ending`);
+      }
+      // A whole fight rests on its ending; one that goes on after it is not the whole fight.
+      if (section.endsWhen.fightGoesOn === true && definition.purpose === 'fight') {
+        fail(
+          where,
+          "expected no fightGoesOn on a Tech with purpose 'fight', which rests on its ending",
+          `${at}.endsWhen.fightGoesOn`,
+        );
       }
     }
     const ending = section.until?.ending;
@@ -606,6 +652,12 @@ export function takeInputProblem(input: TakeInput): string | null {
   }
   if (input.ctrl === true && !WORLD_CLICKS.has(input.action.type)) {
     return `expected ctrl only on a walk or a click on an NPC, got it on '${input.action.type}'`;
+  }
+  if (
+    input.action.type === 'locInteraction' &&
+    (typeof input.action.key !== 'string' || input.action.key.trim() === '')
+  ) {
+    return `expected an object click to name the object's key, got ${canonicalJson(input.action.key)}`;
   }
   return null;
 }

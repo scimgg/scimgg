@@ -5,16 +5,18 @@ import type { GameEvent } from '../../../core/events/types';
 import type { WeaponCombatVisuals } from '../../../data/weaponCombatVisuals.generated';
 import type { SpotAnimModelLoader } from '../../../rs/model/SpotAnimModelLoader';
 import type { ReplayActorSampler } from '../../core/replayActorHistory';
-import { getLocCenterHeight, getTerrainHeightInterpolated } from '../../shared/renderUtils';
+import { getTerrainHeightInterpolated, npcGroundZ } from '../../shared/renderUtils';
 import { ProjectileFlight } from '../ProjectileFlight';
 import type { PlayerTravelDescriptor } from '../playerEffectDescriptors';
 import { type ActorVisualPositionResolver, ProjectileAim } from '../projectileAim';
 import { ReplayProjectileWork } from '../replayProjectileWork';
 import type { SpotAnimRenderer } from '../SpotAnimRenderer';
 import { updateOneShotSpotAnim } from '../spotAnimPlayback';
-import { getProjectileImpactSpotAnimStyle } from '../spotAnimRenderPolicy';
+import type { SpotAnimStyle } from '../spotAnimTypes';
 
 const Z_PROJECTILE = 68;
+const IMPACT_STYLE: SpotAnimStyle = { zIndex: Z_PROJECTILE };
+const GROUND_IMPACT_STYLE: SpotAnimStyle = { zIndex: Z_PROJECTILE, ground: true };
 const CLIENT_TICKS_PER_GAME_TICK = 30;
 
 export type SurfaceHeightResolver = (worldX: number, worldY: number) => number;
@@ -43,6 +45,8 @@ interface ActiveImpactEffect {
   aim: ProjectileAim;
   /** A graphic on an actor turns with it; one pinned to a tile, like a `map_anim`, never rotates. */
   readonly onActor: boolean;
+  /** Turns with the actor it is on, wherever the user's own target faces: a simulated partner's hit. */
+  facesOwnActor?: true;
 }
 
 /**
@@ -69,6 +73,7 @@ export class ProjectileController {
   private lastObservedTick = Number.NEGATIVE_INFINITY;
   private terrainHeights: Int32Array[] | null = null;
   private surfaceHeightResolver: SurfaceHeightResolver | null = null;
+  private groundGraphicClearanceResolver: ((worldX: number, worldY: number) => number) | null = null;
 
   dispose(): void {
     this.consumedDescriptors = new WeakSet();
@@ -80,6 +85,7 @@ export class ProjectileController {
     this.lastObservedTick = Number.NEGATIVE_INFINITY;
     this.terrainHeights = null;
     this.surfaceHeightResolver = null;
+    this.groundGraphicClearanceResolver = null;
   }
 
   setTerrainHeights(heights: Int32Array[] | null): void {
@@ -88,6 +94,11 @@ export class ProjectileController {
 
   setSurfaceHeightResolver(resolver: SurfaceHeightResolver | null): void {
     this.surfaceHeightResolver = resolver;
+  }
+
+  /** How far the visible floor stands above where a ground impact is placed (`SpotAnimTransform.groundClearance`). */
+  setGroundGraphicClearanceResolver(resolver: ((worldX: number, worldY: number) => number) | null): void {
+    this.groundGraphicClearanceResolver = resolver;
   }
 
   consumeEvents(_events: GameEvent[]): void {}
@@ -133,6 +144,10 @@ export class ProjectileController {
         const exhaustive: never = effect;
         throw exhaustive;
       }
+    }
+    if (effect.sourceActorId !== undefined) {
+      const impact = this.activeImpacts.get(`player-projectile-impact-${effect.key}`);
+      if (impact) impact.facesOwnActor = true;
     }
     return true;
   }
@@ -259,6 +274,8 @@ export class ProjectileController {
     npcFacingAngle?: number,
     resolveActorPosition?: ActorVisualPositionResolver | null,
     replayWork = new ReplayProjectileWork(),
+    /** The drawn facing of an actor, for the impacts that turn with their own (`facesOwnActor`). */
+    resolveActorFacing?: (actorId: string) => number | undefined,
   ): void {
     if (currentTick < this.lastObservedTick) {
       for (const id of this.activeProjectiles.keys()) renderer.despawn(id);
@@ -315,7 +332,7 @@ export class ProjectileController {
         this.pendingLoadIds.add(proj.spotAnimId);
       }
     }
-    this.renderImpacts(renderer, interpolatedTick, npcFacingAngle, resolveActorPosition);
+    this.renderImpacts(renderer, interpolatedTick, npcFacingAngle, resolveActorPosition, resolveActorFacing);
   }
 
   private renderImpacts(
@@ -323,8 +340,14 @@ export class ProjectileController {
     interpolatedTick: number,
     npcFacingAngle?: number,
     resolveActorPosition?: ActorVisualPositionResolver | null,
+    resolveActorFacing?: (actorId: string) => number | undefined,
   ): void {
     for (const [instanceId, impact] of this.activeImpacts) {
+      // At height 0 on the target's ground it stands on the floor: the demonbane hits' discs.
+      const ground = !impact.useNpcCenterHeight && impact.heightOffset === 0;
+      const { actorId } = impact.aim;
+      const facingAngle =
+        (impact.facesOwnActor && actorId !== null ? resolveActorFacing?.(actorId) : undefined) ?? npcFacingAngle;
       const status = updateOneShotSpotAnim(
         renderer,
         {
@@ -338,24 +361,25 @@ export class ProjectileController {
               const target = impact.aim.resolve(
                 this.replaySampler?.(cycle, impact.attachmentCycle) ?? resolveActorPosition,
               );
+              const x = target.sw[0] + target.size / 2;
+              const y = target.sw[1] + target.size / 2;
               return {
                 position: [
-                  target.sw[0] + target.size / 2,
-                  target.sw[1] + target.size / 2,
-                  getLocCenterHeight(this.terrainHeights, target.sw[0], target.sw[1], target.size, target.size) +
+                  x,
+                  y,
+                  npcGroundZ(this.terrainHeights, target.sw[0], target.sw[1], target.size) +
                     (impact.useNpcCenterHeight ? target.height : 0) +
                     impact.heightOffset,
                 ],
-                yaw2048: impact.onActor ? npcFacingAngle : 0,
+                yaw2048: impact.onActor ? facingAngle : 0,
+                ...(ground ? { groundClearance: this.groundGraphicClearanceResolver?.(x, y) ?? 0 } : {}),
               };
             },
           },
           heightOffsetMode: impact.heightOffsetMode,
+          onActor: impact.onActor,
           fallbackDurationCycles: 3 * CLIENT_TICKS_PER_GAME_TICK,
-          style: {
-            zIndex: Z_PROJECTILE,
-            ...getProjectileImpactSpotAnimStyle(impact.spotAnimId),
-          },
+          style: ground ? GROUND_IMPACT_STYLE : IMPACT_STYLE,
         },
         interpolatedTick * CLIENT_TICKS_PER_GAME_TICK,
       );

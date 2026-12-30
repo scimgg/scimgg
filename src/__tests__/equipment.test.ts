@@ -535,7 +535,7 @@ describe('Equipment system', () => {
     it('contract variants use encounter-specific preset buckets', () => {
       expect(EQUIPMENT_PRESETS.yama_p3_forfeit_breath?.mage.equipment.ring).toBe(24736);
       expect(EQUIPMENT_PRESETS.yama_p3_glyphic?.melee.equipment.weapon).toBe(24417);
-      expect(EQUIPMENT_PRESETS.yama_p3_sensory?.mage.inventory[3]?.id).toBe(29591);
+      expect(EQUIPMENT_PRESETS.yama_p3_sensory?.mage.inventory[4]?.id).toBe(29591);
       expect(EQUIPMENT_PRESETS.yama_p3_divine?.mage.inventory[2]?.id).toBe(10925);
       expect(EQUIPMENT_PRESETS.yama_p3_bloodied?.mage.inventory[22]?.id).toBe(22081);
     });
@@ -868,6 +868,37 @@ describe('Equipment system', () => {
       // BOTH it and the Crystal shield — the swap the preset's free slot exists for.
       expect(preview?.inventory[atlatlSlot]).toEqual({ id: 9185 });
       expect(preview?.inventory[freeSlot]).toEqual({ id: 23991 });
+    });
+
+    it('drops the Sensory Clouding ward into the free slot under the godsword from either two-hander', () => {
+      const preset = EQUIPMENT_PRESETS.yama_p3_sensory.mage;
+      const items = buildMockItems();
+      for (const id of [27665, 29594]) items[id] = { wearPos1: WEAR_POS.weapon, inventoryAction: 'Wield' };
+      for (const id of [11806, 29591]) {
+        items[id] = { wearPos1: WEAR_POS.weapon, wearPos2: WEAR_POS.shield, inventoryAction: 'Wield' };
+      }
+      engine.setObjTypeLoader(createMockObjTypeLoader(items));
+
+      // The godsword (slot 2) and the bow (slot 5) sit right of and above the free slot (6).
+      expect([preset.inventory[1]?.id, preset.inventory[4]?.id, preset.inventory.indexOf(null)]).toEqual([
+        11806, 29591, 5,
+      ]);
+      // The one-handed sceptre takes the staff's place and keeps the ward on.
+      const sceptre = engine.previewEquipFromInventoryState(preset.inventory, preset.equipment, 0, 'weapon');
+      expect(sceptre?.equipment).toMatchObject({ weapon: 27665, shield: 27251 });
+      expect(sceptre?.inventory[0]).toEqual({ id: 29594 });
+
+      // From the sceptre and ward, either two-hander leaves the sceptre in its own slot and the ward in slot 6.
+      for (const [slot, id] of [
+        [1, 11806],
+        [4, 29591],
+      ] as const) {
+        const twoHanded = engine.previewEquipFromInventoryState(sceptre!.inventory, sceptre!.equipment, slot, 'weapon');
+        expect(twoHanded?.equipment.weapon).toBe(id);
+        expect(twoHanded?.equipment.shield).toBeUndefined();
+        expect(twoHanded?.inventory[slot]).toEqual({ id: 27665 });
+        expect(twoHanded?.inventory[5]).toEqual({ id: 27251 });
+      }
     });
 
     it('lets the Zuk Mage Tank preset click its tank switch and back in the same zig-zag', () => {

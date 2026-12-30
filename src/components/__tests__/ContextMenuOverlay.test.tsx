@@ -395,6 +395,8 @@ describe('ContextMenuOverlay', () => {
 
   describe('recording over a stretched frame (Stretch to Window)', () => {
     afterEach(() => {
+      // captureClicks installs an implementation that needs a mounted frame; clearAllMocks keeps it.
+      mockReplayCursorClick.mockReset();
       setOpenMenuMapping(null);
       for (const frame of document.querySelectorAll('.game-viewport-frame')) frame.remove();
     });

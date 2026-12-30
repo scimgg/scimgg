@@ -1,4 +1,4 @@
-import type { Coordinate } from '../../types/simulation';
+import type { Coordinate, PlayerForcedMove } from '../../types/simulation';
 import type { StartPositionPreparation } from '../../types/startPositionPreparation';
 
 /**
@@ -44,7 +44,42 @@ interface PathEntry {
   isRunning: boolean;
 }
 
+/** A forced move in flight, in sub-tile units and (speed-scaled) ms. */
+interface ForcedGlide {
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  elapsedMs: number;
+  durationMs: number;
+  /** Slides in the walk pose (`PlayerForcedMove.stumble`). */
+  stumble: boolean;
+}
+
 export type PlayerLocomotionState = 'walk' | 'turnRight' | 'turnLeft' | 'walkBack';
+
+/** The directional walk pose for moving towards `moveAngle` while facing `facingAngle`. */
+function locomotionFor(moveAngle: number, facingAngle: number): PlayerLocomotionState {
+  const angleDiff = (moveAngle - facingAngle) & ANGLE_MASK;
+  const signedDiff = angleDiff > ANGLE_HALF ? angleDiff - ANGLE_FULL : angleDiff;
+  if (signedDiff >= -256 && signedDiff <= 256) return 'walk';
+  if (signedDiff > 256 && signedDiff < 768) return 'turnRight';
+  if (signedDiff < -256 && signedDiff >= -768) return 'turnLeft';
+  return 'walkBack';
+}
+
+/**
+ * The walk pose of a stumble (`PlayerForcedMove.stumble`) from `from` to `to`: the actor keeps its facing and slides, so the pose is
+ * the direction of the slide against that facing. Recorded (R3 ticks 184 and 205, 2026-12-01 ticks 113 and 486): a
+ * push away from the boss plays the walk-backwards pose (823) throughout the slide.
+ */
+export function forcedMoveLocomotion(
+  from: Readonly<Coordinate>,
+  to: Readonly<Coordinate>,
+  facingAngle: number,
+): PlayerLocomotionState {
+  return locomotionFor(calculateAngleFromDelta(to[0] - from[0], to[1] - from[1], facingAngle), facingAngle);
+}
 
 export interface PlayerVisualState {
   position: [number, number];
@@ -70,7 +105,10 @@ export class PlayerVisualTracker {
   private worldY: number;
   private pathQueue: PathEntry[];
   private pathHead = 0;
+  private forcedGlide: ForcedGlide | null = null;
   private _targetAngle: number;
+  /** The stationary facing given while a route was still being drawn, taken up when it runs out. */
+  private arrivalAngle: number | null = null;
   private _renderAngle: number;
   private _forcedFacingAngle: number | null;
   private _isInteracting: boolean;
@@ -95,9 +133,13 @@ export class PlayerVisualTracker {
     this._renderAngle = normalized;
   }
 
+  /**
+   * Turn to a stationary facing. The visual lags the simulation, so a route may still be drawn: it
+   * keeps its own direction and the turn starts when it runs out, unless newer movement comes first.
+   */
   setTargetAngle(angle: number): void {
-    if (this.pathLength > 0) return;
-    this._targetAngle = angle & ANGLE_MASK;
+    if (this.pathLength > 0) this.arrivalAngle = angle & ANGLE_MASK;
+    else this._targetAngle = angle & ANGLE_MASK;
   }
 
   setForcedFacingAngle(angle: number | null): void {
@@ -150,7 +192,7 @@ export class PlayerVisualTracker {
     this._primaryAnimBlocksWalking = blocksWalking;
   }
 
-  enqueueTickMovement(tick: number, stepTiles: readonly Coordinate[] = [], isRunning: boolean): void {
+  enqueueTickMovement(tick: number, stepTiles: readonly Readonly<Coordinate>[] = [], isRunning: boolean): void {
     if (tick === this.lastProcessedTick) {
       return;
     }
@@ -163,7 +205,12 @@ export class PlayerVisualTracker {
    * The caller feeds each step once; `lastProcessedTick` is left alone, so the tick that follows
    * still enqueues its own movement and never replays these.
    */
-  enqueueSteps(stepTiles: readonly Coordinate[], isRunning: boolean): void {
+  enqueueSteps(stepTiles: readonly Readonly<Coordinate>[], isRunning: boolean): void {
+    if (stepTiles.length > 0) {
+      // A walk starts where a forced move ends.
+      this.finishForcedGlide();
+      this.arrivalAngle = null;
+    }
     for (const [tileX, tileY] of stepTiles) {
       this.pathQueue.push({ x: tileX, y: tileY, isRunning });
     }
@@ -177,7 +224,7 @@ export class PlayerVisualTracker {
    * for one would leave them drawn on the old tile. Call after the tick's movement is queued.
    * Returns whether it snapped.
    */
-  snapToUnwalkedPlacement([tileX, tileY]: Coordinate, facingAngle: number): boolean {
+  snapToUnwalkedPlacement([tileX, tileY]: Readonly<Coordinate>, facingAngle: number): boolean {
     if (this.routeEndsOn([tileX, tileY])) return false;
     const processedTick = this.lastProcessedTick;
     this.reset(tileX, tileY);
@@ -186,11 +233,87 @@ export class PlayerVisualTracker {
     return true;
   }
 
-  /** Whether the queued route ends on `tile`, or, with none queued, the actor stands on it. */
-  routeEndsOn([tileX, tileY]: Coordinate): boolean {
+  /**
+   * Glide onto `tile` as a forced move (`SimulationState.playerForcedMove`) over `durationMs` of
+   * animation time (a tick at 1x speed, less whatever part of it is already drawn). Any route still
+   * queued is finished first (it ends on the move's start), then the actor slides straight there on
+   * the standing pose: not walking, facing left alone, and never held back by a primary animation.
+   * A `stumble` is the same slide in the walk pose for its direction.
+   */
+  startForcedMove([tileX, tileY]: Readonly<Coordinate>, durationMs: number, stumble = false): void {
     const end = this.pathLength > 0 ? this.pathQueue[this.pathQueue.length - 1] : null;
-    const endSubX = end ? end.x * TILE_UNITS : this.worldXFloat;
-    const endSubY = end ? end.y * TILE_UNITS : this.worldYFloat;
+    if (end) this.placeAt(end.x * TILE_UNITS, end.y * TILE_UNITS);
+    this.pathQueue = [];
+    this.pathHead = 0;
+    this.arrivalAngle = null;
+    this.movementDelay = 0;
+    this._isRunning = false;
+    this.forcedGlide = {
+      fromX: this.worldXFloat,
+      fromY: this.worldYFloat,
+      toX: tileX * TILE_UNITS,
+      toY: tileY * TILE_UNITS,
+      elapsedMs: 0,
+      durationMs,
+      stumble,
+    };
+    if (!(durationMs > 0)) this.finishForcedGlide();
+  }
+
+  /**
+   * Put a forced move's glide at `position`, sampled from an absolute playhead (a replay frame), with
+   * `remainingMs` of it still to run onto `to`. A replay step can span time from before the move
+   * began, which a glide timed from its first frame would spend on the move.
+   */
+  syncForcedMove(
+    [x, y]: readonly [number, number],
+    to: Readonly<Coordinate>,
+    remainingMs: number,
+    stumble = false,
+  ): void {
+    this.pathQueue = [];
+    this.pathHead = 0;
+    this.placeAt(x * TILE_UNITS, y * TILE_UNITS);
+    this.startForcedMove(to, remainingMs, stumble);
+  }
+
+  private advanceForcedGlide(deltaMs: number): void {
+    const glide = this.forcedGlide;
+    if (!glide) return;
+    glide.elapsedMs += deltaMs;
+    const progress = glide.elapsedMs / glide.durationMs;
+    if (progress >= 1) {
+      this.finishForcedGlide();
+      return;
+    }
+    this.placeAt(
+      glide.fromX + (glide.toX - glide.fromX) * progress,
+      glide.fromY + (glide.toY - glide.fromY) * progress,
+    );
+  }
+
+  private finishForcedGlide(): void {
+    const glide = this.forcedGlide;
+    if (!glide) return;
+    this.forcedGlide = null;
+    this.placeAt(glide.toX, glide.toY);
+  }
+
+  private placeAt(subX: number, subY: number): void {
+    this.worldXFloat = subX;
+    this.worldYFloat = subY;
+    this.worldX = Math.trunc(subX);
+    this.worldY = Math.trunc(subY);
+  }
+
+  /**
+   * Whether the queued route (or forced move) ends on `tile`, or, with neither in flight, the actor
+   * stands on it.
+   */
+  routeEndsOn([tileX, tileY]: Readonly<Coordinate>): boolean {
+    const end = this.pathLength > 0 ? this.pathQueue[this.pathQueue.length - 1] : null;
+    const endSubX = end ? end.x * TILE_UNITS : (this.forcedGlide?.toX ?? this.worldXFloat);
+    const endSubY = end ? end.y * TILE_UNITS : (this.forcedGlide?.toY ?? this.worldYFloat);
     return endSubX === tileX * TILE_UNITS && endSubY === tileY * TILE_UNITS;
   }
 
@@ -203,6 +326,10 @@ export class PlayerVisualTracker {
     if (this.pathHead * 2 >= this.pathQueue.length) {
       this.pathQueue = this.pathQueue.slice(this.pathHead);
       this.pathHead = 0;
+    }
+    if (this.pathLength === 0 && this.arrivalAngle !== null) {
+      this._targetAngle = this.arrivalAngle;
+      this.arrivalAngle = null;
     }
   }
 
@@ -262,6 +389,8 @@ export class PlayerVisualTracker {
       }
     }
 
+    // A forced move clears the route, so at most one of these moves the actor.
+    this.advanceForcedGlide(scaledDeltaMs);
     if (!this.isMovementBlockedByAnim()) {
       this.interpolateAlongPath(cycles);
     }
@@ -404,6 +533,8 @@ export class PlayerVisualTracker {
     this.worldY = this.worldYFloat;
     this.pathQueue = [];
     this.pathHead = 0;
+    this.forcedGlide = null;
+    this.arrivalAngle = null;
     this.lastProcessedTick = -1;
     this._targetAngle = 0;
     this._renderAngle = 0;
@@ -420,10 +551,11 @@ export class PlayerVisualTracker {
 
   private buildState(): PlayerVisualState {
     const turnTarget = this.currentTurnTarget();
+    const stumbling = this.forcedGlide?.stumble === true;
     return {
       position: [this.worldXFloat / TILE_UNITS, this.worldYFloat / TILE_UNITS],
-      isVisuallyMoving: this._isMoving,
-      simIsMoving: this.pathLength > 0,
+      isVisuallyMoving: this._isMoving || stumbling,
+      simIsMoving: this.pathLength > 0 || stumbling,
       locomotionState: this.computeLocomotionState(),
       isRunning: this._isRunning,
       facingAngle: this._renderAngle,
@@ -437,23 +569,13 @@ export class PlayerVisualTracker {
   }
 
   private computeLocomotionState(): PlayerLocomotionState | null {
+    const glide = this.forcedGlide;
+    if (glide?.stumble)
+      return forcedMoveLocomotion([glide.fromX, glide.fromY], [glide.toX, glide.toY], this._renderAngle);
     if (this.pathLength === 0) {
       return null;
     }
-
-    const angleDiff = (this.currentTurnTarget() - this._renderAngle) & ANGLE_MASK;
-    const signedDiff = angleDiff > ANGLE_HALF ? angleDiff - ANGLE_FULL : angleDiff;
-
-    if (signedDiff >= -256 && signedDiff <= 256) {
-      return 'walk';
-    }
-    if (signedDiff > 256 && signedDiff < 768) {
-      return 'turnRight';
-    }
-    if (signedDiff < -256 && signedDiff >= -768) {
-      return 'turnLeft';
-    }
-    return 'walkBack';
+    return locomotionFor(this.currentTurnTarget(), this._renderAngle);
   }
 }
 
@@ -558,13 +680,36 @@ export class NpcVisualTracker {
   }
 }
 
+/**
+ * The player's pose `tickProgress` (0..1) through the tick a snapshot closes: walked along
+ * `movementPath`, or, for a forced move (`SimulationState.playerForcedMove`), glided straight from
+ * its `from` to its `to` over the tick (`exactmove` delay 0 to 30 cycles) on the standing pose,
+ * keeping `fallbackAngle`. A stumble moves visibly, in the pose `locomotionState` names.
+ */
 export function calculateVisualPlayerPosition(
   previousPos: Readonly<Coordinate> | undefined,
   movementPath: readonly Readonly<Coordinate>[] | undefined,
   currentPos: Readonly<Coordinate>,
   tickProgress: number,
   fallbackAngle = 0,
-): { position: [number, number]; isVisuallyMoving: boolean; facingAngle: number } {
+  forcedMove?: PlayerForcedMove,
+): {
+  position: [number, number];
+  isVisuallyMoving: boolean;
+  facingAngle: number;
+  locomotionState?: PlayerLocomotionState;
+} {
+  if (forcedMove) {
+    const progress = Math.max(0, Math.min(tickProgress, 1));
+    const { from, to } = forcedMove;
+    const stumbling = forcedMove.stumble === true && progress < 1;
+    return {
+      position: [from[0] + (to[0] - from[0]) * progress, from[1] + (to[1] - from[1]) * progress],
+      isVisuallyMoving: stumbling,
+      facingAngle: fallbackAngle,
+      ...(stumbling ? { locomotionState: forcedMoveLocomotion(from, to, fallbackAngle) } : {}),
+    };
+  }
   if (!previousPos || !movementPath || movementPath.length === 0) {
     return { position: [currentPos[0], currentPos[1]], isVisuallyMoving: false, facingAngle: fallbackAngle };
   }

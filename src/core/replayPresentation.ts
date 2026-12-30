@@ -1,5 +1,5 @@
 import type { GamePanelTab } from '../hooks/keybindStore';
-import type { InfoboxPinTarget, UIPosition } from '../hooks/usePersistedSettings';
+import type { InfoboxPinTarget, PersistedSettings, UIPosition } from '../hooks/usePersistedSettings';
 import type { SafeAreaInsets } from '../hooks/useSafeAreaInsets';
 import { JAGEX_BOSSING_HOTKEYS, type OsmHotkeySlot } from '../layout/osmHotkeys';
 import type { ClientLayoutMode } from '../layout/osrsClientLayout';
@@ -8,7 +8,9 @@ import type { WorkspacePresentationGeometry } from '../layout/workspaceLayout';
 import type { CompactOrbId, CompactOrbsLayout } from '../types/compactOrbs';
 import type { EquipmentPanelView, SettingsSubTab } from '../types/gamePanelViews';
 import type { LineMarker } from '../types/lineMarkers';
+import type { NpcHighlightEntry } from '../types/npcHighlight';
 import type { PrayerFilterOptions, SpellCategory, SpellFilterOptions } from '../types/panelFilters';
+import type { TileIndicatorConfig } from '../types/tileIndicators';
 import type { TileMarker } from '../types/tileMarkers';
 
 /**
@@ -159,7 +161,7 @@ export interface ReplayPresentationInsets {
  * recording falls back to when its own never validated; live captures record it concretely.
  *
  * NOT captured: the XP-drop overlay and boss health bar. Both are read-only
- * displays — their contents are pointer-inert and only an Alt-drag moves them —
+ * displays — their contents are pointer-inert and only a layout drag moves them —
  * and captured clickable followers already include any inferred attachment
  * displacement. Playback does not infer docking, so the viewer's placement of
  * these overlays cannot move a recorded target. They remain viewer preferences.
@@ -256,6 +258,11 @@ export interface ReplayPanelModes {
    * rule above and is argued at the resolution site in `GamePanel`.
    */
   readonly quickPrayerSetupOpen?: boolean;
+  /**
+   * The open quick-prayer setup follows the recorded prayer order. Absent from recordings made
+   * while it always used the default order, whose clicks would land on other prayers without it.
+   */
+  readonly quickPrayerUsesBookOrder?: true;
   /** Attack-style row the autocast picker was opened from; `null` while it is closed. */
   readonly autocastPickerStyleIndex?: number | null;
   readonly equipmentView?: EquipmentPanelView;
@@ -319,12 +326,17 @@ export interface ReplayPanelFilters {
  * and change between releases, so an id would replay as whatever the viewer's build
  * happens to define today rather than what the recorder saw.
  *
- * Captured ONCE at run start and held outside the presentation track, not sampled
- * over time. Markers are pre-fight setup; putting them on the track made every
- * unrelated layout change carry a full copy of the marker set, which is quadratic
- * in the number of edits and unbounded in payload. A marker changed mid-run
- * therefore replays as its run-start state — if demonstrating marker edits ever
- * becomes a real use case, that wants a delta track, not a snapshot per layout change.
+ * ONE snapshot for the whole recording, held outside the presentation track and not sampled over
+ * time. Taken at run start, it follows the player's edits until the fight starts
+ * (`ReplayRecorder.refreshOverlays`): markers are pre-fight setup, and putting them on the track made
+ * every unrelated layout change carry a full copy of the set, quadratic in the number of edits and
+ * unbounded in payload. A marker changed mid-fight therefore replays as the fight began with it. If
+ * demonstrating marker edits ever becomes a real use case, that wants a delta track, not a snapshot
+ * per layout change.
+ *
+ * Holds only what was on screen: a hidden list is empty, and hidden labels are left out of their
+ * markers (`projectReplayOverlays`). The flags keep what was hidden. Labels that show are recorded,
+ * so whoever plays the recording reads them.
  */
 export interface ReplayOverlays {
   readonly tileMarkers: readonly TileMarker[];
@@ -336,6 +348,67 @@ export interface ReplayOverlays {
   readonly showLineMarkers: boolean;
   readonly showLineMarkerLabels: boolean;
   readonly lineMarkerWidth: number;
+  /** Absent in recordings from before plugins were carried: those play back with the viewer's own. */
+  readonly plugins?: ReplayPluginSettings;
+}
+
+/**
+ * The plugin settings that change what the scene highlights, hides or draws, carried so a replay
+ * shows the fight as its recorder saw it. Snapshotted with the markers, by the same rule. Which
+ * plugins these are, and why the rest are not, is `REPLAY_PLUGIN_POLICY` (src/data/replayPluginPolicy.ts).
+ * A key added here also needs its schema in src/replay/format/presentationFormat.ts.
+ */
+export const REPLAY_PLUGIN_SETTING_KEYS = [
+  'tileGridEnabled',
+  'tileGridColor',
+  'tileGridOpacity',
+  'tileGridWidth',
+  'entityHiderEnabled',
+  'entityHider',
+  'tzhaarHpTrackerEnabled',
+  'tzhaarHpTracker',
+  'tobMistakesEnabled',
+  'infernoAdditionsEnabled',
+  'infernoAdditions',
+  'colosseumAdditionsEnabled',
+  'colosseumAdditions',
+  'leviathanAdditionsEnabled',
+  'leviathanAdditions',
+  'vardorvisAdditionsEnabled',
+  'vardorvisAdditions',
+  'whispererAdditionsEnabled',
+  'whispererAdditions',
+  'attackTimerMetronomeEnabled',
+  'attackTimerMetronomeShowBar',
+  'attackTimerMetronomeShowTicks',
+  'attackTimerMetronomeFontSize',
+  'attackTimerMetronomeAbovePrayerIcon',
+  'attackTimerMetronomeOffsetX',
+  'attackTimerMetronomeOffsetY',
+  'npcAttackTimerMetronomeEnabled',
+  'showTickCounter',
+  'showTickCounterOverhead',
+  'tickCounterAbovePrayerIcon',
+  'showTickCounterInfobox',
+  'tickCounterMax',
+  'tickCounterFontSize',
+  'tickCounterColors',
+  'tickCounterOffsetX',
+  'tickCounterOffsetY',
+] as const satisfies readonly (keyof PersistedSettings)[];
+
+export type ReplayPluginSettingKey = (typeof REPLAY_PLUGIN_SETTING_KEYS)[number];
+
+export interface ReplayPluginSettings {
+  readonly settings: Pick<PersistedSettings, ReplayPluginSettingKey>;
+  readonly npcHighlights: {
+    readonly entries: readonly NpcHighlightEntry[];
+    readonly show: boolean;
+    readonly colorMenuEntries: boolean;
+  };
+  readonly tileIndicators: { readonly enabled: boolean; readonly config: TileIndicatorConfig };
+  /** Item id to color. */
+  readonly inventoryTags: { readonly tags: Readonly<Record<string, string>>; readonly show: boolean };
 }
 
 export interface ReplayPresentationSample {

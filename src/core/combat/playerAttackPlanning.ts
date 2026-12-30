@@ -1,3 +1,4 @@
+import { highestOfUniformRolls } from './damageSpec';
 import {
   type CombatFormulaStyle,
   calculateMaxHit,
@@ -103,7 +104,7 @@ function compileReadyPlan(request: PlayerAttackRequest, profile: SupportedPlayer
   const context: PlanningContext = {
     formulaStyle: request.formulaStyle,
     delivery: request.delivery,
-    maxHit: applyMaxHitProfile(baseMaxHit, profile.maxHit) + elementalWeaknessDamage,
+    maxHit: applyMaxHitProfile(baseMaxHit, profile.maxHit, request) + elementalWeaknessDamage,
     accuracyRolls,
     standardAccuracyMode: request.standardAccuracyMode ?? 'single_roll',
     elementalWeaknessPercent,
@@ -305,7 +306,8 @@ function compileHit(profile: HitRollProfile, gate: HitGate, context: PlanningCon
     accuracy: compileAccuracy(profile.accuracy, context),
     damage: compileDamage(profile.damage, context),
     ...(profile.proc === undefined ? {} : { proc: compileProc(profile.proc, context.maxHit) }),
-    ...(profile.accurateHitBonus === undefined ? {} : { accurateHitBonus: profile.accurateHitBonus }),
+    ...(profile.hitBonus === undefined ? {} : { hitBonus: profile.hitBonus }),
+    ...(profile.boltEffect === undefined ? {} : { boltEffect: profile.boltEffect }),
   };
 }
 
@@ -321,11 +323,13 @@ function compileProc(profile: HitProcProfile, maxHit: number): HitProcSpec {
         ...guaranteed,
       };
     case 'diamondBolt':
+    case 'onyxBolt':
       return {
         kind: 'uniformDamage',
         chance: profile.chancePercent / 100,
         minimumInclusive: 0,
         maximumInclusive: Math.floor((maxHit * profile.maxHitPercent) / 100),
+        ...(profile.kind === 'onyxBolt' ? { rolledAfterAccuracy: true as const } : {}),
         ...guaranteed,
       };
     default:
@@ -472,33 +476,21 @@ function compileDamage(profile: DamageRollProfile, context: PlanningContext): Da
         maximumInclusive: profile.maximumInclusive,
       };
     case 'highestOfUniformToMaxHit':
-      return highestOfUniformRolls(context.maxHit, profile.rolls);
+      return highestOfUniformRolls(0, context.maxHit, profile.rolls);
     default:
       return profile;
   }
 }
 
-/**
- * The highest of `rolls` uniform rolls from 0 to `maxHit` is at most `x` with chance
- * `((x + 1) / (maxHit + 1)) ** rolls`, so exactly `x` weighs `(x + 1) ** rolls - x ** rolls`.
- */
-function highestOfUniformRolls(maxHit: number, rolls: number): DamageSpec {
-  const top = Math.max(0, maxHit);
-  const outcomes = Array.from({ length: top + 1 }, (_, damage) => ({
-    damage,
-    weight: (damage + 1) ** rolls - damage ** rolls,
-  }));
-  const [first, ...rest] = outcomes;
-  if (first === undefined) throw new RangeError('A damage roll needs at least one outcome');
-  return { kind: 'weighted', outcomes: [first, ...rest] };
-}
-
-function applyMaxHitProfile(baseMaxHit: number, profile: MaxHitProfile): number {
+function applyMaxHitProfile(baseMaxHit: number, profile: MaxHitProfile, request: PlayerAttackRequest): number {
   switch (profile.kind) {
     case 'base':
       return baseMaxHit;
     case 'staged':
       return applyStages(baseMaxHit, profile.stages);
+    case 'rangedLevelAndAmmo':
+      if (request.ammoRangedStrength === undefined) throw new TypeError('This max hit needs the ammunition fired');
+      return Math.floor(0.5 + ((request.attacker.levels.ranged + 10) * (request.ammoRangedStrength + 64)) / 640);
     default:
       return profile;
   }

@@ -9,6 +9,7 @@ const EFFECT_EVENTS = new Set([
   'attack_started',
   'spell_targeted',
   'spell_self_cast',
+  'player_forced_move',
   'player_graphic_applied',
   'npc_graphic_applied',
   'item_consumed',
@@ -51,6 +52,7 @@ export function createReplayEffectContext(
         playerPosition: state.playerPosition,
         playerPreviousPosition: state.playerPreviousPosition,
         playerMovementPath: state.playerMovementPath,
+        ...(state.playerForcedMove === undefined ? {} : { playerForcedMove: state.playerForcedMove }),
         primaryNpcPosition: state.primaryNpcPosition,
         primaryNpcSize: state.primaryNpcSize,
         playerEquipment: { weapon: state.playerEquipment.weapon, shield: state.playerEquipment.shield },
@@ -79,6 +81,7 @@ export function createReplayEffectContext(
           ...(npc.deathCause === undefined ? {} : { deathCause: npc.deathCause }),
           outline: npc.outline,
         })),
+        ...(state.partners === undefined ? {} : { partners: state.partners }),
       },
       events: frame.events.filter((event) => EFFECT_EVENTS.has(event.type)),
       npcPrimaries: describeYamaPrimaries(state),
@@ -107,8 +110,16 @@ export function createReplayEffectContext(
 function stationaryStateKey(state: ContextFrame['state']): string | undefined {
   const stationary =
     state.playerMovementPath.length === 0 &&
+    state.playerForcedMove === undefined &&
     state.playerPosition[0] === state.playerPreviousPosition[0] &&
     state.playerPosition[1] === state.playerPreviousPosition[1] &&
+    (state.partners ?? []).every(
+      (partner) =>
+        partner.movementPath.length === 0 &&
+        partner.forcedMove === undefined &&
+        partner.position[0] === partner.previousPosition[0] &&
+        partner.position[1] === partner.previousPosition[1],
+    ) &&
     state.npcs.every(
       (npc) =>
         npc.position[0] === npc.previousPosition[0] &&

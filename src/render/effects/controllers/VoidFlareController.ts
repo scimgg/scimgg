@@ -7,7 +7,7 @@ import { type ChargeBarDirection, chargeBarFillWidthPx, type RenderQueue } from 
 import type { ColorRGBA } from '../../core/types';
 import { rgba, vec2 } from '../../core/types';
 import { npcDespawnTimerRatio } from '../../overlay/npcDespawnTimer';
-import { getLocCenterHeight } from '../../shared/renderUtils';
+import { npcGroundZ } from '../../shared/renderUtils';
 import type { SpotAnimRenderer } from '../SpotAnimRenderer';
 import { getOneShotDurationCycles, updateOneShotSpotAnim } from '../spotAnimPlayback';
 
@@ -155,12 +155,14 @@ export class VoidFlareController {
                 position: [
                   flare.position[0] + 1,
                   flare.position[1] + 1,
-                  getLocCenterHeight(this.terrainHeights, flare.position[0], flare.position[1], 2, 2),
+                  npcGroundZ(this.terrainHeights, flare.position[0], flare.position[1], 2),
                 ],
               },
             },
             style: { zIndex: Z_FLARE },
             heightOffsetMode: 'sequence',
+            // The captures send it as a `spotanim` on the flare, not a `map_anim` on its tile.
+            onActor: true,
             fallbackDurationCycles: EXPLOSION_FALLBACK_CYCLES,
           },
           cycle,

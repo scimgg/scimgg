@@ -6,7 +6,9 @@ import type { SpotAnimTypeLoader } from '../config/spotanimtype/SpotAnimTypeLoad
 import { ModelData } from './ModelData';
 import type { ModelLoader } from './ModelLoader';
 import { modelDataToMesh, type UnlitNpcMeshData } from './NpcModelLoader';
+import type { SeqFrame } from './seq/SeqFrame';
 import type { SeqFrameLoader } from './seq/SeqFrameLoader';
+import { type FrameTween, loadTweenedFrame } from './seq/tweenSeqFrame';
 import type { SkeletalSeq } from './skeletal/SkeletalSeq';
 
 export interface SpotAnimModelData {
@@ -29,15 +31,24 @@ interface LitColors {
 /** Spotanims draw with scene-base, which reads no normals, so their meshes carry none. */
 export type SpotAnimMeshData = UnlitNpcMeshData;
 
-function spotAnimModelToMesh(model: ModelData, litColors?: LitColors): SpotAnimMeshData {
-  return modelDataToMesh(model, litColors, { renderTexturedAsBlack: true, normals: false });
+/** `reuse`: an earlier mesh whose arrays this may write over; see `modelDataToMesh`. */
+function spotAnimModelToMesh(model: ModelData, litColors?: LitColors, reuse?: SpotAnimMeshData): SpotAnimMeshData {
+  return modelDataToMesh(model, litColors, { renderTexturedAsBlack: true, normals: false, reuse });
 }
+
+/**
+ * Takes one frame of {@link SpotAnimModelLoader.loadAnimatedSpotAnim}. The mesh's arrays may be
+ * overwritten once it returns, so it must copy whatever it keeps.
+ */
+export type SpotAnimFrameConsumer = (mesh: SpotAnimMeshData) => void;
 
 export interface AnimatedSpotAnimData {
   spotAnimId: number;
   frames: SpotAnimMeshData[];
   seqType: SeqType;
   frameLengths: number[];
+  /** Poses frame `frameIndex` part of the way to its next one. Absent when no sequence poses the frames. */
+  tween?: (frameIndex: number, tween: FrameTween) => SpotAnimMeshData;
 }
 
 export interface SkeletalSpotAnimModel {
@@ -294,8 +305,14 @@ export class SpotAnimModelLoader {
    * Bakes every frame afresh and retains nothing. `SpotAnimRenderer` owns the cached, alpha-split
    * form of these frames; caching the unsplit intermediate here as well would hold a second copy of
    * every effect's geometry. Callers that only need a frame's extent should ask the renderer.
+   *
+   * With `consumeFrame`, each posed frame goes to it, in order, as soon as it is posed, instead of
+   * into `frames`. Every frame converts the same model with every face emitted, so each is written
+   * over the arrays of the one before rather than allocating a whole soup that a caller copying it
+   * (as the renderer's alpha split does) would drop at once. A sequence with no frames to pose
+   * still returns its one static mesh in `frames`, owned as usual: callers take both.
    */
-  loadAnimatedSpotAnim(spotAnimId: number): AnimatedSpotAnimData | null {
+  loadAnimatedSpotAnim(spotAnimId: number, consumeFrame?: SpotAnimFrameConsumer): AnimatedSpotAnimData | null {
     const spotAnimType = this.loadSpotAnimType(spotAnimId);
     if (!spotAnimType || spotAnimType.sequenceId < 0 || !this.seqTypeLoader) {
       return null;
@@ -324,13 +341,7 @@ export class SpotAnimModelLoader {
     const hasRetexture = spotAnimType.retextureFrom !== undefined && spotAnimType.retextureTo !== undefined;
     const hasScale = spotAnimType.widthScale !== 128 || spotAnimType.heightScale !== 128;
 
-    const frames: SpotAnimMeshData[] = [];
-    const frameLengths: number[] = [];
-
-    for (let i = 0; i < seqType.frameIds.length; i++) {
-      const frameId = seqType.frameIds[i];
-      const seqFrame = this.seqFrameLoader.load(frameId);
-
+    const pose = (seqFrame: SeqFrame | undefined, reuse?: SpotAnimMeshData): SpotAnimMeshData => {
       const shallowAlphas = seqFrame ? !seqFrame.hasAlphaTransform : true;
       const modelCopy = ModelData.copyFrom(model, true, false, !hasRecolor, !hasRetexture, shallowAlphas);
 
@@ -352,16 +363,39 @@ export class SpotAnimModelLoader {
       }
 
       const litColors = modelCopy.computeLitColors(ambient, contrast, -30, -50, -30);
-      const meshData = spotAnimModelToMesh(modelCopy, litColors);
-      frames.push(meshData);
+      return spotAnimModelToMesh(modelCopy, litColors, reuse);
+    };
+
+    const { frameIds } = seqType;
+    const load = (frameId: number) => this.seqFrameLoader?.load(frameId);
+    const frames: SpotAnimMeshData[] = [];
+    const frameLengths: number[] = [];
+    // The frame last handed over, whose arrays the next one reuses. Local to this call, so a nested
+    // or later call never writes over a frame still being consumed.
+    let consumed: SpotAnimMeshData | undefined;
+
+    for (let i = 0; i < frameIds.length; i++) {
+      const meshData = pose(load(frameIds[i]), consumed);
+      if (consumeFrame) {
+        consumeFrame(meshData);
+        consumed = meshData;
+      } else {
+        frames.push(meshData);
+      }
       frameLengths.push(seqType.frameLengths[i] || 1);
     }
 
     log.info(
       'SpotAnimLoader',
-      `Loaded ${frames.length} animation frames for SpotAnim ${spotAnimId} (seqId ${spotAnimType.sequenceId})`,
+      `Loaded ${frameLengths.length} animation frames for SpotAnim ${spotAnimId} (seqId ${spotAnimType.sequenceId})`,
     );
-    return { spotAnimId, frames, seqType, frameLengths };
+    return {
+      spotAnimId,
+      frames,
+      seqType,
+      frameLengths,
+      tween: (frameIndex, tween) => pose(loadTweenedFrame(load, frameIds[frameIndex], tween)),
+    };
   }
 
   private loadStaticAnimatedFallback(spotAnimId: number, seqType: SeqType): AnimatedSpotAnimData | null {

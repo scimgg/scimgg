@@ -59,7 +59,7 @@ export const YAMA_CONTRACTS: EncounterVariant[] = [
       'Your prayer bonus increases the damage you deal.',
       'Your prayer bonus affects drain rate inversely — it drains faster, not slower.',
       'Glyphs protect for 3 ticks instead of 10; Fire glyphs deal 3× damage and Shadow glyphs drain 3× prayer.',
-      'Enhanced ruby and diamond bolt effects are disabled.',
+      'Enchanted ruby and diamond bolt effects are disabled.',
     ],
     reward: 'Purifying sigil (bottom)',
     wikiUrl: 'https://oldschool.runescape.wiki/w/Contract_of_glyphic_attenuation',

@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { DukeEncounter } from '../../../encounters/duke/DukeEncounter';
 import { encounterControlsForKind } from '../../../encounters/modules';
 import { YamaEncounter } from '../../../encounters/yamaP3/YamaEncounter';
+import { ZulrahEncounter } from '../../../encounters/zulrah/ZulrahEncounter';
+import { DUKE_START_PHASE_KEY } from '../../../types/duke';
 import type { Coordinate } from '../../../types/simulation';
 import { layBurnStack } from '../../combat/burnStacks';
 import { SimulationEngine } from '../../SimulationEngine';
@@ -68,6 +71,22 @@ describe('SimulationEngine.setBossHp — generic (no-phase) encounters', () => {
     expect(yama.vitals.hp).toBe(123);
   });
 
+  it("hands a preset's phase to enterBossHpPhase through applyAction, and none without one", () => {
+    const encounter = new YamaEncounter(undefined, 0);
+    const enterBossHpPhase = vi.fn();
+    Object.assign(encounter, { enterBossHpPhase });
+    const engine = new SimulationEngine({ encounter, startPos: [...PLAYER_START] });
+
+    engine.applyAction({ type: 'applyBossHpPreset', hp: 120 });
+    engine.applyAction({ type: 'applyBossHpPreset', hp: 150, phase: 'second' });
+
+    expect(enterBossHpPhase.mock.calls.map(([hp, , phase]) => [hp, phase])).toEqual([
+      [120, undefined],
+      [150, 'second'],
+    ]);
+    expect(requireYama(engine).vitals.hp).toBe(150);
+  });
+
   it('keeps a revived boss alive and the encounter active after the next tick', () => {
     // Given: setting Yama to zero HP queues defeat adjudication.
     const engine = makeYamaEngine();
@@ -133,5 +152,41 @@ describe('SimulationEngine.setBossHp defeat lifecycle', () => {
 
     expect(requireYama(engine)).toMatchObject({ alive: false, vitals: { hp: 0 } });
     expect(engine.getEncounterOutcome()).toEqual(outcome);
+  });
+});
+
+describe('restarting after a phase preset', () => {
+  it('drops the abandoned run’s unpublished events, and keeps the new run’s own', () => {
+    const encounter = new YamaEncounter(undefined, 0);
+    Object.assign(encounter, {
+      enterBossHpPhase: (_hp: number, ctx: { despawnNpc: (id: string) => void }) => ctx.despawnNpc(YAMA_ACTOR_ID),
+    });
+    const engine = new SimulationEngine({ encounter, startPos: [...PLAYER_START], enableIntro: true });
+    const opening = engine.getLastTickEvents();
+    expect(opening.map(({ type }) => type)).toEqual(['intro_started']);
+    engine.completeIntro();
+    engine.advanceTick(PLAYER_START);
+    // Between ticks, so its despawn waits for a tick the run never gets.
+    engine.applyBossHpPreset(100);
+
+    engine.reset([...PLAYER_START]);
+
+    expect(engine.getLastTickEvents()).toEqual([{ ...opening[0], eventId: expect.any(Number) }]);
+    // Ids still go on from the abandoned run's: the renderer plays only what is newer than it has shown.
+    expect(engine.getLastTickEvents()[0]?.eventId).toBeGreaterThan(opening[0]?.eventId ?? Number.NaN);
+  });
+});
+
+describe('SimulationEngine.setMechanicsConfig on an unstarted run', () => {
+  it('tells whether the edit replaced the opening boss', () => {
+    const duke = new SimulationEngine({ encounter: new DukeEncounter() });
+    expect(duke.setMechanicsConfig({ infiniteHealth: true })).toBe(false);
+    expect(duke.setMechanicsConfig({ [DUKE_START_PHASE_KEY]: 'enrage' })).toBe(true);
+    expect(duke.setMechanicsConfig({ [DUKE_START_PHASE_KEY]: 'enrage' })).toBe(false);
+    duke.advanceTick(duke.playerPosition);
+    expect(duke.setMechanicsConfig({ [DUKE_START_PHASE_KEY]: 'opening' })).toBe(false);
+    // Zulrah reads its setup as it rises, so an edit leaves the same one waiting.
+    const zulrah = new SimulationEngine({ encounter: new ZulrahEncounter() });
+    expect(zulrah.setMechanicsConfig({ zulrahRotation: '3', zulrahStartPhase: 'melee' })).toBe(false);
   });
 });

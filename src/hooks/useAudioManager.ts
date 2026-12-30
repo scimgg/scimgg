@@ -1,15 +1,15 @@
 import { type MutableRefObject, useEffect, useLayoutEffect, useRef } from 'react';
 import { AudioEngine, coreAudioRules, EventAudioPlayer, FrameSoundTracker } from '../audio';
 import { cacheSoundBufferLoader, type SoundEffectCache } from '../audio/cacheSoundBuffers';
-import type { SoundRules } from '../audio/EventAudioPlayer';
+import { ruleSoundIds, type SoundRules } from '../audio/EventAudioPlayer';
+import { ENCOUNTER_FRAME_SOUND_IDS, SHARED_FRAME_SOUND_IDS } from '../audio/frameSoundManifest';
 import { encounterAudioRules, encounterPresentationModuleForKind } from '../encounters/presentationModules';
 import { tickBus } from '../tutorial/runtime/tickBus';
 import { getPageActivity, subscribePageActivity } from './pageActivity';
 
 /**
  * The app's event-audio player: every encounter's rules in manifest order, then the engine's own core
- * rules, so preloading covers every sound. Which of them dispatch is the displayed encounter's choice
- * ({@link eventAudioRulesFor}).
+ * rules. Which of them dispatch is the displayed encounter's choice ({@link eventAudioRulesFor}).
  */
 export function createEventAudioPlayer(engine: AudioEngine): EventAudioPlayer {
   return new EventAudioPlayer(engine, ...encounterAudioRules(), coreAudioRules);
@@ -27,13 +27,33 @@ export function eventAudioRulesFor(encounterKind: string): readonly SoundRules[]
 }
 
 /**
+ * The sounds warmed while `encounterKind` is displayed, in warm-up order: its presentation module's
+ * rules (a variant kind resolves to its parent's), then its base encounter's own frame sounds, then
+ * core's, then the frame sounds no encounter owns (the player's, among them). Other encounters' own
+ * sounds load on their first play. A kind with no presentation module warms core's alone.
+ */
+export function sceneWarmSoundIds(encounterKind: string): number[] {
+  const module = encounterPresentationModuleForKind(encounterKind);
+  const coreIds = ruleSoundIds([coreAudioRules]);
+  if (!module) return coreIds;
+  const encounterIds = module.audioRules ? ruleSoundIds([module.audioRules]) : [];
+  const frameIds = ENCOUNTER_FRAME_SOUND_IDS[module.kind] ?? [];
+  return [...new Set([...encounterIds, ...frameIds, ...coreIds, ...SHARED_FRAME_SOUND_IDS])];
+}
+
+/**
  * Scopes event audio to the displayed scene, identified as Grid identifies it: the kind that chooses
  * its scene builder plus its load id, which a fresh entry into the same kind also advances. Applied
  * before paint, so no frame of the new scene dispatches through the old scope.
  *
  * Replacing the scene silences the old one: its queued replay sounds and every voice the engine already
  * owns, including delayed live sounds and ones still loading. A pause stays with whoever owns it.
- * The scene's own sounds move to the front of the engine's warm-up queue.
+ *
+ * Warming is separate from that scope. `warmScene` says an encounter's scene has settled (loaded,
+ * with the cache loaded); App passes false while a scene loads, in the lobby and in the cacheless UI
+ * harness. Only then does the scene's warm set ({@link sceneWarmSoundIds}) replace whatever the
+ * engine still had queued. Leaving the scene, or unmounting, empties the queue, and any sound not
+ * warm loads on its first play. Settling neither resets the player nor silences the engine.
  *
  * Separate from {@link useAudioManager} because the player must exist before the cache bootstrap, which
  * comes before the encounter state that names the displayed scene.
@@ -43,18 +63,25 @@ export function useEventAudioScope(
   audioEngine: AudioEngine,
   displayedEncounterKind: string,
   sceneLoadId: number,
+  warmScene: boolean,
 ): void {
   // biome-ignore lint/correctness/useExhaustiveDependencies: sceneLoadId is half of the scene's identity; a new load replaces the scene.
   useLayoutEffect(() => {
     const player = eventAudioPlayerRef.current;
     player.setDispatchRules(eventAudioRulesFor(displayedEncounterKind));
-    // The new scene's sounds go to the front of the idle-time warm-up.
-    audioEngine.warmSounds(player.getDispatchSoundIds());
     return () => {
       player.reset();
       audioEngine.discardSounds();
     };
   }, [eventAudioPlayerRef, audioEngine, displayedEncounterKind, sceneLoadId]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new load of the same kind warms again, for a queue a failed load cleared.
+  useEffect(() => {
+    if (!warmScene) return;
+    audioEngine.warmSounds(sceneWarmSoundIds(displayedEncounterKind));
+    // Leaving the scene, or unmounting, stops its warm-up; a render under way finishes.
+    return () => audioEngine.warmSounds([]);
+  }, [audioEngine, displayedEncounterKind, sceneLoadId, warmScene]);
 }
 
 let audioEngineSingleton: AudioEngine | null = null;
@@ -101,8 +128,11 @@ export function useAudioManager({
   soundEffectCache,
 }: UseAudioManagerParams): UseAudioManagerReturn {
   const audioEngine = sharedAudioEngine(soundEffectCache);
-  const eventAudioPlayerRef = useRef(createEventAudioPlayer(audioEngine));
-  const frameSoundTrackerRef = useRef(new FrameSoundTracker(audioEngine));
+  // Built once: the player's rule chains are not rebuilt and dropped on every render.
+  const eventAudioPlayerRef = useRef<EventAudioPlayer>(null!);
+  if (eventAudioPlayerRef.current === null) eventAudioPlayerRef.current = createEventAudioPlayer(audioEngine);
+  const frameSoundTrackerRef = useRef<FrameSoundTracker>(null!);
+  if (frameSoundTrackerRef.current === null) frameSoundTrackerRef.current = new FrameSoundTracker(audioEngine);
 
   useEffect(() => {
     const handleUserGesture = () => {

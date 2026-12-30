@@ -3,7 +3,7 @@ import { getArenaAllowUnboundedFallback, getArenaConfig, setArenaConfig } from '
 import type { InfernoSnapshot } from '../../core/encounters/snapshot';
 import { SimulationEngine } from '../../core/SimulationEngine';
 import { encounterRegistry } from '../../encounters/registry';
-import type { Coordinate, SimulationState } from '../../types/simulation';
+import type { Coordinate, PartnerState, SimulationState } from '../../types/simulation';
 import { PrayerType } from '../../types/simulation';
 import { diffResumableState } from '../resumableState';
 
@@ -70,6 +70,22 @@ describe('diffResumableState', () => {
     };
 
     expect(diffResumableState(oldBar, updatedBar)).toEqual([]);
+  });
+
+  it('ignores what a partner is called, and nothing else about it', () => {
+    const [recorded, rebuilt] = twoSnapshots();
+    const partner = { id: 'partner:1', roleId: 'mage', label: 'Mage', hp: 99 } as unknown as PartnerState;
+    const withPartner = (state: SimulationState, changes: Partial<PartnerState> = {}): SimulationState => ({
+      ...state,
+      partners: [{ ...partner, ...changes }],
+    });
+
+    expect(diffResumableState(withPartner(recorded), withPartner(rebuilt, { label: 'Wizard' }))).toEqual([]);
+    expect(diffResumableState(withPartner(recorded), withPartner(rebuilt, { hp: 98, roleId: 'melee' }))).toEqual([
+      'partners.0.hp: expected 99, got 98',
+      'partners.0.roleId: expected "mage", got "melee"',
+    ]);
+    expect(diffResumableState(withPartner(recorded), rebuilt)).toHaveLength(1);
   });
 
   it('detects an encounter rebuilt on different seeds', () => {

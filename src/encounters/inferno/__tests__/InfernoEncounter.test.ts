@@ -121,7 +121,7 @@ function advanceTo({ engine }: Run, tick: number): Map<number, readonly GameEven
   const events = new Map<number, readonly GameEvent[]>();
   while (engine.currentTick < tick) {
     const before = engine.currentTick;
-    engine.advanceTick(engine.getState().playerPosition);
+    engine.advanceTick(engine.playerPosition);
     // A run that cannot advance (the player died, the run ended) would otherwise spin forever.
     if (engine.currentTick === before) throw new Error(`the run stopped at tick ${before}, short of ${tick}`);
     events.set(engine.currentTick, engine.getLastTickEvents());
@@ -179,7 +179,7 @@ function clearWave(run: Run, limit = 200): number {
 describe('Inferno director', () => {
   it('starts a later wave on the landing tile and spawns its whole batch with its message on the first tick', () => {
     const run = setup({ infernoStartWave: '30' });
-    expect(run.engine.getState().playerPosition).toEqual([30, 32]);
+    expect(run.engine.playerPosition).toEqual([30, 32]);
     expect(SPAWN).toBe(1);
     const events = advanceTo(run, SPAWN);
     expect(messages(events.get(SPAWN))).toEqual(['Wave: 30']);
@@ -382,7 +382,7 @@ describe('Inferno director', () => {
     player.vitals.hp = 50;
     const completedAt = clearWave(run);
     advanceTo(run, completedAt + 6);
-    expect(run.engine.getState().playerPosition).toEqual([30, 32]);
+    expect(run.engine.playerPosition).toEqual([30, 32]);
     expect(player.vitals.hp).toBeLessThanOrEqual(50);
   });
 
@@ -1598,13 +1598,13 @@ describe('Inferno landing intro', () => {
       const run = landing({ infernoStartWave: start });
       const recorder = new ReplayRecorder();
       recorder.startRun(run.engine.getRunConfig());
-      recorder.recordFrame(0, run.engine.getState().playerPosition, run.engine.getState(), [], 0);
+      recorder.recordFrame(0, run.engine.playerPosition, run.engine.getState(), [], 0);
       const playing = run.engine.getState().introActive;
       if (completeFirst) run.engine.completeIntro();
       for (const wave of edits) run.engine.setMechanicsConfig({ infiniteHealth: true, infernoStartWave: wave });
       const intro = { playing: run.engine.getState().introActive, started: playing };
       run.engine.completeIntro();
-      run.engine.advanceTick(run.engine.getState().playerPosition);
+      run.engine.advanceTick(run.engine.playerPosition);
       const state = run.engine.getState();
       recorder.recordFrame(1, state.playerPosition, state, run.engine.getLastTickEvents(), 600);
       const runConfig = recorder.getRunConfig();
@@ -1649,7 +1649,7 @@ describe('Inferno landing intro', () => {
     if (!rebuilt) throw new Error('missing rebuilt engine');
     expect(rebuilt.getState().introActive).toBe(true);
     rebuilt.completeIntro();
-    rebuilt.advanceTick(rebuilt.getState().playerPosition);
+    rebuilt.advanceTick(rebuilt.playerPosition);
     expect(messages(rebuilt.getLastTickEvents())).toEqual([LANDED]);
   });
 });
@@ -1660,17 +1660,17 @@ describe('Inferno practice restart start tile', () => {
     advanceTo(run, 11);
     standOn(run, BEHIND_SOUTH_PILLAR);
     expect(practiceRestart(run, RETRY).startPosition).toEqual(BEHIND_SOUTH_PILLAR);
-    expect(run.engine.getState().playerPosition).toEqual(BEHIND_SOUTH_PILLAR);
+    expect(run.engine.playerPosition).toEqual(BEHIND_SOUTH_PILLAR);
     expect(run.engine.getRunConfig().bootstrap?.startPosition).toEqual(BEHIND_SOUTH_PILLAR);
     expect(run.engine.getEncounterSnapshot()).toMatchObject({ state: { wave: 30, startWave: 30 } });
     // The app re-applies the saved setup at tick 0; the run keeps its start as well as its wave.
     run.engine.setMechanicsConfig({ infiniteHealth: true, infernoStartWave: '30' });
-    expect(run.engine.getState().playerPosition).toEqual(BEHIND_SOUTH_PILLAR);
+    expect(run.engine.playerPosition).toEqual(BEHIND_SOUTH_PILLAR);
 
     advanceTo(run, 15);
     standOn(run, [24, 30]);
     expect(practiceRestart(run, REROLL).startPosition).toEqual([24, 30]);
-    expect(run.engine.getState().playerPosition).toEqual([24, 30]);
+    expect(run.engine.playerPosition).toEqual([24, 30]);
 
     // A dead player's tile is kept as well.
     advanceTo(run, 15);
@@ -1678,17 +1678,17 @@ describe('Inferno practice restart start tile', () => {
     if (!player) throw new Error('missing player');
     player.alive = false;
     expect(practiceRestart(run, RETRY).startPosition).toEqual([24, 30]);
-    expect(run.engine.getState().playerPosition).toEqual([24, 30]);
+    expect(run.engine.playerPosition).toEqual([24, 30]);
 
     // Go to wave is a fresh start: the setup's start tile, wherever the player stood.
     advanceTo(run, 15);
     expect(practiceRestart(run, goTo(45)).startPosition).toBeUndefined();
-    expect(run.engine.getState().playerPosition).toEqual([34, 44]);
+    expect(run.engine.playerPosition).toEqual([34, 44]);
     expect(run.engine.getRunConfig().bootstrap?.startPosition).toEqual([34, 44]);
     expect(run.engine.getEncounterSnapshot()).toMatchObject({ state: { wave: 45, startWave: 45 } });
     standOn(run, [24, 30]);
     expect(practiceRestart(run, goTo(45)).startPosition).toBeUndefined();
-    expect(run.engine.getState().playerPosition).toEqual([34, 44]);
+    expect(run.engine.playerPosition).toEqual([34, 44]);
   });
 
   it('opens wave 1 on the landing tile and wave 69 on its own start, and leaves wave 69 for the landing tile', () => {
@@ -1696,28 +1696,28 @@ describe('Inferno practice restart start tile', () => {
     advanceTo(run, 11);
     standOn(run, [25, 30]);
     expect(practiceRestart(run, RETRY).startPosition).toBeUndefined();
-    expect(run.engine.getState().playerPosition).toEqual([30, 32]);
+    expect(run.engine.playerPosition).toEqual([30, 32]);
 
     standOn(run, [25, 30]);
     expect(practiceRestart(run, goTo(30)).startPosition).toBeUndefined();
-    expect(run.engine.getState().playerPosition).toEqual([34, 44]);
+    expect(run.engine.playerPosition).toEqual([34, 44]);
     standOn(run, [26, 30]);
     expect(practiceRestart(run, goTo(1)).startPosition).toBeUndefined();
-    expect(run.engine.getState().playerPosition).toEqual([30, 32]);
+    expect(run.engine.playerPosition).toEqual([30, 32]);
 
     standOn(run, [26, 30]);
     expect(practiceRestart(run, goTo(69)).startPosition).toBeUndefined();
-    expect(run.engine.getState().playerPosition).toEqual([31, 44]);
+    expect(run.engine.playerPosition).toEqual([31, 44]);
     expect(run.engine.getRunConfig().bootstrap?.startPosition).toEqual([31, 44]);
     expect(run.world.getNpc('zuk')).not.toBeNull();
 
     advanceTo(run, 5);
     standOn(run, [33, 40]);
     expect(practiceRestart(run, RETRY).startPosition).toBeUndefined();
-    expect(run.engine.getState().playerPosition).toEqual([31, 44]);
+    expect(run.engine.playerPosition).toEqual([31, 44]);
     standOn(run, [33, 40]);
     expect(practiceRestart(run, goTo(30)).startPosition).toBeUndefined();
-    expect(run.engine.getState().playerPosition).toEqual([34, 44]);
+    expect(run.engine.playerPosition).toEqual([34, 44]);
   });
 
   it('opens on the start tile where the restarted run would block the remembered one', () => {
@@ -1731,7 +1731,7 @@ describe('Inferno practice restart start tile', () => {
     // On the collapsed pillar's footprint, which the restart stands up again.
     standOn(run, [28, 24]);
     expect(practiceRestart(run, RETRY).startPosition).toBeUndefined();
-    expect(run.engine.getState().playerPosition).toEqual([34, 44]);
+    expect(run.engine.playerPosition).toEqual([34, 44]);
     advanceTo(run, 11);
     expect(run.world.getNpc('inferno_pillar_south')).not.toBeNull();
 
@@ -1743,7 +1743,7 @@ describe('Inferno practice restart start tile', () => {
     // Closed terrain: off the arena floor.
     standOn(run, [10, 10]);
     expect(practiceRestart(run, RETRY).startPosition).toBeUndefined();
-    expect(run.engine.getState().playerPosition).toEqual([34, 44]);
+    expect(run.engine.playerPosition).toEqual([34, 44]);
   });
 
   it('opens a plain restart, at the saved start wave, by the same rules', () => {
@@ -1756,7 +1756,7 @@ describe('Inferno practice restart start tile', () => {
     advanceTo(run, 11);
     standOn(run, BEHIND_SOUTH_PILLAR);
     expect(restartAt(run)).toEqual(BEHIND_SOUTH_PILLAR);
-    expect(run.engine.getState().playerPosition).toEqual(BEHIND_SOUTH_PILLAR);
+    expect(run.engine.playerPosition).toEqual(BEHIND_SOUTH_PILLAR);
     expect(run.engine.getRunConfig().bootstrap?.startPosition).toEqual(BEHIND_SOUTH_PILLAR);
     expect(run.engine.getEncounterSnapshot()).toMatchObject({ state: { wave: 30, startWave: 30 } });
 
@@ -1771,19 +1771,19 @@ describe('Inferno practice restart start tile', () => {
     practiceRestart(run, goTo(69));
     standOn(run, [33, 40]);
     expect(restartAt(run)).toBeNull();
-    expect(run.engine.getState().playerPosition).toEqual([34, 44]);
+    expect(run.engine.playerPosition).toEqual([34, 44]);
 
     const zukSetup = setup({ infernoStartWave: '69' });
     advanceTo(zukSetup, 5);
     standOn(zukSetup, [33, 40]);
     expect(restartAt(zukSetup)).toBeNull();
-    expect(zukSetup.engine.getState().playerPosition).toEqual([31, 44]);
+    expect(zukSetup.engine.playerPosition).toEqual([31, 44]);
 
     const waveOne = setup({ infernoStartWave: '1' });
     advanceTo(waveOne, 11);
     standOn(waveOne, BEHIND_SOUTH_PILLAR);
     expect(restartAt(waveOne)).toBeNull();
-    expect(waveOne.engine.getState().playerPosition).toEqual([30, 32]);
+    expect(waveOne.engine.playerPosition).toEqual([30, 32]);
   });
 
   it('keeps a tile on a pillar the setup has destroyed', () => {
@@ -1791,7 +1791,7 @@ describe('Inferno practice restart start tile', () => {
     advanceTo(run, 11);
     standOn(run, [28, 24]);
     expect(practiceRestart(run, RETRY).startPosition).toEqual([28, 24]);
-    expect(run.engine.getState().playerPosition).toEqual([28, 24]);
+    expect(run.engine.playerPosition).toEqual([28, 24]);
   });
 });
 
@@ -1808,7 +1808,7 @@ describe('Inferno practice start tile', () => {
     return { encounter, engine, world: Reflect.get(engine, 'worldState') as WorldState };
   }
   const opensOn = (mechanics: Partial<MechanicsConfig>, arena?: ArenaConfig) =>
-    enter(mechanics, arena).engine.getState().playerPosition;
+    enter(mechanics, arena).engine.playerPosition;
 
   it('opens waves 2-68 on the start tile, two north of the north-east pillar, and waves 1 and 69 on their own', () => {
     expect(INFERNO_PRACTICE_START_TILE).toEqual([34, 44]);
@@ -1847,20 +1847,20 @@ describe('Inferno practice start tile', () => {
     advanceTo(run, 5);
     standOn(run, [40, 30]);
     expect(practiceRestart(run, goTo(40)).startPosition).toBeUndefined();
-    expect(run.engine.getState().playerPosition).toEqual([24, 30]);
+    expect(run.engine.playerPosition).toEqual([24, 30]);
     standOn(run, [40, 30]);
     expect(practiceRestart(run, RETRY).startPosition).toEqual([40, 30]);
     expect(practiceRestart(run, REROLL).startPosition).toEqual([40, 30]);
     // On the chosen tile, Retry opens there as the default.
     standOn(run, [24, 30]);
     expect(practiceRestart(run, RETRY).startPosition).toBeUndefined();
-    expect(run.engine.getState().playerPosition).toEqual([24, 30]);
+    expect(run.engine.playerPosition).toEqual([24, 30]);
   });
 
   it('never moves the player for a tick-zero edit within the ordinary waves, nor when a wave is cleared', () => {
     const run = enter({ infernoStartWave: '30' });
     run.engine.setMechanicsConfig({ infiniteHealth: true, infernoStartWave: '30', [INFERNO_START_TILE_KEY]: '24,30' });
-    expect(run.engine.getState().playerPosition).toEqual([34, 44]);
+    expect(run.engine.playerPosition).toEqual([34, 44]);
     // The setup takes it, as it takes pillars (so a rebuilt run publishes the same): no Go prompt.
     expect(run.engine.getEncounterSnapshot()).toMatchObject({ state: { startPlayerTile: '24,30' } });
     advanceTo(run, SPAWN);
@@ -1868,7 +1868,7 @@ describe('Inferno practice start tile', () => {
     const completedAt = clearWave(run);
     advanceTo(run, completedAt + 6);
     expect(run.engine.getEncounterSnapshot()).toMatchObject({ state: { wave: 31 } });
-    expect(run.engine.getState().playerPosition).toEqual([40, 30]);
+    expect(run.engine.playerPosition).toEqual([40, 30]);
   });
 
   it('publishes the player’s tile when the wave spawned', () => {
@@ -1886,7 +1886,7 @@ describe('Inferno practice start tile', () => {
     const completedAt = clearWave(run);
     expect(tileAtSpawn(run)).toBeNull();
     advanceTo(run, completedAt + 6);
-    expect(tileAtSpawn(run)).toEqual(run.engine.getState().playerPosition);
+    expect(tileAtSpawn(run)).toEqual(run.engine.playerPosition);
     expect(tileAtSpawn(enter({ infernoStartWave: '69' }))).toBeNull();
   });
 
@@ -1942,7 +1942,7 @@ describe('Inferno practice start tile', () => {
 
     // Go applies it.
     practiceRestart(run, goTo(30));
-    expect(run.engine.getState().playerPosition).toEqual([40, 30]);
+    expect(run.engine.playerPosition).toEqual([40, 30]);
     expect(startTile(run)).toBe('40,30');
     expect(savedKey(edited)).toBe(startedWith(run));
     // With nothing pending, Retry adds no override.
@@ -1976,9 +1976,9 @@ describe('Inferno replay reconstruction', () => {
     const recorder = new ReplayRecorder();
     recorder.startRun(engine.getRunConfig());
     recorder.recordPresentationState(1, 0, ReplayPresentationStateSchema.parse(validPresentationSample().state));
-    recorder.recordFrame(0, engine.getState().playerPosition, engine.getState(), [], 0);
+    recorder.recordFrame(0, engine.playerPosition, engine.getState(), [], 0);
     const step = () => {
-      engine.advanceTick(engine.getState().playerPosition);
+      engine.advanceTick(engine.playerPosition);
       const state = engine.getState();
       recorder.recordFrame(
         state.currentTick,
@@ -2062,10 +2062,10 @@ describe('Inferno replay reconstruction', () => {
     engine.setMechanicsConfig({ infiniteHealth: true, infernoStartWave: '30' });
     const run: Run = { encounter: Reflect.get(engine, 'encounter'), engine, world: Reflect.get(engine, 'worldState') };
     // Round the south pillar to its far side.
-    for (let guard = 0; guard < 20 && engine.getState().playerPosition.join() !== BEHIND_SOUTH_PILLAR.join(); guard++) {
+    for (let guard = 0; guard < 20 && engine.playerPosition.join() !== BEHIND_SOUTH_PILLAR.join(); guard++) {
       engine.advanceTick(BEHIND_SOUTH_PILLAR);
     }
-    expect(engine.getState().playerPosition).toEqual(BEHIND_SOUTH_PILLAR);
+    expect(engine.playerPosition).toEqual(BEHIND_SOUTH_PILLAR);
 
     expect(practiceRestart(run, RETRY).startPosition).toEqual(BEHIND_SOUTH_PILLAR);
     const restarted = recordRun(engine);
@@ -2152,6 +2152,8 @@ describe('Inferno wave 68 into wave 69', () => {
     expect(glyphY.get(control)).toBe(48);
     expect(run.world.getNpc('zuk')).toMatchObject({ position: [28, 52], spawnTick: control });
     expect(run.world.getNpc('zuk_shield')?.spawnTick).toBe(control);
+    // Their regen clocks count from the C-8 add, as on a direct start: first opportunity C+93.
+    expect(zukActors(run).map((npc) => npc.hitpointRegenNextTick)).toEqual([control + 93, control + 93]);
     expect(messages(events.get(control))).toEqual(['Wave: 69']);
     // The intro's lines go to chat: the mesbox at C-12, TzHaar-Ket-Keh's dialogue at C-8 (W69 L2756, L2833).
     expect(messages(events.get(control - 12))).toEqual([ZUK_INTRO_MESSAGES.busy]);
@@ -2262,7 +2264,7 @@ describe('Inferno wave 68 into wave 69', () => {
     for (let guard = 0; guard < 400 && (control === null || live.engine.currentTick < control + 30); guard++) {
       // The same (unrecorded) kills on both, so the two runs see identical inputs.
       for (const run of [live, twin]) for (const npc of waveNpcs(run)) if (npc.alive) kill(run, npc);
-      for (const run of [live, twin]) run.engine.advanceTick(run.engine.getState().playerPosition);
+      for (const run of [live, twin]) run.engine.advanceTick(run.engine.playerPosition);
       const snapshot = live.engine.getEncounterSnapshot() as InfernoSnapshot;
       control ??= snapshot.visuals.zukControlTick;
       expect(diffResumableState(live.engine.getState(), rebuilt.getState())).toEqual([]);
@@ -2278,7 +2280,7 @@ describe('Inferno wave 68 into wave 69', () => {
 
   it('starts a fresh run on wave 69 at its control tick, with no intro', () => {
     const run = setup({ infernoStartWave: '69' });
-    expect(run.engine.getState().playerPosition).toEqual([31, 44]);
+    expect(run.engine.playerPosition).toEqual([31, 44]);
     expect(zukActors(run).map((npc) => [npc.id, npc.position, npc.spawnTick])).toEqual([
       ['zuk_shield', [30, 48], 0],
       ['zuk', [28, 52], 0],
@@ -2303,13 +2305,13 @@ describe('Inferno wave 68 into wave 69', () => {
     expect(zukActors(run)).toEqual([]);
     run.engine.setMechanicsConfig({ infiniteHealth: true, infernoStartWave: '69' });
     expect(zukActors(run).map((npc) => npc.id)).toEqual(['zuk_shield', 'zuk']);
-    expect(run.engine.getState().playerPosition).toEqual([31, 44]);
+    expect(run.engine.playerPosition).toEqual([31, 44]);
     expect(run.engine.getRunConfig().bootstrap?.startPosition).toEqual([31, 44]);
     run.engine.setMechanicsConfig({ infiniteHealth: true, infernoStartWave: '69', zukShieldStart: 'left' });
     expect(zukActors(run).map((npc) => npc.id)).toEqual(['zuk_shield', 'zuk']);
     run.engine.setMechanicsConfig({ infiniteHealth: true, infernoStartWave: '12' });
     expect(zukActors(run)).toEqual([]);
     // Out of 69 onto wave 12's own start: the practice start tile.
-    expect(run.engine.getState().playerPosition).toEqual([34, 44]);
+    expect(run.engine.playerPosition).toEqual([34, 44]);
   });
 });

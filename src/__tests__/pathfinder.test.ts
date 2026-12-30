@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { setCollisionMap, setWalkableTiles } from '../core/constants';
-import { canMoveInDirection, findPath, findPathToNpc } from '../core/pathfinder';
+import { canMoveInDirection, findPath, findPathToAnyTile, findPathToNpc } from '../core/pathfinder';
 import { CollisionFlag } from '../rs/collision/CollisionFlag';
 import type { CollisionMap } from '../rs/collision/WalkabilityAnalyzer';
+import type { Coordinate } from '../types/simulation';
 
 /**
  * @param blocked Set of blocked tile coordinates as "x,y" strings
@@ -417,6 +418,83 @@ describe('Pathfinder', () => {
 
       // Same geometry, no blocker: the starting tile is already a valid attack position.
       expect(findPathToNpc([29, 24], [29, 28], 5, 5, true)).toEqual([]);
+    });
+  });
+
+  describe('findPathToAnyTile', () => {
+    const last = (route: Coordinate[]): Coordinate | undefined => route[route.length - 1];
+
+    it('is the walk route itself for one tile', () => {
+      expect(findPathToAnyTile([10, 10], [[10, 15]])).toEqual(findPath([10, 10], [10, 15]));
+      expect(findPathToAnyTile([10, 10], [])).toEqual([]);
+    });
+
+    it('ends on the nearest listed tile, not the first listed', () => {
+      // Three tiles south of an object's face; the player is nearest the east one.
+      const face: Coordinate[] = [
+        [9, 20],
+        [10, 20],
+        [11, 20],
+      ];
+      const route = findPathToAnyTile([13, 14], face);
+      expect(last(route)).toEqual([11, 20]);
+      expect(route).toHaveLength(6);
+    });
+
+    it('breaks a tie between equally near tiles by the search order: west before east', () => {
+      // Both are five steps away; the search expands west first, so it dequeues the west one first.
+      const route = findPathToAnyTile(
+        [10, 10],
+        [
+          [12, 15],
+          [8, 15],
+        ],
+      );
+      expect(last(route)).toEqual([8, 15]);
+    });
+
+    it('is empty when the player already stands on a listed tile', () => {
+      expect(
+        findPathToAnyTile(
+          [11, 20],
+          [
+            [9, 20],
+            [11, 20],
+          ],
+        ),
+      ).toEqual([]);
+    });
+
+    it('routes round an obstacle to a farther listed tile when the nearer one is walled off', () => {
+      // (10, 20) is enclosed; (14, 20) is open.
+      const blocked = new Set(['9,20', '11,20', '10,19', '10,21', '9,19', '11,19', '9,21', '11,21']);
+      setCollisionMap(createMockCollisionMap(blocked));
+      const route = findPathToAnyTile(
+        [10, 14],
+        [
+          [10, 20],
+          [14, 20],
+        ],
+      );
+      expect(last(route)).toEqual([14, 20]);
+    });
+
+    it("keeps out of an encounter's path obstacle, for one listed tile or several", () => {
+      // Verzik's web footprint between the player and an object's face (playerPathObstacle).
+      const obstacle = { minX: 8, maxX: 12, minY: 15, maxY: 17 };
+      const outside = ([x, y]: Coordinate) => x < 8 || x > 12 || y < 15 || y > 17;
+      for (const face of [
+        [[10, 20]],
+        [
+          [10, 20],
+          [11, 20],
+        ],
+      ] as Coordinate[][]) {
+        const route = findPathToAnyTile([10, 12], face, obstacle);
+        expect(route.every(outside)).toBe(true);
+        expect(face).toContainEqual(last(route));
+        expect(findPathToAnyTile([10, 12], face).every(outside)).toBe(false);
+      }
     });
   });
 });

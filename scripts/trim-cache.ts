@@ -1,46 +1,51 @@
 /**
  * Build-time cache trimmer.
  *
- * Runs after `scripts/fetch-cache.ts` during `npm run build`. Reads the full
- * OSRS cache from `public/osrs-cache/disk.zip` (~160 MB), follows every root in
+ * Runs after `scripts/fetch-cache.ts` during `npm run setup`. Reads the full
+ * OSRS cache from `public/osrs-cache/disk.zip` (~200 MB), follows every root in
  * `collectCacheRoots` (the runtime data registries plus src/ literals) through the
- * production loaders while instrumenting their reads, then rewrites `disk.zip` in
- * place containing only the archives those reads touched.
+ * production loaders while instrumenting their reads, then replaces `disk.zip` with
+ * `cache.pack`, holding only the archives those reads touched.
  *
- * Every kept bzip2 container is re-encoded as gzip (gzipCacheContainers.ts), so production
- * decodes the mirror with pako alone and never loads the bzip2 WebAssembly decoder;
- * `manifest.containerCompressions` records that for the client. Index files the app does not
- * load are left out.
+ * Four kinds of kept archive are also rewritten, none of which changes an id, a count or an order
+ * the client can see:
+ *   - config archives in `CUT_CONFIG_ARCHIVES`, and the texture definitions (9:0): entries nothing
+ *     reads are emptied. A zero-length file means "dropped by the trim", like a zeroed idx entry;
+ *   - reference tables (255:x): CRCs, revisions, whirlpools and sizes, which the client never reads,
+ *     are zeroed (cacheArchiveRewrites.ts);
+ *   - skeletal keyframes (index 22): curves are stored in a more compressible form that decodes to
+ *     the same samples (compactKeyframes.ts).
  *
- * The output is still a valid RuneTek-5 cache (dat2 + idxN + idx255). The
- * browser-side cache code is unchanged - it downloads the same file from the
- * same URL and uses the same `MemoryStore`. Untraced archive ids appear as
- * sparse holes (length=0, sector=0) in the trimmed idxN files; `MemoryStore`
- * returns an empty `Int8Array` for those, which is fine only as long as the
- * roots name everything the runtime can request. `cacheRoots.test.ts` holds the
- * roots to the id-bearing data in src/.
+ * The kept archives are first written as a RuneTek-5 cache (dat2 + idxN + idx255,
+ * gzip containers only) of just the indices the app loads, and validated in that
+ * form. That cache is then packed (packCache.ts) into the single Brotli file the
+ * browser downloads and reads through `PackedCacheStore`, after checking that both
+ * forms answer every read alike. Untraced archive ids are sparse holes (length=0,
+ * sector=0) in the idxN files and read back empty from either form, which is fine
+ * only as long as the roots name everything the runtime can request.
+ * `cacheRoots.test.ts` holds the roots to the id-bearing data in src/.
  *
  * Failure model:
- *   - The trim step ALWAYS runs in `npm run build`. It is idempotent: when
- *     `manifest.trimmed === true` it short-circuits.
- *   - When `OSRS_CACHE_FORCE_TRIM=1` (or `--force` flag) is set, it re-trims
- *     even if the manifest claims trimmed.
+ *   - It is idempotent: when the mirror is already trimmed for the current
+ *     trace spec it short-circuits. A trimmed mirror cannot be trimmed again;
+ *     fetch-cache stages the full cache over it first (`--force` there).
  *   - After trimming, the script self-validates by replaying the same
- *     scenarios against the trimmed cache. Any read that throws fails the
- *     build, because that means the trimmed cache is missing data the live
- *     app would request.
+ *     scenarios against the trimmed cache. An archive that comes back empty,
+ *     or a needed config entry or texture definition that is not byte for
+ *     byte the upstream one, fails the build, because that means the trimmed
+ *     cache is missing data the live app would request.
  *   - `check-trimmed-cache.ts` then checks the built artifact itself, on every
  *     build, including one that skipped this step because the cache was already
  *     trimmed (for example a stale local mirror).
  *
  * Idempotency invariant:
  *   - `fetch-cache.ts` overwrites `manifest.json` (and `disk.zip`) whenever
- *     the upstream cache id changes, which clears the `trimmed` flag and
+ *     the upstream cache or the trace spec changes, which clears the `trimmed` flag and
  *     causes us to re-trim against the new cache.
  */
 
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -49,10 +54,9 @@ import type { CacheInfo } from '../src/rs/cache/CacheInfo';
 import { CacheSystem } from '../src/rs/cache/CacheSystem';
 import { MemoryStore } from '../src/rs/cache/store/MemoryStore';
 import { TracingStore } from '../src/rs/cache/store/TracingStore';
+import { Brotli } from '../src/rs/compression/Brotli';
 import { Bzip2 } from '../src/rs/compression/Bzip2';
-import type { CompressionType } from '../src/rs/compression/CompressionType';
 import { ArchiveEnumTypeLoader } from '../src/rs/config/enumtype/EnumTypeLoader';
-import { ArchiveOverlayTypeLoader, ArchiveUnderlayTypeLoader } from '../src/rs/config/flotype/FloTypeLoader';
 import { ArchiveIdentKitLoader } from '../src/rs/config/identkit/IdentKitLoader';
 import { LocModelLoader } from '../src/rs/config/loctype/LocModelLoader';
 import { LocModelType } from '../src/rs/config/loctype/LocModelType';
@@ -73,16 +77,29 @@ import { Dat2SeqFrameLoader } from '../src/rs/model/seq/SeqFrameLoader';
 import { IndexSkeletalSeqLoader } from '../src/rs/model/skeletal/SkeletalSeqLoader';
 import { SpriteLoader } from '../src/rs/sprite/SpriteLoader';
 import { SpriteTextureLoader } from '../src/rs/texture/SpriteTextureLoader';
-import { APP_CONFIG_ARCHIVES, collectCacheRoots, MIRROR_INDICES, SOUND_EFFECT_INDEX } from './cacheRoots';
+import { blankArchiveFiles, blankReferenceTable } from './cacheArchiveRewrites';
+import {
+  APP_CONFIG_ARCHIVES,
+  type CUT_CONFIG_ARCHIVES,
+  collectCacheRoots,
+  MIRROR_INDICES,
+  SOUND_EFFECT_INDEX,
+} from './cacheRoots';
+import { collectConfigTextures, textureIdsOf } from './cacheTextures';
+import { compactKeyframes } from './compactKeyframes';
 import { computeTraceSpecHash, discoverCacheUsage, parseMapSquare } from './discoverCacheUsage';
-import { COMPRESSION_NAMES, gzipBzip2Container } from './gzipCacheContainers';
+import { gzipBzip2Container, rewriteContainer } from './gzipCacheContainers';
+import { assertPackMatchesStore, packStore } from './packCache';
+import {
+  type Manifest,
+  MIRROR_DISK_ZIP_PATH,
+  MIRROR_KEYS_PATH,
+  MIRROR_MANIFEST_PATH,
+  MIRROR_PACK_PATH,
+} from './pinnedCache';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
-const CACHE_DIR = path.join(REPO_ROOT, 'public', 'osrs-cache');
-const DISK_ZIP_PATH = path.join(CACHE_DIR, 'disk.zip');
-const MANIFEST_PATH = path.join(CACHE_DIR, 'manifest.json');
-const KEYS_PATH = path.join(CACHE_DIR, 'keys.json');
 
 const FRAMES_INDEX = 0;
 const BASES_INDEX = 1;
@@ -92,13 +109,12 @@ const MODEL_INDEX = 7;
 const SPRITES_INDEX = 8;
 const TEXTURES_INDEX = 9;
 const ANIM_KEY_FRAMES_INDEX = 22;
+const REFERENCE_TABLES_INDEX = 255;
 
 const INDICES_TO_LOAD = [...MIRROR_INDICES];
 
 // Archive ids inside CONFIG_INDEX that the trace constructs loaders from.
-const UNDERLAY_ARCHIVE = 1;
 const IDK_ARCHIVE = 3;
-const OVERLAY_ARCHIVE = 4;
 const LOC_ARCHIVE = 6;
 const ENUM_ARCHIVE = 8;
 const NPC_ARCHIVE = 9;
@@ -118,116 +134,84 @@ const DATA_SIZE = 512;
 const EXT_DATA_SIZE = 510;
 const IDX_ENTRY_SIZE = 6;
 
-interface Manifest {
-  id?: number;
-  size?: number;
-  fetchedAt?: string;
-  diskZipSha256?: string;
-  diskZipBytes?: number;
-  source?: string;
-  builds?: Array<{ major: number; minor: number | null }>;
-  trimmed?: boolean;
-  trimmedAt?: string;
-  trimmedFromSha256?: string;
-  trimmedFromBytes?: number;
-  trimTraceCount?: number;
-  /** Fingerprint of the trace inputs (see computeTraceSpecHash); fetch-cache re-fetches when it changes. */
-  traceSpecHash?: string;
-  /** Every container compression in the trimmed disk.zip; the client loads bzip2 only if listed. */
-  containerCompressions?: string[];
-  [key: string]: unknown;
-}
-
-function parseFlags(argv: string[]): { force: boolean } {
-  return {
-    force:
-      argv.includes('--force') || process.env.OSRS_CACHE_FORCE_TRIM === '1' || process.env.OSRS_CACHE_FORCE === '1',
-  };
-}
-
 async function main(): Promise<void> {
-  const { force } = parseFlags(process.argv.slice(2));
-
-  if (!existsSync(DISK_ZIP_PATH) || !existsSync(MANIFEST_PATH)) {
-    throw new Error(
-      `[trim-cache] Expected ${DISK_ZIP_PATH} and ${MANIFEST_PATH} to exist. Run 'tsx scripts/fetch-cache.ts' first.`,
-    );
+  if (!existsSync(MIRROR_MANIFEST_PATH)) {
+    throw new Error(`[trim-cache] Expected ${MIRROR_MANIFEST_PATH} to exist. Run 'tsx scripts/fetch-cache.ts' first.`);
   }
 
   const manifest = readManifest();
   const traceSpecHash = await computeTraceSpecHash(REPO_ROOT);
-  if (manifest.trimmed && !force) {
-    if (manifest.traceSpecHash === traceSpecHash) {
+  if (manifest.trimmed) {
+    if (manifest.traceSpecHash === traceSpecHash && existsSync(MIRROR_PACK_PATH)) {
       console.log(
-        `[trim-cache] Already trimmed and up to date (cache ${manifest.id ?? '?'}, ${formatBytes(
-          statSync(DISK_ZIP_PATH).size,
+        `[trim-cache] Already trimmed and up to date (cache ${manifest.id}, ${formatBytes(
+          statSync(MIRROR_PACK_PATH).size,
         )}). Skipping.`,
       );
       return;
     }
-    // Trimmed, but the trace spec no longer matches the source — and disk.zip is already
-    // trimmed, so we cannot re-trim it in place. A normal online build re-fetches the full
-    // cache in fetch-cache on this mismatch before reaching here; hitting this means the full
-    // cache is unavailable (e.g. --offline, or a hand-run trim on an already-trimmed mirror).
+    // Only the full cache can be trimmed, and fetch-cache, which setup runs first, stages it over a
+    // mirror like this one. Hitting this means the trim was run by hand.
     throw new Error(
-      `[trim-cache] Trimmed cache is stale: its trace spec (${manifest.traceSpecHash ?? 'none'}) no ` +
-        `longer matches the source (${traceSpecHash}), but disk.zip is already trimmed so it cannot ` +
-        `be re-trimmed in place. Re-fetch the full cache first — delete public/osrs-cache/ (or run ` +
-        `'OSRS_CACHE_FORCE=1 tsx scripts/fetch-cache.ts') — then re-run the trim.`,
+      `[trim-cache] The mirror is stale (its trace spec is ${manifest.traceSpecHash ?? 'none'}, the source's ` +
+        `${traceSpecHash}) and already trimmed, so it cannot be trimmed again. Run 'npm run setup', or ` +
+        `'tsx scripts/fetch-cache.ts' and then the trim.`,
     );
   }
 
-  const upstreamSha = manifest.diskZipSha256;
-  const upstreamBytes = manifest.diskZipBytes;
-  const fullZipSize = statSync(DISK_ZIP_PATH).size;
-  console.log(`[trim-cache] Trimming ${DISK_ZIP_PATH} (cache ${manifest.id ?? '?'}, ${formatBytes(fullZipSize)})`);
+  const fullZipSize = statSync(MIRROR_DISK_ZIP_PATH).size;
+  console.log(`[trim-cache] Trimming ${MIRROR_DISK_ZIP_PATH} (cache ${manifest.id}, ${formatBytes(fullZipSize)})`);
 
-  const fullZipBytes = readFileSync(DISK_ZIP_PATH);
+  const fullZipBytes = readFileSync(MIRROR_DISK_ZIP_PATH);
   const files = await extractCacheFiles(fullZipBytes);
   console.log(`[trim-cache] Loaded ${files.size} cache file(s) from zip.`);
 
   const revision = pickRevision(manifest);
   const xteas = readXteaKeys();
 
-  await Bzip2.initWasm();
+  await Promise.all([Bzip2.initWasm(), Brotli.init()]);
 
-  const { trace, requiredNonEmpty } = await runTrace(files, revision, xteas);
+  const { trace, requiredNonEmpty, keptFiles } = await runTrace(files, revision, xteas);
   console.log(
     `[trim-cache] Trace recorded ${trace.length} unique (indexId, archiveId) reads ` +
       `(${requiredNonEmpty.size} non-empty in upstream, must survive trim).`,
   );
 
-  const { newDat2, newIdxFiles, perIndexCounts, compressions } = buildTrimmedFiles(files, trace);
+  const { newDat2, newIdxFiles, perIndexCounts } = buildTrimmedFiles(files, trace, keptFiles);
 
   const trimmedFiles = composeTrimmedFiles(newDat2, newIdxFiles);
-  await validateAgainstTrimmed(trimmedFiles, revision, xteas, requiredNonEmpty);
+  await validateAgainstTrimmed(files, trimmedFiles, revision, xteas, requiredNonEmpty, keptFiles);
   console.log('[trim-cache] Self-validation pass: trimmed cache satisfies all traced reads.');
 
-  const trimmedZipBytes = await rezipCacheFiles(trimmedFiles);
+  const trimmedStore = MemoryStore.fromFiles(trimmedFiles, INDICES_TO_LOAD);
+  const pack = await packStore(trimmedStore, INDICES_TO_LOAD);
+  const compared = assertPackMatchesStore(pack, trimmedStore, INDICES_TO_LOAD);
+  console.log(`[trim-cache] Self-validation pass: all ${compared} archives read back from cache.pack unchanged.`);
 
-  writeFileSync(DISK_ZIP_PATH, trimmedZipBytes);
-
-  const trimmedSha = createHash('sha256').update(trimmedZipBytes).digest('hex');
+  const { diskZipSha256, diskZipBytes, ...entry } = manifest;
   const updatedManifest: Manifest = {
-    ...manifest,
-    diskZipSha256: trimmedSha,
-    diskZipBytes: trimmedZipBytes.length,
-    size: trimmedZipBytes.length,
+    ...entry,
+    packSha256: createHash('sha256').update(pack).digest('hex'),
+    packBytes: pack.length,
+    // What the app's download progress counts up to.
+    size: pack.length,
     trimmed: true,
     trimmedAt: new Date().toISOString(),
-    trimmedFromSha256: upstreamSha,
-    trimmedFromBytes: upstreamBytes,
+    trimmedFromSha256: diskZipSha256,
+    trimmedFromBytes: diskZipBytes,
     trimTraceCount: trace.length,
     traceSpecHash,
-    containerCompressions: [...compressions].sort((a, b) => a - b).map((type) => COMPRESSION_NAMES[type]),
   };
-  writeFileSync(MANIFEST_PATH, `${JSON.stringify(updatedManifest, null, 2)}\n`);
+  // The full zip goes last: until the manifest names the pack, a run that stops here starts over from it.
+  writeFileSync(MIRROR_PACK_PATH, pack);
+  writeFileSync(MIRROR_MANIFEST_PATH, `${JSON.stringify(updatedManifest, null, 2)}\n`);
+  rmSync(MIRROR_DISK_ZIP_PATH);
 
-  printSizeReport(fullZipSize, trimmedZipBytes.length, perIndexCounts, files);
+  printSizeReport(fullZipSize, pack.length, perIndexCounts, files, newDat2.byteLength);
 }
 
 function readManifest(): Manifest {
-  return JSON.parse(readFileSync(MANIFEST_PATH, 'utf-8')) as Manifest;
+  return JSON.parse(readFileSync(MIRROR_MANIFEST_PATH, 'utf-8')) as Manifest;
 }
 
 function pickRevision(manifest: Manifest): number {
@@ -242,8 +226,8 @@ interface XteaEntry {
 
 function readXteaKeys(): Map<number, number[]> {
   const out = new Map<number, number[]>();
-  if (!existsSync(KEYS_PATH)) return out;
-  const raw = JSON.parse(readFileSync(KEYS_PATH, 'utf-8')) as unknown;
+  if (!existsSync(MIRROR_KEYS_PATH)) return out;
+  const raw = JSON.parse(readFileSync(MIRROR_KEYS_PATH, 'utf-8')) as unknown;
   if (!Array.isArray(raw)) return out;
   for (const entry of raw as XteaEntry[]) {
     if (
@@ -279,8 +263,12 @@ interface TraceEntry {
   archiveId: number;
 }
 
+/** `index:archive` -> the ids of the files to keep, for each archive the trim cuts file by file. */
+type KeptFiles = ReadonlyMap<string, ReadonlySet<number>>;
+
 interface TraceResult {
   trace: TraceEntry[];
+  keptFiles: KeptFiles;
   /**
    * Subset of `trace` whose archive returned non-empty data when read from the
    * full upstream cache. These are the archives the trimmed cache MUST also
@@ -297,7 +285,7 @@ async function runTrace(
 ): Promise<TraceResult> {
   const baseStore = MemoryStore.fromFiles(files, INDICES_TO_LOAD);
   const tracingStore = new TracingStore(baseStore);
-  await traceScenarios(tracingStore, revision, xteas);
+  const keptFiles = await traceScenarios(tracingStore, revision, xteas);
   const trace = tracingStore.getTrace();
   const missing = new Set(tracingStore.getMissingArchives().map((m) => `${m.indexId}:${m.archiveId}`));
   const requiredNonEmpty = new Set<string>();
@@ -305,10 +293,10 @@ async function runTrace(
     const key = `${indexId}:${archiveId}`;
     if (!missing.has(key)) requiredNonEmpty.add(key);
   }
-  return { trace, requiredNonEmpty };
+  return { trace, requiredNonEmpty, keptFiles };
 }
 
-async function traceScenarios(store: MemoryStore, revision: number, xteas: Map<number, number[]>): Promise<void> {
+async function traceScenarios(store: TracingStore, revision: number, xteas: Map<number, number[]>): Promise<KeptFiles> {
   const usage = await discoverCacheUsage(REPO_ROOT);
   console.log(
     `[trim-cache] Discovered from src/: ${usage.counts.npcIds} npcIds, ` +
@@ -321,7 +309,7 @@ async function traceScenarios(store: MemoryStore, revision: number, xteas: Map<n
     `[trim-cache] Roots (registries + src literals): ${roots.npcs.size} npcs, ${roots.spotAnims.size} spotanims, ` +
       `${roots.seqs.size} seqs, ${roots.wornItems.size} worn items, ${roots.droppedItems.size} droppable items, ` +
       `${roots.locs.size} locs, ${roots.sprites.size} sprites, ${roots.soundEffects.size} sound effects, ` +
-      `${roots.mapSquares.size} map squares`,
+      `${roots.mapSquares.size} map squares (${roots.drawnMapSquares.size} drawn)`,
   );
 
   const cacheSystem = new CacheSystem(CacheSystem.loadIndicesFromStore('dat2', store));
@@ -349,19 +337,15 @@ async function traceScenarios(store: MemoryStore, revision: number, xteas: Map<n
   const texturesIndex = cacheSystem.getIndex(TEXTURES_INDEX);
   const mapIndex = cacheSystem.getIndex(MAP_INDEX);
 
-  const underlayLoader = new ArchiveUnderlayTypeLoader(cacheInfo, archives.get(UNDERLAY_ARCHIVE)!);
-  const overlayLoader = new ArchiveOverlayTypeLoader(cacheInfo, archives.get(OVERLAY_ARCHIVE)!);
   const locTypeLoader = new ArchiveLocTypeLoader(cacheInfo, archives.get(LOC_ARCHIVE)!);
   const npcTypeLoader = new ArchiveNpcTypeLoader(cacheInfo, archives.get(NPC_ARCHIVE)!);
   const objTypeLoader = new ArchiveObjTypeLoader(cacheInfo, archives.get(OBJ_ARCHIVE)!);
   const seqTypeLoader = new ArchiveSeqTypeLoader(cacheInfo, archives.get(SEQ_ARCHIVE)!);
   const spotAnimTypeLoader = new ArchiveSpotAnimTypeLoader(cacheInfo, archives.get(SPOTANIM_ARCHIVE)!);
   const identKitLoader = new ArchiveIdentKitLoader(cacheInfo, archives.get(IDK_ARCHIVE)!);
-  // These two are constructed for parity with `CacheManager` even though they
-  // currently do no extra reads — keeping them ensures any future cache work
-  // they touch gets traced for free.
-  void new ArchiveEnumTypeLoader(cacheInfo, archives.get(ENUM_ARCHIVE)!);
-  void new ArchiveStructTypeLoader(cacheInfo, archives.get(STRUCT_ARCHIVE)!);
+  const enumTypeLoader = new ArchiveEnumTypeLoader(cacheInfo, archives.get(ENUM_ARCHIVE)!);
+  // Nothing in src/ loads a struct yet; one a trace step loads here is kept like any loc or enum.
+  const structTypeLoader = new ArchiveStructTypeLoader(cacheInfo, archives.get(STRUCT_ARCHIVE)!);
 
   const modelLoader = new IndexModelLoader(modelIndex);
   const seqBaseLoader = new IndexSeqBaseLoader(cacheInfo, basesIndex);
@@ -394,11 +378,8 @@ async function traceScenarios(store: MemoryStore, revision: number, xteas: Map<n
     });
   };
 
-  console.log('[trim-cache] Tracing textures + minimap sprites...');
-  const textureLoader = SpriteTextureLoader.load(texturesIndex, spritesIndex);
-  for (const textureId of textureLoader.getTextureIds()) {
-    safe(() => textureLoader.loadTextureSprite(textureId));
-  }
+  console.log('[trim-cache] Tracing enums + minimap sprites...');
+  for (const enumId of roots.enums.keys()) enumTypeLoader.load(enumId);
   for (const spriteId of roots.sprites.keys()) {
     safe(() => SpriteLoader.loadIntoIndexedSprite(spritesIndex, spriteId));
   }
@@ -416,13 +397,13 @@ async function traceScenarios(store: MemoryStore, revision: number, xteas: Map<n
 
   console.log('[trim-cache] Tracing maps + locs + NPC spawns...');
   const mapLoader = new MapLoader(mapIndex, revision);
-  // roots.mapSquares already carries the +/-1 terrain-context ring the renderer reads around
-  // every square it draws (see collectCacheRoots).
-  const mapSquareTuples = [...roots.mapSquares.keys()].map(parseMapSquare);
-  for (const [mapX, mapY] of mapSquareTuples) {
+  for (const square of roots.mapSquares.keys()) {
+    const [mapX, mapY] = parseMapSquare(square);
     const mapsquare = (mapX << 8) | mapY;
     const xtea = xteas.get(mapsquare);
     await safeAsync(() => mapLoader.loadMapSquare(mapX, mapY, xtea));
+    // The renderer reads only terrain from the ring around the squares it draws.
+    if (!roots.drawnMapSquares.has(square)) continue;
     const locs = await safeAsync(() => mapLoader.loadLocations(mapX, mapY, xtea));
     if (locs?.locations) {
       const locIds = new Set(locs.locations.map((l) => l.id));
@@ -491,11 +472,6 @@ async function traceScenarios(store: MemoryStore, revision: number, xteas: Map<n
       if (targetId >= 0) traceRuntimeLoc(targetId);
     }
   }
-  // Underlay/overlay are referenced through the terrain decoder. Touching every
-  // overlay/underlay id seen in the loaded map squares pulls in the FloType
-  // archive entries the renderer ultimately reads.
-  void underlayLoader;
-  void overlayLoader;
 
   console.log('[trim-cache] Tracing NPC types...');
   for (const npcId of roots.npcs.keys()) {
@@ -517,23 +493,12 @@ async function traceScenarios(store: MemoryStore, revision: number, xteas: Map<n
   for (const itemId of roots.wornItems.keys()) {
     // PlayerModelLoader pulls model ids straight from ObjType and places them by wear position,
     // so the weapon slot traces every item's reads whatever slot it really occupies.
-    for (const gender of [0, 1] as const) {
+    for (const gender of roots.wornGenders.keys()) {
       safe(() => {
         const equipment: PlayerEquipment = { weapon: itemId };
         playerModelLoader.loadPlayerModel({ ...DEFAULT_MALE_APPEARANCE, gender }, equipment);
       });
     }
-    safe(() => {
-      const obj = objTypeLoader.load(itemId);
-      // ObjType params can carry seq ids (wear/attack anim). We don't have a
-      // sealed schema for what fields the simulator reads, so warm anything
-      // that looks like a seq id - cheap insurance.
-      if (obj.params) {
-        for (const v of obj.params.values()) {
-          if (typeof v === 'number' && v >= 0) warmupSeq(v);
-        }
-      }
-    });
   }
 
   // `inventoryModel` is read only by GroundItemRenderer: item icons are mirrored PNGs under
@@ -547,6 +512,32 @@ async function traceScenarios(store: MemoryStore, revision: number, xteas: Map<n
       }
     });
   }
+
+  // Last, since a texture is kept for the models traced above.
+  console.log('[trim-cache] Tracing textures...');
+  const textureIds = new Set(collectConfigTextures((archiveId) => archives.get(archiveId), cacheInfo).keys());
+  const addTextures = (values: ArrayLike<number> | undefined): void => {
+    for (const id of textureIdsOf(values)) textureIds.add(id);
+  };
+  for (const locType of locTypeLoader.cache.values()) addTextures(locType.retextureTo);
+  for (const { indexId, archiveId } of store.getTrace()) {
+    if (indexId === MODEL_INDEX) safe(() => addTextures(modelLoader.getModel(archiveId)?.faceTextures));
+  }
+  const textureLoader = SpriteTextureLoader.load(texturesIndex, spritesIndex);
+  for (const textureId of textureIds) safe(() => textureLoader.loadTextureSprite(textureId));
+  console.log(`[trim-cache] ${textureIds.size} of ${textureLoader.getTextureIds().length} texture(s) needed.`);
+
+  // Every entry a trace step above loaded, by config archive. Items (10) are not cut to theirs:
+  // imported loadouts and setup links can hold any item id (see CUT_CONFIG_ARCHIVES).
+  const keptConfigFiles: Record<(typeof CUT_CONFIG_ARCHIVES)[number], ReadonlySet<number>> = {
+    [LOC_ARCHIVE]: new Set(locTypeLoader.cache.keys()),
+    [ENUM_ARCHIVE]: new Set(enumTypeLoader.cache.keys()),
+    [STRUCT_ARCHIVE]: new Set(structTypeLoader.cache.keys()),
+  };
+  return new Map([
+    ...Object.entries(keptConfigFiles).map(([archiveId, ids]) => [`${CONFIG_INDEX}:${archiveId}`, ids] as const),
+    [`${TEXTURES_INDEX}:0`, textureIds],
+  ]);
 }
 
 function traceNpc(
@@ -608,11 +599,33 @@ interface TrimResult {
   newDat2: Buffer;
   newIdxFiles: Map<number, Buffer>;
   perIndexCounts: Map<number, { traced: number; written: number; total: number }>;
-  /** Compression byte of every container written; bzip2 never appears (see gzipBzip2Container). */
-  compressions: Set<CompressionType>;
 }
 
-function buildTrimmedFiles(files: Map<string, ArrayBuffer>, trace: TraceEntry[]): TrimResult {
+/** How the trim rewrites a kept archive's decoded data, or undefined to keep it as it is. */
+function archiveRewrite(
+  upstream: CacheSystem,
+  keptFiles: KeptFiles,
+  indexId: number,
+  archiveId: number,
+): ((data: Uint8Array) => Uint8Array) | undefined {
+  if (indexId === REFERENCE_TABLES_INDEX) return blankReferenceTable;
+  const key = `${indexId}:${archiveId}`;
+  const kept = keptFiles.get(key);
+  if (kept) {
+    const fileIds = upstream.getIndex(indexId).getFileIds(archiveId) ?? [];
+    return (data) => blankArchiveFiles(data, fileIds, kept, key);
+  }
+  if (indexId === ANIM_KEY_FRAMES_INDEX) {
+    // With one file the archive's data is that file; with more it would end in a size table.
+    const fileCount = upstream.getIndex(indexId).getFileCount(archiveId);
+    if (fileCount !== 1) throw new Error(`keyframe archive ${key} holds ${fileCount} files, not 1`);
+    return compactKeyframes;
+  }
+  return undefined;
+}
+
+function buildTrimmedFiles(files: Map<string, ArrayBuffer>, trace: TraceEntry[], keptFiles: KeptFiles): TrimResult {
+  const upstream = CacheSystem.fromMap('dat2', files, INDICES_TO_LOAD);
   const origDat2 = files.get('main_file_cache.dat2');
   if (!origDat2) {
     throw new Error('[trim-cache] disk.zip missing main_file_cache.dat2');
@@ -632,7 +645,6 @@ function buildTrimmedFiles(files: Map<string, ArrayBuffer>, trace: TraceEntry[])
 
   const newIdxFiles = new Map<number, Buffer>();
   const perIndexCounts = new Map<number, { traced: number; written: number; total: number }>();
-  const compressions = new Set<CompressionType>();
 
   for (const indexId of indexIdsToProcess) {
     const archiveIds = tracesByIndex.get(indexId) ?? [];
@@ -710,8 +722,9 @@ function buildTrimmedFiles(files: Map<string, ArrayBuffer>, trace: TraceEntry[])
           sourceSector = readMedium(origDat2Bytes, sourceOffset + (extended ? 6 : 4));
         }
 
-        const container = gzipBzip2Container(source, `${indexId}:${archiveId}`);
-        compressions.add(container[0]);
+        const key = `${indexId}:${archiveId}`;
+        const rewrite = archiveRewrite(upstream, keptFiles, indexId, archiveId);
+        const container = rewrite ? rewriteContainer(source, key, rewrite) : gzipBzip2Container(source, key);
         const newStartSector = nextSectorPos;
         let written = 0;
         for (let chunkId = 0; written < container.length; chunkId++) {
@@ -756,10 +769,10 @@ function buildTrimmedFiles(files: Map<string, ArrayBuffer>, trace: TraceEntry[])
     });
   }
 
-  return { newDat2: Buffer.concat(chunks), newIdxFiles, perIndexCounts, compressions };
+  return { newDat2: Buffer.concat(chunks), newIdxFiles, perIndexCounts };
 }
 
-/** The trimmed cache ships only dat2 and the index files it rewrote: idx255 and the app indices. */
+/** The trimmed cache is only dat2 and the index files it rewrote: idx255 and the app indices. */
 function composeTrimmedFiles(newDat2: Buffer, newIdxFiles: Map<number, Buffer>): Map<string, ArrayBuffer> {
   const out = new Map<string, ArrayBuffer>();
   out.set('main_file_cache.dat2', toArrayBuffer(newDat2));
@@ -769,29 +782,13 @@ function composeTrimmedFiles(newDat2: Buffer, newIdxFiles: Map<number, Buffer>):
   return out;
 }
 
-async function rezipCacheFiles(files: Map<string, ArrayBuffer>): Promise<Buffer> {
-  const zip = new JSZip();
-  // Fixed entry date so the generated zip is byte-deterministic: identical cache
-  // content yields an identical disk.zip (and thus diskZipSha256). Without this
-  // JSZip stamps each entry with `new Date()`, which would change the content
-  // hash on every rebuild and force all clients to re-download even when nothing
-  // actually changed. (DOS zip dates floor at 1980.)
-  const FIXED_ZIP_DATE = new Date(Date.UTC(1980, 0, 1, 0, 0, 0));
-  for (const [name, data] of [...files.entries()].sort()) {
-    zip.file(name, data, { date: FIXED_ZIP_DATE });
-  }
-  return zip.generateAsync({
-    type: 'nodebuffer',
-    compression: 'DEFLATE',
-    compressionOptions: { level: 6 },
-  });
-}
-
 async function validateAgainstTrimmed(
+  upstreamFiles: Map<string, ArrayBuffer>,
   trimmedFiles: Map<string, ArrayBuffer>,
   revision: number,
   xteas: Map<number, number[]>,
   requiredNonEmpty: Set<string>,
+  keptFiles: KeptFiles,
 ): Promise<void> {
   const baseStore = MemoryStore.fromFiles(trimmedFiles, INDICES_TO_LOAD);
   const verifyStore = new TracingStore(baseStore);
@@ -815,13 +812,36 @@ async function validateAgainstTrimmed(
         `but buildTrimmedFiles did not preserve them - investigate before shipping.`,
     );
   }
+
+  // The replay cannot see a dropped entry: a type loader answers one with a default type.
+  const upstream = CacheSystem.fromMap('dat2', upstreamFiles, INDICES_TO_LOAD);
+  const trimmed = CacheSystem.fromMap('dat2', trimmedFiles, INDICES_TO_LOAD);
+  const lost: string[] = [];
+  for (const [key, ids] of keptFiles) {
+    const [indexId, archiveId] = key.split(':').map(Number);
+    const before = upstream.getIndex(indexId).getArchive(archiveId);
+    const after = trimmed.getIndex(indexId).getArchive(archiveId);
+    for (const id of ids) {
+      const expected = before.getFile(id)?.data;
+      if (expected && !Buffer.from(expected).equals(Buffer.from(after.getFile(id)?.data ?? []))) {
+        lost.push(`${key}/${id}`);
+      }
+    }
+  }
+  if (lost.length > 0) {
+    throw new Error(
+      `[trim-cache] Self-validation FAILED: ${lost.length} needed config entr(ies) or texture definition(s) ` +
+        `differ from upstream or are empty in the trimmed cache: ${lost.slice(0, 20).join(', ')}.`,
+    );
+  }
 }
 
 function printSizeReport(
   fullZipSize: number,
-  trimmedZipSize: number,
+  packSize: number,
   perIndexCounts: Map<number, { traced: number; written: number; total: number }>,
   files: Map<string, ArrayBuffer>,
+  trimmedDat2Size: number,
 ): void {
   const rows = Array.from(perIndexCounts.entries())
     .sort((a, b) => a[0] - b[0])
@@ -839,26 +859,18 @@ function printSizeReport(
   console.log('\n[trim-cache] Size comparison:');
   console.table([
     {
-      artifact: 'disk.zip',
+      artifact: 'disk.zip -> cache.pack',
       original: formatBytes(fullZipSize),
-      trimmed: formatBytes(trimmedZipSize),
-      retained: formatRatio(trimmedZipSize, fullZipSize),
+      trimmed: formatBytes(packSize),
+      retained: formatRatio(packSize, fullZipSize),
     },
     {
       artifact: 'main_file_cache.dat2 (uncompressed)',
       original: formatBytes(origDat2.byteLength),
-      trimmed: formatBytes(perIndexCountsToDat2Size(perIndexCounts)),
-      retained: formatRatio(perIndexCountsToDat2Size(perIndexCounts), origDat2.byteLength),
+      trimmed: formatBytes(trimmedDat2Size),
+      retained: formatRatio(trimmedDat2Size, origDat2.byteLength),
     },
   ]);
-}
-
-function perIndexCountsToDat2Size(counts: Map<number, { traced: number; written: number; total: number }>): number {
-  let writtenSectors = 1;
-  for (const c of counts.values()) {
-    writtenSectors += c.written;
-  }
-  return writtenSectors * SECTOR_SIZE;
 }
 
 function safe(fn: () => void): void {

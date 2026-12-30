@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PRIORITY_LAYER_FACE_BIAS } from '../../core/priorityLayerBias';
+import { FLOOR_EFFECT_DEPTH_BIAS, GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS } from '../../effects/spotAnimRenderPolicy';
 import { Projection3D } from '../../projections/Projection3D';
 import sceneBaseVertSource from './shaders/scene-base.vert.glsl';
 
@@ -68,5 +69,23 @@ describe('model face bias depth offset', () => {
     // Nearly edge-on, coplanar triangles' depths can differ by about a dozen steps.
     expect(steps).toBeGreaterThan(30);
     expect(pull(ndc, depthTiles, PRIORITY_LAYER_FACE_BIAS) * TILE).toBeLessThan(1);
+  });
+
+  // A command's `depthBias` is added to NDC z unscaled (`gl_Position.z += u_zBias * gl_Position.w`).
+  const commandNdc = (commandBias: number) => (depthTiles: number, bias: number) =>
+    ndc(depthTiles, 0) + (bias === 0 ? 0 : commandBias);
+
+  it('makes the ground graphic tie-break 32 D24 steps', () => {
+    expect(sceneBaseVertSource).toContain('gl_Position.z += u_zBias * gl_Position.w;');
+    expect((GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS / 2) * (2 ** 24 - 1)).toBeCloseTo(32, 9);
+  });
+
+  it.each([
+    [5, 0.016, 2.04],
+    [15, 0.14, 18.4],
+    [30, 0.56, 72.6],
+  ])('pulls a ground graphic at %i tiles %f OSRS units toward the camera, the legacy floor bias %f', (depthTiles, ground, legacy) => {
+    expect(pull(commandNdc(GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS), depthTiles, 1) * TILE).toBeCloseTo(ground, 2);
+    expect(pull(commandNdc(FLOOR_EFFECT_DEPTH_BIAS), depthTiles, 1) * TILE).toBeCloseTo(legacy, 0);
   });
 });

@@ -2,7 +2,7 @@
 
 Project guidance for anyone working on Scim.GG, a browser-based OSRS combat simulator, or a fork of it. These rules do not depend on a particular assistant, model, or tool. Read the relevant sections of [the detailed reference](./docs/agent-reference.md) when working in the areas below, and [CONTRIBUTING.md](./CONTRIBUTING.md) for the evidence standard every mechanic must meet.
 
-Task guides: [add a plugin](.agents/skills/add-plugin/SKILL.md), [add a training Tech](.agents/skills/training-tech/SKILL.md), [reach a UI state](.agents/skills/ui-harness/SKILL.md), [review a visual change](.agents/skills/visual-qa/SKILL.md), [verify LCD text](.agents/skills/subpixel-aa/SKILL.md), and [diagnose a WebGL fault](.agents/skills/webgl-debug/SKILL.md). Start with the guide for the task; for mechanic claims, the evidence and source rules in `CONTRIBUTING.md` still apply.
+Task guides: [add a plugin](.agents/skills/add-plugin/SKILL.md), [add a training Tech](.agents/skills/training-tech/SKILL.md), [add or lay out a loadout preset](.agents/skills/loadout-presets/SKILL.md), [reach a UI state](.agents/skills/ui-harness/SKILL.md), [review a visual change](.agents/skills/visual-qa/SKILL.md), [verify LCD text](.agents/skills/subpixel-aa/SKILL.md), and [diagnose a WebGL fault](.agents/skills/webgl-debug/SKILL.md). Start with the guide for the task; for mechanic claims, the evidence and source rules in `CONTRIBUTING.md` still apply.
 
 ## Working Practices
 
@@ -42,7 +42,7 @@ Simulation, world, and visual coordinates are identical. **Never flip or negate 
 ## Testing and Browser Limits
 
 - Start with `npx vitest run <path>`, then widen coverage according to the change's reach and risk. Run `npm test` before merging; use it during development when broader regression coverage is warranted.
-- Keep Vitest's worker cap at 8. Never remove cases or disable isolation to make tests faster.
+- Keep Vitest's worker cap at 8. Never disable isolation to make tests faster, and remove a case only when another test would fail for the same regression.
 - Restore module-global test state in `afterEach`, not only `beforeEach`. Prefer the module's existing test file; split suites only at a meaningful responsibility or test-environment boundary.
 - For code changes, check diagnostics after related edits and run `npm run typecheck` before handoff. Avoid repeating green checks without a relevant change. Read [Testing and workflow details](./docs/agent-reference.md#testing-and-workflow-details) before changing test infrastructure or performance settings.
 - If a change can alter replay reconstruction or live continuation from recorded inputs, bump the owning base encounter's `replayVersion`; for shared rules, bootstrap meaning, or uncertain scope, bump `ENGINE_RUN_BOOTSTRAP_VERSION`. Do not overwrite an existing compatibility digest to make it pass. Follow [Replay compatibility](./docs/agent-reference.md#replay-compatibility) in the same PR.
@@ -60,7 +60,7 @@ Simulation, world, and visual coordinates are identical. **Never flip or negate 
 
 ## Loadout Presets
 
-Before adding or changing a loadout preset in [`src/data/playerPresets.ts`](./src/data/playerPresets.ts), read [Loadout presets](./docs/design/loadout-presets.md). It covers which presets to offer, sourcing, inventory layout (swap clusters, zig-zag order, utilities bottom-right) and ironman item rules.
+Before adding or changing a loadout preset in [`src/data/playerPresets.ts`](./src/data/playerPresets.ts), read [Loadout presets](./docs/design/loadout-presets.md). It covers which presets to offer, sourcing, inventory layout (swap clusters, zig-zag order, utilities bottom-right) and ironman item rules. The [loadout preset guide](.agents/skills/loadout-presets/SKILL.md) is the step-by-step path.
 
 ## Training
 

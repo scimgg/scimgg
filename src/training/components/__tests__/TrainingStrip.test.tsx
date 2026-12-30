@@ -81,7 +81,7 @@ const HOLD = {
   steps: [{ text: BEATS[0].prompt, done: false }],
   wrong: null,
 } as const;
-const WRONG = 'Not that prayer. First beat: step to the marker.';
+const WRONG = 'Not that prayer.';
 const OUT_OF_STEP = 'The fight aimed at your tile, so the example plays a different fight.';
 const ADVICE = 'Keep attacking the boss between steps.';
 const GHOST_ON = {
@@ -106,11 +106,12 @@ function guided(overrides: Partial<TrainingSessionView>): TrainingSessionView {
 function mount(view: TrainingSessionView) {
   const c = controls();
   const onLessons = vi.fn();
-  const result = render(<TrainingStrip onLessons={onLessons} view={view} controls={c} />);
-  return { c, onLessons, ...result };
+  const destinations = { fightName: 'The Warden', returnLabel: 'Return home', onReturn: vi.fn() };
+  const result = render(<TrainingStrip onLessons={onLessons} view={view} controls={c} destinations={destinations} />);
+  return { c, onLessons, destinations, ...result };
 }
 
-const strip = () => screen.getByRole('region', { name: /^Training:/ });
+const strip = () => screen.getByRole('region', { name: /^Lesson:/ });
 
 afterEach(() => {
   document.documentElement.removeAttribute(MOBILE_UI_ATTRIBUTE);
@@ -362,7 +363,7 @@ describe('Practice console', () => {
     expect(panel).not.toHaveTextContent(/record a take|cycles judged|your record/i);
     fireEvent.click(screen.getByRole('button', { name: 'Lessons' }));
     expect(onLessons).toHaveBeenCalledOnce();
-    fireEvent.click(screen.getByRole('button', { name: 'Exit training' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Exit lesson' }));
     expect(c.exit).toHaveBeenCalledTimes(1);
   });
 
@@ -397,7 +398,7 @@ describe('Practice console', () => {
     it('explains the recording consequence beside the drill aids before they are changed', () => {
       mount(ALL_STATES.assisted);
       fireEvent.click(screen.getByRole('button', { name: 'Visual aids' }));
-      expect(screen.getByRole('dialog')).toHaveTextContent("With step markers or the ghost on, a Drill isn't counted.");
+      expect(screen.getByRole('dialog')).toHaveTextContent("Drills with step markers or the ghost don't count.");
     });
 
     it('shows nothing assisted in a recorded drill or outside Drill', () => {
@@ -420,10 +421,10 @@ describe('Practice console', () => {
         'Rhythm bar',
         'Marked tiles',
         'Step markers',
-        'Example ghost',
+        'Ghost',
       ]);
       expect(switches.map((toggle) => toggle.getAttribute('aria-checked'))).toEqual(['true', 'true', 'false', 'true']);
-      fireEvent.click(within(panel).getByRole('switch', { name: 'Example ghost' }));
+      fireEvent.click(within(panel).getByRole('switch', { name: 'Ghost' }));
       // In a drill the step markers are the drill's own choice, stored apart.
       fireEvent.click(within(panel).getByRole('switch', { name: 'Step markers' }));
       expect(c.setHelp.mock.calls).toEqual([
@@ -437,7 +438,7 @@ describe('Practice console', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Visual aids' }));
       const panel = screen.getByRole('dialog', { name: 'Visual aids' });
       const markers = within(panel).getByRole('switch', { name: 'Step markers' });
-      expect(within(panel).queryByRole('switch', { name: 'Example ghost' })).toBeNull();
+      expect(within(panel).queryByRole('switch', { name: 'Ghost' })).toBeNull();
       expect(within(panel).getByRole('switch', { name: 'Mouse pointer' })).toBeVisible();
       expect(markers.getAttribute('aria-checked')).toBe('true');
       fireEvent.click(markers);
@@ -473,7 +474,7 @@ describe('Practice console', () => {
     Object.keys(ALL_STATES),
   )('%s shows the same choices, lesson navigation and exit without imposing a target', (state) => {
     mount(ALL_STATES[state]);
-    for (const name of ['Lessons', 'Exit training', 'Watch', 'Guided', 'Drill'])
+    for (const name of ['Lessons', 'Exit lesson', 'Watch', 'Guided', 'Drill'])
       expect(screen.getByRole('button', { name })).toBeVisible();
     expect(strip().querySelector('meter,progress')).toBeNull();
     expect(strip()).not.toHaveTextContent(/mastery|streak/i);
@@ -596,6 +597,48 @@ describe('Practice console', () => {
       ...extras,
     });
   }
+  it('offers the fight only on the latest resting attempt, alongside review, and exits through the session', () => {
+    const latest = { ...miss, id: 2, unit: 2 };
+    const { c, destinations } = mount(run([miss, latest], { phase: 'verdict', awaitsRestart: true }));
+    click('Results, miss');
+    expect(screen.getByRole('button', { name: 'Review miss' })).toBeVisible();
+    for (const name of ['Fight The Warden', 'Return home']) {
+      expect(screen.getByRole('button', { name })).toHaveAttribute('tabindex', '-1');
+    }
+    click('Earlier');
+    expect(screen.queryByRole('button', { name: /Fight The Warden|Return home/ })).toBeNull();
+    click('Latest');
+    click('Fight The Warden');
+    expect(c.exit).toHaveBeenCalledOnce();
+    expect(c.restart).not.toHaveBeenCalled();
+    expect(destinations.onReturn).not.toHaveBeenCalled();
+  });
+  it('lets a finished Guided run return directly without starting a fight', () => {
+    const ending = 'The fight is over.';
+    const receipt = { ...miss, mode: 'guided' as const, unit: null, outcome: null, reason: null, ending };
+    const { c, destinations } = mount(run([receipt], { mode: 'guided', awaitsRestart: true, ending }));
+    click('Phase ended, open results');
+    expect(screen.getByRole('button', { name: 'Fight The Warden' })).toBeVisible();
+    click('Return home');
+    expect(destinations.onReturn).toHaveBeenCalledOnce();
+    expect(c.exit).not.toHaveBeenCalled();
+  });
+  it('keeps exits off cycles, repeating verdicts and the previous attempt while playing', () => {
+    const cycle = { ...miss, sectionId: 'loop', cycle: 1 };
+    const { c, destinations, rerender } = mount(
+      run([cycle], { stats: { unit: 'cycle', attempts: 1, cleanPasses: 0 } }),
+    );
+    click('Results, miss');
+    const exits = () => screen.queryByRole('button', { name: /Fight The Warden|Return home/ });
+    expect(exits()).toBeNull();
+    click('Close results');
+    const props = { controls: c, destinations, onLessons: vi.fn() };
+    rerender(<TrainingStrip {...props} view={run([miss], { phase: 'verdict', verdictWaitMs: 2000 })} />);
+    click('Results, miss');
+    expect(exits()).toBeNull();
+    rerender(<TrainingStrip {...props} view={run([miss])} />);
+    expect(exits()).toBeNull();
+  });
   it('reviews the displayed miss, never a different slip or an old receipt after re-arm', () => {
     const missed = {
       sectionId: 'loop',
@@ -658,6 +701,78 @@ describe('Practice console', () => {
     expect(screen.queryByRole('button', { name: 'Start Drill' })).toBeNull();
     click('Play again');
     expect(c.restart).toHaveBeenCalledOnce();
+  });
+  it('says a Guided ending the fight goes on after, with Restart still there and no Play again', () => {
+    const goesOn = 'Graardor is dead. The sergeants are still fighting.';
+    const handedOver = run([], {
+      mode: 'guided',
+      phase: 'live',
+      guided: { state: 'done', hold: null, playedThrough: true, handedOver: true },
+      ending: goesOn,
+      cycle: rhythm(1, 3),
+    });
+    const { c, rerender } = mount(handedOver);
+    expect(strip().querySelector('.ts-ending')).toHaveTextContent(goesOn);
+    expect(screen.queryByRole('button', { name: 'Play again' })).toBeNull();
+    click('Restart');
+    expect(c.restart).toHaveBeenCalledOnce();
+    // Once that fight ends too, the ending no longer says what is happening.
+    rerender(
+      <TrainingStrip
+        onLessons={vi.fn()}
+        controls={c}
+        view={{ ...handedOver, ending: null, guided: { ...handedOver.guided!, handedOver: false } }}
+      />,
+    );
+    expect(strip().querySelector('.ts-ending')).toBeNull();
+  });
+  it('says no Guided ending in the moment before a repeating lesson is set up again', () => {
+    // Too brief to read (the re-arm's wait): the ending stays in Results, under "Phase ended".
+    mount(
+      run([], {
+        mode: 'guided',
+        phase: 'live',
+        guided: { state: 'done', hold: null, playedThrough: true, handedOver: false },
+        ending: 'The boss is dead: the phase is over.',
+        cycle: rhythm(1, 3),
+      }),
+    );
+    expect(strip().querySelector('.ts-ending')).toBeNull();
+  });
+  it('says why the ghost is the example only on the rail, after a miss, a note or a hold', () => {
+    const reason = 'Graardor is out of step. Restart to practice the opening again.';
+    const drill = fakeTrainingView({
+      phase: 'live',
+      actions: LIVE_ACTIONS,
+      cycle: rhythm(6, 22),
+      help: GHOST_ON,
+      assisted: true,
+      outOfSync: { reason, reference: true },
+      referenceNote: reason,
+    });
+    const { c, rerender } = mount(drill);
+    const line = () => strip().querySelector('.ts-identity .ts-message');
+    expect(line()).toHaveTextContent(`Example only. ${reason}`);
+    expect(line()).not.toHaveTextContent('hidden');
+    const show = (view: TrainingSessionView) =>
+      rerender(<TrainingStrip onLessons={vi.fn()} controls={c} view={view} />);
+    // A Drill's miss comes first.
+    show({ ...drill, missed: { tick: 22, sectionId: 'lane', cycle: 6, name: 'hit', reason: REASON, tip: null } });
+    expect(line()).toHaveTextContent(`Missed. ${REASON}`);
+    expect(strip()).not.toHaveTextContent(reason);
+    // And Guided's note, and its hold, which replaces the rail.
+    const between = guided({ help: GHOST_ON, outOfSync: { reason, reference: true }, referenceNote: reason });
+    show(between);
+    expect(line()).toHaveTextContent(`Example only. ${reason}`);
+    show({ ...between, note: { kind: 'reminder', text: ADVICE } });
+    expect(line()).toHaveTextContent(ADVICE);
+    expect(strip()).not.toHaveTextContent(reason);
+    show({ ...between, phase: 'holding', cycle: window1(0), guided: { state: 'holding', hold: HOLD } });
+    expect(strip()).toHaveTextContent(HOLD.prompt);
+    expect(strip()).not.toHaveTextContent(reason);
+    // Nothing once the session stops saying it.
+    show({ ...drill, referenceNote: null });
+    expect(line()).toBeNull();
   });
   it('keeps each tip with its own cause in Results, without repeating the deciding slip', () => {
     const slip = {

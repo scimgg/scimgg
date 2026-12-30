@@ -1,7 +1,8 @@
 import { mulberry32 } from '../../../core/rng';
 import { packHsl } from '../../../rs/util/ColorUtil';
+import { buildStarBelt } from './lobbyAmbientFx';
 import type { EmbeddedMeshCommand, LobbyRenderContext } from './lobbyConstants';
-import { ARENA_CENTER_X, ARENA_CENTER_Y } from './lobbyConstants';
+import { ARENA_CENTER_X, ARENA_CENTER_Y, LOBBY_EFFECT } from './lobbyConstants';
 import { createLobbyMeshBuilder } from './lobbyMeshBuilder';
 
 type StarGenerator = (
@@ -58,7 +59,10 @@ function createStar(
   const bz = nnx * ty - nny * tx;
   const centerIdx = mesh.vIdx();
 
-  mesh.addVertex(x, y, z, nnx, nny, nnz, colorCenter, alphaCenter);
+  // Leave a few dim points below the horizon, not a second sky competing
+  // with the highlights in the glass. Elevation is shared by the whole star.
+  const visibility = Math.min(1, Math.max(0.22, (nnz + 0.47) * 3.8));
+  mesh.addVertex(x, y, z, nnx, nny, nnz, colorCenter, alphaCenter * visibility);
 
   const baseRot = rand() * Math.PI * 2;
   for (let p = 0; p < numPoints; p++) {
@@ -88,42 +92,17 @@ function buildLayer(
   baseZ: number,
 ): EmbeddedMeshCommand {
   const mesh = createLobbyMeshBuilder();
-  const placedPoints: Array<{ x: number; y: number; z: number }> = [];
-
   for (let i = 0; i < numItems; i++) {
     const radius = radiusRange[0] + rand() * (radiusRange[1] - radiusRange[0]);
     const size = sizeRange[0] + rand() * (sizeRange[1] - sizeRange[0]);
-    let x = 0;
-    let y = 0;
-    let z = 0;
-
-    for (let retry = 0; retry <= 5; retry++) {
-      const theta = rand() * 2.0 * Math.PI;
-      const phi = Math.acos(rand());
-      const sinPhi = Math.sin(phi);
-      const cosPhi = Math.cos(phi);
-      x = ARENA_CENTER_X + radius * sinPhi * Math.cos(theta);
-      y = ARENA_CENTER_Y + radius * sinPhi * Math.sin(theta);
-      z = baseZ + radius * cosPhi;
-
-      let tooClose = false;
-      const minDistSq = size * 8 * (size * 8);
-      for (const point of placedPoints) {
-        const dx = point.x - x;
-        const dy = point.y - y;
-        const dz = point.z - z;
-        if (dx * dx + dy * dy + dz * dz < minDistSq) {
-          tooClose = true;
-          break;
-        }
-      }
-
-      if (!tooClose || retry === 5) {
-        placedPoints.push({ x, y, z });
-        generator(mesh, x, y, z, size, ARENA_CENTER_X, ARENA_CENTER_Y, baseZ, rand);
-        break;
-      }
-    }
+    // The sky continues under the tiles, even when looking straight down.
+    const theta = rand() * 2 * Math.PI;
+    const elevation = rand() * 1.12 - 0.74;
+    const planar = radius * Math.sqrt(1 - elevation ** 2);
+    const x = ARENA_CENTER_X + planar * Math.cos(theta);
+    const y = ARENA_CENTER_Y + planar * Math.sin(theta);
+    const z = baseZ + radius * elevation;
+    generator(mesh, x, y, z, size, ARENA_CENTER_X, ARENA_CENTER_Y, baseZ, rand);
   }
 
   return mesh.toCommand(id, 0, {
@@ -133,56 +112,23 @@ function buildLayer(
   });
 }
 
-export function buildStarfieldMesh(ctx: LobbyRenderContext): EmbeddedMeshCommand[] {
+export function buildStarfieldMesh(ctx: LobbyRenderContext, compact = false): EmbeddedMeshCommand[] {
   const { baseZ } = ctx;
   const rand = mulberry32(0xdeadbeef);
+  // At a phone's size the moving stars only shimmer, so the few drawn there stay still.
+  const twinkle = (speed: number, amount: number, phase: number): [number, number, number, number] =>
+    compact ? [0, 0, 0, 0] : [LOBBY_EFFECT.stars, speed, amount, phase];
 
-  const nebula = buildLayer(
-    'starfield-nebula',
-    150,
-    [40, 95],
-    [10, 35],
-    [7.0, 0.4, 0.33, 0.0],
-    (mesh, x, y, z, size, centerX, centerY, zBase, nextRand) => {
-      const colorRoll = nextRand();
-      let hue: number;
-      let sat: number;
-      let lum: number;
-      let alphaCenter: number;
-
-      if (colorRoll < 0.2) {
-        hue = 0;
-        sat = 16;
-        lum = 6;
-        alphaCenter = 0.17 + nextRand() * 0.03;
-      } else if (colorRoll < 0.7) {
-        hue = 0;
-        sat = 120 + nextRand() * 40;
-        lum = 15 + nextRand() * 10;
-        alphaCenter = 0.19 + nextRand() * 0.02;
-      } else {
-        hue = 0;
-        sat = 180;
-        lum = 25 + nextRand() * 15;
-        alphaCenter = 0.18 + nextRand() * 0.04;
-      }
-
-      const color = packHsl(hue, sat, lum);
-      const points = 5 + Math.floor(nextRand() * 4);
-      createStar(mesh, x, y, z, size, centerX, centerY, zBase, color, color, alphaCenter, points, nextRand);
-    },
-    rand,
-    baseZ,
-  );
+  const starBelt = buildStarBelt(baseZ, compact);
 
   const farStars = buildLayer(
     'starfield-far',
-    2500,
+    compact ? 390 : 1030,
     [80, 110],
-    [0.015, 0.035],
-    [7.0, 0.1, 0.3, 1.0],
+    [0.076, 0.154],
+    twinkle(0.1, 0.3, 1),
     (mesh, x, y, z, size, centerX, centerY, zBase, nextRand) => {
-      const lum = 100 + Math.floor(nextRand() * 60);
+      const lum = 122 + Math.floor(nextRand() * 85);
       const color = packHsl(0, 0, lum);
       createStar(mesh, x, y, z, size, centerX, centerY, zBase, color, color, 1.0, 4, nextRand);
     },
@@ -192,21 +138,21 @@ export function buildStarfieldMesh(ctx: LobbyRenderContext): EmbeddedMeshCommand
 
   const midStars = buildLayer(
     'starfield-mid',
-    800,
+    compact ? 110 : 180,
     [50, 85],
-    [0.035, 0.07],
-    [7.0, 0.1, 0.6, 2.5],
+    [0.094, 0.202],
+    twinkle(0.1, 0.45, 2.5),
     (mesh, x, y, z, size, centerX, centerY, zBase, nextRand) => {
       const roll = nextRand();
       let hue = 0;
       let sat = 0;
-      let lum = 130 + nextRand() * 50;
+      let lum = 159 + nextRand() * 62;
       if (roll < 0.15) {
-        hue = 0;
+        hue = 24;
         sat = 96 + nextRand() * 64;
-        lum = 100 + nextRand() * 40;
+        lum = 147 + nextRand() * 40;
       } else if (roll < 0.2) {
-        hue = 168;
+        hue = 151;
         sat = 64;
         lum = 120 + nextRand() * 40;
       }
@@ -220,21 +166,21 @@ export function buildStarfieldMesh(ctx: LobbyRenderContext): EmbeddedMeshCommand
 
   const closeStars = buildLayer(
     'starfield-close',
-    150,
-    [30, 55],
-    [0.07, 0.15],
-    [7.0, 0.3, 0.8, 5.0],
+    40,
+    [45, 64],
+    [0.14, 0.26],
+    twinkle(0.14, 0.6, 5),
     (mesh, x, y, z, size, centerX, centerY, zBase, nextRand) => {
       const roll = nextRand();
       let hue = 0;
       let sat = 0;
       let lum = 180 + nextRand() * 45;
       if (roll < 0.25) {
-        hue = 0;
+        hue = 24;
         sat = 160;
         lum = 150 + nextRand() * 40;
       } else if (roll < 0.35) {
-        hue = 168;
+        hue = 151;
         sat = 96;
         lum = 160 + nextRand() * 40;
       }
@@ -246,12 +192,13 @@ export function buildStarfieldMesh(ctx: LobbyRenderContext): EmbeddedMeshCommand
     baseZ,
   );
 
+  const streaks: number[] = [];
   const shootingStars = buildLayer(
     'starfield-streaks',
-    40,
-    [35, 80],
+    12,
+    [52, 80],
     [1.0, 3.0],
-    [8.0, 0.05, 0.08, 0.0],
+    [LOBBY_EFFECT.shootingStars, 0.05, 0.08, 0],
     (mesh, x, y, z, size, centerX, centerY, zBase, nextRand) => {
       const nx = x - centerX;
       const ny = y - centerY;
@@ -261,64 +208,29 @@ export function buildStarfieldMesh(ctx: LobbyRenderContext): EmbeddedMeshCommand
       const nny = ny / nLen;
       const nnz = nz / nLen;
 
-      const worldDownZ = -1.0;
-      const dotDown = nnz * worldDownZ;
-      let fallDirX = -nnx * dotDown;
-      let fallDirY = -nny * dotDown;
-      let fallDirZ = worldDownZ - nnz * dotDown;
-      const fallLen = Math.sqrt(fallDirX * fallDirX + fallDirY * fallDirY + fallDirZ * fallDirZ) || 1;
-      fallDirX /= fallLen;
-      fallDirY /= fallLen;
-      fallDirZ /= fallLen;
-
-      const dotValue = nnx * 269.5 + nny * 183.3;
-      const sinValue = Math.sin(dotValue) * 43758.5453;
-      const lateralSeed = sinValue - Math.floor(sinValue);
-
-      let latX = nny * fallDirZ - nnz * fallDirY;
-      let latY = nnz * fallDirX - nnx * fallDirZ;
-      let latZ = nnx * fallDirY - nny * fallDirX;
-      const latLen = Math.sqrt(latX * latX + latY * latY + latZ * latZ) || 1;
-      latX /= latLen;
-      latY /= latLen;
-      latZ /= latLen;
-
-      const latOffset = (lateralSeed - 0.5) * 1.2;
-      let dirX = fallDirX + latX * latOffset;
-      let dirY = fallDirY + latY * latOffset;
-      let dirZ = fallDirZ + latZ * latOffset;
-      const dirLen = Math.sqrt(dirX * dirX + dirY * dirY + dirZ * dirZ) || 1;
-      dirX /= dirLen;
-      dirY /= dirLen;
-      dirZ /= dirLen;
-
-      const perpX = nny * dirZ - nnz * dirY;
-      const perpY = nnz * dirX - nnx * dirZ;
-      const perpZ = nnx * dirY - nny * dirX;
-      const width = size * 0.012 + nextRand() * 0.008;
-
-      const roll = nextRand();
-      let hue = 0;
-      let sat = 0;
-      let lum = 200 + nextRand() * 55;
-      if (roll < 0.4) {
-        hue = 0;
-        sat = 192;
-        lum = 160 + nextRand() * 40;
+      // The effect aligns the whole stroke with the flight. Its UVs give distances
+      // along the wake and across it, independent of the opacity debug control.
+      const width = size * 0.031 + 0.04;
+      const head = packHsl(151, 0, 211 + nextRand() * 30);
+      const tail = packHsl(151, 32, 136);
+      for (const [along, breadth, alpha, color] of [
+        [0, 0.12, 0, head],
+        [0.04, 1, 1, head],
+        [0.28, 0.72, 0.47, tail],
+        [1, 0.09, 0, tail],
+      ]) {
+        const row = mesh.vIdx();
+        for (const across of [-1, 0, 1]) {
+          mesh.addVertex(x, y, z, nnx, nny, nnz, color, across ? 0 : alpha);
+          streaks.push(size * along, across * width * breadth);
+        }
+        if (!along) continue;
+        for (const a of [row, row + 1]) mesh.indices.push(a - 3, a - 2, a, a, a - 2, a + 1);
       }
-
-      const color = packHsl(hue, sat, lum);
-      const centerIdx = mesh.vIdx();
-      mesh.addVertex(x, y, z, nnx, nny, nnz, color, 1.0);
-      mesh.addVertex(x + perpX * width, y + perpY * width, z + perpZ * width, nnx, nny, nnz, color, 0.5);
-      mesh.addVertex(x - perpX * width, y - perpY * width, z - perpZ * width, nnx, nny, nnz, color, 0.5);
-      mesh.addVertex(x, y, z, nnx, nny, nnz, color, 0.0);
-      mesh.indices.push(centerIdx, centerIdx + 1, centerIdx + 3);
-      mesh.indices.push(centerIdx, centerIdx + 3, centerIdx + 2);
     },
     rand,
     baseZ,
   );
 
-  return [nebula, farStars, midStars, closeStars, shootingStars];
+  return [starBelt, farStars, midStars, closeStars, { ...shootingStars, uvs: new Float32Array(streaks) }];
 }

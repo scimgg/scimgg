@@ -1,5 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { getEncounterLocInteractions } from '../../../components/gridEncounterMapSquare';
+import type { EncounterLocInteractionTarget } from '../../../core/encounters/types';
 import type { GameEvent } from '../../../core/events/types';
 import { demonstratorSpeech, promptSpeech } from '../../../hooks/trainingSpeech';
 import { stepMarksInput } from '../../../hooks/trainingStepMarks';
@@ -81,6 +83,8 @@ export interface Row {
   readonly overhead: string | null;
   /** Step markers drawn on this tick. */
   readonly marks: readonly { readonly tile: Tile; readonly arrow: boolean }[];
+  /** Object markers drawn on this tick: the in-game name of each object with an arrow over it. */
+  readonly objectMarks: readonly string[];
   /** Whether Watch's pointer is on screen, and what it presses during this tick. */
   readonly pointer: { readonly shown: boolean; readonly presses: readonly string[] };
   readonly held: {
@@ -168,7 +172,16 @@ function tileText(tile: readonly number[]): string {
   return `[${tile[0]},${tile[1]}]`;
 }
 
-export function describeInput(input: AuthoredInput): string {
+/**
+ * A scenery object by what the game calls it (`EncounterLocInteractionTarget.name` and its option),
+ * from the lesson's encounter: never its key, which the learner never sees.
+ */
+function objectText(key: string, objects: readonly EncounterLocInteractionTarget[]): string {
+  const object = objects.find((candidate) => candidate.key === key);
+  return object === undefined ? 'an object the encounter does not declare' : `${object.name} (${object.option})`;
+}
+
+export function describeInput(input: AuthoredInput, objects: readonly EncounterLocInteractionTarget[]): string {
   if (input.kind === 'walk') return `click tile ${tileText(input.to)}${input.ctrl ? ' (Ctrl)' : ''}`;
   if (input.kind === 'spawned') return `${input.action.type} ${input.target.spawned} #${input.target.index + 1}`;
   const { action } = input;
@@ -181,6 +194,8 @@ export function describeInput(input: AuthoredInput): string {
       return 'cast Mark of Darkness';
     case 'castDeathCharge':
       return 'cast Death Charge';
+    case 'locInteraction':
+      return `click ${objectText(action.key, objects)}`;
     default:
       return action.type;
   }
@@ -199,6 +214,8 @@ export function familyOf(input: AuthoredInput): string {
     case 'attackTarget':
     case 'npcInteraction':
       return 'NPC click';
+    case 'locInteraction':
+      return 'object click';
     case 'manualCast':
     case 'castMarkOfDarkness':
     case 'castDeathCharge':
@@ -209,12 +226,14 @@ export function familyOf(input: AuthoredInput): string {
   }
 }
 
-function describeTarget(target: PointerTarget): string {
+function describeTarget(target: PointerTarget, objects: readonly EncounterLocInteractionTarget[]): string {
   switch (target.kind) {
     case 'tile':
       return `tile ${tileText(target.tile)}`;
     case 'npc':
       return `NPC ${target.actorId}`;
+    case 'object':
+      return objectText(target.key, objects);
     case 'prayer':
       return `prayer icon ${PRAYER_NAMES[target.prayer] ?? target.prayer}`;
     case 'spell':
@@ -317,6 +336,8 @@ class Stage {
   readonly host: FakeHost;
   readonly session: TrainingSession<FakeFrame>;
   readonly world: Tech;
+  /** The scenery objects the lesson's encounter lets the player use: what its object clicks name. */
+  readonly objects: readonly EncounterLocInteractionTarget[];
   readonly rows: Row[] = [];
   readonly decisions: DecisionSeen[] = [];
   readonly supporting: { offset: number; sectionId: string; what: string }[] = [];
@@ -337,6 +358,7 @@ class Stage {
     itemStats: ObjTypeLoader | null,
   ) {
     this.world = variationsOf(lesson)[worldIndex];
+    this.objects = getEncounterLocInteractions(lesson.situation.encounter);
     this.host = new FakeHost(engineFor(lesson, itemStats));
     this.session = new TrainingSession<FakeFrame>(lesson, this.host, mode, {
       pickVariation: () => worldIndex,
@@ -411,12 +433,22 @@ class Stage {
 
     const drawing =
       tick === null
-        ? { tiles: [], arrows: [] }
-        : stepMarkDrawing(stepMarksInput(view.stepMarks) ?? { marks: [] }, tick, [x, y]);
+        ? { tiles: [], arrows: [], objectArrows: [] }
+        : stepMarkDrawing(stepMarksInput(view.stepMarks, view.objectMarks, this.objects) ?? { marks: [] }, tick, [
+            x,
+            y,
+          ]);
     const marks = drawing.tiles.map(({ tile }) => ({
       tile: [tile[0], tile[1]] as Tile,
       arrow: drawing.arrows.some((arrow) => arrow[0] === tile[0] && arrow[1] === tile[1]),
     }));
+    // Each arrow over an object, named by the object whose footprint it stands over the centre of.
+    const objectMarks = drawing.objectArrows.map(
+      ([cx, cy]) =>
+        this.objects.find(
+          (object) => object.position[0] + object.sizeX / 2 === cx && object.position[1] + object.sizeY / 2 === cy,
+        )?.name ?? `[${cx},${cy}]`,
+    );
 
     let pointer: Row['pointer'] = { shown: false, presses: [] };
     if (track !== null && tick !== null && track.pointer && track.comparable) {
@@ -435,7 +467,9 @@ class Stage {
         presses: schedule
           .filter((step) => Math.floor(step.pressAt) === exampleTick)
           .map((step) =>
-            step.tab === null ? describeTarget(step.target) : `${describeTarget(step.target)} (if it is not open)`,
+            step.tab === null
+              ? describeTarget(step.target, this.objects)
+              : `${describeTarget(step.target, this.objects)} (if it is not open)`,
           ),
       };
     }
@@ -503,6 +537,7 @@ class Stage {
       bar: beatNow,
       overhead,
       marks,
+      objectMarks,
       pointer,
       held:
         hold === null
@@ -530,7 +565,7 @@ class Stage {
           this.supporting.push({
             offset: input.beforeOffset,
             sectionId: cycle.sectionId,
-            what: describeInput(input.input),
+            what: describeInput(input.input, this.objects),
           });
           return;
         }
@@ -634,6 +669,9 @@ const OTHER_PROTECTION: Partial<Record<PrayerType, PrayerType>> = {
   [PrayerType.ProtectMelee]: PrayerType.ProtectMagic,
 };
 
+/** The protection prayers a wrong answer may press, in the order tried. */
+const WRONG_PRAYERS = [PrayerType.ProtectMelee, PrayerType.ProtectMagic, PrayerType.ProtectRange] as const;
+
 /** A wrong answer of the same kind as `expected`: what a learner who misread the moment would press. */
 function wrongInputFor(expected: TakeInput, stage: Stage): TakeInput {
   const state = stage.host.engine.getState();
@@ -656,7 +694,22 @@ function wrongInputFor(expected: TakeInput, stage: Stage): TakeInput {
         (npc) => npc.alive && npc.id !== action.targetId && npc.archetypeId !== target?.archetypeId,
       );
       if (other !== undefined) return { kind: 'action', action: { type: 'attackTarget', targetId: other.id } };
-      return { kind: 'action', action: { type: 'protectionPrayer', prayer: PrayerType.ProtectMelee } };
+      // No other target: a protection prayer the hold is not already taking, nor already on. A repeat
+      // of a staged answer is dropped as a duplicate, not refused, so it would read as taken.
+      const taken = new Set<PrayerType | null>([state.activePrayer]);
+      for (const step of stage.view().guided?.hold?.steps ?? []) {
+        const named = prayerNamed(step.text);
+        if (named?.kind === 'action' && named.action.type === 'protectionPrayer') taken.add(named.action.prayer);
+      }
+      const prayer = WRONG_PRAYERS.find((each) => !taken.has(each));
+      if (prayer !== undefined) return { kind: 'action', action: { type: 'protectionPrayer', prayer } };
+      return { kind: 'action', action: { type: 'runToggle' } };
+    }
+    case 'locInteraction': {
+      // Another of the encounter's objects: the learner clicked the wrong one.
+      const other = stage.objects.find((object) => object.key !== action.key);
+      if (other !== undefined) return { kind: 'action', action: { type: 'locInteraction', key: other.key } };
+      return { kind: 'action', action: { type: 'runToggle' } };
     }
     case 'castDeathCharge':
       return { kind: 'action', action: { type: 'castMarkOfDarkness' } };
@@ -759,7 +812,7 @@ export async function playLive(
         if (input.decision !== undefined && cycle !== null) {
           const seen = stage.decisionAt(cycle.sectionId, cycle.number, input.beforeOffset, input.decision);
           if (persona === 'drill-miss' && decisionOrdinal++ === options.skip) {
-            skippedDecision = `${cycle.sectionId} ${cycle.number}, offset ${input.beforeOffset}: "${input.decision}" (${describeInput(input.input)})`;
+            skippedDecision = `${cycle.sectionId} ${cycle.number}, offset ${input.beforeOffset}: "${input.decision}" (${describeInput(input.input, stage.objects)})`;
             made.push(`DOES NOTHING at "${input.decision}"`);
             continue;
           }
@@ -769,11 +822,13 @@ export async function playLive(
         }
         const resolved = stage.resolve(input.input);
         if (resolved === null) {
-          stage.problems.push(`tick ${view.tick}: the fight had not produced ${describeInput(input.input)}`);
+          stage.problems.push(
+            `tick ${view.tick}: the fight had not produced ${describeInput(input.input, stage.objects)}`,
+          );
           continue;
         }
         host.learner(resolved);
-        made.push(describeInput(resolved));
+        made.push(describeInput(resolved, stage.objects));
       }
     }
     if (!host.tick()) {
@@ -822,7 +877,7 @@ function answerHold(stage: Stage, persona: Exclude<Persona, 'watch'>): void {
       // A supporting input on the same tick: the learner's to make, never asked for.
       if (persona === 'guided-holds-only' || resolved === null) continue;
       host.learner(resolved);
-      stage.capture('action', `${describeInput(resolved)} (supporting)`);
+      stage.capture('action', `${describeInput(resolved, stage.objects)} (supporting)`);
       continue;
     }
     const seen = stage.decisionAt(hold.sectionId, hold.cycle, input.beforeOffset, input.decision);
@@ -831,7 +886,7 @@ function answerHold(stage: Stage, persona: Exclude<Persona, 'watch'>): void {
     if (seen?.skipped != null) continue;
     if (!holding) continue;
     if (resolved === null) {
-      stage.problems.push(`tick ${hold.tick}: the fight had not produced ${describeInput(input.input)}`);
+      stage.problems.push(`tick ${hold.tick}: the fight had not produced ${describeInput(input.input, stage.objects)}`);
       continue;
     }
     if (persona === 'guided-bad') {
@@ -839,14 +894,16 @@ function answerHold(stage: Stage, persona: Exclude<Persona, 'watch'>): void {
       host.learner(wrong);
       const explanation = stage.view().guided?.hold?.wrong ?? null;
       if (stage.view().phase !== 'holding' || explanation === null) {
-        stage.capture('action', `WRONG ON PURPOSE: ${describeInput(wrong)}, and it was taken`);
-        stage.problems.push(`tick ${hold.tick}: the deliberately wrong answer (${describeInput(wrong)}) was taken`);
+        stage.capture('action', `WRONG ON PURPOSE: ${describeInput(wrong, stage.objects)}, and it was taken`);
+        stage.problems.push(
+          `tick ${hold.tick}: the deliberately wrong answer (${describeInput(wrong, stage.objects)}) was taken`,
+        );
         if (seen !== undefined) seen.made = true;
         if (stage.view().phase !== 'holding') return;
         continue;
       }
       seen?.refusals.push(explanation);
-      stage.capture('action', `WRONG ON PURPOSE: ${describeInput(wrong)}`);
+      stage.capture('action', `WRONG ON PURPOSE: ${describeInput(wrong, stage.objects)}`);
     }
     const before = done();
     const answered = () => stage.view().phase !== 'holding' || done() > before;
@@ -854,7 +911,7 @@ function answerHold(stage: Stage, persona: Exclude<Persona, 'watch'>): void {
     if (!answered() && resolved.kind === 'walk') {
       // The example's own click does not answer from here: the learner takes the marked tile.
       const refused = stage.view().guided?.hold?.wrong ?? '';
-      stage.capture('action', `${describeInput(resolved)}, refused: ${refused}`);
+      stage.capture('action', `${describeInput(resolved, stage.objects)}, refused: ${refused}`);
       const mark = stage.view().stepMarks?.[0];
       if (mark !== undefined) host.learner(walkTo(mark.step));
       stage.capture(
@@ -864,12 +921,12 @@ function answerHold(stage: Stage, persona: Exclude<Persona, 'watch'>): void {
     } else if (!answered() && prayerNamed(stage.view().guided?.hold?.steps[done()]?.text ?? '') !== null) {
       // The hold asks for another prayer than the example's: the learner reads it and presses that one.
       const refused = stage.view().guided?.hold?.wrong ?? '';
-      stage.capture('action', `${describeInput(resolved)}, refused: ${refused}`);
+      stage.capture('action', `${describeInput(resolved, stage.objects)}, refused: ${refused}`);
       const asked = prayerNamed(stage.view().guided?.hold?.steps[done()]?.text ?? '')!;
       host.learner(asked);
-      stage.capture('action', `${describeInput(asked)} (as the hold asks)`);
+      stage.capture('action', `${describeInput(asked, stage.objects)} (as the hold asks)`);
     } else {
-      stage.capture('action', describeInput(resolved));
+      stage.capture('action', describeInput(resolved, stage.objects));
     }
     if (answered() && seen !== undefined) seen.made = true;
   }

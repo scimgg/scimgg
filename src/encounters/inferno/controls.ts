@@ -2,7 +2,7 @@ import type { EncounterControls, MechanicsToggleContext, MechanicsToggleInfo } f
 import type { Coordinate, MechanicsConfig } from '../../types/simulation';
 import { buildZukControls } from '../zuk/controls';
 import { INFERNO_DEBUG_ACTIONS, infernoSecondaryRestart, waveKeepsSpawns } from './commands';
-import { FIRST_INFERNO_WAVE, INFERNO_DEFAULT_START_WAVE, LAST_PILLAR_WAVE, ZUK_WAVE } from './constants';
+import { FIRST_INFERNO_WAVE, INFERNO_DEFAULT_START_WAVE, ZUK_WAVE } from './constants';
 import type { PillarKey } from './pillars';
 import { type InfernoLinkSetup, type InfernoSpawnLayout, parseSpawnLayout, serializeSpawnLayout } from './spawnLayout';
 import {
@@ -116,7 +116,7 @@ export function infernoRunSetupKey(
   return `${pillars}${layout}${moved ? `;start=${serializeInfernoStartTile(setup.startTile)}` : ''}`;
 }
 
-const PILLAR_INFO = `Starts the run with this pillar already collapsed. Pillars never stand after wave ${LAST_PILLAR_WAVE}. Applies from your next attempt.`;
+const PILLAR_INFO = 'Applies next attempt.';
 
 /** The section TzKal-Zuk's own controls are listed under, in the configurer and in Practice. */
 export const ZUK_SECTION = 'TzKal-Zuk';
@@ -182,7 +182,7 @@ export function buildInfernoControls(): EncounterControls {
           const wave = FIRST_INFERNO_WAVE + index;
           return { value: String(wave), label: wave === ZUK_WAVE ? ZUK_WAVE_CHOICE_LABEL : String(wave) };
         }),
-        info: 'The wave the run starts on. Clearing a wave continues into the next, through TzKal-Zuk on wave 69. Applies from your next attempt.',
+        info: 'Applies next attempt.',
       },
       { key: INFERNO_DESTROYED_PILLAR_KEYS.west, label: 'West Pillar Destroyed', setup: true, info: PILLAR_INFO },
       { key: INFERNO_DESTROYED_PILLAR_KEYS.south, label: 'South Pillar Destroyed', setup: true, info: PILLAR_INFO },

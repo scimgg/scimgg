@@ -8,17 +8,22 @@ import {
   setResolvedArenaConfig,
 } from '../../core/constants';
 import { ENGINE_RUN_BOOTSTRAP_VERSION } from '../../core/engineRunConfig';
+import { type EncounterVisualEvent, isEncounterVisualEvent } from '../../core/events/encounterVisual';
 import { type GameEvent, isCoreEvent } from '../../core/events/types';
 import { VENOM_THRESHOLD } from '../../core/poison';
 import type { ReplayFrame } from '../../core/ReplayRecorder';
 import type { EngineAction, SimulationEngine } from '../../core/SimulationEngine';
 import { BOOK_OF_THE_DEAD_ITEM_ID } from '../../core/thralls/thrallData';
-import { ARDER_MUSCA_POISON_ITEM_ID } from '../../data/itemIds';
+import { WorldState } from '../../core/WorldState';
+import { ARDER_MUSCA_POISON_ITEM_ID, WATERING_CAN_DOSE_ITEM_IDS, WATERING_CAN_EMPTY_ITEM_ID } from '../../data/itemIds';
 import { RUNE } from '../../data/spellRunes';
 import { DUKE_NPC_ID, WARDEN_ID } from '../../npcs/duke/duke';
-import { OLM_LEFT_CLAW_ACTOR_ID } from '../../npcs/olm/constants';
+import { LEVIATHAN_ID } from '../../npcs/leviathan/leviathan';
+import { OLM_LEFT_CLAW_ACTOR_ID, OLM_SPOTANIMS } from '../../npcs/olm/constants';
 import { VARDORVIS_ID } from '../../npcs/vardorvis/vardorvis';
+import { WHISPERER_ID } from '../../npcs/whisperer/whisperer';
 import type { PlayerEquipment } from '../../rs/model/PlayerModelLoader';
+import { canonical, fnv1a } from '../../test/helpers/canonicalDigest';
 import { DUKE_START_PHASE_KEY } from '../../types/duke';
 import { createEmptyCombatSupplies } from '../../types/encounterLoadout';
 import { createEmptyInventory } from '../../types/inventory';
@@ -32,7 +37,18 @@ import {
 } from '../../types/simulation';
 import { DEFAULT_SPELLBOOK, type SpellbookType } from '../../types/spellbook';
 import { VARDORVIS_AUDIO_EVENT, VARDORVIS_SEED_KEY, VARDORVIS_START_PHASE_KEY } from '../../types/vardorvis';
+import { GRAARDOR_ACTOR_ID } from '../bandos/BandosEncounter';
+import { BANDOS_ALTAR_KEY, BANDOS_DOOR_KEY, BANDOS_PLAYER_START } from '../bandos/constants';
+import { BANDOS_APPEARANCE_KEY } from '../bandos/controls';
 import { baseEncounterKind, ENCOUNTER_CATALOG, encounterReplayVersion, REGISTERED_CATALOG_KINDS } from '../catalog';
+import { doomArrivalTile } from '../doom/arena';
+import { DOOM_BOSS_ID } from '../doom/constants';
+import { OLM_BARRIER_KEY, OLM_FIRE_DOUSED_EVENT, OLM_PLAYER_START } from '../greatOlm/constants';
+import { LEVIATHAN_STUN_TICKS } from '../leviathan/constants';
+import { LEVIATHAN_START_PHASE_KEY } from '../leviathan/controls';
+import { PATHFINDER_NPC_ID } from '../leviathan/pathfinder';
+import { SPECIAL_MESSAGES } from '../leviathan/specials';
+import { TORNADO_DAMAGE_SOURCE, TORNADO_NPC_ID, TORNADO_SPAWN_HP, tornadoSpawnTile } from '../leviathan/tornado';
 import {
   createSimulationEngineForNewRun,
   createSimulationEngineFromRunConfig,
@@ -44,6 +60,12 @@ import type { VardorvisState } from '../vardorvis/snapshot';
 import { SPIKE_DAMAGE_SOURCE } from '../vardorvis/spikes';
 import { STRANGLE_DAMAGE_SOURCE } from '../vardorvis/strangle';
 import { AXE_BLEED_SOURCE, AXE_DAMAGE_SOURCE, HEAD_DAMAGE_SOURCE } from '../vardorvis/VardorvisEncounter';
+import { VERZIK_PHASE_THREE_ID, VERZIK_TORNADO_ID } from '../verzik/constants';
+import { VERZIK_START_KEY } from '../verzik/VerzikEncounter';
+import { WARDEN_ACTOR_ID } from '../wardens/constants';
+import { WARDENS_START_KEY } from '../wardens/controls';
+import { XARPUS_ID } from '../xarpus/constants';
+import { XARPUS_START_KEY } from '../xarpus/controls';
 import { ZULRAH_ROTATION_KEY } from '../zulrah/controls';
 import { ZULRAH_ACTOR_ID, ZULRAH_PLAYER_START } from '../zulrah/ZulrahEncounter';
 import { REPLAY_COMPATIBILITY_DIGESTS } from './fixtures/replayCompatibilityDigests';
@@ -69,7 +91,29 @@ const FIXTURE_PATH = 'src/encounters/__tests__/fixtures/replayCompatibilityDiges
 interface ScriptStep {
   /** A ground click: drops the attack target and walks there, as a click on a tile does. */
   readonly walk?: Coordinate;
+  /**
+   * A click on a usable object, as the viewport records it (`handleLocInteraction`): the walk click,
+   * the attack clear and the object, with the walk input held on the object's approach tile.
+   */
+  readonly object?: string;
   readonly actions?: readonly EngineAction[];
+}
+
+/** The object the player is walking to use, if any. */
+function pendingObjectClick(engine: SimulationEngine): string | null {
+  const world: unknown = Reflect.get(engine, 'worldState');
+  if (!(world instanceof WorldState)) throw new Error('Expected world');
+  return world.getPlayer()?.pendingLocInteraction ?? null;
+}
+
+/** Applies a scripted object click as the viewport does, returning the walk input it marks. */
+function clickObject(engine: SimulationEngine, key: string, apply: (action: EngineAction) => void): Coordinate {
+  const destination = engine.getLocInteractionDestination(key);
+  if (!destination) throw new Error(`no destination for ${key}`);
+  apply({ type: 'ctrlClick', ctrlKey: false });
+  apply({ type: 'attackTarget', targetId: null });
+  apply({ type: 'locInteraction', key });
+  return destination;
 }
 
 interface Scenario {
@@ -108,38 +152,11 @@ interface ScenarioRun {
 
 // ---- Canonical digest ----
 
-/** Key-sorted at every depth, so property order can never move a digest. */
-function canonical(value: unknown): string {
-  if (value === null || value === undefined) return 'null';
-  if (typeof value !== 'object') return JSON.stringify(value) ?? 'null';
-  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
-  if (value instanceof Map) return canonical([...value.entries()].sort(([a], [b]) => compare(String(a), String(b))));
-  if (value instanceof Set) return canonical([...value].map(canonical).sort(compare));
-  const entries = Object.entries(value as Record<string, unknown>)
-    .filter(([, entry]) => entry !== undefined)
-    .sort(([a], [b]) => compare(a, b));
-  return `{${entries.map(([key, entry]) => `${JSON.stringify(key)}:${canonical(entry)}`).join(',')}}`;
-}
-
-function compare(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
-
-/** FNV-1a, hex. Stable across platforms; only has to notice that a pinned run changed. */
-function fnv1a(input: string): string {
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < input.length; index++) {
-    hash ^= input.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-  }
-  return hash.toString(16).padStart(8, '0');
-}
-
 /**
  * The gameplay a tick produced, and nothing presentational: facing, animation, projectiles and
  * events are left out, so a visual change never asks for a replay bump.
  */
-function tickRecord(state: SimulationState, hits: readonly DamageHistoryEntry[]): unknown {
+function tickRecord(state: SimulationState, hits: readonly DamageHistoryEntry[]): Record<string, unknown> {
   return {
     tick: state.currentTick,
     player: {
@@ -239,8 +256,12 @@ function runScenario(scenario: Scenario): ScenarioRun {
       engine.applyAction({ type: 'attackTarget', targetId: null });
       walkTarget = step.walk;
     }
+    if (step?.object) walkTarget = clickObject(engine, step.object, (action) => engine.applyAction(action));
     for (const action of step?.actions ?? []) {
-      if (action.type === 'attackTarget' || action.type === 'npcInteraction') walkTarget = null;
+      // An attack, a talk or an object click replaces the ground walk; the engine routes each itself.
+      if (action.type === 'attackTarget' || action.type === 'npcInteraction' || action.type === 'locInteraction') {
+        walkTarget = null;
+      }
       engine.applyAction(action);
     }
     const before = engine.currentTick;
@@ -265,12 +286,18 @@ function runScenario(scenario: Scenario): ScenarioRun {
 }
 
 /**
- * Records a run, then rebuilds it through the production takeover path (`reconstructReplayPrefix`: the run config, then the recorded inputs through frame `handoff`) and plays the rest live from the same script. Returns both runs' per-tick records.
+ * Records a run, then rebuilds it through the production takeover path (`reconstructReplayPrefix`: the run config, then the recorded inputs through frame `handoff`) and plays the rest live from the same script. Returns both runs' per-tick records, and the encounter cues (`encounter_visual` events) of every tick the taken-over run played live.
  */
 function runThroughTakeover(
   scenario: Scenario,
   handoff: number,
-): { recorded: string[]; takenOver: string[]; takenOverState: SimulationState } {
+): {
+  recorded: string[];
+  takenOver: string[];
+  takenOverState: SimulationState;
+  recordedCues: string[];
+  takenOverCues: string[];
+} {
   interface Step {
     readonly input: Coordinate;
     readonly actions: EngineAction[];
@@ -289,8 +316,12 @@ function runThroughTakeover(
       apply({ type: 'attackTarget', targetId: null });
       walkTarget = script.walk;
     }
+    if (script?.object) walkTarget = clickObject(engine, script.object, apply);
     for (const action of script?.actions ?? []) {
-      if (action.type === 'attackTarget' || action.type === 'npcInteraction') walkTarget = null;
+      // An attack, a talk or an object click replaces the ground walk; the engine routes each itself.
+      if (action.type === 'attackTarget' || action.type === 'npcInteraction' || action.type === 'locInteraction') {
+        walkTarget = null;
+      }
       apply(action);
     }
     const input = walkTarget ?? engine.getState().playerPosition;
@@ -300,13 +331,18 @@ function runThroughTakeover(
   };
   const record = (engine: SimulationEngine): string => {
     const state = engine.getState();
-    return canonical(
-      tickRecord(
+    return canonical({
+      ...tickRecord(
         state,
         state.damageHistory.filter((hit) => hit.tick === state.currentTick),
       ),
-    );
+      // Not in the snapshot, and what decides whether an NPC over the player is held.
+      objectClick: pendingObjectClick(engine),
+    });
   };
+
+  const cues = (engine: SimulationEngine): string =>
+    canonical(engine.getLastTickEvents().filter((event) => isEncounterVisualEvent(event)));
 
   const live = build(scenario);
   const runConfig = live.getRunConfig();
@@ -314,31 +350,29 @@ function runThroughTakeover(
     { input: live.getState().playerPosition, actions: [], events: [], state: live.getState() },
   ];
   const recorded: string[] = [record(live)];
+  const recordedCues: string[] = [cues(live)];
   for (let tick = 1; tick <= scenario.ticks; tick++) {
     const { input, actions } = play(live, tick);
     frames.push({ input, actions, events: [], state: live.getState() });
     recorded.push(record(live));
+    recordedCues.push(cues(live));
   }
 
   const rebuilt = reconstructReplayPrefix(runConfig, frames as ReplayFrame[], handoff, null);
   if (!rebuilt) throw new Error(`${scenario.id}: the recorded run could not be taken over`);
-  // The takeover continues the recorded walk, as the UI's click target would.
-  walkTarget = null;
-  for (let index = 1; index <= handoff; index++) {
-    const walk = frames[index].actions.some((action) => action.type === 'ctrlClick');
-    if (walk) walkTarget = scenario.script[index]?.walk ?? walkTarget;
-    if (frames[index].actions.some((action) => action.type === 'attackTarget' && action.targetId !== null)) {
-      walkTarget = null;
-    }
-  }
+  // The takeover continues from the handoff frame's walk input, as production does (`useReplay.ts`).
+  walkTarget = rebuilt.didLastTickDiscardWalkTarget() ? null : frames[handoff].input;
   // The rebuilt engine already stands on the handoff tick: it must match the recording there.
   const takenOver: string[] = recorded.slice(0, handoff);
   takenOver.push(record(rebuilt));
+  // Cues before the first live tick come from the recording itself.
+  const takenOverCues: string[] = recordedCues.slice(0, handoff + 1);
   for (let tick = handoff + 1; tick <= scenario.ticks; tick++) {
     play(rebuilt, tick);
     takenOver.push(record(rebuilt));
+    takenOverCues.push(cues(rebuilt));
   }
-  return { recorded, takenOver, takenOverState: rebuilt.getState() };
+  return { recorded, takenOver, takenOverState: rebuilt.getState(), recordedCues, takenOverCues };
 }
 
 // ---- Baselines ----
@@ -401,6 +435,7 @@ const SARADOMIN_BREW_3 = 6687;
 const PRAYER_POTION_4 = 2434;
 const PRAYER_POTION_3 = 139;
 const ANGLERFISH = 13441;
+const COOKED_KARAMBWAN = 3144;
 const ANTI_VENOM_PLUS_4 = 12913;
 const ANTI_VENOM_PLUS_3 = 12915;
 const RING_OF_RECOIL = 2550;
@@ -410,6 +445,7 @@ const SCYTHE_OF_VITUR = 22325;
 const attack = (targetId: string): EngineAction => ({ type: 'attackTarget', targetId });
 const protect = (prayer: PrayerType | null): EngineAction => ({ type: 'protectionPrayer', prayer });
 const use = (inventoryIndex: number): EngineAction => ({ type: 'itemAction', inventoryIndex });
+const clickLoc = (key: string): EngineAction => ({ type: 'locInteraction', key });
 
 function dealtTo(run: ScenarioRun, target: string | RegExp): DamageHistoryEntry[] {
   return run.hits.filter(
@@ -448,6 +484,10 @@ function infernoFloor(): ArenaConfig {
 }
 
 const YAMA_START: Coordinate = [31, 37];
+/** Where the Leviathan scenarios were recorded, not its own start (`arena.ts`). */
+const LEVIATHAN_START: Coordinate = [33, 28];
+/** Its tornado rises on (25, 35) (`tornadoSpawnTile`). */
+const LEVIATHAN_STUN_SEED = 0x1e55;
 
 /** One Yama run per contract: each changes the fight's rules, not only its numbers. */
 function yamaScenario(
@@ -804,6 +844,125 @@ const SCENARIOS: readonly Scenario[] = [
     },
   },
   {
+    // A full volley lands, then the roar drops a "+" of blockers where the player stood.
+    id: 'leviathan/volley-and-debris',
+    kind: 'leviathan',
+    mechanics: { infiniteHealth: true },
+    seeds: { leviathanSeed: 0x1e51 },
+    combatSeed: 0x1e52,
+    startPosition: LEVIATHAN_START,
+    equipment: { weapon: TUMEKENS_SHADOW },
+    ticks: 50,
+    script: {
+      1: { actions: [attack(LEVIATHAN_ID)] },
+      12: { actions: [protect(PrayerType.ProtectRange)] },
+      40: { walk: [LEVIATHAN_START[0] + 3, LEVIATHAN_START[1]] },
+    },
+    verify(run) {
+      expectExchange(run, LEVIATHAN_ID);
+      const encounter = last(run).encounter;
+      expect(encounter?.kind).toBe('leviathan');
+      if (encounter?.kind === 'leviathan') expect(encounter.visuals.blockers.length).toBeGreaterThan(0);
+    },
+  },
+  {
+    // Started at the enrage: the tornado walks in, the pathfinder is up, its orbs pierce the prayer outside its
+    // area, and the continual debris drops every 8 ticks.
+    id: 'leviathan/enrage-start',
+    kind: 'leviathan',
+    mechanics: { infiniteHealth: true, [LEVIATHAN_START_PHASE_KEY]: 'enrage' },
+    seeds: { leviathanSeed: 0x1e53 },
+    combatSeed: 0x1e54,
+    startPosition: LEVIATHAN_START,
+    equipment: { weapon: TUMEKENS_SHADOW },
+    ticks: 30,
+    script: {
+      1: { actions: [attack(LEVIATHAN_ID), protect(PrayerType.ProtectMagic)] },
+    },
+    verify(run) {
+      expectExchange(run, LEVIATHAN_ID);
+      const npcTypes = new Set(last(run).npcs.map((npc) => npc.npcTypeId));
+      expect(npcTypes.has(PATHFINDER_NPC_ID), 'the pathfinder is up').toBe(true);
+      expect(npcTypes.has(TORNADO_NPC_ID), 'the tornado is up').toBe(true);
+      expect(
+        taken(run).some((hit) => hit.source === 'Leviathan orb' && hit.prayedCorrectly && hit.effectiveDamage > 0),
+        'an orb pierced the prayer',
+      ).toBe(true);
+      expect(
+        taken(run).some((hit) => hit.source === TORNADO_DAMAGE_SOURCE),
+        'the tornado hit',
+      ).toBe(true);
+      expect(
+        taken(run).some((hit) => hit.source === 'Falling debris'),
+        'the continual debris landed',
+      ).toBe(true);
+    },
+  },
+  {
+    // A Shadow Barrage stuns it from the south; the player runs round to the north-east and starts an attack on the
+    // wound's late tick, which the boss waits out; the wound starts a special; then, standing on the tornado's spawn
+    // tile as the HP is set to half, the player is caught on the spawn tick. Swarm needs a bow's range, which a run
+    // without the cache does not have, so it is not covered here.
+    id: 'leviathan/stun-wound-special',
+    kind: 'leviathan',
+    mechanics: { infiniteHealth: true },
+    seeds: { leviathanSeed: LEVIATHAN_STUN_SEED },
+    combatSeed: 0x1e56,
+    startPosition: LEVIATHAN_START,
+    equipment: { weapon: TUMEKENS_SHADOW },
+    inventory: [RUNE.air, RUNE.blood, RUNE.death, RUNE.soul],
+    spellbook: 'ancient',
+    ticks: 30,
+    script: {
+      1: { actions: [{ type: 'manualCast', spellName: 'Shadow Barrage', targetId: LEVIATHAN_ID }] },
+      2: { walk: [40, 42] },
+      12: { actions: [attack(LEVIATHAN_ID)] },
+      17: { walk: tornadoSpawnTile(LEVIATHAN_STUN_SEED) },
+      27: { actions: [{ type: 'setBossHp', hp: TORNADO_SPAWN_HP }] },
+    },
+    verify(run) {
+      const ticksWhere = (test: (event: GameEvent) => boolean) =>
+        run.events.flatMap((events, index) => (events.some(test) ? [run.states[index].currentTick] : []));
+      const said = (text: string) => (event: GameEvent) =>
+        isCoreEvent(event, 'game_message') && event.segments.map((segment) => segment.text).join('') === text;
+      const started = (sourceId: string, spellId?: string) => (event: GameEvent) =>
+        isCoreEvent(event, 'attack_started') &&
+        event.sourceId === sourceId &&
+        (spellId === undefined || event.spellId === spellId);
+      // The stun: the cast, and its chat as it lands 2 ticks later.
+      const [cast] = ticksWhere(started('player', 'Shadow Barrage'));
+      const stun = ticksWhere(said('Your spell stuns the Leviathan!'));
+      expect(cast, 'the Shadow Barrage was cast').toBe(1);
+      expect(stun, 'the stun took hold').toEqual([cast + 2]);
+      // The late tick: the wound attack starts on the 9th tick after the stun's chat, and the boss started nothing
+      // from the stun through it.
+      const lateTick = stun[0] + 1 + LEVIATHAN_STUN_TICKS;
+      expect(ticksWhere(started('player')).filter((tick) => tick > cast)[0], 'the wound attack').toBe(lateTick);
+      expect(
+        ticksWhere(started(LEVIATHAN_ID)).filter((tick) => tick >= stun[0] && tick <= lateTick),
+        'the boss held through the late tick',
+      ).toEqual([]);
+      // The wound, and the special it starts.
+      const [wound] = ticksWhere(said('You hit the Leviathan right in its weak spot!'));
+      expect(wound, 'the wound was hit').toBeGreaterThan(lateTick);
+      expect(ticksWhere(said(SPECIAL_MESSAGES.lightning)), 'the Lightning Barrage began').toEqual([wound]);
+      expect(
+        taken(run).some((hit) => hit.source === 'Lightning Barrage' && hit.tick > wound),
+        'the Lightning Barrage hit',
+      ).toBe(true);
+      // The tornado rises on the player's tile as the HP reaches half, and catches them on the next tick.
+      const spawn = run.states.find((state) => state.npcs.some((npc) => npc.npcTypeId === TORNADO_NPC_ID));
+      expect(spawn?.currentTick, 'the tornado spawned').toBe(27);
+      expect(spawn?.npcs.find((npc) => npc.npcTypeId === TORNADO_NPC_ID)?.position).toEqual(spawn?.playerPosition);
+      expect(
+        taken(run)
+          .filter((hit) => hit.source === TORNADO_DAMAGE_SOURCE)
+          .map((hit) => hit.tick),
+        'the tornado caught the player on its spawn tick',
+      ).toEqual([28]);
+    },
+  },
+  {
     // Off the melee row Duke picks a basic at random, rolls each bolt at its windup, and picks each
     // orb's side when its warning starts: the player stands off the row, then on the orb lane.
     id: 'duke/off-row-bolts-and-orbs',
@@ -968,10 +1127,44 @@ const SCENARIOS: readonly Scenario[] = [
     },
   },
   {
+    // Starts outside the Mystical Barrier, Quick-passes through (p_arrivedelay + 1-tick post-cross bind),
+    // runs north into the room while Olm rises on the 4-tick room clock, and engages Left Claw.
+    id: 'great_olm/barrier-entry',
+    kind: 'great_olm',
+    mechanics: { olmSide: 'east', olmStartPhase: '1', olmElement: 'flame', olmAttacks: true, olmSpecials: true },
+    seeds: { encounterSeed: 0x0130 },
+    combatSeed: 0x0131,
+    startPosition: OLM_PLAYER_START,
+    equipment: { weapon: DRAGON_HUNTER_LANCE },
+    ticks: 45,
+    script: {
+      1: { object: OLM_BARRIER_KEY },
+      4: { walk: [32, 44], actions: [protect(PrayerType.ProtectMagic)] },
+      13: { walk: [37, 38] },
+      20: { actions: [attack(OLM_LEFT_CLAW_ACTOR_ID)] },
+    },
+    verify(run) {
+      const olm = (state: SimulationState) => (state.encounter.kind === 'great_olm' ? state.encounter.state : null);
+      expect(run.states[0].playerPosition).toEqual(OLM_PLAYER_START);
+      expect(olm(run.states[0])?.awaitingEntry).toBe(true);
+      expect(run.states[0].npcs).toEqual([]);
+      // Tick 1 walks to [32, 32] (p_arrivedelay); tick 2 crosses to [32, 34]; tick 3 stays bound; tick 4 runs north.
+      expect(run.states[1].playerPosition).toEqual([32, 32]);
+      expect(run.states[2].playerPosition).toEqual([32, 34]);
+      expect(olm(run.states[2])?.awaitingEntry).toBe(false);
+      expect(run.states[3].playerPosition).toEqual([32, 34]);
+      expect(run.states[4].playerPosition[1]).toBeGreaterThan(34);
+      const spawnTick = run.states.find((state) => state.npcs.length > 0)?.currentTick ?? -1;
+      expect(spawnTick).toBeGreaterThanOrEqual(9);
+      expect(spawnTick).toBeLessThanOrEqual(12);
+      expectExchange(run, OLM_LEFT_CLAW_ACTOR_ID);
+    },
+  },
+  {
     // Attacks Left Claw from Thumb, crosses to LHS to turn Olm's head, eats, and moves to Pinky.
     id: 'great_olm/opening-and-turn',
     kind: 'great_olm',
-    mechanics: { olmSide: 'east', olmStartPhase: '1', olmAttacks: true },
+    mechanics: { olmSide: 'east', olmStartPhase: '1', olmElement: 'flame', olmAttacks: true, olmSpecials: true },
     seeds: { encounterSeed: 0x0110 },
     combatSeed: 0x0111,
     startPosition: [37, 41],
@@ -994,6 +1187,508 @@ const SCENARIOS: readonly Scenario[] = [
       expect(headDirections.size, 'Olm turned its head during the run').toBeGreaterThan(1);
       expect(last(run).inventory[0]).toBeNull();
       expect(run.states.map((state) => state.playerPosition.join(','))).toContain('37,45');
+    },
+  },
+  {
+    // Crystal phase: the Left Claw from Thumb through a Crystal Bomb and a Targeted Falling Crystals
+    // cast, stepping off the targeted tile part of the way.
+    id: 'great_olm/crystal-phase',
+    kind: 'great_olm',
+    mechanics: {
+      olmSide: 'east',
+      olmStartPhase: '1',
+      olmElement: 'crystal',
+      olmAttacks: true,
+      olmSpecials: true,
+      infiniteHealth: true,
+    },
+    seeds: { encounterSeed: 0x0120 },
+    combatSeed: 0x0121,
+    startPosition: [37, 41],
+    equipment: { weapon: DRAGON_HUNTER_LANCE },
+    inventory: [ANGLERFISH, ANGLERFISH],
+    ticks: 160,
+    script: {
+      1: { actions: [protect(PrayerType.ProtectMagic), attack(OLM_LEFT_CLAW_ACTOR_ID)] },
+      40: { walk: [36, 41] },
+      42: { walk: [37, 41] },
+      44: { actions: [attack(OLM_LEFT_CLAW_ACTOR_ID)] },
+      70: { walk: [36, 40] },
+      72: { walk: [37, 41] },
+      74: { actions: [attack(OLM_LEFT_CLAW_ACTOR_ID)] },
+    },
+    verify(run) {
+      expectExchange(run, OLM_LEFT_CLAW_ACTOR_ID);
+      const olm = run.states.flatMap((state) => (state.encounter.kind === 'great_olm' ? [state.encounter.state] : []));
+      expect(
+        olm.some((state) => (state.crystalBombs ?? []).length > 0),
+        'a Crystal Bomb landed',
+      ).toBe(true);
+      expect(
+        run.events.some((events) =>
+          events.some(
+            (event) =>
+              isEncounterVisualEvent(event) &&
+              event.projectiles.some((p) => p.spotAnimId === OLM_SPOTANIMS.targetedCrystal),
+          ),
+        ),
+        'a targeted crystal fell',
+      ).toBe(true);
+    },
+  },
+  {
+    // Stands mid-room through an Acid Spray (32) and an Acid Drip (56), then runs off the drip's pool.
+    id: 'great_olm/acid-spray-and-drip',
+    kind: 'great_olm',
+    mechanics: {
+      infiniteHealth: true,
+      olmSide: 'east',
+      olmStartPhase: '1',
+      olmElement: 'acid',
+      olmAttacks: true,
+      olmSpecials: true,
+    },
+    seeds: { encounterSeed: 0x0122 },
+    combatSeed: 0x0123,
+    startPosition: [33, 44],
+    equipment: { weapon: DRAGON_HUNTER_LANCE },
+    ticks: 80,
+    script: {
+      1: { actions: [protect(PrayerType.ProtectMagic)] },
+      // Back from the tick-24 Crystal Burst shove; off the drip's first pool two ticks after it lands.
+      25: { walk: [33, 44] },
+      58: { walk: [33, 46] },
+    },
+    verify(run) {
+      const olm = (state: SimulationState) => (state.encounter.kind === 'great_olm' ? state.encounter.state : null);
+      expect(
+        run.states.some((state) => (olm(state)?.acidDripTicks ?? 0) > 0),
+        'an Acid Drip',
+      ).toBe(true);
+      expect(
+        run.states.some((state) => (olm(state)?.acidPools?.length ?? 0) >= 7),
+        'an Acid Spray landed',
+      ).toBe(true);
+      expect(taken(run).some((hit) => hit.source === 'OlmAcidPool')).toBe(true);
+    },
+  },
+  {
+    // Douses a Fire of the tick-32 Flame Wall with a watering can to walk out through its tile before the
+    // scorch, then takes the tick-58 Deep Burn's first pulses.
+    id: 'great_olm/flame-wall-and-douse',
+    kind: 'great_olm',
+    mechanics: {
+      infiniteHealth: true,
+      olmSide: 'east',
+      olmStartPhase: '1',
+      olmElement: 'flame',
+      olmAttacks: true,
+      olmSpecials: true,
+    },
+    seeds: { encounterSeed: 0x0132 },
+    combatSeed: 0x0133,
+    startPosition: [33, 44],
+    equipment: { weapon: DRAGON_HUNTER_LANCE },
+    // Watering can(1): the douse leaves the empty can.
+    inventory: [WATERING_CAN_DOSE_ITEM_IDS[0]],
+    ticks: 70,
+    script: {
+      1: { actions: [protect(PrayerType.ProtectMagic)] },
+      37: { actions: [{ type: 'npcInteraction', targetId: 'olm-fire-11' }] },
+      39: { walk: [34, 42] },
+    },
+    verify(run) {
+      expect(
+        run.events.some((events) => events.some((event) => event.type === OLM_FIRE_DOUSED_EVENT)),
+        'a Fire doused',
+      ).toBe(true);
+      expect(last(run).inventory[0], 'the can used up').toEqual({ id: WATERING_CAN_EMPTY_ITEM_ID });
+      expect(
+        run.states.map((state) => state.playerPosition.join(',')),
+        'out through the doused tile',
+      ).toContain('34,42');
+      expect(taken(run).some((hit) => hit.source === 'OlmFlameWall')).toBe(false);
+      expect(taken(run).filter((hit) => hit.source === 'OlmDeepBurn').length).toBeGreaterThanOrEqual(2);
+    },
+  },
+  {
+    // One altar-door lap from an in-room respawn (Graardor appears on tick 10): shots, both object
+    // clicks, a ground walk, and then a door click left to finish, with the sergeants attacking.
+    id: 'bandos/altar-door-lap',
+    kind: 'bandos',
+    mechanics: { infiniteHealth: true, [BANDOS_APPEARANCE_KEY]: 'spawn' },
+    seeds: { encounterSeed: 0x6a0d0001 },
+    combatSeed: 0x6b0d0001,
+    startPosition: BANDOS_PLAYER_START,
+    equipment: { weapon: BOW_OF_FAERDHINEN },
+    ticks: 50,
+    script: {
+      11: { actions: [attack(GRAARDOR_ACTOR_ID)] },
+      12: { actions: [clickLoc(BANDOS_ALTAR_KEY)] },
+      15: { actions: [attack(GRAARDOR_ACTOR_ID)] },
+      16: { actions: [clickLoc(BANDOS_ALTAR_KEY)] },
+      23: { actions: [protect(PrayerType.ProtectRange), attack(GRAARDOR_ACTOR_ID)] },
+      24: { actions: [clickLoc(BANDOS_DOOR_KEY)] },
+      27: { actions: [attack(GRAARDOR_ACTOR_ID)] },
+      28: { walk: [54, 45] },
+      31: { actions: [attack(GRAARDOR_ACTOR_ID)] },
+      33: { actions: [clickLoc(BANDOS_DOOR_KEY)] },
+    },
+    verify(run) {
+      expectExchange(run, GRAARDOR_ACTOR_ID);
+      const tiles = run.states.map((state) => state.playerPosition.join(','));
+      // One of the altar's approach tiles, the ground walk's tile, and the door's approach tile. The
+      // bow has no cache stats here, so its shots are taken from beside him and the row is not kept.
+      expect(tiles.some((tile) => ['53,57', '54,57', '55,57'].includes(tile))).toBe(true);
+      expect(tiles).toContain('54,45');
+      expect(last(run).playerPosition).toEqual([48, 42]);
+      // Both objects were reached: each says so once.
+      const reached = run.events.flat().filter((event) => isCoreEvent(event, 'game_message'));
+      expect(reached.length, 'the altar and the door were both reached').toBeGreaterThanOrEqual(2);
+      expect(last(run).encounter.kind).toBe('bandos');
+      expect(
+        last(run)
+          .npcs.map((npc) => npc.id)
+          .sort(),
+      ).toEqual([GRAARDOR_ACTOR_ID, 'bandos-grimspike', 'bandos-steelwill', 'bandos-strongstack']);
+    },
+  },
+  {
+    // Two volleys with their tentacles, then a step into her reach for a melee.
+    id: 'whisperer/volleys-and-melee',
+    kind: 'whisperer',
+    mechanics: { infiniteHealth: true },
+    seeds: { whispererSeed: 0x3e51 },
+    combatSeed: 0x3e52,
+    startPosition: [32, 44],
+    equipment: { weapon: TUMEKENS_SHADOW },
+    ticks: 52,
+    script: {
+      1: { actions: [{ type: 'npcInteraction', targetId: WHISPERER_ID }, protect(PrayerType.ProtectMagic)] },
+      14: { actions: [attack(WHISPERER_ID)] },
+      40: { walk: [32, 35] },
+    },
+    verify(run) {
+      expectExchange(run, WHISPERER_ID);
+      expect(taken(run).some((hit) => hit.source === 'Shadow tentacle')).toBe(true);
+      expect(taken(run).some((hit) => hit.attackType === 'melee')).toBe(true);
+    },
+  },
+  {
+    // Down to the first mark: the seed's own rotation opens with Corrupted Seeds, crossed into and failed. Then the
+    // Enrage preset takes the bind's place, up to her third shot.
+    id: 'whisperer/first-special-and-enrage-preset',
+    kind: 'whisperer',
+    mechanics: { infiniteHealth: true },
+    seeds: { whispererSeed: 1 },
+    combatSeed: 0x3e53,
+    startPosition: [32, 44],
+    equipment: { weapon: TUMEKENS_SHADOW },
+    ticks: 88,
+    script: {
+      1: { actions: [{ type: 'npcInteraction', targetId: WHISPERER_ID }] },
+      14: { walk: [32, 45] },
+      20: { actions: [{ type: 'setBossHp', hp: 2400 }] },
+      // The fragment, given to an empty inventory in its last slot.
+      36: { actions: [use(27)] },
+      74: { actions: [{ type: 'applyBossHpPreset', hp: 250, phase: 'enrage' }] },
+    },
+    verify(run) {
+      const whisperer = (state: SimulationState) =>
+        state.encounter.kind === 'whisperer' ? state.encounter.state : null;
+      const specials = new Set(run.states.map((state) => whisperer(state)?.special));
+      expect(specials).toEqual(new Set([null, 'seeds']));
+      expect(run.states.some((state) => whisperer(state)?.shadowRealm && whisperer(state)?.special === 'seeds')).toBe(
+        true,
+      );
+      expect(taken(run).some((hit) => hit.source === 'Shadow leeches')).toBe(true);
+      expect(whisperer(run.states[74])?.enraged).toBe(true);
+      expect(last(run).npcs.find((npc) => npc.id === WHISPERER_ID)).toMatchObject({ hp: 250 });
+      expect(taken(run).some((hit) => hit.tick > 74 && hit.source === 'The Whisperer')).toBe(true);
+    },
+  },
+  {
+    // He gets up, spits at a player standing, walking and under him, and splatters.
+    id: 'xarpus/base-spits',
+    kind: 'xarpus',
+    mechanics: { infiniteHealth: true },
+    seeds: { encounterSeed: 0x6c0d0002 },
+    combatSeed: 0x6d0d0002,
+    startPosition: [34, 29],
+    equipment: {},
+    ticks: 60,
+    script: { 26: { walk: [39, 31] }, 38: { walk: [34, 35] }, 44: { walk: [29, 38] } },
+    verify: ({ states, hits }) => {
+      expect(states[8].npcs).toEqual([expect.objectContaining({ id: XARPUS_ID, hp: 3750 })]);
+      const sources = new Set(hits.map(({ source }) => source));
+      for (const source of ['Xarpus acid splash', 'Xarpus acid pool', 'Under Xarpus'])
+        expect(sources).toContain(source);
+    },
+  },
+  {
+    // The screech, his stares, and attacks answered from the stared quadrant.
+    id: 'xarpus/enrage-retaliation',
+    kind: 'xarpus',
+    mechanics: { [XARPUS_START_KEY]: 'enrage', infiniteHealth: true },
+    seeds: { encounterSeed: 0x6c0d0003 },
+    combatSeed: 0x6d0d0003,
+    startPosition: [34, 38],
+    equipment: {},
+    ticks: 80,
+    script: { 5: { actions: [attack(XARPUS_ID)] } },
+    verify: ({ hits }) => {
+      expect(hits.some(({ source }) => source === 'Xarpus retaliation')).toBe(true);
+      expect(hits.some(({ targetId }) => targetId === XARPUS_ID)).toBe(true);
+    },
+  },
+  {
+    id: 'verzik/phase-two-urn-impact',
+    kind: 'verzik',
+    mechanics: { [VERZIK_START_KEY]: 'phase-two-combat', infiniteHealth: true },
+    seeds: {},
+    combatSeed: 1,
+    startPosition: [32, 21],
+    equipment: {},
+    ticks: 7,
+    script: { 6: { actions: [protect(PrayerType.ProtectRange)], walk: [32, 20] } },
+    verify: ({ states, events, hits }) => {
+      expect(states[0].npcs).toEqual([expect.objectContaining({ npcTypeId: 8372, size: 3, hp: 2625 })]);
+      const flight = events[3].find(isEncounterVisualEvent)?.projectiles[0];
+      expect(flight).toMatchObject({ spotAnimId: 1583, target: { kind: 'tile', position: [32, 21] } });
+      expect(states[6].playerPosition).toEqual([32, 20]);
+      expect(hits).toEqual([expect.objectContaining({ tick: 6, source: 'Verzik urnbomb', prayedCorrectly: true })]);
+      expect(events[6]).toContainEqual(
+        expect.objectContaining({ overheadText: "I'm eating cabbages!", overheadTextPlugin: 'tobMistakes' }),
+      );
+    },
+  },
+  {
+    id: 'verzik/phase-two-center-stomp',
+    kind: 'verzik',
+    mechanics: { [VERZIK_START_KEY]: 'phase-two-combat', infiniteHealth: true },
+    seeds: {},
+    combatSeed: 1,
+    startPosition: [36, 26],
+    equipment: {},
+    ticks: 14,
+    script: { 4: { walk: [32, 26] }, 13: { walk: [37, 27] }, 14: { walk: [37, 27] } },
+    verify: ({ states, events, hits }) => {
+      expect(states[7].playerPosition).toEqual([32, 26]);
+      // A center stomp goes south, whatever her facing (east here).
+      expect(events[8]).toContainEqual(
+        expect.objectContaining({ type: 'player_forced_move', from: [32, 26], to: [32, 21], sequenceId: 1157 }),
+      );
+      expect(hits.filter(({ source }) => source === 'Verzik bounce').map(({ tick }) => tick)).toEqual([8]);
+      expect(states[13].playerPosition).toEqual([32, 21]);
+      expect(states[14].playerPosition).not.toEqual([32, 21]);
+    },
+  },
+  {
+    id: 'verzik/phase-two-entry',
+    kind: 'verzik',
+    mechanics: { [VERZIK_START_KEY]: 'phase-two-entry', infiniteHealth: true },
+    seeds: {},
+    combatSeed: 1,
+    startPosition: [35, 26],
+    equipment: {},
+    ticks: 16,
+    script: {},
+    verify: ({ states, events }) => {
+      // Capture L, t0–16. The full set of six intact pillars collapses at the phase boundary.
+      expect(states[0].playerPosition).toEqual([35, 26]);
+      expect(states[0].npcs.filter(({ npcTypeId }) => npcTypeId === 8377)).toHaveLength(6);
+      expect(states[0].npcs.find(({ npcTypeId }) => npcTypeId === 8371)?.position).toEqual([30, 35]);
+      expect(states[2].npcs.some(({ npcTypeId }) => npcTypeId === 8380)).toBe(true);
+      expect(states[3].npcs.some(({ npcTypeId }) => npcTypeId === 8380)).toBe(false);
+      expect(states[4].npcs.filter(({ npcTypeId }) => npcTypeId === 8378)).toHaveLength(6);
+      expect(states[6].npcs.some(({ npcTypeId }) => npcTypeId === 8378)).toBe(false);
+      expect(states[12].npcs).toEqual([expect.objectContaining({ npcTypeId: 8371, position: [30, 24] })]);
+      expect(states[13].npcs).toEqual([expect.objectContaining({ npcTypeId: 8372, position: [31, 25] })]);
+      const cues = events.flat().filter(isEncounterVisualEvent);
+      expect(cues.map(({ tick }) => tick)).toEqual([16]);
+      expect(cues[0].projectiles[0].target).toEqual({ kind: 'tile', position: [35, 26] });
+    },
+  },
+  {
+    id: 'verzik/practice-enrage-after-bounce',
+    kind: 'verzik',
+    mechanics: { [VERZIK_START_KEY]: 'phase-two-combat', infiniteHealth: true },
+    seeds: {},
+    combatSeed: 1,
+    startPosition: [30, 25],
+    equipment: {},
+    ticks: 6,
+    script: {
+      5: {
+        actions: [
+          { type: 'encounterCommand', command: { encounter: 'verzik', type: 'jump-to-phase', phase: 'enrage' } },
+        ],
+      },
+      6: { walk: [27, 24] },
+    },
+    verify: ({ states, events }) => {
+      expect(events[4]).toContainEqual(
+        expect.objectContaining({ type: 'player_forced_move', from: [30, 25], to: [27, 25], sequenceId: 1157 }),
+      );
+      expect(states[5].npcs).toContainEqual(expect.objectContaining({ npcTypeId: 8374, hp: 525 }));
+      expect(states[6].playerPosition).toEqual([27, 24]);
+    },
+  },
+  {
+    id: 'verzik/enrage',
+    kind: 'verzik',
+    mechanics: { [VERZIK_START_KEY]: 'enrage', infiniteHealth: true },
+    seeds: {},
+    combatSeed: 8,
+    startPosition: [32, 20],
+    equipment: {},
+    ticks: 29,
+    script: {
+      1: { actions: [protect(PrayerType.ProtectMagic)] },
+      12: { walk: [29, 20] },
+      17: { walk: [32, 20] },
+    },
+    verify: ({ states, events, hits }) => {
+      expect(states[0].npcs).toEqual([
+        expect.objectContaining({ id: VERZIK_PHASE_THREE_ID, hp: 525, size: 7 }),
+        expect.objectContaining({ id: VERZIK_TORNADO_ID, npcTypeId: 8386 }),
+      ]);
+      const bossCues = events
+        .flat()
+        .filter(isEncounterVisualEvent)
+        .filter((event) => event.animations.some(({ actorId }) => actorId === VERZIK_PHASE_THREE_ID));
+      expect(bossCues.map(({ tick }) => tick)).toEqual([5, 10, 15, 20, 25]);
+      expect(hits.some(({ source }) => source === 'Verzik tornado')).toBe(true);
+    },
+  },
+  {
+    id: 'verzik/practice-p3-jump',
+    kind: 'verzik',
+    mechanics: { [VERZIK_START_KEY]: 'phase-two-combat', infiniteHealth: true },
+    seeds: {},
+    combatSeed: 8,
+    startPosition: [32, 20],
+    equipment: {},
+    ticks: 18,
+    script: {
+      2: {
+        actions: [{ type: 'encounterCommand', command: { encounter: 'verzik', type: 'jump-to-phase', phase: 'reds' } }],
+      },
+      4: {
+        actions: [
+          { type: 'encounterCommand', command: { encounter: 'verzik', type: 'jump-to-phase', phase: 'phase-three' } },
+        ],
+      },
+    },
+    verify: ({ states, events }) => {
+      expect(states[2].npcs).toEqual([expect.objectContaining({ npcTypeId: 8372, hp: 918 })]);
+      // The P3 jump replaces the fight at once, without P2's exit or the transition.
+      expect(states[4].npcs).toEqual([expect.objectContaining({ npcTypeId: 8374, hp: 2625, spawnTick: 4 })]);
+      const bossCues = events
+        .flat()
+        .filter(isEncounterVisualEvent)
+        .filter((event) => event.animations.some(({ actorId }) => actorId === VERZIK_PHASE_THREE_ID));
+      expect(bossCues.map(({ tick }) => tick)).toEqual([10, 17]);
+    },
+  },
+  {
+    id: 'verzik/practice-p3-from-full',
+    kind: 'verzik',
+    mechanics: { [VERZIK_START_KEY]: 'phase-three', infiniteHealth: true },
+    seeds: {},
+    combatSeed: 8,
+    startPosition: [32, 20],
+    equipment: {},
+    ticks: 12,
+    script: {
+      4: {
+        actions: [
+          { type: 'encounterCommand', command: { encounter: 'verzik', type: 'jump-to-phase', phase: 'phase-three' } },
+        ],
+      },
+    },
+    verify: ({ states }) => {
+      expect(states[0].npcs).toEqual([expect.objectContaining({ npcTypeId: 8374, hp: 2625 })]);
+      expect(states[4].npcs).toEqual([
+        expect.objectContaining({ npcTypeId: 8374, hp: 2625, maxHp: 2625, spawnTick: 4 }),
+      ]);
+      expect(states[10].npcs).toEqual([expect.objectContaining({ npcTypeId: 8374, spawnTick: 4 })]);
+    },
+  },
+  {
+    id: 'verzik/webs',
+    kind: 'verzik',
+    mechanics: { [VERZIK_START_KEY]: 'webs', infiniteHealth: true },
+    seeds: {},
+    combatSeed: 8,
+    startPosition: [32, 20],
+    equipment: {},
+    ticks: 16,
+    script: {
+      14: { walk: [30, 20] },
+    },
+    verify: ({ states, events }) => {
+      expect(states[0].npcs).toEqual([expect.objectContaining({ npcTypeId: 8374, hp: 709, position: [29, 26] })]);
+      expect(states[5].npcs).toEqual([expect.objectContaining({ npcTypeId: 8374, position: [29, 21] })]);
+      const cues = events.flat().filter(isEncounterVisualEvent);
+      const bossClips = cues.flatMap(({ tick, animations }) =>
+        animations.filter(({ actorId }) => actorId === VERZIK_PHASE_THREE_ID).map(({ clipId }) => ({ tick, clipId })),
+      );
+      expect(bossClips[0]).toEqual({ tick: 6, clipId: 'web' });
+      const volleys = cues.filter(({ projectiles }) => projectiles.some(({ spotAnimId }) => spotAnimId === 1601));
+      expect(volleys.map(({ tick }) => tick)).toEqual([10, 11, 12, 13, 14, 15, 16]);
+    },
+  },
+  {
+    // The heal, the first row falling under the player, and the walk back in to attack.
+    id: 'wardens/enrage-first-row',
+    kind: 'wardens',
+    mechanics: { [WARDENS_START_KEY]: 'enrage', infiniteHealth: true },
+    seeds: { encounterSeed: 0x7a11 },
+    combatSeed: 11,
+    startPosition: [32, 37],
+    equipment: { weapon: GHRAZI_RAPIER },
+    ticks: 40,
+    script: {
+      1: { walk: [32, 45] },
+      13: { actions: [attack(WARDEN_ACTOR_ID), protect(PrayerType.ProtectMagic)] },
+      28: { walk: [30, 38] },
+      31: { actions: [attack(WARDEN_ACTOR_ID)] },
+    },
+    verify: (run) => {
+      expectExchange(run, WARDEN_ACTOR_ID);
+      // The middle tile of the back row goes from under the player on H + 6, pushing them south-west.
+      expect(run.states[7]?.playerPosition).toEqual([32, 45]);
+      expect(run.states[8]?.playerPosition).toEqual([31, 44]);
+      expect(last(run).encounter).toMatchObject({ kind: 'wardens', state: { clock: 38, rowsStanding: 7 } });
+    },
+  },
+  {
+    // Delve 8 from its first tick: shots, prayer switches through his opening attacks, and the
+    // Practice pane's kill, which ends the run with the burrow hole and the victory. He appears on tick 4,
+    // so the first click on him is on tick 5.
+    id: 'doom/delve-8-opening',
+    kind: 'doom',
+    mechanics: { infiniteHealth: true },
+    seeds: { runSeed: 0x0d000001 },
+    combatSeed: 0x0d000002,
+    startPosition: doomArrivalTile(),
+    // A bow that needs no ammunition; without cache stats it shoots from beside him.
+    equipment: { weapon: BOW_OF_FAERDHINEN },
+    ticks: 41,
+    script: {
+      5: { actions: [attack(DOOM_BOSS_ID)] },
+      10: { actions: [protect(PrayerType.ProtectMagic)] },
+      14: { actions: [protect(PrayerType.ProtectRange)] },
+      18: { actions: [protect(PrayerType.ProtectMelee)] },
+      31: { actions: [{ type: 'setBossHp', hp: 0 }] },
+    },
+    verify(run) {
+      expectExchange(run, /^doom-boss$/);
+      const snapshot = last(run).encounter;
+      if (snapshot.kind !== 'doom') throw new Error('Expected a Doom run');
+      expect(snapshot.state).toMatchObject({ stage: 'complete' });
+      expect(dealtTo(run, DOOM_BOSS_ID).length, 'the Doom was attacked').toBeGreaterThan(0);
     },
   },
 ];
@@ -1102,6 +1797,127 @@ describe('taking over a run with a thrall out', () => {
       ),
       'the rebuilt thrall landed a credited hit after the handoff',
     ).toBe(true);
+  });
+});
+
+describe('taking over a run mid object click', () => {
+  const lap = SCENARIOS.find((scenario) => scenario.id === 'bandos/altar-door-lap')!;
+  // Graardor appears on tick 10. The player shoots him on 11 and clicks the altar on 12, walking
+  // north under him; the handoff is on 12, and a karambwan eaten on 14 calls the click off.
+  const midClick: Scenario = {
+    ...lap,
+    ticks: 24,
+    inventory: [COOKED_KARAMBWAN],
+    script: {
+      11: { actions: [attack(GRAARDOR_ACTOR_ID)] },
+      12: { object: BANDOS_ALTAR_KEY },
+      14: { actions: [use(0)] },
+    },
+  };
+
+  it('continues the walk, the hold and its cancellation as the recorded run did', () => {
+    const { recorded, takenOver } = runThroughTakeover(midClick, 12);
+    expect(takenOver).toEqual(recorded);
+
+    const at = (tick: number) => {
+      const record = JSON.parse(takenOver[tick]);
+      const boss = record.npcs.find((npc: { id: string }) => npc.id === GRAARDOR_ACTOR_ID);
+      return { player: record.player.position, boss: boss?.position, objectClick: record.objectClick };
+    };
+    // Under his four tiles at the handoff and on the first live tick, and he stays put: the hold.
+    expect([11, 12, 13].map(at)).toEqual([
+      { player: [55, 44], boss: [55, 45], objectClick: null },
+      { player: [55, 46], boss: [55, 45], objectClick: BANDOS_ALTAR_KEY },
+      { player: [55, 48], boss: [55, 45], objectClick: BANDOS_ALTAR_KEY },
+    ]);
+    // The eat calls the click off, so he steps off the player that tick; the walk goes on to the
+    // altar's approach tile without using it.
+    expect(at(14)).toEqual({ player: [55, 50], boss: [54, 45], objectClick: null });
+    expect(at(18)).toMatchObject({ player: [55, 57], objectClick: null });
+  });
+});
+
+describe('taking over a Great Olm Crystal phase run', () => {
+  const crystalPhase = SCENARIOS.find((scenario) => scenario.id === 'great_olm/crystal-phase')!;
+  const cueTicks = (cues: readonly string[], test: (event: EncounterVisualEvent) => boolean): number[] =>
+    cues.flatMap((json, tick) => ((JSON.parse(json) as EncounterVisualEvent[]).some(test) ? [tick] : []));
+  const lobs = (event: EncounterVisualEvent) =>
+    event.projectiles.some((p) => p.spotAnimId === OLM_SPOTANIMS.crystalBombProjectile && p.startDelayCycles > 0);
+  const detonations = (event: EncounterVisualEvent) =>
+    event.graphics.some((g) => g.spotAnimId === OLM_SPOTANIMS.crystalBombExplode);
+  const drops = (event: EncounterVisualEvent) =>
+    event.projectiles.some((p) => p.spotAnimId === OLM_SPOTANIMS.targetedCrystal);
+
+  it.each([
+    // The scenario's first Crystal Bomb is lobbed on tick 48 and shows as its LOC from tick 52.
+    { handoff: 50, between: 'a Crystal Bomb lob and its landing' },
+    // Its Targeted Falling Crystals drop on ticks 130, 132 ... 150.
+    { handoff: 135, between: 'two Targeted Falling Crystals drops' },
+  ])('continues the recorded fight from a handoff between $between', ({ handoff }) => {
+    const { recorded, takenOver, recordedCues, takenOverCues } = runThroughTakeover(crystalPhase, handoff);
+    if (handoff === 50) {
+      const bombs = (record: string) => JSON.parse(record).encounter.crystalBombs ?? [];
+      expect(cueTicks(recordedCues, lobs)[0]).toBe(48);
+      expect(bombs(recorded[handoff]), 'the bomb is in flight at the handoff').toEqual([]);
+      expect(bombs(recorded[handoff + 2]), 'and shown two ticks later').toHaveLength(1);
+      expect(cueTicks(recordedCues, detonations)[0]).toBe(59);
+    } else {
+      const dropTicks = cueTicks(recordedCues, drops);
+      // The drops either side of the handoff.
+      expect([dropTicks.filter((tick) => tick < handoff).at(-1), dropTicks.find((tick) => tick > handoff)]).toEqual([
+        134, 136,
+      ]);
+    }
+    expect(takenOver).toEqual(recorded);
+    expect(takenOverCues).toEqual(recordedCues);
+  });
+});
+
+describe('taking over a Whisperer run', () => {
+  const special = SCENARIOS.find((scenario) => scenario.id === 'whisperer/first-special-and-enrage-preset')!;
+
+  it.each([
+    { handoff: 45, during: 'her first special' },
+    { handoff: 76, during: 'the enrage a preset opened' },
+  ])('continues the recorded fight from a handoff in $during', ({ handoff }) => {
+    const { recorded, takenOver, recordedCues, takenOverCues } = runThroughTakeover(special, handoff);
+    expect(takenOver).toEqual(recorded);
+    expect(takenOverCues).toEqual(recordedCues);
+  });
+
+  it('plays back the Practice actions, on their own ticks', () => {
+    const act = (attack: 'souls' | 'tentacles' | 'bind' | 'enrage'): EngineAction => ({
+      type: 'encounterCommand',
+      command: { encounter: 'whisperer', type: 'trigger', attack },
+    });
+    const triggered: Scenario = {
+      ...special,
+      id: 'whisperer/practice-actions',
+      ticks: 60,
+      // On the Odd Figure, over the special, together, and over the bind.
+      script: {
+        5: { actions: [act('souls')] },
+        20: { actions: [act('tentacles'), act('bind')] },
+        30: { actions: [act('enrage')] },
+      },
+    };
+    const states = runScenario(triggered).states.map(({ encounter }) =>
+      encounter.kind === 'whisperer' ? encounter.state : null,
+    );
+    expect([4, 5, 19, 20, 29, 30].map((tick) => states[tick]?.special)).toEqual([
+      null,
+      'souls',
+      'souls',
+      null,
+      null,
+      null,
+    ]);
+    expect([29, 30, 60].map((tick) => states[tick]?.enraged)).toEqual([false, true, true]);
+    for (const handoff of [4, 12, 20, 33]) {
+      const { recorded, takenOver, recordedCues, takenOverCues } = runThroughTakeover(triggered, handoff);
+      expect(takenOver).toEqual(recorded);
+      expect(takenOverCues).toEqual(recordedCues);
+    }
   });
 });
 

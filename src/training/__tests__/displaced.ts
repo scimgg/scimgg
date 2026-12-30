@@ -232,8 +232,9 @@ export async function playDisplaced(
     violations.push(`${where}, tick ${tick}: ${what}`);
   };
   const examples = new Map<string, readonly OffsetInput[]>(world.sections.map((each) => [each.id, each.example]));
+  /** The learner's tile on the displayed sample; before the first tick there is none, and the engine is asked. */
   const position = (): Tile => {
-    const [x, y] = host.engine.getState().playerPosition;
+    const [x, y] = (live?.state ?? host.engine.getState()).playerPosition;
     return [x, y];
   };
   /** The step tile the scene would draw on the displayed tick: what the app hands the viewport. */
@@ -505,6 +506,9 @@ export async function playDisplaced(
   const last = world.sections[world.sections.length - 1];
   const over = (): boolean => {
     const now = view();
+    // Guided refused the move, or a judged step was under way until its decision was past: from here
+    // on this learner is the one who followed the holds, whose run is played out once already.
+    if (stopAfter !== null && move !== null && !moved && (now.tick ?? 0) >= move.before) return true;
     if (now.phase === 'error' || now.guided?.state === 'done' || now.guided?.playedThrough === true) return true;
     if (stopAfter !== null && (now.tick ?? 0) > stopAfter) return true;
     // The first cycle of the last section is enough: its later cycles repeat the same decisions.
@@ -564,15 +568,50 @@ const SHORT_LESSON = 8;
 const MOVES_IN_TURN = 3;
 /** Coprime with the number of moves: a decision's three moves are spread over near, several tiles off and far. */
 const MOVE_STRIDE = 5;
+/** How often a long lesson's repeated decision is met for each of {@link MOVES} to be made before it once. */
+const MEETINGS = MOVES.length / MOVES_IN_TURN;
+
+/** One decision a learner is made to miss the tile of, and the moves made before it. */
+interface Meeting {
+  readonly target: DisplacedTell;
+  readonly moves: readonly (typeof MOVES)[number][];
+}
 
 /**
- * Every displaced run of one world: the run with no move of the learner's own, then one for each of
- * {@link MOVES} before each ground-click decision it met.
+ * The decisions the runs are made before. A short lesson takes every move before every decision. A
+ * long one repeats its decisions (the same question on the same tile, cycle after cycle): each is met
+ * {@link MEETINGS} times, spread from its first to its last, with three moves each time, so that every
+ * move is made before it once; one met no more often than that is taken every time. Each question
+ * starts at another of the moves, so that those met once are not all missed the same way.
+ */
+function meetings(targets: readonly DisplacedTell[]): Meeting[] {
+  if (targets.length <= SHORT_LESSON) return targets.map((target) => ({ target, moves: MOVES }));
+  const repeats = new Map<string, DisplacedTell[]>();
+  for (const target of targets) {
+    const question = `${target.prompt} ${text(target.learner)}`;
+    repeats.set(question, [...(repeats.get(question) ?? []), target]);
+  }
+  return [...repeats.values()].flatMap((asked, question) => {
+    const met = Math.min(MEETINGS, asked.length);
+    return Array.from({ length: met }, (_, at) => ({
+      target: asked[met === 1 ? 0 : Math.round((at * (asked.length - 1)) / (met - 1))],
+      moves: Array.from(
+        { length: MOVES_IN_TURN },
+        (_, turn) => MOVES[((question + at) * MOVES_IN_TURN + turn * MOVE_STRIDE) % MOVES.length],
+      ),
+    }));
+  });
+}
+
+/**
+ * Every displaced run of one world: the run with no move of the learner's own, then one for each move
+ * of {@link meetings}. `before` picks the decisions the moves are made before: all of them by default.
  */
 export async function displacedRuns(
   lesson: Tech,
   index: number,
   itemStats: ObjTypeLoader | null,
+  before: (tell: DisplacedTell) => boolean = () => true,
 ): Promise<DisplacedRun[]> {
   const followed = await playDisplaced(lesson, index, itemStats, null, null, null);
   const reference = new Map(followed.tells.map((tell) => [tell.key, tell.learner]));
@@ -582,13 +621,9 @@ export async function displacedRuns(
     { ...followed, tells: followed.tells.map((tell) => ({ ...tell, away: 'same tile' as const })) },
   ];
   // Only the decisions Guided held for are ones a learner can be made to miss the tile of.
-  const targets = followed.tells.filter((tell) => tell.kind === 'held');
-  // A short lesson takes every move before every decision; a long one takes them in turn, so that
-  // each decision is met from three places and each move is made before several decisions.
-  const each = targets.length <= SHORT_LESSON ? MOVES.length : MOVES_IN_TURN;
-  for (const [at, target] of targets.entries()) {
-    for (let turn = 0; turn < each; turn++) {
-      const { name, by, lead } = MOVES[(at * each + turn * MOVE_STRIDE) % MOVES.length];
+  const targets = followed.tells.filter((tell) => tell.kind === 'held' && before(tell));
+  for (const { target, moves } of meetings(targets)) {
+    for (const { name, by, lead } of moves) {
       const to: Tile = [target.learner[0] + by[0], target.learner[1] + by[1]];
       // Walking covers a tile a tick: early enough to have arrived, or two ticks before, still on the way.
       const ticks = lead === 'mid-walk' ? 2 : chebyshev(to, target.learner) + 2;

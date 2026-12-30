@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { TickEvents } from '../../../core/events/TickEvents';
 import { markNpcDead } from '../../../core/npcDeath';
 import type { NpcDefinitionContext } from '../../../core/npcs';
+import { createPlayerActor } from '../../../core/players/createPlayerActor';
 import { WorldState } from '../../../core/WorldState';
+import { createEmptyInventory } from '../../../types/inventory';
+import { createDefaultStats } from '../../../types/playerState';
 import { createVoidFlareActor, VOID_FLARE_NPC_ID, type VoidFlareImpact, voidFlareDefinition } from '../voidFlare';
 
 describe('Void Flare NPC definition', () => {
@@ -43,8 +46,9 @@ describe('Void Flare NPC definition', () => {
     });
     const registration = voidFlareDefinition.register({
       damageSeed: 0,
-      explosionDamage: [10, 27],
+      explosionDamage: { atZeroHp: [10, 27], perRemainingHp: 0 },
       getBoss: () => null,
+      healsBy: ([only]) => only,
       scheduleImpact: (impact) => impacts.push(impact),
     });
 
@@ -53,7 +57,7 @@ describe('Void Flare NPC definition', () => {
     expect(damages).toEqual([]);
     expect(actor.alive).toBe(false);
     expect(actor.deathCause).toBe('detonated');
-    expect(impacts).toEqual([{ impactTick: 37, damage: 25 }]);
+    expect(impacts).toEqual([{ impactTick: 37, targetId: 'player', damage: 25 }]);
   });
 
   it('reports destruction without scheduling an impact when killed while charging', () => {
@@ -70,8 +74,9 @@ describe('Void Flare NPC definition', () => {
     actor.alive = false;
     const registration = voidFlareDefinition.register({
       damageSeed: 0,
-      explosionDamage: [10, 27],
+      explosionDamage: { atZeroHp: [10, 27], perRemainingHp: 0 },
       getBoss: () => null,
+      healsBy: ([only]) => only,
       scheduleImpact,
     });
     const context = createContext(36);
@@ -94,8 +99,9 @@ describe('Void Flare NPC definition', () => {
     });
     const registration = voidFlareDefinition.register({
       damageSeed: 0,
-      explosionDamage: [10, 27],
+      explosionDamage: { atZeroHp: [10, 27], perRemainingHp: 0 },
       getBoss: () => null,
+      healsBy: ([only]) => only,
       scheduleImpact: vi.fn(),
     });
     markNpcDead(actor, 12);
@@ -110,9 +116,11 @@ describe('Void Flare NPC definition', () => {
 function createContext(tick: number): NpcDefinitionContext {
   const tickEvents = new TickEvents();
   tickEvents.setTick(tick);
+  const world = new WorldState();
+  world.actors.set('player', createPlayerActor('player', [31, 37], createDefaultStats(), createEmptyInventory()));
   return {
     tick,
-    world: new WorldState(),
+    world,
     tickEvents,
     random: () => 0,
     spawnNpc: () => undefined,

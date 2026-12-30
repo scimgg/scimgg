@@ -29,6 +29,15 @@ export function didPrayCorrectly(
   );
 }
 
+/**
+ * A committed hit's calculation-time cap (docs/architecture/tick-eating.md): applied to the damage
+ * after protection-prayer mitigation, it deals at most the HP the target had when the hit was
+ * calculated, so healing in between survives it. `undefined`: the hit is not capped.
+ */
+export function capToCalculationHp(damage: number, hpAtCalculation: number | undefined): number {
+  return hpAtCalculation === undefined ? damage : Math.min(damage, hpAtCalculation);
+}
+
 export function calculatePrayerDamage(
   baseDamage: number,
   attackType: DamageType | undefined,

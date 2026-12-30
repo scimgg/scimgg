@@ -3,14 +3,20 @@ import { createNpcDefinition } from '../../core/npcs';
 import { getMonsterFormulaStats, getMonsterHp } from '../../data/monsterData';
 import type { Coordinate } from '../../types/simulation';
 import {
+  OLM_FIRE_WALL_NPC_ID,
   OLM_HEAD_ACTOR_ID,
   OLM_HEAD_NPC_ID,
   OLM_LEFT_CLAW_ACTOR_ID,
   OLM_LEFT_CLAW_NPC_ID,
+  OLM_LEFT_CLAW_REGEN_ACTOR_ID,
+  OLM_LEFT_CLAW_REGEN_NPC_ID,
   OLM_RIGHT_CLAW_ACTOR_ID,
   OLM_RIGHT_CLAW_NPC_ID,
+  OLM_RIGHT_CLAW_REGEN_ACTOR_ID,
+  OLM_RIGHT_CLAW_REGEN_NPC_ID,
   OLM_SIZE,
 } from './constants';
+import { olmScaledHp, olmScaledLevels } from './scaling';
 
 const OLM_HEAD_FALLBACK_HP = 800;
 const OLM_CLAW_FALLBACK_HP = 600;
@@ -35,11 +41,18 @@ const NO_NPC_ANIMATIONS = {
   death: null,
 } as const;
 
-const makeOlmDef = (id: string) => createNpcDefinition<object, undefined>({ id, move: false });
+/**
+ * A part's death is processed by the shared hit-queue rule (`src/core/npcDeath.ts`): on the lethal
+ * tick K when another hit follows the lethal one or is still queued, otherwise on K+1. Its fall seq
+ * starts then (great-olm-facts-spec.md): 54/54 recorded claw deaths with a splat after the lethal one
+ * fall on K, and 31/32 with nothing in flight fall on K+1; the head's at its death likewise.
+ */
+const makeOlmDef = (id: string) => createNpcDefinition<object, undefined>({ id, move: false, deathPolicy: 'queued' });
 
 export const olmHeadDefinition = makeOlmDef('olm_head');
 export const olmLeftClawDefinition = makeOlmDef('olm_left_claw');
 export const olmRightClawDefinition = makeOlmDef('olm_right_claw');
+export const olmFireWallDefinition = makeOlmDef('olm_fire_wall');
 
 export interface CreateOlmPartOptions {
   readonly position: Coordinate;
@@ -47,6 +60,8 @@ export interface CreateOlmPartOptions {
   readonly addedTick: number;
   readonly hp?: number;
   readonly untargetable?: true;
+  /** The raid scale he is sized for (`scaling.ts`); 1 when absent. */
+  readonly raidScale?: number;
   /** First tick the player may target the part (a rising or regained part is not attackable at once). */
   readonly targetableFromTick?: number;
 }
@@ -54,7 +69,7 @@ export interface CreateOlmPartOptions {
 function makeOlmActor(params: {
   readonly id: string;
   readonly npcTypeId: number;
-  readonly wikiVersion: string;
+  readonly wikiVersion?: string;
   readonly archetypeId: string;
   readonly role: NpcActor['role'];
   readonly size: number;
@@ -64,7 +79,9 @@ function makeOlmActor(params: {
   readonly options: CreateOlmPartOptions;
 }): NpcActor {
   const { id, npcTypeId, wikiVersion, archetypeId, role, size, defaultHp, attackRange, attackStyle, options } = params;
-  const maxHp = getMonsterHp(npcTypeId) ?? defaultHp;
+  const raidScale = options.raidScale ?? 1;
+  const maxHp = olmScaledHp(getMonsterHp(npcTypeId) ?? defaultHp, raidScale);
+  const formulaStats = getMonsterFormulaStats(npcTypeId, wikiVersion);
   const hp = options.hp === undefined ? maxHp : Math.max(0, Math.min(maxHp, options.hp));
   return {
     id,
@@ -90,7 +107,10 @@ function makeOlmActor(params: {
       targetId: null,
       animations: { ...NO_NPC_ANIMATIONS },
     },
-    formulaStats: getMonsterFormulaStats(npcTypeId, wikiVersion),
+    formulaStats: formulaStats && {
+      ...formulaStats,
+      levels: olmScaledLevels(formulaStats.levels, raidScale),
+    },
     history: new Map([[options.addedTick, [...options.position] as Coordinate]]),
     spawnTick: options.addedTick,
   };
@@ -152,6 +172,65 @@ export function createOlmRightClawActor(options: CreateOlmPartOptions): NpcActor
       attackRange: 20,
       attackStyle: 'magic',
       options,
+    }),
+    {},
+  );
+}
+
+/**
+ * The bar over a P3 hand that is down, filling until the hand comes back (`filled` of `window`
+ * ticks). Scenery: never targetable or attackable, and no part of the fight's HP.
+ */
+export function createOlmClawRegenActor(
+  hand: 'left' | 'right',
+  options: Pick<CreateOlmPartOptions, 'position' | 'facingAngle' | 'addedTick'>,
+  filled: number,
+  window: number,
+): NpcActor {
+  return {
+    id: hand === 'left' ? OLM_LEFT_CLAW_REGEN_ACTOR_ID : OLM_RIGHT_CLAW_REGEN_ACTOR_ID,
+    kind: 'npc',
+    npcTypeId: hand === 'left' ? OLM_LEFT_CLAW_REGEN_NPC_ID : OLM_RIGHT_CLAW_REGEN_NPC_ID,
+    archetypeId: 'olm_claw_regen',
+    role: 'npc',
+    position: [...options.position],
+    previousPosition: [...options.position],
+    size: OLM_SIZE,
+    facing: options.facingAngle,
+    lockedFacing: options.facingAngle,
+    vitals: { hp: 1, maxHp: 1 },
+    alive: true,
+    untargetable: true,
+    blocksNpcMovement: false,
+    alwaysShowHealthBar: true,
+    healthBarWhenUntargetable: true,
+    healthBarVitals: { hp: filled, maxHp: window },
+    combat: {
+      attackSpeed: 4,
+      attackRange: 0,
+      attackStyle: 'typeless',
+      nextActionTick: 0,
+      lastAttackTick: null,
+      targetId: null,
+      animations: { ...NO_NPC_ANIMATIONS },
+    },
+    history: new Map([[options.addedTick, [...options.position] as Coordinate]]),
+    spawnTick: options.addedTick,
+  };
+}
+
+export function createOlmFireWallActor(id: string, position: Coordinate, addedTick: number): NpcActor {
+  return olmFireWallDefinition.createActor(
+    makeOlmActor({
+      id,
+      npcTypeId: OLM_FIRE_WALL_NPC_ID,
+      archetypeId: 'olm_fire_wall',
+      role: 'npc',
+      size: 1,
+      defaultHp: 1,
+      attackRange: 0,
+      attackStyle: 'typeless',
+      options: { position, facingAngle: 0, addedTick, hp: 1 },
     }),
     {},
   );

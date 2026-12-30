@@ -560,3 +560,81 @@ describe('MinimapOrbs Soulreaper axe', () => {
     expect(specialOrb()).toMatchObject({ icon: 'minimap_orb_special_icon.png', value: '40' });
   });
 });
+
+describe('MinimapOrbs quick-prayer tooltip', () => {
+  const orbs = (active: boolean) => (
+    <TooltipProvider>
+      <ContextMenuProvider>
+        <MinimapOrbs {...minimapOrbsProps({ isQuickPrayerActive: active })} />
+      </ContextMenuProvider>
+      <TooltipOverlay />
+    </TooltipProvider>
+  );
+  const shown = () => document.body.textContent?.match(/(Deactivate|Activate) Quick-prayers/)?.[0];
+
+  it('follows the flag while the cursor rests on the orb', () => {
+    const { rerender } = render(orbs(false));
+    fireEvent.mouseEnter(buttonForAltText('Prayer'));
+    expect(shown()).toBe('Activate Quick-prayers');
+
+    rerender(orbs(true));
+    expect(shown()).toBe('Deactivate Quick-prayers');
+    rerender(orbs(false));
+    expect(shown()).toBe('Activate Quick-prayers');
+
+    fireEvent.mouseLeave(buttonForAltText('Prayer'));
+    rerender(orbs(true));
+    expect(shown()).toBeUndefined();
+  });
+
+  it("leaves another orb's tooltip alone", () => {
+    const { rerender } = render(orbs(false));
+    fireEvent.mouseEnter(buttonForAltText('Run Energy'));
+    const before = document.body.textContent;
+    rerender(orbs(true));
+    expect(document.body.textContent).toBe(before);
+    expect(shown()).toBeUndefined();
+  });
+});
+
+describe('MinimapOrbs quick-prayer menu', () => {
+  it('takes a macOS Firefox Ctrl+left press, reported as button 2, as the primary press only', () => {
+    const onQuickPrayerToggle = vi.fn();
+    render(
+      <TooltipProvider>
+        <ContextMenuProvider>
+          <MinimapOrbs {...minimapOrbsProps({ onQuickPrayerToggle })} />
+          <ContextMenuOverlay />
+        </ContextMenuProvider>
+      </TooltipProvider>,
+    );
+    fireEvent.mouseDown(buttonForAltText('Prayer'), { button: 2, buttons: 1, ctrlKey: true });
+    expect(onQuickPrayerToggle).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('names the action for the flag as a touch hold opens it, not as the finger went down', () => {
+    vi.useFakeTimers();
+    try {
+      const orbs = (active: boolean) => (
+        <TooltipProvider>
+          <ContextMenuProvider>
+            <MinimapOrbs {...minimapOrbsProps({ isQuickPrayerActive: active })} />
+            <ContextMenuOverlay />
+          </ContextMenuProvider>
+        </TooltipProvider>
+      );
+      const { rerender } = render(orbs(true));
+      fireEvent(
+        buttonForAltText('Prayer'),
+        new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', pointerId: 1, isPrimary: true }),
+      );
+      rerender(orbs(false));
+      act(() => vi.advanceTimersByTime(TOUCH_LONG_PRESS_DEFAULT_MS));
+
+      expect(screen.getByRole('menu')).toHaveTextContent('ActivateQuick-prayers');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

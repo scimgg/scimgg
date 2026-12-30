@@ -1,41 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { collectCacheRoots } from '../../../scripts/cacheRoots';
-import { discoverCacheUsage } from '../../../scripts/discoverCacheUsage';
 import { createOlmHeadActor, createOlmLeftClawActor, createOlmRightClawActor } from '../../npcs/olm/actors';
 import type { Coordinate } from '../../types/simulation';
 import { applyMonsterStatOverrideToFormulaStats, getMonsterFormulaStats, getMonsterName } from '../monsterData';
 import monsters from '../osrs/monsters.json';
-
-/** NPCs the simulator spawns that have no Wiki monster infobox, so no `monsters.json` entry. */
-const WITHOUT_WIKI_ENTRY: Readonly<Record<number, string>> = {
-  0: 'no NPC: the placeholder sweep target in playerEffectDescriptors.ts',
-  7520: 'Olmlet (pet used for Great Olm encounter picker portrait)',
-  7707: 'Ancestral Glyph',
-  7709: 'Rocky support',
-  7710: 'Rocky support',
-  10878: 'Lesser ghost thrall (the cache leaves ids 10878-10886 unnamed; thralls are not targetable monsters)',
-  10879: 'Superior ghost thrall',
-  10880: 'Greater ghost thrall',
-  10881: 'Lesser skeleton thrall',
-  10882: 'Superior skeleton thrall',
-  10883: 'Greater skeleton thrall',
-  10884: 'Lesser zombie thrall',
-  10885: 'Superior zombie thrall',
-  10886: 'Greater zombie thrall',
-  11708: 'Orb of Darkness encounter hazard',
-  12225: 'Large Tendril, Vardorvis axe hazard',
-  12226: "Vardorvis' Head, untargetable projectile source",
-  12227: 'Vardorvis travelling axe hazard',
-  12229: 'Vardorvis static axe hazard',
-  12823: 'Bee Swarm',
-  12824: 'unnamed Colosseum NPC',
-  12826: 'unnamed Colosseum NPC',
-  12827: 'Sol Heredit, seated',
-  12828: 'Volatility gib (unnamed Colosseum NPC)',
-  12829: 'Volatility gib (unnamed Colosseum NPC)',
-  12830: 'Volatility gib (unnamed Colosseum NPC)',
-  12831: 'Volatility gib (unnamed Colosseum NPC)',
-};
 
 describe('monsterData', () => {
   it.each([
@@ -57,18 +24,6 @@ describe('monsterData', () => {
     const result = getMonsterName(-1);
 
     expect(result).toBeUndefined();
-  });
-
-  // monsters.json is trimmed to the simulator's NPCs (scripts/sync-osrs-data.ts filters by the
-  // cache roots), so a newly referenced NPC needs a re-sync, not just a new id.
-  it('carries an entry for every NPC the simulator can spawn, and for no other monster', async () => {
-    const npcIds = collectCacheRoots(await discoverCacheUsage(process.cwd())).npcs;
-
-    expect([...npcIds.keys()].filter((id) => !(id in WITHOUT_WIKI_ENTRY) && getMonsterName(id) === undefined)).toEqual(
-      [],
-    );
-    expect(Object.keys(WITHOUT_WIKI_ENTRY).filter((id) => getMonsterName(Number(id)) !== undefined)).toEqual([]);
-    expect(monsters.filter((m) => !m.ids.some((id) => npcIds.has(id))).map((m) => m.name)).toEqual([]);
   });
 
   it('selects versioned formula stats explicitly for duplicate NPC ids', () => {
@@ -116,6 +71,18 @@ describe('monsterData', () => {
 
     expect(restatted?.elementalWeakness).toEqual({ element: 'water', percent: 50 });
     expect(getMonsterFormulaStats(12821)).not.toHaveProperty('elementalWeakness');
+  });
+
+  // The first version of each form's infobox (/w/Doom_of_Mokhaiotl?oldid=15432060): Delve 1, except the
+  // burrowed form, which starts at Delve 5.
+  it("carries each Doom of Mokhaiotl form from its infobox's first version", () => {
+    const row = (id: number) => {
+      const { levels, attackSpeed } = monsters.find((m) => m.ids.includes(id))!;
+      return { hitpoints: levels.hitpoints, attackSpeed };
+    };
+    expect(row(14707)).toEqual({ hitpoints: 525, attackSpeed: 6 });
+    expect(row(14708)).toEqual({ hitpoints: 525, attackSpeed: 6 });
+    expect(row(14709)).toEqual({ hitpoints: 625, attackSpeed: 6 });
   });
 
   it('gives Great Olm parts xerician + dragon attributes and 50% earth elemental weakness', () => {

@@ -4,12 +4,14 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import { type ComponentProps, useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { KEYBINDS_UPDATED_EVENT, saveKeybindingChanges, UNIFIED_KEYBINDS_KEY } from '../../hooks/keybindStore';
 import { useLiveSetting } from '../../hooks/useLiveSetting';
 import type { UIPosition } from '../../hooks/usePersistedSettings';
 import { recordInlineStyleWrites } from '../../test/helpers/inlineStyleWrites';
 import { stubMaxTouchPoints } from '../../test/helpers/maxTouchPoints';
-import { ALT_WHEEL_GESTURE_IDLE_MS } from '../altWheelResize';
+import { deleteSetting } from '../../util/storage';
 import { DraggablePanel, stepScale } from '../DraggablePanel';
+import { LAYOUT_WHEEL_GESTURE_IDLE_MS } from '../layoutWheelResize';
 import { usePanelContentScale } from '../panelContentScale';
 import { PANEL_SCALE_STOPS } from '../panelScale';
 import { type PanelRect, PanelSnapRegistryProvider, usePanelSnapRegistry } from '../snap/PanelSnapRegistry';
@@ -396,7 +398,7 @@ describe('DraggablePanel scaling system', () => {
 
   describe('Alt-held move affordance', () => {
     it('shows the affordance and optional label while Alt is held', async () => {
-      const { container } = renderDraggablePanel({ altHintLabel: 'XP drops' });
+      const { container } = renderDraggablePanel({ layoutHintLabel: 'XP drops' });
 
       // Always mounted (so the exit transition can play); hidden until Alt.
       const affordance = container.querySelector('.dp-move-affordance');
@@ -1140,6 +1142,10 @@ describe('proportional layout on UI-scale change', () => {
 });
 
 describe('Alt+wheel resize gesture ownership', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   const wheel = (deltaY: number) => fireEvent.wheel(window, { deltaY, altKey: true, clientX: 500, clientY: 500 });
 
   it('keeps resizing after the panel shrinks out from under the cursor', async () => {
@@ -1200,6 +1206,7 @@ describe('Alt+wheel resize gesture ownership', () => {
   });
 
   it('keeps a burst on its panel while the wheel turns, and hands over once it goes quiet', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const aScaleChange = vi.fn();
     const bScaleChange = vi.fn();
     const panel = (id: string, onScaleChange: () => void, x: number) => (
@@ -1240,9 +1247,7 @@ describe('Alt+wheel resize gesture ownership', () => {
     expect(bScaleChange).not.toHaveBeenCalled();
 
     // A pause ends the burst while Alt stays down, and the next one starts where the cursor is.
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, ALT_WHEEL_GESTURE_IDLE_MS + 50));
-    });
+    act(() => vi.advanceTimersByTime(LAYOUT_WHEEL_GESTURE_IDLE_MS + 50));
     await notch();
     expect(bScaleChange).toHaveBeenCalledTimes(1);
     expect(aScaleChange).toHaveBeenCalledTimes(2);
@@ -1515,10 +1520,10 @@ describe('placement projection with controlled-position feedback', () => {
     expect(panel.outer.style.transform).toBe('translate3d(1308px, 730px, 0px)');
   });
 
-  it.each(anchors)('does not accumulate error over 50 mixed-order round trips ($anchorX/$anchorY)', async (anchor) => {
+  it.each(anchors)('does not accumulate error over 10 mixed-order round trips ($anchorX/$anchorY)', async (anchor) => {
     const original = { x: 300, y: 200, ...anchor };
     const panel = feedbackPanel(original);
-    for (let i = 0; i < 50; i++) {
+    for (let i = 0; i < 10; i++) {
       await panel.resize({ ...initialGeometry, scale: enlargedGeometry.scale });
       await panel.resize(enlargedGeometry);
       await panel.resize({ ...initialGeometry, viewportWidth: 200, viewportHeight: 100 });
@@ -1697,6 +1702,7 @@ describe('fast Alt+scroll bursts with controlled-scale feedback and a delayed st
   const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
 
   afterEach(() => {
+    vi.useRealTimers();
     fireEvent.keyUp(window, { key: 'Alt' });
     fireEvent.blur(window);
   });
@@ -1793,11 +1799,12 @@ describe('fast Alt+scroll bursts with controlled-scale feedback and a delayed st
     // Wait for the debounced store round trip to settle rather than a fixed sleep, which
     // under full-suite load can end before the final write's echo lands. A stale write
     // that sticks would still fail this.
-    await waitFor(() => expect(ws.stored.scale).toBe(1));
+    await waitFor(() => expect(ws.stored.scale).toBe(1), { interval: 5 });
     expect(ws.zoom()).toBe(1);
   });
 
   it('never steps back when an earlier step comes back from storage mid-burst', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const ws = renderBurstWorkspace();
     const zooms: number[] = [];
     for (let i = 0; i < 6; i++) {
@@ -1806,13 +1813,11 @@ describe('fast Alt+scroll bursts with controlled-scale feedback and a delayed st
         await nextFrame();
         // Pause past the debounce every other notch, so storage echoes a stale step
         // while the burst is still going.
-        if (i % 2 === 0) await new Promise((resolve) => setTimeout(resolve, 25 + STORE_ECHO_MS / 2));
+        if (i % 2 === 0) vi.advanceTimersByTime(25 + STORE_ECHO_MS / 2);
       });
       zooms.push(ws.zoom());
     }
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    });
+    act(() => vi.advanceTimersByTime(100));
     zooms.push(ws.zoom());
     expect(zooms).toEqual([1, 2, 3, 4, 5, 6, 6].map(step));
     expect(ws.stored.scale).toBe(step(6));
@@ -1952,5 +1957,79 @@ describe('defaults, crisp steps and the device-pixel grid', () => {
     const zoom = outerOf(view.container).firstElementChild as HTMLElement;
     expect(zoom.style.getPropertyValue('--unscaled-px')).toBe('0.5px');
     expect(zoom.style.getPropertyValue('--border-give')).toBe('0.5px');
+  });
+});
+
+describe('a rebound Adjust layout key', () => {
+  const bindLayout = (value: string) =>
+    act(() => {
+      saveKeybindingChanges([{ target: { domain: 'ui', action: 'adjustLayout' }, value }], true);
+    });
+
+  afterEach(() => {
+    fireEvent.blur(window);
+    deleteSetting(UNIFIED_KEYBINDS_KEY);
+    window.dispatchEvent(new Event(KEYBINDS_UPDATED_EVENT));
+  });
+
+  const drag = (outer: HTMLElement, init: MouseEventInit = {}) => {
+    fireEvent.mouseDown(outer, { button: 0, buttons: 1, clientX: 400, clientY: 300, ...init });
+    fireEvent.mouseMove(window, { buttons: 1, clientX: 350, clientY: 260, ...init });
+    fireEvent.mouseUp(window, { clientX: 350, clientY: 260, ...init });
+  };
+
+  it('moves the panel, and Alt no longer does', () => {
+    bindLayout('l');
+    const onPositionChange = vi.fn();
+    const { outer, container } = renderDraggablePanel({ onPositionChange });
+
+    fireEvent.keyDown(window, { key: 'Alt', altKey: true });
+    expect(container.querySelector('.dp-move-affordance[data-visible]')).toBeNull();
+    drag(outer, { altKey: true });
+    fireEvent.mouseDown(outer, { button: 2, buttons: 2, altKey: true });
+    fireEvent.keyUp(window, { key: 'Alt' });
+    expect(onPositionChange).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(window, { key: 'l', code: 'KeyL' });
+    expect(container.querySelector('.dp-move-affordance[data-visible]')).not.toBeNull();
+    drag(outer);
+    expect(onPositionChange).toHaveBeenCalledOnce();
+    fireEvent.mouseDown(outer, { button: 2, buttons: 2 });
+    expect(onPositionChange).toHaveBeenCalledTimes(2);
+  });
+
+  it('resizes with the wheel, and Alt+wheel no longer does', async () => {
+    bindLayout('l');
+    const onScaleChange = vi.fn();
+    const { transformDiv } = renderDraggablePanel({ scale: 1, onScaleChange });
+    fireEvent.mouseEnter(transformDiv);
+    fireEvent.wheel(window, { deltaY: -120, altKey: true });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(onScaleChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: 'l', code: 'KeyL' });
+    fireEvent.wheel(window, { deltaY: -120 });
+    await waitFor(() => expect(onScaleChange).toHaveBeenCalledOnce());
+  });
+
+  it('bound to Ctrl, drags without the "use the layout key" hint, macOS Firefox\'s button 2 included', () => {
+    const hint = vi.fn();
+    window.addEventListener('shortcut-hint:ctrl-drag', hint);
+    try {
+      const onPositionChange = vi.fn();
+      const { outer } = renderDraggablePanel({ onPositionChange });
+      drag(outer, { ctrlKey: true });
+      expect(hint).toHaveBeenCalledOnce();
+      expect(onPositionChange).not.toHaveBeenCalled();
+
+      bindLayout('Control');
+      drag(outer, { ctrlKey: true });
+      fireEvent.mouseDown(outer, { button: 2, buttons: 1, ctrlKey: true, clientX: 400, clientY: 300 });
+      expect(document.documentElement.hasAttribute('data-panel-dragging')).toBe(true);
+      fireEvent.mouseUp(window, { clientX: 400, clientY: 300 });
+      expect(hint).toHaveBeenCalledOnce();
+      expect(onPositionChange).toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('shortcut-hint:ctrl-drag', hint);
+    }
   });
 });

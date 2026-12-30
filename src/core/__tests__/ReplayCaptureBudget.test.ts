@@ -69,4 +69,60 @@ describe('ReplayCaptureBudget UTF8 accounting', () => {
     expect(budget.getStats().ancillaryBytes).toBe(limit);
     expect(budget.getStats().counts.modifierSamples).toBe(1);
   });
+
+  it('charges an overlay replacement exactly its new bytes minus its old ones', () => {
+    const first = { label: 'abcd' };
+    const sameSize = { label: 'efgh' };
+    const longer = { label: 'efghi' };
+    const limit = bytes({ ...empty, overlays: first });
+    const fresh = (overlays: object) => {
+      const budget = new ReplayCaptureBudget();
+      budget.reset({ overlays });
+      return budget.getStats();
+    };
+    const budget = new ReplayCaptureBudget({ ancillaryBytes: limit });
+
+    expect(budget.accept('overlays', { tMs: 0, value: first })).toBe(true);
+    expect(budget.getStats()).toEqual(fresh(first));
+    // The limit is exact, so a replacement of the same size fits and one byte more does not.
+    for (let edit = 0; edit < 3; edit += 1) {
+      expect(budget.accept('overlays', { tMs: 0, value: sameSize, previous: first })).toBe(true);
+      expect(budget.accept('overlays', { tMs: 0, value: first, previous: sameSize })).toBe(true);
+    }
+    expect(budget.getStats()).toEqual(fresh(first));
+    expect(budget.accept('overlays', { tMs: 0, value: longer, previous: first })).toBe(false);
+    expect(budget.getStats()).toEqual(fresh(first));
+    expect(budget.isStopped('overlays')).toBe(false);
+    // One byte less makes room for exactly one byte more.
+    const shorter = { label: 'abc' };
+    expect(budget.accept('overlays', { tMs: 0, value: shorter, previous: first })).toBe(true);
+    expect(budget.getStats()).toEqual(fresh(shorter));
+    expect(budget.accept('overlays', { tMs: 0, value: first, previous: shorter })).toBe(true);
+    expect(budget.getStats()).toEqual(fresh(first));
+  });
+
+  it('restarts the overlays alone for a new owner, freeing the previous bytes and cutoff', () => {
+    const overlays = { label: 'recorder' };
+    const sample = { tMs: 0, mask: 1 };
+    const budget = new ReplayCaptureBudget({ ancillaryBytes: bytes({ ...empty, modifierSamples: [sample] }) });
+    budget.accept('modifierSamples', { tMs: 0, value: sample });
+    budget.accept('menuEvents', { tMs: 5, value: {} });
+    budget.accept('overlays', { tMs: 0, value: overlays });
+    expect(budget.isStopped('overlays')).toBe(true);
+
+    budget.restartOverlays(null, 'bounded-v1');
+
+    expect(budget.getCapture().overlays).toEqual({ provenance: 'bounded-v1', stoppedAtMs: null, reason: null });
+    expect(budget.getCapture().menuEvents.stoppedAtMs).toBe(5);
+    expect(budget.getStats().ancillaryBytes).toBe(bytes({ ...empty, modifierSamples: [sample] }));
+
+    const roomy = new ReplayCaptureBudget();
+    roomy.reset({ overlays, modifierSamples: [sample] });
+    roomy.restartOverlays(overlays, 'not-recorded');
+    expect(roomy.getStats()).toEqual({
+      counts: { ...roomy.getStats().counts, overlays: 0, modifierSamples: 1 },
+      ancillaryBytes: bytes({ ...empty, modifierSamples: [sample] }),
+    });
+    expect(roomy.getCapture().overlays.provenance).toBe('not-recorded');
+  });
 });

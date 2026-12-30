@@ -1,5 +1,6 @@
 import { fmix32 } from '../../core/rng';
 import { DUKE_ASLEEP_NPC_ID, WARDEN_ID } from '../../npcs/duke/duke';
+import { GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS } from '../../render/effects/spotAnimRenderPolicy';
 import type { SceneObjectLocData } from '../../render/graphics/SceneObjectRenderer';
 import type {
   SceneObjectController,
@@ -68,6 +69,9 @@ function poolSpecs(hazard: WardenHazard): SceneObjectSpec<SceneObjectLocData>[] 
       modelMatrix: IDENTITY,
       lifecycle: { kind: 'sync' },
       classification: 'groundDecal',
+      // Olm's acid pool LOC: its face is 4 units over the flat floor, level with faces of the raised
+      // clutter there, which reaches 31. The tie-break settles the ties, as on Olm's floor.
+      style: { depthBias: GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS },
       data: {
         kind: 'loc',
         locId: DUKE_BILE_POOL_LOC_ID,

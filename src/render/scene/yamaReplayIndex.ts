@@ -71,6 +71,10 @@ export class YamaReplayIndex implements ReplayFrameReader {
     }
   }
 
+  /**
+   * His latest cast, at everyone it named. No earlier one can still show, on a partner dead since either:
+   * a cast's graphics last 166 cycles at most, and the next comes 210 after it.
+   */
   latestAttack(destination: ReplayEffectDestination): YamaAttackDescriptor | undefined {
     return this.attacks[upperBound(this.attacks, destination) - 1]?.value;
   }

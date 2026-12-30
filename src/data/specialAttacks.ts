@@ -1,3 +1,4 @@
+import { hasSpecialAttack } from '../core/combat/player/specialAttacks/registry';
 import type { EnumTypeLoader } from '../rs/config/enumtype/EnumTypeLoader';
 
 /**
@@ -8,7 +9,7 @@ import type { EnumTypeLoader } from '../rs/config/enumtype/EnumTypeLoader';
  * Values are stored as tenths of a percent (e.g., 500 = 50%, 250 = 25%).
  * A value of -1 (the enum default) means no special attack.
  */
-const SPECIAL_ATTACK_ENUM_ID = 906;
+export const SPECIAL_ATTACK_ENUM_ID = 906;
 
 let cachedSpecMap: ReadonlyMap<number, number> | null = null;
 let cachedEnumLoader: EnumTypeLoader | null = null;
@@ -61,6 +62,19 @@ export function weaponHasSpecialAttack(weaponId: number | undefined, enumTypeLoa
   } catch {
     return false;
   }
+}
+
+/**
+ * Whether the special-attack control should be offered: the cache gives the weapon a special AND the
+ * simulator runs it (`SPECIAL_ATTACK_REGISTRY`). A cache-listed special left out of the registry, such
+ * as the Eclipse atlatl's or the Last Man Standing Blue Moon spear's, would arm a toggle the engine
+ * refuses, so it shows no control, as for a weapon with no special.
+ */
+export function weaponHasSimulatedSpecialAttack(
+  weaponId: number | undefined,
+  enumTypeLoader?: EnumTypeLoader,
+): boolean {
+  return weaponId !== undefined && weaponHasSpecialAttack(weaponId, enumTypeLoader) && hasSpecialAttack(weaponId);
 }
 
 /**

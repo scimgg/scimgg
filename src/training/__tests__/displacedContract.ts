@@ -1,10 +1,11 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ObjTypeLoader } from '../../rs/config/objtype/ObjTypeLoader';
 import { REAL_CACHE_TEST_TIMEOUT_MS } from '../../test/helpers/real-cache';
 import { setStorageNamespace } from '../../util/storage';
 import type { Tech } from '../model';
 import { variationName, variationsOf } from '../tech';
 import { type DisplacedRun, displacedNumbers, displacedRuns } from './displaced';
+import { memoryStorage } from './memoryStorage';
 import { itemStatsAvailable, loadItemStats, reliesOnItemStats, saveArena } from './testEngine';
 
 /**
@@ -17,8 +18,8 @@ import { itemStatsAvailable, loadItemStats, reliesOnItemStats, saveArena } from 
  * a tile away, several, and far across the arena, arrived or still on the way.
  *
  * Declares the contract's tests for `lessons`. Each lesson has a file of its own under `displaced/`
- * that calls this, so the worker pool runs the lessons side by side: every case of every lesson is
- * played exactly as before, and `displacedLearner.test.ts` fails when a lesson has no file.
+ * that calls this, so the worker pool runs the lessons side by side, and `displacedLearner.test.ts`
+ * fails when a lesson has no file.
  */
 export function displacedContract(lessons: readonly Tech[]): void {
   let itemStats: ObjTypeLoader | null = null;
@@ -29,12 +30,12 @@ export function displacedContract(lessons: readonly Tech[]): void {
   let restoreArena: () => void = () => {};
   beforeEach(() => {
     restoreArena = saveArena();
+    vi.stubGlobal('localStorage', memoryStorage());
     setStorageNamespace('');
-    localStorage.clear();
   });
   afterEach(() => {
     restoreArena();
-    localStorage.clear();
+    vi.unstubAllGlobals();
   });
 
   const worlds = lessons.flatMap((lesson) =>

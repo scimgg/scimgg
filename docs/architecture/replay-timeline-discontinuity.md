@@ -44,8 +44,9 @@ so a reference-keyed fade set would wrongly suppress an overlay that must reappe
 
 - Viewport interpolation reads `ReplayFrameStore.playheadMs`; never reconstruct sub-tick progress
   from wall time or reset it on pause. The 3D player still uses `PlayerVisualTracker` (turning,
-  animation-blocked movement, route backlog) advanced by elapsed replay time; discontinuous seeks
-  seed a snapshot pose, not the live tracker's private backlog.
+  animation-blocked movement, route backlog) advanced by elapsed replay time; seeks seed a snapshot
+  pose, not the live tracker's private backlog. A step of one tick looks like playback by its ticks, so
+  every step, jump and scrub also changes `ReplayFrameStore.getSeekRevision` (`markSeek`).
 - History holds lean snapshots without cumulative damage history; presentation uses the matching
   committed frame's restored damage log, including during scrub previews.
 - Registered viewports acknowledge consumed ticks via the frame store. Transport waits before
@@ -71,7 +72,36 @@ An exhausted track keeps its accepted history and publishes an immutable `stoppe
 entry/byte-limit reason; coverage is exclusive at that timestamp. Playback hides unavailable cursor,
 click, menu and held-input tracks, drops an unavailable recorded layout, and falls back to per-tick
 camera snapshots after the continuous track stops. An omitted oversized marker snapshot stays empty
-(never the viewer's markers). The Replay control and replay bar show capture notices.
+(never the viewer's markers); a later replacement that does not fit leaves the accepted snapshot in
+force. The Replay control and replay bar show capture notices.
+
+The overlay snapshot (`ReplayOverlays`) is one per recording: the markers, and the settings of the
+plugins that change what the scene shows.
+[`REPLAY_PLUGIN_POLICY`](../../src/data/replayPluginPolicy.ts) says for every plugin whether it is
+recorded; input, sound, camera, rendering and the viewer's own HUD are not. The destination tile
+changes through the fight, so it is on each frame (`ReplayUiState.destinationTile`).
+
+- **Only what was shown.** `projectReplayOverlays` records an empty list for hidden markers, NPC
+  highlights and inventory tags, keeping the flag that hid them, and leaves out the text of hidden
+  labels. Labels that show are recorded, so anyone given the recording reads them.
+- **Freeze.** The snapshot follows the player's changes until the fight starts: the player's first
+  `attack_started`, or the first `hit_applied` that damages them. An attack only asked for, a 0 hit
+  and damage to anyone else do not count. The recorder latches this for the run, so a phase jump
+  does not lift it, and a fork or load reads it again from the frames it keeps. After it, the
+  snapshot only gains the default outlines of NPC types seen for the first time, and not while NPC
+  Highlights are hidden.
+- **Ownership.** Take Over and Practice hand the snapshot to the viewer: the original recorder's is
+  dropped with its bytes and status, and the viewer's takes its place. One that does not fit the
+  budget leaves the recording without overlays, never with the original ones. A failed takeover
+  changes nothing.
+- **Untrusted input.** `ReplayRecorder.load` parses the plugin settings with their strict wire schema
+  first. A group that does not parse is dropped and the rest of the recording loads. Playback without
+  plugin settings, as in recordings from before they were carried, uses the viewer's own.
+
+Playback only shadows the viewer's settings while the recording is on screen; it never writes them.
+Display options that are part of the encounter's mechanics (Vardorvis' axe true tiles) are drawn from
+each frame's recorded mechanics, by design also in older recordings without plugin settings.
+
 Forking strictly before a cutoff reopens the track; at or after it does not erase the gap.
 Export/load preserves provenance and cutoffs, and loading requires the capture metadata. Fresh
 recordings mark the overlay snapshot `not-recorded` until a run starts with one, and every other
@@ -187,8 +217,9 @@ renderer, live display advances at committed tick boundaries.
   impersonate them.
 
 The [XP projector](../../src/components/xpDrops.ts) derives staggered births and stack offsets from
-`xp_drop` events and, on seek, queries them at their original ages; grouping and rise speed stay
-viewer preferences. Animated consumers subscribe imperatively and update existing DOM nodes. Do not
+`xp_drop` events, and each drop's target from the player's `attack_started` before it on the same
+tick. On seek it queries them at their original ages; grouping, rise speed and showing drops on their
+target stay viewer preferences. Animated consumers subscribe imperatively and update existing DOM nodes. Do not
 put per-frame clock values in the broad React context or replay events on the live `tickBus`, which
 drives tutorials and other live side effects. Reset derived indexes and keyed UI when history
 identity changes, even if tick numbers/event ids repeat.

@@ -6,6 +6,15 @@ export type PrimarySpec<Clip> = {
   readonly duration: number;
   readonly delay: number;
   readonly replaces: boolean;
+  /**
+   * A cue for this clip while it is already the running primary leaves it running, instead of starting it
+   * again: a looping sequence the server sends anew each tick. The sequence's reply mode governs restarting it
+   * during playback (seq opcode 11, 2 by default: RuneLite, BSD-2-Clause, at
+   * e30376689bfe344d0cbc0e97cc1ba03a644f9de9, `SequenceLoader.java`, `SequenceDefinition.java` and the API's
+   * `Animation.java`). That 1 restarts the clip and any other value leaves it playing is simulator playback
+   * policy.
+   */
+  readonly continues?: boolean;
 };
 
 export type PrimarySample<Clip> = {
@@ -26,6 +35,11 @@ type Accepted<Clip> = PrimaryCue<PrimarySpec<Clip>>;
 
 export function canReplacePrimary(currentPriority: number | undefined, incomingPriority: number): boolean {
   return currentPriority === undefined || incomingPriority >= currentPriority;
+}
+
+/** Whether a cue for `incoming` leaves the running primary `current` as it is (`PrimarySpec.continues`). */
+export function continuesPrimary<Clip>(current: PrimarySpec<Clip> | undefined, incoming: PrimarySpec<Clip>): boolean {
+  return incoming.continues === true && !incoming.replaces && current !== undefined && current.clip === incoming.clip;
 }
 
 export function primaryPhase(delay: number, elapsedCycles: number) {
@@ -70,6 +84,7 @@ export class ReplayPrimaryIndex<Cue, Clip> {
       if (incoming === null) continue;
       const previous = this.accepted.at(-1);
       const current = previous && this.sampleEntry(previous, cycle) ? previous.value : undefined;
+      if (continuesPrimary(current, incoming)) continue;
       if (incoming.replaces || canReplacePrimary(current?.priority, incoming.priority)) {
         this.accepted.push({ ...cue, value: incoming });
       }

@@ -79,7 +79,6 @@ export function buildYamaControls(contract: YamaContractConfig = BASE_YAMA_CONFI
         { text: ' = magic. Not shown in-game; remember the northern glyphs from the previous phases instead.' },
       ],
     },
-    ...(contract.mechanicsToggles ?? []),
   ];
 
   return {

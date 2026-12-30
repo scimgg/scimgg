@@ -148,6 +148,20 @@ export function resolveAttackRequest(input: AttackResolutionInput): NpcAttackReq
   };
 }
 
+/**
+ * One attack that hits several characters, from its hit on each: the first starts the attack, at everyone, and
+ * the rest are further hits of it. So it has one start and one animation, and each keeps its own rolls and prayer.
+ */
+export function asOneNpcAttack(hits: readonly NpcAttackRequest[]): NpcAttackRequest[] {
+  const [first, ...others] = hits;
+  if (first === undefined) return [];
+  if (others.length === 0) return [first];
+  return [
+    { ...first, alsoTargetIds: others.map(({ targetId }) => targetId) },
+    ...others.map((hit) => ({ ...hit, isContinuation: true })),
+  ];
+}
+
 export function canNpcAttack(
   attacker: NpcActor,
   target: PlayerActor | NpcActor,

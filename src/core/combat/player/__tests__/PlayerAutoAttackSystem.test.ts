@@ -13,6 +13,7 @@ import { createDefaultSpecialAttack } from '../../../../types/playerState';
 import { type NpcActor, submergeNpc } from '../../../actors/NpcActor';
 import type { PlayerActor } from '../../../actors/PlayerActor';
 import type { DamageType } from '../../../actors/types';
+import type { EncounterEngineRules, EncounterPlayerAttackRef } from '../../../encounters/types';
 import { TickEvents } from '../../../events/TickEvents';
 import { type AttackKind, isCoreEvent } from '../../../events/types';
 import { recordNpcLethalTransition, startNpcDeath } from '../../../npcDeath';
@@ -21,6 +22,7 @@ import { BURN_PERIOD_TICKS } from '../../burnStacks';
 import { CombatSystem } from '../../CombatSystem';
 import type { CombatFormulaStyle } from '../../formulas';
 import type { EffectiveCombatParams } from '../../weaponCombatData';
+import { projectFirstPartyPlayerAttack } from '../firstPartyPlayerAttack';
 import { AMULET_OF_BLOOD_FURY } from '../onHitPassives';
 import type { PlayerAutoAttackDeps } from '../PlayerAutoAttackSystem';
 import { processPlayerAutoAttack } from '../PlayerAutoAttackSystem';
@@ -741,6 +743,56 @@ describe('processPlayerAutoAttack — first-party ordinary attack route', () => 
     }
   });
 
+  // Scim recorder, 2026-12-26: a guard Entangled on tick 203 stood still until it walked on 228, refused a
+  // recast on 229 with this message, and another guard's cast on 192 let it walk on 217.
+  it('holds with Entangle from the cast tick, then refuses a recast until the immunity ends', () => {
+    const certain = { ...FIRST_PARTY_TARGET_STATS, alwaysAccuratePlayerHit: true };
+    const guard = makeNpc({
+      id: 'guard',
+      position: [30, 30],
+      previousPosition: [30, 30],
+      size: 1,
+      formulaStats: certain,
+    });
+    const world = makeMultiNpcWorld(203, [guard]);
+    const player = getRequiredPlayer(world);
+    mockGetFormulaStyle.mockReturnValue('magic');
+    mockFormulaStyleToDamageType.mockReturnValue('magic');
+    mockFormulaStyleToAttackKind.mockReturnValue('magic_shadow');
+    const deps = makeDeps(world, new CombatSystem());
+    deps.combatSupplies = {
+      ...deps.combatSupplies,
+      runePouch: { kind: 'standard', slots: [{ id: RUNE.nature }, { id: RUNE.earth }, { id: RUNE.water }] },
+    };
+    const castAt = (tick: number) => {
+      world.tick = tick;
+      deps.tickEvents.setTick(tick);
+      player.attackTarget = guard.id;
+      player.attackInteractionActive = true;
+      player.manualCastSpell = 'Entangle';
+      processPlayerAutoAttack(player, deps);
+      const events = deps.tickEvents.flush();
+      return {
+        cast: events.some((event) => isCoreEvent(event, 'attack_started')),
+        messages: events.flatMap((event) => (isCoreEvent(event, 'game_message') ? [event.segments] : [])),
+      };
+    };
+    // Only the refusal on 229 was recorded; the simulator gives the same line for the whole window.
+    const refused = { cast: false, messages: [[{ text: 'Your target is currently immune to that spell.' }]] };
+
+    expect(castAt(203)).toEqual({ cast: true, messages: [] });
+    expect(guard.debuffs).toMatchObject({ boundFromTick: 204, boundUntilTick: 228 });
+    const nextAttackTick = deps.combatSystem.getNextAttackTick(player.id);
+
+    // Still held, then two ticks after the hold ended.
+    expect(castAt(215)).toEqual(refused);
+    expect(castAt(229)).toEqual(refused);
+    expect(player).toMatchObject({ attackTarget: null, attackInteractionActive: false, manualCastSpell: null });
+    expect(deps.combatSystem.getNextAttackTick(player.id)).toBe(nextAttackTick);
+    expect(castAt(232)).toEqual(refused);
+    expect(castAt(233)).toEqual({ cast: true, messages: [] });
+  });
+
   // capture ancient-spells-casts-anims-sounds-packet-data.txt t650: "You drain some of your
   // opponent's health." lands on the tick Blood Barrage FIRES, while that tick only schedules the
   // impact spotanim (delay=66). The heal must therefore be banked before any damage resolves, and
@@ -952,12 +1004,12 @@ describe('processPlayerAutoAttack — first-party ordinary attack route', () => 
       expect(killed.death).toMatchObject({ status: 'pending', processTick: 11 });
     });
 
-    /** A manual Blood Barrage clicked with the special toggled on and an Accursed sceptre wielded. */
-    function castWithCondemnArmed(primary: NpcActor) {
+    /** A manual cast clicked with the special toggled on and an Accursed sceptre wielded. */
+    function castWithCondemnArmed(primary: NpcActor, spell: 'Blood Barrage' | 'Entangle' = 'Blood Barrage') {
       const world = makeMultiNpcWorld(10, [primary]);
       const player = getRequiredPlayer(world);
       player.equipment = { weapon: ACCURSED_SCEPTRE };
-      player.manualCastSpell = 'Blood Barrage';
+      player.manualCastSpell = spell;
       player.isSpecialAttackActive = true;
       mockGetFormulaStyle.mockReturnValue('magic');
       mockFormulaStyleToDamageType.mockReturnValue('magic');
@@ -974,16 +1026,16 @@ describe('processPlayerAutoAttack — first-party ordinary attack route', () => 
 
       processPlayerAutoAttack(player, deps);
 
-      const attacks = deps.tickEvents
-        .flush()
-        .flatMap((event) =>
-          isCoreEvent(event, 'attack_started') && event.sourceId === player.id
-            ? [{ spellId: event.spellId, usingSpecialAttack: event.usingSpecialAttack }]
-            : [],
-        );
+      const events = deps.tickEvents.flush();
+      const attacks = events.flatMap((event) =>
+        isCoreEvent(event, 'attack_started') && event.sourceId === player.id
+          ? [{ spellId: event.spellId, usingSpecialAttack: event.usingSpecialAttack }]
+          : [],
+      );
       return {
         player,
         attacks,
+        messages: events.filter((event) => isCoreEvent(event, 'game_message')),
         queued: world.pendingHits.map((hit) => ({
           usingSpecialAttack: hit.usingSpecialAttack,
           postHitEffects: hit.postHitEffects,
@@ -1009,6 +1061,16 @@ describe('processPlayerAutoAttack — first-party ordinary attack route', () => 
       expect(cast.queued).toEqual([{ usingSpecialAttack: true, postHitEffects: [{ effect: 'condemn' }] }]);
       expect(cast.player.specialAttack.energy).toBe(50);
       expect(cast.player.isSpecialAttackActive).toBe(false);
+    });
+
+    it('fires Condemn in place of Entangle at a held target, which only Entangle itself is refused on', () => {
+      const held = npcAt('primary', 30);
+      held.debuffs = { boundFromTick: 5, boundUntilTick: 29 };
+      const cast = castWithCondemnArmed(held, 'Entangle');
+
+      expect(cast.messages).toEqual([]);
+      expect(cast.attacks).toEqual([{ spellId: undefined, usingSpecialAttack: true }]);
+      expect(cast.player.specialAttack.energy).toBe(50);
     });
 
     it('freezes only the living targets of a manual Ice Barrage cast on a kill tick', () => {
@@ -1146,6 +1208,87 @@ describe('processPlayerAutoAttack — first-party ordinary attack route', () => 
       { damage: 5, accurate: true },
       { damage: 2, accurate: true },
     ]);
+  });
+
+  it('tells the encounter about every Scythe hit on its target in the one launch notification', () => {
+    const world = makeWorld(10, { size: 3, formulaStats: FIRST_PARTY_TARGET_STATS });
+    const player = getRequiredPlayer(world);
+    player.equipment = { weapon: SCYTHE_OF_VITUR };
+    player.equipmentStats = createEmptyStats();
+    // Accuracy then damage per hit: [miss, hit for 5, miss], as solo OeNrkmq8@3811's [0, 14, 0].
+    const random = vi
+      .fn<() => number>()
+      .mockReturnValueOnce(0.999_999)
+      .mockReturnValueOnce(0)
+      .mockReturnValueOnce(0.999)
+      .mockReturnValueOnce(0.999_999)
+      .mockReturnValue(0);
+    const deps = { ...makeDeps(world, new CombatSystem()), random, onPlayerAttackStarted: vi.fn() };
+
+    processPlayerAutoAttack(player, deps);
+
+    expect(deps.onPlayerAttackStarted).toHaveBeenCalledOnce();
+    expect(deps.onPlayerAttackStarted).toHaveBeenCalledWith(
+      expect.objectContaining({
+        targetId: 'yama',
+        attackType: 'melee',
+        accurate: false,
+        additionalHits: [
+          { attackType: 'melee', accurate: true, rolledDamage: 5 },
+          { attackType: 'melee', accurate: false, rolledDamage: 0 },
+        ],
+      }),
+    );
+  });
+
+  it.each([
+    [0, 0.5, true],
+    [0.5, 0, false],
+  ])("tells the encounter whether a Smoke cast's poison roll (%d) succeeded", (roll, laterRolls, carriesPoison) => {
+    const world = makeWorld(10, { formulaStats: FIRST_PARTY_TARGET_STATS });
+    const player = getRequiredPlayer(world);
+    player.equipment = { weapon: 11998 }; // Smoke battlestaff: the air and fire runes.
+    player.manualCastSpell = 'Smoke Barrage';
+    mockGetFormulaStyle.mockReturnValue('magic');
+    mockFormulaStyleToDamageType.mockReturnValue('magic');
+    mockFormulaStyleToAttackKind.mockReturnValue('magic_shadow');
+    // In flight, so the queued hit still holds the poison it rolled.
+    mockHitDelayFromEndTime.mockReturnValue(2);
+    // Accuracy, damage and the hit's poison roll draw `roll`; any later draw gives the opposite result,
+    // so a second poison roll for the notification would disagree with the queued hit.
+    const random = vi
+      .fn<() => number>()
+      .mockReturnValueOnce(roll)
+      .mockReturnValueOnce(roll)
+      .mockReturnValueOnce(roll)
+      .mockReturnValue(laterRolls);
+    const deps = { ...makeDeps(world, new CombatSystem()), random, onPlayerAttackStarted: vi.fn() };
+    deps.combatSupplies = {
+      ...deps.combatSupplies,
+      runePouch: { kind: 'standard', slots: [{ id: RUNE.blood }, { id: RUNE.death }, null] },
+    };
+
+    processPlayerAutoAttack(player, deps);
+
+    expect(deps.onPlayerAttackStarted).toHaveBeenCalledOnce();
+    const info = deps.onPlayerAttackStarted.mock.calls[0]?.[0];
+    expect(info).toMatchObject({ spellId: 'Smoke Barrage' });
+    const queuedPoison = world.pendingHits[0]?.postHitEffects?.some(({ effect }) => effect === 'poison') ?? false;
+    expect(queuedPoison).toBe(carriesPoison);
+    if (carriesPoison) expect(info).toMatchObject({ carriesPoison: true });
+    else expect(info).not.toHaveProperty('carriesPoison');
+  });
+
+  it('reports no additional hits for a single-hit attack', () => {
+    const world = makeWorld(10);
+    const player = getRequiredPlayer(world);
+    player.equipment = { weapon: AGS };
+    const deps = { ...makeDeps(world, new CombatSystem()), onPlayerAttackStarted: vi.fn() };
+
+    processPlayerAutoAttack(player, deps);
+
+    expect(deps.onPlayerAttackStarted).toHaveBeenCalledOnce();
+    expect(deps.onPlayerAttackStarted.mock.calls[0]?.[0]).not.toHaveProperty('additionalHits');
   });
 
   it('resolves Dual macuahuitl hit one at base impact and queues hit two one tick later with its own accuracy', () => {
@@ -2076,6 +2219,91 @@ describe('processPlayerAutoAttack — spec drain timing', () => {
     expect(damageOf(true, 0.5)).toEqual([6]);
   });
 
+  describe('an encounter rule that guarantees accuracy per attack', () => {
+    const hitsplats = (
+      rules: EncounterEngineRules,
+      sample: number,
+      overrides: Partial<PlayerAutoAttackDeps> = {},
+    ): number[] => {
+      const world = makeWorld(10);
+      const deps = {
+        ...makeDeps(world, new CombatSystem({ defaultAttackSpeedTicks: 4 })),
+        encounterRules: rules,
+        random: vi.fn(() => sample),
+        ...overrides,
+      };
+      deps.tickEvents.setTick(10);
+      processPlayerAutoAttack(getRequiredPlayer(world), deps);
+      return deps.tickEvents
+        .flush()
+        .filter((event) => isCoreEvent(event, 'hit_applied'))
+        .map((event) => event.damage);
+    };
+
+    it('lands the style it names on the target it names, and leaves other styles to roll', () => {
+      const playerAttackAlwaysAccurate = vi.fn((attack: EncounterPlayerAttackRef) => attack.style === 'melee');
+
+      expect(hitsplats({ playerAttackAlwaysAccurate }, 0.999_999)).toEqual([11]);
+      expect(playerAttackAlwaysAccurate).toHaveBeenCalledWith(
+        { style: 'melee', targetId: 'yama' },
+        expect.objectContaining({ tick: 10 }),
+      );
+      expect(hitsplats({ playerAttackAlwaysAccurate: (attack) => attack.style === 'magic' }, 0.999_999)).toEqual([0]);
+    });
+
+    it('still rolls damage below the maximum', () => {
+      expect(hitsplats({ playerAttackAlwaysAccurate: () => true }, 0.5)).toEqual([6]);
+    });
+
+    it('loses to a forced miss and to an immunity', () => {
+      const always = { playerAttackAlwaysAccurate: () => true };
+
+      expect(hitsplats({ ...always, validateAttack: () => false }, 0)).toEqual([0]);
+      // The engine binds the rule's `resolveTargetHitDamage` into the deps.
+      expect(hitsplats(always, 0.999_999, { resolveTargetHitDamage: () => ({ kind: 'damage', damage: 0 }) })).toEqual([
+        0,
+      ]);
+    });
+
+    it('agrees with the projection, which reads the same rule', () => {
+      const world = makeWorld(10);
+      const player = getRequiredPlayer(world);
+      const target = world.getNpc('yama') as NpcActor;
+      const project = (rules: EncounterEngineRules) =>
+        projectFirstPartyPlayerAttack({
+          player,
+          target,
+          formulaStyle: 'melee_slash',
+          resources: { kind: 'none', source: 'none' },
+          attackSpeedTicks: 4,
+          delivery: { style: 'melee', attackKind: 'melee_crush', impactDelayTicks: 0 },
+          application: { outgoingDamageMultiplier: 1, specialAttackDamageMultiplier: 1 },
+          manualCast: false,
+          isSpecialAttack: false,
+          standardAccuracyMode: 'single_roll',
+          encounterRules: rules,
+          encounterContext: { tick: 10, player, world },
+        });
+
+      const plain = project({});
+      const certain = project({
+        playerAttackAlwaysAccurate: () => true,
+        playerMinimumHit: (maxHit) => Math.floor(maxHit * 0.5),
+      });
+
+      expect(plain?.accuracy).toBeLessThan(1);
+      expect(certain?.accuracy).toBe(1);
+      // A roll of 0..11 floored at 5: six fives, then 6..11.
+      expect(certain?.expectedRolledDamagePerAttack).toBeCloseTo((6 * 5 + 6 + 7 + 8 + 9 + 10 + 11) / 12);
+      expect(
+        hitsplats(
+          { playerAttackAlwaysAccurate: () => true, playerMinimumHit: (maxHit) => Math.floor(maxHit * 0.5) },
+          0,
+        ),
+      ).toEqual([5]);
+    });
+  });
+
   it('floors every multi-hit hitsplat against its own maximum, not the first one', () => {
     const world = makeWorld(10);
     const player = getRequiredPlayer(world);
@@ -2810,6 +3038,83 @@ describe('processPlayerAutoAttack — encounter damage multipliers', () => {
     processPlayerAutoAttack(player, deps);
 
     expect(npc.debuffs.defenceDrain).toBe(13);
+  });
+});
+
+describe('Swarm hit timing', () => {
+  // Recorded on all 11 specs, 4 to 5 tiles off the target: the first hit 2 ticks after the cast, the other three a tick
+  // later, a tick sooner than the bow's own arrow (registry.ts, 27655).
+  it('lands its first hit 2 ticks after the cast and the other three a tick later, whatever the bow would give', () => {
+    mockCalculateHitDelay.mockReturnValue(99);
+    const world = makeWorld(10);
+    const player = getRequiredPlayer(world);
+    const npc = world.getNpcs()[0];
+    if (!npc) throw new Error('Expected a target');
+    npc.formulaStats = {
+      levels: { attack: 1, strength: 1, defence: 1, ranged: 1, magic: 1 },
+      offensive: { atk: 0, ranged: 0, magic: 0, str: 0, rangedStr: 0, magicStr: 0 },
+      defensive: { stab: 0, slash: 0, crush: 0, rangedLight: 0, rangedStandard: 0, rangedHeavy: 0, magic: 0 },
+    } as NpcActor['formulaStats'];
+    player.equipment.weapon = 27655;
+    mockGetFormulaStyle.mockReturnValue('ranged');
+    player.specialAttack = { energy: 100, regenTickCounter: 50, lightbearerEquipped: false };
+    player.isSpecialAttackActive = true;
+    processPlayerAutoAttack(player, makeDeps(world, new CombatSystem()));
+    expect(player.specialAttack.energy).toBe(50);
+    expect(world.pendingHits.map((hit) => hit.impactTick)).toEqual([12, 13, 13, 13]);
+  });
+});
+
+describe('Snapshot', () => {
+  /** Fires Snapshot from tick 10 at 112 Ranged with amethyst arrows (+55). */
+  function fireSnapshot(weaponId: number, random?: () => number) {
+    mockCalculateHitDelay.mockReturnValue(2);
+    const world = makeWorld(10);
+    const player = getRequiredPlayer(world);
+    const npc = world.getNpcs()[0];
+    if (!npc) throw new Error('Expected a target');
+    npc.formulaStats = {
+      levels: { attack: 1, strength: 1, defence: 1, ranged: 1, magic: 1 },
+      offensive: { atk: 0, ranged: 0, magic: 0, str: 0, rangedStr: 0, magicStr: 0 },
+      defensive: { stab: 0, slash: 0, crush: 0, rangedLight: 0, rangedStandard: 0, rangedHeavy: 0, magic: 0 },
+    } as NpcActor['formulaStats'];
+    player.equipment.weapon = weaponId;
+    player.stats.ranged.current = 112;
+    mockGetFormulaStyle.mockReturnValue('ranged');
+    player.specialAttack = { energy: 100, regenTickCounter: 50, lightbearerEquipped: false };
+    player.isSpecialAttackActive = true;
+    const deps = makeDeps(world, new CombatSystem());
+    deps.combatSupplies = { ...createEmptyCombatSupplies(), equippedAmmo: { id: 21326 } };
+    deps.lookupItemStats = (itemId) => (itemId === 21326 ? { ...createEmptyStats(), rangedStrength: 55 } : null);
+    if (random) deps.random = random;
+    processPlayerAutoAttack(player, deps);
+    return { energy: player.specialAttack.energy, hits: world.pendingHits };
+  }
+
+  it.each([
+    { weaponId: 861, energyLeft: 45 },
+    { weaponId: 12788, energyLeft: 50 },
+  ])('lands both arrows of magic shortbow $weaponId together, up to its own max hit', ({ weaponId, energyLeft }) => {
+    const { energy, hits } = fireSnapshot(weaponId);
+    expect(energy).toBe(energyLeft);
+    expect(hits.map((hit) => hit.impactTick)).toEqual([12, 12]);
+    // floor(0.5 + (112 + 10) x (55 + 64) / 640) = 23.
+    expect(hits.map((hit) => hit.rolledDamage)).toEqual([23, 23]);
+  });
+
+  it('rolls the second arrow on its own when the first misses', () => {
+    // The miss draws no damage roll, so the second arrow takes the last two draws.
+    const random = vi
+      .fn<() => number>()
+      .mockReturnValueOnce(0.999999)
+      .mockReturnValueOnce(0)
+      .mockReturnValueOnce(0.999);
+    const { energy, hits } = fireSnapshot(861, random);
+    expect(random).toHaveBeenCalledTimes(3);
+    expect(energy).toBe(45);
+    expect(hits.map((hit) => hit.accuracySucceeded)).toEqual([false, true]);
+    expect(hits.map((hit) => hit.rolledDamage)).toEqual([0, 23]);
+    expect(hits.map((hit) => hit.impactTick)).toEqual([12, 12]);
   });
 });
 

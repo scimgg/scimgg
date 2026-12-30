@@ -1,13 +1,17 @@
-import { OSRS_TICK_MS, type SimulationState } from '../types/simulation';
+import { type DamageHistoryEntry, OSRS_TICK_MS, type SimulationState } from '../types/simulation';
 
 export type VictoryStatSource = Pick<
   SimulationState,
-  'encounterOutcome' | 'damageHistory' | 'playerHP' | 'maxHP' | 'prayerState'
+  'encounterOutcome' | 'damageHistory' | 'playerHP' | 'maxHP' | 'prayerState' | 'partners'
 >;
+
+export type PartnerVictoryStats = { readonly id: string; readonly label: string; readonly damageDealt: number };
 
 export type VictoryStats = {
   readonly killTime: string;
   readonly damageDealt: number;
+  /** One for each simulated partner in the fight, in slot order; empty without any. */
+  readonly partners: readonly PartnerVictoryStats[];
   readonly damageTaken: number;
   readonly hpRemaining: string;
   readonly prayerRemaining: string;
@@ -17,7 +21,8 @@ export type VictoryStats = {
  * Encounter-agnostic: the completion actor set comes from the typed
  * {@link EncounterOutcome}, never from encounter-specific state. Dealt damage is
  * the overkill-safe HP loss inflicted on the completion actors only, so adds and
- * void flares (which are not completion actors) never inflate the total.
+ * void flares (which are not completion actors) never inflate the total. Every number but the kill time
+ * is the user's own; a simulated partner's damage is counted apart, by the same rule.
  */
 export function deriveVictoryStats(state: VictoryStatSource): VictoryStats | null {
   if (state.encounterOutcome.phase !== 'victory') return null;
@@ -26,16 +31,22 @@ export function deriveVictoryStats(state: VictoryStatSource): VictoryStats | nul
   const totalSeconds = Math.floor((state.encounterOutcome.decisiveTick * OSRS_TICK_MS) / 1000);
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
-  const damageDealt = state.damageHistory
-    .filter((entry) => entry.source === 'PlayerAttack' && completionActorIds.has(entry.targetId))
-    .reduce((total, entry) => total + Math.max(0, entry.hpBefore - entry.hpAfter), 0);
+  const damageBy = (dealt: (entry: DamageHistoryEntry) => boolean): number =>
+    state.damageHistory
+      .filter((entry) => dealt(entry) && completionActorIds.has(entry.targetId))
+      .reduce((total, entry) => total + Math.max(0, entry.hpBefore - entry.hpAfter), 0);
   const damageTaken = state.damageHistory
     .filter((entry) => entry.targetId === 'player')
     .reduce((total, entry) => total + entry.effectiveDamage, 0);
 
   return {
     killTime: `${minutes}:${seconds.toString().padStart(2, '0')}`,
-    damageDealt,
+    damageDealt: damageBy(({ source }) => source === 'PlayerAttack'),
+    partners: (state.partners ?? []).map(({ id, label }) => ({
+      id,
+      label,
+      damageDealt: damageBy(({ source, sourceId }) => source === 'PartnerAttack' && sourceId === id),
+    })),
     damageTaken,
     hpRemaining: `${state.playerHP} / ${state.maxHP}`,
     prayerRemaining: `${state.prayerState.points} / ${state.prayerState.maxPoints}`,

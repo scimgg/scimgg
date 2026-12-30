@@ -2,7 +2,9 @@
 
 Zulrah at Zul-Andra: all four rotations, the serpentine (green), magma (red) and tanzanite (blue)
 forms, the jad phase, the tail stare and stun, venom clouds, snakelings, venom and the 45–50 damage
-cap. Practice controls pin a rotation (Random or 1–4) and toggle each mechanic.
+cap. An attempt can start at the Opening, Melee or Jad, and Practice has a chip for each
+([practice entries](../../../docs/encounters/zulrah-policy.md#practice-entries)). Controls also pin a
+rotation (Random or 1–4) and toggle each mechanic.
 
 - Sourced facts: [facts spec](../../../docs/encounters/zulrah-facts-spec.md). The facts measured in
   the private gameplay captures zulrah-packet-data-1.txt to zulrah-packet-data-4.txt are pinned in
@@ -18,11 +20,11 @@ Not simulated: the random out-of-pattern phases the wiki describes after the fir
 
 | File | Role |
 |---|---|
-| [`ZulrahEncounter.ts`](./ZulrahEncounter.ts) | Phase machine (emerge, active, dive, next form), opening, clouds, snakeling landings, outcome |
+| [`ZulrahEncounter.ts`](./ZulrahEncounter.ts) | Phase machine (emerge, active, dive, next form), opening, practice entries, clouds, snakeling landings, outcome |
 | [`rotation.ts`](./rotation.ts) | The four rotation tables, spot tiles, rotation stepping and form-change timing |
 | [`clouds.ts`](./clouds.ts) | The 9 cloud sites, the captured barrage sequences and the fill, the random fallback (for discussion: [open questions](../../../docs/encounters/zulrah-open-questions.md#clouds)) |
 | [`snakelingOrbs.ts`](./snakelingOrbs.ts) | The snakeling orb sites, the captured orb sequences, the random fallback (for discussion: [open questions](../../../docs/encounters/zulrah-open-questions.md#snakelings)) |
-| [`controls.ts`](./controls.ts) | Rotation choice and mechanic toggles |
+| [`controls.ts`](./controls.ts) | Start phase and rotation choices, phase chips and mechanic toggles |
 | [`renderConfig.ts`](./renderConfig.ts), [`ZulrahSceneObjectController.ts`](./ZulrahSceneObjectController.ts) | Form clips and the cloud locs, drawn by the common scene from `encounter_visual` cues |
 | [`../../npcs/zulrah/zulrah.ts`](../../npcs/zulrah/zulrah.ts) | The Zulrah actor: attack queue and its line-of-sight wait, tail, cloud and snakeling spits, transformation |
 | [`../../npcs/zulrah/snakeling.ts`](../../npcs/zulrah/snakeling.ts) | Snakeling definition |

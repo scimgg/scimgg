@@ -4,6 +4,7 @@ import { SpotAnimID } from '../../../../rs/config/spotanimtype/SpotAnimID';
 import type { RenderQueue } from '../../../core/commands';
 import type { PlayerGraphicDescriptor } from '../../playerEffectDescriptors';
 import { SpotAnimRenderer } from '../../SpotAnimRenderer';
+import { GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS } from '../../spotAnimRenderPolicy';
 import { PlayerGraphicController } from '../PlayerGraphicController';
 
 function fixture() {
@@ -81,6 +82,7 @@ describe('PlayerGraphicController', () => {
     expect(pending).toEqual([]);
     expect(replacement.map((mesh) => mesh.id)).toEqual(['101-0']);
     expect([...renderer['activeInstances'].keys()]).toEqual(['player-graphic-active']);
+    expect(renderer['activeInstances'].get('player-graphic-active')?.onActor).toBe(true);
   });
 
   it("starts a descriptor's graphic its delay cycles after the tick", () => {
@@ -141,9 +143,11 @@ describe('PlayerGraphicController', () => {
   });
 
   it.each([
-    { spotAnimId: SpotAnimID.VFX_PLAYER_MARK_OF_DARKNESS, depthBias: 0.0005 },
-    { spotAnimId: SpotAnimID.VFX_PLAYER_SATURATED_HEART_INVIGORATE, depthBias: undefined },
-  ])('inherits back-culling without a graphic-specific override for $spotAnimId', ({ spotAnimId, depthBias }) => {
+    SpotAnimID.VFX_PLAYER_MARK_OF_DARKNESS,
+    SpotAnimID.VFX_PLAYER_DEATH_CHARGE,
+    SpotAnimID.VFX_PLAYER_DEATH_CHARGE_UPGRADE,
+    SpotAnimID.VFX_PLAYER_SATURATED_HEART_INVIGORATE,
+  ])('draws %i at height 0 as a back-culled ground graphic, with no graphic-specific override', (spotAnimId) => {
     const { controller, renderer, update } = fixture();
     const cache = renderer['meshCache'].get(100);
     if (!cache) expect.fail('Expected graphic cache');
@@ -153,15 +157,27 @@ describe('PlayerGraphicController', () => {
     controller.triggerGraphic(spotAnimId, 10);
     update(10.5);
 
-    expect(upsert.mock.lastCall?.[0].style).toEqual({ zIndex: 72, ...(depthBias === undefined ? {} : { depthBias }) });
+    expect(upsert.mock.lastCall?.[0].style).toEqual({ zIndex: 72, ground: true });
     const queue: RenderQueue = { replayPresentationReady: true, commands: [] };
     renderer.render(queue);
     expect(queue.commands).toHaveLength(1);
-    expect(queue.commands[0]).toMatchObject({ cullFace: 'back' });
-    expect('depthBias' in queue.commands[0] ? queue.commands[0].depthBias : undefined).toBe(depthBias);
+    expect(queue.commands[0]).toMatchObject({ cullFace: 'back', depthBias: GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS });
   });
 
-  it('applies depth bias to Demonbane cast spotanims', () => {
+  it('draws a raised graphic where it is placed, unbiased', () => {
+    const { controller, renderer, update } = fixture();
+    const upsert = vi.spyOn(renderer, 'upsert');
+
+    controller.triggerGraphic(100, 10, 96);
+    update(10.5);
+
+    expect(upsert.mock.lastCall?.[0].style).toEqual({ zIndex: 72 });
+    const queue: RenderQueue = { replayPresentationReady: true, commands: [] };
+    renderer.render(queue);
+    expect('depthBias' in queue.commands[0] ? queue.commands[0].depthBias : undefined).toBeUndefined();
+  });
+
+  it('draws Demonbane cast spotanims as ground graphics', () => {
     const controller = new PlayerGraphicController();
     const renderer = new SpotAnimRenderer();
     vi.spyOn(renderer, 'isLoaded').mockReturnValue(true);
@@ -185,11 +201,50 @@ describe('PlayerGraphicController', () => {
     expect(upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         spotAnimId: darkDemonbane.castSpotanimId,
-        style: expect.objectContaining({
-          depthBias: 0.0005,
-        }),
+        style: { zIndex: 72, ground: true },
       }),
     );
+  });
+
+  describe('on a floor standing over the ground it is placed on', () => {
+    /** A height 0 graphic with a floor disc `discDepth` under its origin, on ground at z 1. */
+    function standing(discDepth: number, playerModelLift: number, clearance: number) {
+      const { controller, renderer } = fixture();
+      const entry = renderer['meshCache'].get(100);
+      if (!entry) expect.fail('Expected graphic cache');
+      entry.sunkenFloorDiscDepth = discDepth;
+      controller.triggerGraphic(100, 10);
+      controller.update(renderer, {
+        currentTick: 10,
+        interpolatedTick: 10.5,
+        playerVisualPosition: [30, 30],
+        facingAngle: 0,
+        playerModelLift,
+        resolveGroundGraphicClearance: (x, y) => (x === 30.5 && y === 30.5 ? clearance : 0),
+        spotAnimModelLoader: null,
+      });
+      renderer.tick(10, 10.5);
+      const queue: RenderQueue = { replayPresentationReady: true, commands: [] };
+      renderer.render(queue);
+      const command = queue.commands[0];
+      if (command?.kind !== 'mesh3d') expect.fail('Expected player graphic mesh');
+      /** Where its floor disc lies above the ground, in OSRS units. */
+      return Math.round(command.modelMatrix[14] * 128) - 128 - discDepth;
+    }
+
+    it("lifts its disc onto the floor's top", () => {
+      // Mark of Darkness's disc, a unit under its origin, on a Leviathan slab 4 over the ground.
+      expect(standing(1, 0, 4)).toBe(4);
+      expect(standing(1, 0, 0)).toBe(0);
+    });
+
+    it("counts the player's model lift towards the clearance, not on top of the disc", () => {
+      // A 2-unit model lift: a 3-deep disc needs 1 more to reach the ground, 5 more to reach a floor 4 over it.
+      expect(standing(3, 2 / 128, 0)).toBe(0);
+      expect(standing(3, 2 / 128, 4)).toBe(4);
+      // A model lift higher than the floor carries the disc over it, with the player's feet.
+      expect(standing(1, 32 / 128, 4)).toBe(31);
+    });
   });
 
   it.each([

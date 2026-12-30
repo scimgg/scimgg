@@ -11,10 +11,9 @@ export const CHAT_HIGHLIGHT_COLORS = {
   red: '#ff3045',
   green: '#229628',
   /**
-   * `@mes_hl_blu@` (Great Olm's magic Prayer Sphere line). PROVISIONAL: RuneLite's `macroExpand`
-   * javadoc gives `<col=0000ff>` as the example expansion of `@mes_hl_blu@` / `@blu@`
-   * (runelite/runelite `runelite-api/src/main/java/net/runelite/api/Client.java`, commit 31bc6440);
-   * no capture shows the expanded colour.
+   * `@mes_hl_blu@` (Great Olm's magic Prayer Sphere line). The Olm RSProx captures send the sphere lines
+   * with literal colors: `<col=3366ff>` on the magic line (3/3, `sub-3282`, `sub-3389`), and the red and
+   * green above on the aggression (3/3) and accuracy (7/7) lines, so the tag is taken to resolve to it.
    */
-  blue: '#0000ff',
+  blue: '#3366ff',
 } as const;

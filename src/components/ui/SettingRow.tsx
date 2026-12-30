@@ -1,6 +1,14 @@
 import type React from 'react';
+import { createContext, useContext } from 'react';
 import { ResetButton } from './ResetButton';
 import './SettingRow.css';
+
+/**
+ * True around rows that show settings which are not the player's to change just now (a plugin a replay
+ * draws as its recorder had it): each row is inert, reset included, and still readable. Rows only, so
+ * the links and scrolling lists between them keep working.
+ */
+export const SettingRowsLockedContext = createContext(false);
 
 interface SettingRowProps {
   children: React.ReactNode;
@@ -30,8 +38,10 @@ export const SettingRow: React.FC<SettingRowProps> = ({
   className,
   searchId,
 }) => {
+  const locked = useContext(SettingRowsLockedContext);
   return (
     <div
+      inert={locked || undefined}
       className={`setting-row${isModified ? ' setting-row--modified' : ''}${className ? ` ${className}` : ''}`}
       data-search-id={searchId ?? undefined}
     >

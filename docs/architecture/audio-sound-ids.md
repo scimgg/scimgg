@@ -180,6 +180,7 @@ Not modeled (cosmetic): the Venator bow's three-sound stack (weapon not in our r
 | Death Charge cast (`spell_self_cast`, spotanim 1854/3288) | **5034** alone |
 | Death Charge proc (`death_charge_proc`) | **5047**, once per paying kill |
 | Death Charge faded (`status_effect_expired`, `death_charge`) | **5056** |
+| Entangle cast (spotanim 177) | **151** `ENTANGLE_CAST_AND_FIRE`, then **153** `ENTANGLE_HIT` as a `sound_area` of range 10 on the target, delayed to the projectile's endtime (56, 76 and 146 cycles at 1, 3 and 10 tiles; Scim recorder, 2026-12-26) |
 | Thrall cast (`spell_self_cast`, spotanim 1873 / 1874 / 1875) | **5063** / **5048** / **5058**, then **5054** |
 | Thrall returns to the grave after timing out (`status_effect_expired`, `thrall`) | **5054** |
 | Ghost thrall attack (`thrall_attack`) | **211** at the ghost, **212** at the target delayed to the projectile's endtime, both `sound_area` range 1 |
@@ -423,9 +424,84 @@ Every frame sound the captures show on the fight's NPCs (34 ids, all `area_sound
 
 Not played: 65535, an `area_sound` range 10 (28 plays, mostly on a head's tile the tick after it spawns), is sound id -1, no sound. The rest of the captures' unsourced sounds are the player's: prayers, the scythe, food, equipment, hitsplats (509/510 here, body type B, §1) and the thrall (211, 5054, 5063).
 
+## 8a. The Leviathan
+
+Live in [`leviathanAudioRules.ts`](../../src/audio/leviathanAudioRules.ts), through the encounter's `leviathan_audio` cues ([`audioCues.ts`](../../src/encounters/leviathan/audioCues.ts)). Read off two Awakened packet logs (P1, a full kill, and P2, which names each sound) and a normal-mode one (N), whose `synth_sound` and `sound_area` packets are all server-sent, and checked against the community recordings of 2026-11-25 to 2026-12-01; the frame sounds the client plays off clips are not in the packet logs. The facts the tests need are in [`leviathanSoundCapture.ts`](../../src/encounters/leviathan/__tests__/fixtures/leviathanSoundCapture.ts); names are RuneLite's gameval `SoundEffectID` (BSD-2-Clause, commit `5d515bc6bc2dc3b1d79629088858ecb48b5a3ae4`). Counts are P1's unless another source is named.
+
+| Cause | Sound | Shape | Evidence |
+|---|---|---|---|
+| It rises (spawn clip 10291) | 7037 `SPAWN_03` | synth | 1 of 1 |
+| Orb launch, magic / ranged / melee | 7030 / 7041 / 7040 `*_LAUNCH_SOUND_01` | synth | 24/24, 20/20, 6/6 |
+| An orb that hurts the player, magic / ranged / melee | 7023 / 7026 / 7025 `*_IMPACT_SOUND_01` | synth | P2 6/6 and 1/1, N 2/2, with graphic 2492 / 2490 / 2491 on the player at height 100; a blocked orb plays none, nor does a bite (N 3 of 3) |
+| A hit on it, zeros included | 7031 `HIT_IMPACT_01` | area, range 10, its centre | once on each of the 86 ticks it took a hit; range 10 in P2 (13 of 13) and the recordings (3,236 of 3,236), 15 only in P1, the oldest log |
+| Its death | 7034 `DEATH_02` `delay=9` | area, range 15, its centre | the kill tick |
+| Every roar clip (10282): a volley's roar, a wound's and the enrage roar | 7043 `STUN_CRY_01` `delay=5` | synth | every 10282 (P1 14 plays: the 11 wounds, the enrage roar and twice on the wound that brought it, P1 7129 and P2 2852; N 1429 and 1457; 628 of 628 in the recordings) |
+| A wound that starts a Lightning Barrage | 7486 `LIGHTNING_START_01` `delay=10` | synth | 6 of 6 |
+| Spin start (10285) | 7051 `360_START_01` `delay=41` | synth | 6 of 6 |
+| Each beam tick | 7050 `LIGHTNING_ATTACK_01` `delay=4` | synth | 210 of 210 |
+| A lightning orb lands | 7039 `LIGHTNING_IMPACT_02` | area, range 3, its tile | 305 of 305 |
+| Spit start (10288) / each spit | 7032 `SPIT_START_01` `delay=9` / 7028 `SPIT_SINGLESHOT_04` `delay=2` | synth | 5/5, 50/50 |
+| Explosion start (10290) / the blast | 7044 `EXPLOSION_START_01` `delay=17` / 7045 `EXPLOSION_01` | synth | 5/5, 5/5 |
+| A rock lands, or the first spit at a tile | 3308 `BARBASSAULT_SPLAT` + 7035 `BRAIN_IMPACT_01` | area, range 5, its tile | 93 of 93 rocks before the kill, 6/7/8 ticks after a 20/50/80 cycle graphic; 31 of 31 first spits, 0 of 19 later ones |
+| Every roar's debris, the enrage roar's included; not the enrage's continuing sets | 1678 `RUMBLING`, `loops=5` | synth | N 1428 and 1456, P1 7130, P2 2853; 487 of 487 roar debris ticks in the recordings; played once (Policy) |
+
+7035 is also the frame sound of the crumble graphic 2474 after the kill, so it is in `extracted-frame-sounds.json` too; the landing's is the server's. The roar's `cam_shake` (on every debris tick above, `cam_reset` 5 ticks later) is not reproduced. Not played: the player's own sounds (weapons, prayers, potions, the 2766–2770 and 2841–2845 block sets).
+
+## 8b. General Graardor
+
+Live in [`bandosAudioRules.ts`](../../src/audio/bandosAudioRules.ts), through the room's `bandos_audio`
+cues ([`audioCues.ts`](../../src/npcs/bandos/audioCues.ts)). Read off capture K12
+(`general-graador-packet-data-12-kills-scrubbed.txt`, 12 normal-mode kills), whose sound packets are
+all server-sent; the counts are pinned as `CAPTURE_K12.sounds` in
+[`bandosCaptureK12.ts`](../../src/encounters/bandos/__tests__/fixtures/bandosCaptureK12.ts). Names are
+the transcript's. Every area sound has range 10.
+
+| Cause | Sound | Shape | Evidence |
+|---|---|---|---|
+| Graardor's punch (7018) | 3871 `godwars_bandos_avatar_attack` | synth | 10 of 10 |
+| A tick with a hitsplat on him, zeros included | 3867 `godwars_bandos_avatar_hit` | synth | 221 of 221 ticks; two splats play it once on 5 ticks and twice on 1 |
+| His death (7020) | 3838 `godwars_bandos_avatar_death` | synth | 12 of 12 |
+| His slam, failed | 227 `spellfail` `delay=70` | area, the player's tile | 3 of 3, sent at launch; the 1 that landed has none |
+| Strongstack's swing (6154) | 469 `goblin_attack` | synth | 217 of 217 |
+| Steelwill's cast (7071) | 3868 `godwars_bandos_magic_cast` | area, his tile | 300 of 300 |
+| His spell's result, landed / failed | 3873 `godwars_bandos_magic_impact` / 227 `spellfail`, delayed to the projectile's end | area, the player's tile at the cast | 51 of 51 / 249 of 249, sent with the cast |
+| Grimspike's throw (7073) | 3841 `godwars_axe_throw` | area, his tile | 285 of 285 |
+| A tick with a hitsplat on a sergeant, zeros included | 472 `goblin_hit` | synth | 417 of 417 ticks, once on each of the 8 with two splats; 2 lone venom splats play none |
+| A sergeant's death (6156) | 471 `goblin_death` | synth | 36 of 36 |
+
+Graardor's clips carry frame sounds as well (3843 on the punch, 3889 on the slam, 3834 on his walk, 3834
+and 3859 on his death), which play beside these. The sergeants' clips carry none.
+
+## 8c. The Whisperer
+
+Live in [`whispererAudioRules.ts`](../../src/audio/whispererAudioRules.ts), through the encounter's `whisperer_audio` cues ([`audioCues.ts`](../../src/encounters/whisperer/audioCues.ts)). Read off one recorded kill of the regular fight (Scim recorder, schema 8, 2026-12-15); an Awakened attempt recorded on 2026-12-18 sounded the same, and added the bind's cast and the heal to this table. Three captures of the public RSProx archive (3281, 3285 and 3299) added the melee and the seeds' end in the Shadow Realm. The counts are the regular kill's unless they say otherwise. An id without a name was not found under one.
+
+| Cause | Sound | Shape | Seen |
+|---|---|---|---|
+| She rises and throws the player back | 3201 | synth | 1 |
+| A shot's impact, ranged / magic | 7316 `RANGE_IMPACT_03` / 7343 `MAGIC_IMPACT_02` | synth | 25 / 14 |
+| A tentacle wave rises | 7301 `TENTACLE_SPAWN_04` | synth | 16 |
+| It lashes, 1 tick later | 7369 `delay=2`, 7367 `delay=7`, 7319 `delay=18`, 7364 `delay=21` | synth | 16 each |
+| It converges, 2 ticks after the rise | 7321 `TENTACLE_CENTRE_SPLASH_SEQ_02` `delay=21` | area, range 5, the tile it converges on; once a tentacle in game, once a wave here | every wave |
+| A lash hits | 7473 `WATER_SPLASH_PLAYER_IMPACT_05` | synth | 2 |
+| A hit on her | 7487 `HIT_01` | area, range 10, her centre | 40 or more |
+| Each of her melee swings | 7359, 7444 `delay=30` | synth | 8 of 8 (RSProx) |
+| The fragment pulses / a crossing starts | 1664 `MTA_DEPOSIT_ORB` / 3963 `TOB_SOTETSEG_TELEPORT_SHADOWREALM` | synth | 3 / 8 |
+| A seed is stepped on, light or dark | 7263 `EGG_HATCH_04` | synth | 13 |
+| Corrupted Seeds ends, by the realm the player is in | outside 7480 `ALL_EGGS_HATCH_LAVRAE_RETURN_06`, inside the Shadow Realm 7311 | synth | 1, and in Awakened 4 inside (RSProx) |
+| Screech, her first breath | 7365, 7308 `delay=2`, 7275 `delay=3` | synth | 1 |
+| Screech, each blast | 7437, 7325, 7415 `delay=2`, 7293 `delay=5`, 7459 `delay=15` | synth | 3 |
+| Soul Siphon: pulse / souls land / a soul dies | 7412 / 7406 / 439 `GHOST_HIT` | synth | 1 / 1 / 9 |
+| Soul Siphon: chant ends / result | 7297 (only with souls left), 7415, 7312 `delay=76` / 7310 `NIGHTMARE_01` (area, range 15, her centre) | synth | 1 / 1 |
+| The bind is cast | 151 `ENTANGLE_CAST_AND_FIRE` | synth | 3, and 8 in Awakened |
+| She heals into the enrage | 167 `SELFHEAL` | synth | 1 in each |
+| The bind lands | 7461 `GREEN_BIND_04` | synth | 3 |
+
+The sounds on her clips are frame sounds.
+
 ## 9. Deliberately silent
 
-Every remaining id in the 255-id inventory belongs to something outside the simulation: fire walls and the stepping-stone approach (10215, 2461), the Inferno captures' remaining player-spell ids (104–106, 170/171) and the Leviathan (7028–7051). The thralls' ids moved to §3 when they were wired. When one of those is added, its ids are here. Vardorvis's 7139, 7078, 7145 and 7109 were here until the fight was simulated; they play now (§8).
+Every remaining id in the 255-id inventory belongs to something outside the simulation: fire walls and the stepping-stone approach (10215, 2461) and the Inferno captures' remaining player-spell ids (104–106, 170/171). The thralls' ids moved to §3 when they were wired. When one of those is added, its ids are here. Vardorvis's 7139, 7078, 7145 and 7109 were here until the fight was simulated; they play now (§8), as do the Leviathan's 7028–7051 (§8a).
 The Colosseum captures add only player-side ids outside its rules: weapon, prayer, equip,
 potion and hitsplat sounds (§1–§3), the gear block sets 2841–2845, potion-timer warnings (4195
 divine expiring, 3120 venom resistance expiring, 1792 and 3424 timers ending, 2607 a potion effect ending),

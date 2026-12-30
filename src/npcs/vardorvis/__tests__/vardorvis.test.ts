@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { TickEvents } from '../../../core/events/TickEvents';
 import {
   applyVardorvisScaling,
@@ -41,7 +41,11 @@ describe('Vardorvis health-scaled levels', () => {
 });
 
 describe('Vardorvis healing', () => {
-  const events = new TickEvents();
+  // A fresh queue per test: a shared one carries other tests' unflushed heal splats.
+  let events: TickEvents;
+  beforeEach(() => {
+    events = new TickEvents();
+  });
 
   it('heals half the damage dealt, rounded down, with a heal splat', () => {
     const actor = createVardorvis([41, 26], null);

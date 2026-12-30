@@ -1,3 +1,5 @@
+import type { BoltEffectKind } from '../../data/enchantedBolts';
+import type { EncounterPluginKey } from '../../data/encounterPlugins';
 import type { Coordinate, PrayerType } from '../../types/simulation';
 import type { ActorId, DamageType } from '../actors/types';
 import type { AttackResourceSource } from '../combat/attackResources';
@@ -6,11 +8,29 @@ import type { ThrallKind } from '../thralls/thrallData';
 
 export type { AttackKind, WeaponMotion } from '../combat/attackTypes';
 
-export type HitsplatType = 'damage' | 'block' | 'poison' | 'venom' | 'disease' | 'doom' | 'heal' | 'burn' | 'bleed';
+export type HitsplatType =
+  | 'damage'
+  | 'block'
+  | 'poison'
+  | 'venom'
+  | 'doom'
+  | 'heal'
+  | 'burn'
+  | 'bleed'
+  | 'sanity_drain'
+  | 'sanity_restore';
 
 export type XpSkill = 'attack' | 'strength' | 'defence' | 'ranged' | 'magic' | 'hitpoints';
 
 export type OverheadTextAnchor = { readonly kind: 'actor'; readonly actorId: ActorId };
+
+/**
+ * How long an NPC's overhead chat shows, in client cycles: 100, two seconds (a player's lasts 150)
+ * (osrs-docs, "Say" mask, MIT: https://osrs-docs.com/docs/packets/outgoing/updating/masks/say/).
+ */
+export const NPC_OVERHEAD_TEXT_CYCLES = 100;
+/** How long a player's overhead chat shows, in client cycles: 150, three seconds (same source). */
+export const PLAYER_OVERHEAD_TEXT_CYCLES = 150;
 
 export interface OverheadTextSegment {
   readonly text: string;
@@ -19,7 +39,7 @@ export interface OverheadTextSegment {
 
 /**
  * Which chat channel a message arrives on: `game` and `spam` are server game messages (spam is the
- * filterable kind), `public` is NPC public chat, shown as "<speaker>: <text>".
+ * filterable kind), `public` is public chat, an NPC's or the player's own, shown as "<speaker>: <text>".
  */
 export type GameMessageKind = 'game' | 'spam' | 'public';
 
@@ -28,6 +48,14 @@ export type EquipSoundKind = 'helmet' | 'legs' | 'metal_body' | 'hands' | 'staff
 export interface BaseGameEvent {
   eventId: number;
   tick: number;
+}
+
+/**
+ * Whose event it is, for one that otherwise means the user's own character. Present only when it is a
+ * simulated partner's: a reader that shows or judges the user's play skips those.
+ */
+export interface PlayerEventOwner {
+  readonly actorId?: ActorId;
 }
 
 /**
@@ -61,6 +89,8 @@ export type CoreGameEvent =
       type: 'attack_started';
       sourceId: ActorId;
       targetId: ActorId;
+      /** Everyone else this one attack is at, in the same style and landing on the same tick. */
+      readonly alsoTargetIds?: readonly ActorId[];
       style: DamageType;
       attackKind: AttackKind;
       spellId?: string;
@@ -73,6 +103,8 @@ export type CoreGameEvent =
       readonly ricochets?: readonly RicochetFlight[];
       /** Presentation only; see {@link WeaponMotion}. */
       readonly weaponMotion?: WeaponMotion;
+      /** Presentation only: the enchanted bolt effect this shot activated; its sound is `BOLT_EFFECT_CUES`'. */
+      readonly boltEffect?: BoltEffectKind;
     } & BaseGameEvent)
   | ({
       readonly type: 'spell_targeted';
@@ -91,6 +123,8 @@ export type CoreGameEvent =
        * it plays a splash across the arena at the volume of one at your feet.
        */
       targetPosition: Coordinate;
+      /** The simulated partner that dealt the hit; absent on every other hit. */
+      sourceId?: ActorId;
       damage: number;
       blocked: boolean;
       attackKind: AttackKind;
@@ -121,6 +155,11 @@ export type CoreGameEvent =
       actorId: ActorId;
       from: PrayerType | null;
       to: PrayerType | null;
+      /**
+       * Taken down by the game, not by a click (a boss's prayer sap or lockout, an expiry, a
+       * restriction), so without the click's prayer-off sound (`coreAudioRules`).
+       */
+      forced?: true;
     } & BaseGameEvent)
   | ({
       type: 'prayer_depleted';
@@ -144,6 +183,21 @@ export type CoreGameEvent =
       targetId: ActorId;
       amount: number;
       hitsplatType: HitsplatType;
+      /**
+       * A player's `damage` hit that dealt its own maximum (`AttackResolution.maxDamage`), drawn with
+       * the max-hit splat (hitsplat 43, RuneLite `HitsplatID.DAMAGE_MAX_ME`). Absent on every other
+       * splat, and in recordings made before it existed.
+       */
+      maxHit?: true;
+      /**
+       * A splat on an NPC from a hit neither the player nor anything credited to them (a thrall) dealt:
+       * a nibbler on a pillar, a collapse on a nibbler, Zuk on his shield. Its `damage` and
+       * `block` splats draw as another source's (hitsplats 17 and 13, RuneLite `HitsplatID.DAMAGE_OTHER`
+       * and `BLOCK_OTHER`); every other splat type has one look whoever dealt it. Set too on every
+       * splat a simulated partner deals or takes. Absent on the player's own splats, every splat on the
+       * player, and recordings made before it existed.
+       */
+      otherSource?: true;
     } & BaseGameEvent)
   | ({
       type: 'xp_drop';
@@ -169,24 +223,44 @@ export type CoreGameEvent =
       to: Coordinate;
     } & BaseGameEvent)
   | ({
+      /**
+       * The player shoved from `from` onto `to` by a forced move (`EncounterContext.forceMovePlayer`),
+       * playing `sequenceId` when the move has one. Not a `movement`: no step was walked.
+       * A `stumble` gives way to an attack playing, as a flinch does.
+       */
+      type: 'player_forced_move';
+      from: Coordinate;
+      to: Coordinate;
+      sequenceId?: number;
+      stumble?: true;
+    } & PlayerEventOwner &
+      BaseGameEvent)
+  | ({
       type: 'item_consumed';
       track: 'food' | 'potion' | 'combo_food';
       /** The item as it was before this use consumed it. */
       itemId: number;
-    } & BaseGameEvent)
+    } & PlayerEventOwner &
+      BaseGameEvent)
   | ({
       type: 'item_equipped';
       slot: 'head' | 'cape' | 'amulet' | 'weapon' | 'body' | 'shield' | 'legs' | 'hands' | 'boots' | 'ring';
       itemId: number;
       equipSound: EquipSoundKind;
-    } & BaseGameEvent)
+    } & PlayerEventOwner &
+      BaseGameEvent)
   | ({
       type: 'overhead_text';
       anchor: OverheadTextAnchor;
       overheadText: string;
       overheadTextColor?: string;
       overheadTextSegments?: readonly OverheadTextSegment[];
-      overheadCycle: number;
+      overheadTextPlugin?: EncounterPluginKey;
+      /**
+       * How long the text shows, in client cycles (30 a tick): `NPC_OVERHEAD_TEXT_CYCLES` for an NPC's
+       * chat, `PLAYER_OVERHEAD_TEXT_CYCLES` for the player's. Recordings made before it carried `overheadCycle` in game ticks (`legacyReplayEvents.ts`).
+       */
+      durationCycles: number;
     } & BaseGameEvent)
   | ({
       /**
@@ -202,7 +276,14 @@ export type CoreGameEvent =
   | ({
       type: 'player_graphic_applied';
       spotAnimId: number;
-    } & BaseGameEvent)
+      /**
+       * The sequence the player plays with the graphic (an overload's shock). It takes the slot as a
+       * flinch does, only from a sequence of no higher forced priority, and a same-tick attack
+       * keeps it. Absent for a graphic alone, and in recordings made before it existed.
+       */
+      sequenceId?: number;
+    } & PlayerEventOwner &
+      BaseGameEvent)
   | ({
       /** A one-shot graphic on an NPC, anchored at `height` like a packet `spotanim` line. */
       type: 'npc_graphic_applied';
@@ -211,12 +292,19 @@ export type CoreGameEvent =
       height: number;
       /** The packet's start delay in client cycles (30 per tick); absent plays it on the event's tick. */
       delayCycles?: number;
+      /** The simulated partner whose special's killing blow this is (`OnKillEffect`); absent on every other graphic. */
+      sourceId?: ActorId;
     } & BaseGameEvent)
   | ({
+      /**
+       * The player plays `animationId`, with `spotAnimId` on them (-1 for none), for something that is
+       * not an attack: a self-cast spell, or an encounter's own action such as a Great Olm Douse.
+       */
       type: 'spell_self_cast';
       animationId: number;
       spotAnimId: number;
-    } & BaseGameEvent)
+    } & PlayerEventOwner &
+      BaseGameEvent)
   | ({
       /**
        * A thrall's committed attack, for its sounds. Its clip, projectile and impact graphic are the same tick's `encounter_visual` batch.
@@ -238,23 +326,27 @@ export type CoreGameEvent =
        * `death_charge` only when the window ran out with a proc unspent, not when the last proc paid out. `thrall` the tick after a thrall timed out, with its "returns to the grave" message.
        */
       effect: 'mark_of_darkness' | 'saturated_heart' | 'death_charge' | 'thrall';
-    } & BaseGameEvent)
+    } & PlayerEventOwner &
+      BaseGameEvent)
   | ({
       /** A killing blow spent a Death Charge proc, whether or not the bar had room for the energy. */
       readonly type: 'death_charge_proc';
-    } & BaseGameEvent)
+    } & PlayerEventOwner &
+      BaseGameEvent)
   | ({
       type: 'ground_item_dropped';
       itemId: number;
       quantity: number;
       position: Coordinate;
-    } & BaseGameEvent)
+    } & PlayerEventOwner &
+      BaseGameEvent)
   | ({
       type: 'ground_item_taken';
       itemId: number;
       quantity: number;
       position: Coordinate;
-    } & BaseGameEvent)
+    } & PlayerEventOwner &
+      BaseGameEvent)
   | ({
       type: 'intro_started';
       animationSeqId: number;
@@ -278,4 +370,12 @@ export function isCoreEvent<K extends CoreGameEvent['type']>(
   type: K,
 ): event is Extract<CoreGameEvent, { type: K }> {
   return event.type === type;
+}
+
+/** Everyone one attack is at, its `targetId` first: what a reader that cares who is attacked goes by. */
+export function attackTargetIds({
+  targetId,
+  alsoTargetIds = [],
+}: Pick<Extract<CoreGameEvent, { type: 'attack_started' }>, 'targetId' | 'alsoTargetIds'>): readonly ActorId[] {
+  return [targetId, ...alsoTargetIds];
 }

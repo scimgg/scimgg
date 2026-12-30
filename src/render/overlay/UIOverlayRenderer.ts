@@ -1,4 +1,5 @@
 import { canShowNpcHealthBar } from '../../core/actors/NpcActor';
+import type { ActorId } from '../../core/actors/types';
 import {
   type GameEvent,
   type HitsplatType,
@@ -6,17 +7,28 @@ import {
   type OverheadTextAnchor,
   type OverheadTextSegment,
 } from '../../core/events/types';
-import type { NpcSnapshot, SimulationState } from '../../types/simulation';
+import { PLAYER_ACTOR_ID } from '../../core/players/playerIds';
+import type { EncounterPluginKey } from '../../data/encounterPlugins';
+import type { NpcSnapshot, PartnerState, SimulationState } from '../../types/simulation';
 import { PrayerType } from '../../types/simulation';
 import { type TzhaarHpTrackerOptions, tzhaarHpLocationFor, tzhaarHpTextColor } from '../../types/tzhaarHpTracker';
-import { resolveTickColor, type TickColorOverrides } from '../../util/tickColor';
+import { resolveTickColor, type TickColorOverrides, tickCycleValue } from '../../util/tickColor';
+import { CLIENT_CYCLES_PER_TICK } from '../core/animation';
 import type { Projection2D } from '../core/camera';
-import type { RenderQueue } from '../core/commands';
+import type { HitsplatOverlay, RenderQueue, ScreenPoint } from '../core/commands';
 import type { Vec2 } from '../core/types';
 import type { NpcOverlayHeights } from '../npc/NpcInstanceManager';
 import { interpolateNpcPosition, npcCrawlProgress } from '../npc/npcRenderPosition';
 import { isNpcStandingAt } from '../npc/npcStanding';
 import { getTerrainHeightInterpolated } from '../shared/renderUtils';
+import {
+  CHARGE_HEAD_BAR_WIDTH,
+  DEFAULT_HEAD_BAR_TYPE,
+  HEAD_BAR_DURATION_TICKS,
+  type HeadBarSprites,
+  type HeadBarType,
+  headBarSprites,
+} from './headBar';
 import { npcDespawnTimerRatio } from './npcDespawnTimer';
 
 /** The player's overhead for each active prayer that has one; the preloader warms every entry. */
@@ -30,14 +42,29 @@ export const PRAYER_OVERHEAD_ICON_PATHS: Readonly<Partial<Record<string, string>
   [PrayerType.Redemption]: '/assets/ui/overhead_redemption.png',
 };
 
+/**
+ * NPC overhead prayer icons by their frame of the head icon sheet (cache sprite 440): the three protection
+ * icons and the three two-prayer icons NPCs such as the Doom of Mokhaiotl's larvae wear.
+ */
+export const NPC_HEAD_ICON_PATHS: Readonly<Record<number, string>> = {
+  0: '/assets/ui/overhead_melee.png',
+  1: '/assets/ui/overhead_missiles.png',
+  2: '/assets/ui/overhead_magic.png',
+  6: '/assets/ui/overhead_magic_missiles.png',
+  7: '/assets/ui/overhead_melee_missiles.png',
+  8: '/assets/ui/overhead_melee_magic.png',
+};
+
+type HitsplatOverlayType = HitsplatOverlay['type'];
+
 interface HitsplatEntry {
   amount: number;
-  type: 'damage' | 'block' | 'poison' | 'venom' | 'heal' | 'doom' | 'burn' | 'bleed';
+  type: HitsplatOverlayType;
   spawnTick: number;
   expiryTick: number;
 }
 
-const OVERLAY_TYPE_BY_HITSPLAT_TYPE: Partial<Record<HitsplatType, HitsplatEntry['type']>> = {
+const OVERLAY_TYPE_BY_HITSPLAT_TYPE: Readonly<Record<HitsplatType, HitsplatOverlayType>> = {
   damage: 'damage',
   block: 'block',
   poison: 'poison',
@@ -46,12 +73,50 @@ const OVERLAY_TYPE_BY_HITSPLAT_TYPE: Partial<Record<HitsplatType, HitsplatEntry[
   heal: 'heal',
   burn: 'burn',
   bleed: 'bleed',
+  sanity_drain: 'sanity_drain',
+  sanity_restore: 'sanity_restore',
+};
+
+/**
+ * Another source's look for the types that have one (`hitsplat_spawned.otherSource`): damage (16) and
+ * block (12) become 17 and 13. Every other type is one of osrs-docs' "always active" hitsplats, the
+ * same whoever dealt it ("Hit mask", Hit Types, MIT).
+ */
+const OTHER_SOURCE_OVERLAY_TYPE: Readonly<Partial<Record<HitsplatType, HitsplatOverlayType>>> = {
+  damage: 'damage-other',
+  block: 'block-other',
+};
+
+/**
+ * How long each splat shows, in client cycles: its hitsplat definition's display cycles (cache 2772,
+ * config index 2 group 32, decoded with RuneLite's HitSplatLoader, BSD-2-Clause). Damage (16, shown
+ * as 28), another's damage (17, as 29), block (12, as 26), another's block (13, as 27), max hit (43,
+ * as 48), poison (65, as 68), venom (5), heal (6), bleed (67), sanity drained (71) and restored (72) and doom (73) each give 50; burn (74) 30. None sets a fade (opcodes 11 and 14) or a scroll
+ * (opcodes 7 and 10), so a splat stands still at full opacity and then goes.
+ */
+const HITSPLAT_DISPLAY_CYCLES: Readonly<Record<HitsplatOverlayType, number>> = {
+  damage: 50,
+  'damage-other': 50,
+  block: 50,
+  'block-other': 50,
+  max: 50,
+  poison: 50,
+  venom: 50,
+  heal: 50,
+  bleed: 50,
+  doom: 50,
+  burn: 30,
+  sanity_drain: 50,
+  sanity_restore: 50,
 };
 
 interface ActorHitsplatState {
   slots: (HitsplatEntry | null)[];
   roundRobin: number;
   healthBarVisibleUntilTick: number;
+  /** The spawn tick of the latest hitsplat taken, and how many that tick has taken. */
+  lastSpawnTick: number;
+  spawnTickCount: number;
 }
 
 /** Placement shared by every number drawn over the player's head. */
@@ -67,6 +132,8 @@ export interface OverheadNumberPlacement {
 export interface TickCounterPresentation extends OverheadNumberPlacement {
   /** Cycle length: the counter runs 1..max. */
   readonly max: number;
+  /** The tick the count shows as 1. */
+  readonly origin?: number;
   readonly colors?: TickColorOverrides;
 }
 
@@ -88,6 +155,7 @@ interface OverheadTextEntry {
   text: string;
   textColor: string;
   segments?: readonly OverheadTextSegment[];
+  plugin?: EncounterPluginKey;
   expiryTick: number;
 }
 
@@ -104,6 +172,11 @@ const HP_TEXT_STACK_LINE_HEIGHT = 12;
 /** How far the overhead text layer's 16px line box reaches below the baseline ('RuneScape Bold 12' descent 18.75%). */
 const OVERHEAD_TEXT_DESCENT = 3;
 
+/** The key of an NPC's bar in the render queue. */
+export function npcHealthBarKey(npcId: string): string {
+  return `npc-healthbar-${npcId}`;
+}
+
 function digitsWidth(text: string, advances: readonly number[]): number {
   let width = 0;
   for (let index = 0; index < text.length; index++) width += advances[text.charCodeAt(index) - 48] ?? 0;
@@ -114,12 +187,19 @@ function digitsWidth(text: string, advances: readonly number[]): number {
  * Extracted UI overlay renderer: hitsplats, health bar, and prayer overhead icons.
  */
 export class UIOverlayRenderer {
-  // Visible for 2 game ticks, disappears instantly on the 3rd tick (no fade)
-  private static readonly HITSPLAT_DURATION_TICKS = 2;
-  // OSRS int5 = 70 cycles (1.4s), but refreshes on each hit. Using 8 ticks (4.8s)
-  // so the bar stays visible long enough between hits (each hit resets the timer).
-  private static readonly HEALTHBAR_DURATION_TICKS = 8;
-  private static readonly OSRS_HEALTHBAR_WIDTH = 40;
+  /**
+   * Hitsplats one actor can show from a single tick's updates: the first four render and the rest
+   * are dropped (osrs-docs, "Hit mask", Hits, MIT).
+   */
+  private static readonly MAX_HITSPLATS_PER_TICK = 4;
+  /** The attached XP drops' height cap, 140 units. */
+  private static readonly XP_DROP_MAX_HEIGHT = 140 / 128;
+  /** The tallest skill icon in an XP drop, in pixels. */
+  private static readonly XP_DROP_ROW_HEIGHT = 25;
+  /** Each hit refreshes its target's bar for the head bar lifetime. */
+  private static readonly HEALTHBAR_DURATION_TICKS = HEAD_BAR_DURATION_TICKS;
+  /** Players always get head bar type 0 in the captures, as do NPCs whose type names no other. */
+  private static readonly DEFAULT_HEAD_BAR = headBarSprites(DEFAULT_HEAD_BAR_TYPE);
   private static readonly OSRS_HEALTHBAR_HEIGHT = 7;
   private static readonly OSRS_HITSPLAT_SIZE = 24;
   private static readonly OSRS_HITSPLAT_FONT_SIZE = 16;
@@ -157,9 +237,10 @@ export class UIOverlayRenderer {
   ];
 
   /**
-   * Four fixed slots fill round-robin and never move during a hitsplat's lifetime. When full,
-   * damageType 0 replaces the earliest expiry and damageType 1 the lowest damage. The offsets
-   * and replacement policy are retained unsourced values.
+   * Four fixed slots fill round-robin and never move during a hitsplat's lifetime. Past the first
+   * four in one tick an actor's hitsplats are dropped; when the slots are full of earlier ticks'
+   * hitsplats, a new one replaces the earliest to expire. The offsets and that cross-tick
+   * replacement are retained unsourced values.
    */
   // Per-actor hitsplat + health bar state (player + NPCs)
   private actorHitsplatState = new Map<string, ActorHitsplatState>();
@@ -167,6 +248,8 @@ export class UIOverlayRenderer {
   private lastObservedTick = Number.NEGATIVE_INFINITY;
   private terrainHeights: Int32Array[] | null = null;
   private npcOverlayHeights = new Map<string, NpcOverlayHeights>();
+  /** Each NPC type's head bar, from the scene's declared render config, by NPC type id. */
+  private headBarsByNpcType = new Map<number, HeadBarSprites>();
   private npcHeldPositions: ReadonlyMap<string, readonly [number, number]> = new Map();
 
   setTerrainHeights(heights: Int32Array[] | null): void {
@@ -175,6 +258,14 @@ export class UIOverlayRenderer {
 
   setNpcOverlayHeights(heights: Map<string, NpcOverlayHeights>): void {
     this.npcOverlayHeights = heights;
+  }
+
+  /**
+   * The head bar type of each NPC type that does not use type 0, from the encounter's render config.
+   * Kept apart from the model geometry so a bar has its type in 2D, and before or without its model.
+   */
+  setNpcHeadBarTypes(types: ReadonlyMap<number, HeadBarType>): void {
+    this.headBarsByNpcType = new Map([...types].map(([npcTypeId, type]) => [npcTypeId, headBarSprites(type)]));
   }
 
   /**
@@ -192,8 +283,19 @@ export class UIOverlayRenderer {
     }
     this.lastObservedTick = currentTick;
 
-    this.updateHitsplatState(currentTick, events);
-    this.updateOverheadTextState(events);
+    // In event order: a despawn clears what the old actor showed, and an actor reusing its id later in
+    // the same batch (a practice jump's replacement boss) keeps its own splats, bar and text.
+    for (const event of events) {
+      if (isCoreEvent(event, 'actor_despawned')) {
+        this.actorHitsplatState.delete(event.actorId);
+        this.overheadTextState.delete(UIOverlayRenderer.overheadAnchorKey({ kind: 'actor', actorId: event.actorId }));
+      } else if (isCoreEvent(event, 'hitsplat_spawned')) {
+        this.recordHitsplat(event);
+      } else if (isCoreEvent(event, 'overhead_text')) {
+        this.recordOverheadText(event);
+      }
+    }
+    this.expireHitsplatSlots(currentTick);
     this.pruneInactiveActorState(currentTick);
     this.pruneInactiveOverheadTextState(currentTick);
   }
@@ -213,26 +315,45 @@ export class UIOverlayRenderer {
     state: SimulationState,
     interpolatedTick: number,
     interpFraction = 0,
+    openingDialogue?: { readonly actorId: string; readonly text: string },
   ): void {
-    if (this.overheadTextState.size === 0) return;
-
+    if (openingDialogue) {
+      const anchor = { kind: 'actor', actorId: openingDialogue.actorId } as const;
+      const key = UIOverlayRenderer.overheadAnchorKey(anchor);
+      if (!this.overheadTextState.has(key)) {
+        this.appendOverheadText(queue, projection, state, interpFraction, key, {
+          anchor,
+          text: openingDialogue.text,
+          textColor: UIOverlayRenderer.OSRS_OVERHEAD_TEXT_COLOR,
+        });
+      }
+    }
     for (const [key, entry] of this.overheadTextState) {
       if (interpolatedTick >= entry.expiryTick) continue;
-
-      const screenPos = this.projectOverheadText(entry.anchor, projection, state, interpFraction);
-      if (!screenPos) continue;
-
-      if (!queue.overheadTexts) queue.overheadTexts = [];
-      queue.overheadTexts.push({
-        screenX: screenPos.screenX,
-        screenY: screenPos.screenY,
-        text: entry.text,
-        textColor: entry.textColor,
-        ...(entry.segments ? { segments: entry.segments } : {}),
-        fontSize: UIOverlayRenderer.OSRS_OVERHEAD_TEXT_FONT_SIZE,
-        key,
-      });
+      this.appendOverheadText(queue, projection, state, interpFraction, key, entry);
     }
+  }
+
+  private appendOverheadText(
+    queue: RenderQueue,
+    projection: Projection2D,
+    state: SimulationState,
+    interpFraction: number,
+    key: string,
+    { anchor, text, textColor, segments }: Pick<OverheadTextEntry, 'anchor' | 'text' | 'textColor' | 'segments'>,
+  ): void {
+    const screenPos = this.projectOverheadText(anchor, projection, state, interpFraction);
+    if (!screenPos) return;
+
+    if (!queue.overheadTexts) queue.overheadTexts = [];
+    queue.overheadTexts.push({
+      ...screenPos,
+      text,
+      textColor,
+      ...(segments ? { segments } : {}),
+      fontSize: UIOverlayRenderer.OSRS_OVERHEAD_TEXT_FONT_SIZE,
+      key,
+    });
   }
 
   buildPrayerOverheads(
@@ -298,6 +419,92 @@ export class UIOverlayRenderer {
     });
   }
 
+  /**
+   * The local player's overhead chat from the simulation: an `overhead_text` event anchored on the
+   * player, as the game's Say mask (the Great Olm's "Burn with me!"), while it lasts. Placed as
+   * {@link buildPlayerSpeech} places speech, in the event's color (key `player-overhead-text`).
+   */
+  buildPlayerOverheadText(
+    queue: RenderQueue,
+    projection: Projection2D,
+    state: SimulationState,
+    visualPos: readonly [number, number],
+    interpolatedTick: number,
+    ceilingY: number | null = null,
+    overheadTextPlugins?: readonly EncounterPluginKey[],
+  ): void {
+    this.pushPlayerOverheadText(queue, projection, {
+      actorId: PLAYER_ACTOR_ID,
+      visualPos,
+      interpolatedTick,
+      hasIcon: UIOverlayRenderer.prayerOverheadIconPath(state) !== undefined,
+      key: 'player-overhead-text',
+      ceilingY,
+      overheadTextPlugins,
+    });
+  }
+
+  private pushPlayerOverheadText(
+    queue: RenderQueue,
+    projection: Projection2D,
+    {
+      actorId,
+      visualPos,
+      interpolatedTick,
+      hasIcon,
+      key,
+      ceilingY = null,
+      overheadTextPlugins,
+    }: {
+      readonly actorId: ActorId;
+      readonly visualPos: readonly [number, number];
+      readonly interpolatedTick: number;
+      readonly hasIcon: boolean;
+      readonly key: string;
+      readonly ceilingY?: number | null;
+      readonly overheadTextPlugins?: readonly EncounterPluginKey[];
+    },
+  ): void {
+    const entry = this.overheadTextState.get(UIOverlayRenderer.overheadAnchorKey({ kind: 'actor', actorId }));
+    if (!entry || interpolatedTick >= entry.expiryTick) return;
+    if (entry.plugin && !overheadTextPlugins?.includes(entry.plugin)) return;
+    this.pushSpeech(queue, projection, {
+      speech: entry.text,
+      visualPos,
+      hasIcon,
+      key,
+      textColor: entry.textColor,
+      ...(entry.segments ? { segments: entry.segments } : {}),
+      ...(ceilingY === null ? {} : { ceilingY }),
+    });
+  }
+
+  /**
+   * A simulated partner's overheads by the rules of the live player's, at its own drawn position: its prayer
+   * icon, what it says, its hitsplats and, while a hit shows it, its health bar.
+   */
+  buildPartnerOverheads(
+    queue: RenderQueue,
+    projection: Projection2D,
+    { id: actorId, hp, maxHp, activePrayer }: Pick<PartnerState, 'id' | 'hp' | 'maxHp' | 'activePrayer'>,
+    visualPos: readonly [number, number],
+    interpolatedTick: number,
+    overheadTextPlugins?: readonly EncounterPluginKey[],
+  ): void {
+    const hasIcon = this.pushPrayerOverhead(queue, projection, activePrayer, visualPos, `prayer-overhead-${actorId}`);
+    this.pushPlayerOverheadText(queue, projection, {
+      actorId,
+      visualPos,
+      interpolatedTick,
+      hasIcon,
+      key: `${actorId}-overhead-text`,
+      overheadTextPlugins,
+    });
+    this.pushPlayerHitsplats(queue, projection, actorId, visualPos, interpolatedTick, `hitsplat-${actorId}-slot-`);
+    const player = { actorId, hp, maxHp, key: `${actorId}-healthbar` };
+    this.pushPlayerHealthBar(queue, projection, player, visualPos, interpolatedTick);
+  }
+
   /** One line of overhead speech over the head at `visualPos`, a gap above its prayer icon when it has one. */
   private pushSpeech(
     queue: RenderQueue,
@@ -309,6 +516,8 @@ export class UIOverlayRenderer {
       key,
       opacity,
       ceilingY,
+      textColor = UIOverlayRenderer.OSRS_OVERHEAD_TEXT_COLOR,
+      segments,
     }: {
       readonly speech: string;
       readonly visualPos: readonly [number, number];
@@ -316,6 +525,8 @@ export class UIOverlayRenderer {
       readonly key: string;
       readonly opacity?: number;
       readonly ceilingY?: number;
+      readonly textColor?: string;
+      readonly segments?: readonly OverheadTextSegment[];
     },
   ): void {
     const head = this.headAnchor(projection, visualPos);
@@ -328,7 +539,8 @@ export class UIOverlayRenderer {
       screenX: head.x,
       screenY: ceilingY === undefined ? below : Math.min(below, ceilingY - gap),
       text: speech,
-      textColor: UIOverlayRenderer.OSRS_OVERHEAD_TEXT_COLOR,
+      textColor,
+      ...(segments ? { segments } : {}),
       fontSize: UIOverlayRenderer.OSRS_OVERHEAD_TEXT_FONT_SIZE,
       key,
       ...(opacity === undefined ? {} : { opacity }),
@@ -385,7 +597,19 @@ export class UIOverlayRenderer {
     visualPos: [number, number],
     interpolatedTick: number,
   ): void {
-    const actorState = this.actorHitsplatState.get('player');
+    this.pushPlayerHitsplats(queue, projection, PLAYER_ACTOR_ID, visualPos, interpolatedTick, 'hitsplat-slot-');
+  }
+
+  /** The live splats of a player-sized actor drawn at `visualPos`. */
+  private pushPlayerHitsplats(
+    queue: RenderQueue,
+    projection: Projection2D,
+    actorId: ActorId,
+    visualPos: readonly [number, number],
+    interpolatedTick: number,
+    keyPrefix: string,
+  ): void {
+    const actorState = this.actorHitsplatState.get(actorId);
     if (!actorState) return;
     const hasAny = actorState.slots.some((s) => s !== null);
     if (!hasAny) return;
@@ -400,25 +624,34 @@ export class UIOverlayRenderer {
     });
     if (!screenPos) return;
 
-    if (!queue.hitsplats) {
-      queue.hitsplats = [];
-    }
+    UIOverlayRenderer.pushHitsplatSlots(queue, actorState, screenPos, interpolatedTick, keyPrefix);
+  }
 
+  /**
+   * Queues an actor's live splats around `screenPos`. A splat goes the moment its display cycles run
+   * out, between ticks too: slots are only pruned on the tick, so a 50-cycle splat would otherwise
+   * stand for 60.
+   */
+  private static pushHitsplatSlots(
+    queue: RenderQueue,
+    actorState: ActorHitsplatState,
+    screenPos: { x: number; y: number },
+    interpolatedTick: number,
+    keyPrefix: string,
+  ): void {
+    if (!queue.hitsplats) queue.hitsplats = [];
     for (let slotIdx = 0; slotIdx < 4; slotIdx++) {
       const h = actorState.slots[slotIdx];
-      if (!h) continue;
-
+      if (!h || interpolatedTick >= h.expiryTick) continue;
       const elapsed = interpolatedTick - h.spawnTick;
-      const progress = Math.min(elapsed / UIOverlayRenderer.HITSPLAT_DURATION_TICKS, 1);
-
+      const progress = Math.min(elapsed / (h.expiryTick - h.spawnTick), 1);
       const offset = UIOverlayRenderer.HITSPLAT_OFFSETS[slotIdx];
-
       queue.hitsplats.push({
         screenX: screenPos.x + offset.dx,
         screenY: screenPos.y + offset.dy,
         amount: h.amount,
         type: h.type,
-        key: `hitsplat-slot-${slotIdx}`,
+        key: `${keyPrefix}${slotIdx}`,
         progress,
         width: UIOverlayRenderer.OSRS_HITSPLAT_SIZE,
         height: UIOverlayRenderer.OSRS_HITSPLAT_SIZE,
@@ -434,7 +667,20 @@ export class UIOverlayRenderer {
     visualPos: [number, number],
     interpolatedTick: number,
   ): void {
-    const actorState = this.actorHitsplatState.get('player');
+    const { playerHP: hp, maxHP: maxHp } = state;
+    const player = { actorId: PLAYER_ACTOR_ID, hp, maxHp, key: 'player-healthbar' };
+    this.pushPlayerHealthBar(queue, projection, player, visualPos, interpolatedTick);
+  }
+
+  /** The health bar of a player-sized actor drawn at `visualPos`, for as long as its last hit shows one. */
+  private pushPlayerHealthBar(
+    queue: RenderQueue,
+    projection: Projection2D,
+    player: { readonly actorId: ActorId; readonly hp: number; readonly maxHp: number; readonly key: string },
+    visualPos: readonly [number, number],
+    interpolatedTick: number,
+  ): void {
+    const actorState = this.actorHitsplatState.get(player.actorId);
     if (!actorState || interpolatedTick > actorState.healthBarVisibleUntilTick) return;
 
     const terrainHeight = -getTerrainHeightInterpolated(this.terrainHeights, visualPos[0], visualPos[1]) / 128;
@@ -451,7 +697,7 @@ export class UIOverlayRenderer {
       interpolatedTick - (actorState.healthBarVisibleUntilTick - UIOverlayRenderer.HEALTHBAR_DURATION_TICKS);
     const progress = Math.min(elapsed / UIOverlayRenderer.HEALTHBAR_DURATION_TICKS, 1);
 
-    const ratio = state.maxHP > 0 ? Math.max(0, state.playerHP / state.maxHP) : 1;
+    const ratio = player.maxHp > 0 ? Math.max(0, player.hp / player.maxHp) : 1;
 
     if (!queue.healthBars) {
       queue.healthBars = [];
@@ -461,9 +707,11 @@ export class UIOverlayRenderer {
       screenX: screenPos.x,
       screenY: screenPos.y + UIOverlayRenderer.OSRS_HEALTHBAR_HEIGHT,
       ratio,
-      width: UIOverlayRenderer.OSRS_HEALTHBAR_WIDTH,
+      width: UIOverlayRenderer.DEFAULT_HEAD_BAR.width,
       height: UIOverlayRenderer.OSRS_HEALTHBAR_HEIGHT,
-      key: 'player-healthbar',
+      frontUrl: UIOverlayRenderer.DEFAULT_HEAD_BAR.front,
+      backUrl: UIOverlayRenderer.DEFAULT_HEAD_BAR.back,
+      key: player.key,
       progress,
     });
   }
@@ -514,7 +762,7 @@ export class UIOverlayRenderer {
       screenX: screenPos.x,
       screenY: UIOverlayRenderer.stackedBarY(screenPos.y, 1),
       ratio,
-      width: UIOverlayRenderer.OSRS_HEALTHBAR_WIDTH,
+      width: UIOverlayRenderer.DEFAULT_HEAD_BAR.width,
       height: UIOverlayRenderer.OSRS_HEALTHBAR_HEIGHT,
       key: 'player-attack-timer-metronome',
     });
@@ -547,7 +795,7 @@ export class UIOverlayRenderer {
   ): number | null {
     const entries: OverheadNumberEntry[] = [];
     if (tickCounter && tickCounter.max > 0) {
-      const cycleValue = ((state.currentTick - 1) % tickCounter.max) + 1;
+      const cycleValue = tickCycleValue(state.currentTick, tickCounter.max, tickCounter.origin);
       entries.push({
         placement: tickCounter,
         text: cycleValue.toString(),
@@ -613,27 +861,22 @@ export class UIOverlayRenderer {
     return PRAYER_OVERHEAD_ICON_PATHS[activePrayer];
   }
 
-  private updateOverheadTextState(events: GameEvent[]): void {
-    for (const event of events) {
-      if (!isCoreEvent(event, 'overhead_text')) {
-        continue;
-      }
-
-      const key = UIOverlayRenderer.overheadAnchorKey(event.anchor);
-      const text = event.overheadText.trim();
-      if (text.length === 0 || event.overheadCycle <= 0) {
-        this.overheadTextState.delete(key);
-        continue;
-      }
-
-      this.overheadTextState.set(key, {
-        anchor: event.anchor,
-        text: event.overheadText,
-        textColor: event.overheadTextColor ?? UIOverlayRenderer.OSRS_OVERHEAD_TEXT_COLOR,
-        ...(event.overheadTextSegments ? { segments: event.overheadTextSegments } : {}),
-        expiryTick: event.tick + event.overheadCycle,
-      });
+  private recordOverheadText(event: Extract<GameEvent, { type: 'overhead_text' }>): void {
+    const key = UIOverlayRenderer.overheadAnchorKey(event.anchor);
+    const text = event.overheadText.trim();
+    if (text.length === 0 || event.durationCycles <= 0) {
+      this.overheadTextState.delete(key);
+      return;
     }
+
+    this.overheadTextState.set(key, {
+      anchor: event.anchor,
+      text: event.overheadText,
+      textColor: event.overheadTextColor ?? UIOverlayRenderer.OSRS_OVERHEAD_TEXT_COLOR,
+      ...(event.overheadTextSegments ? { segments: event.overheadTextSegments } : {}),
+      ...(event.overheadTextPlugin ? { plugin: event.overheadTextPlugin } : {}),
+      expiryTick: event.tick + event.durationCycles / CLIENT_CYCLES_PER_TICK,
+    });
   }
 
   private pruneInactiveOverheadTextState(currentTick: number): void {
@@ -668,7 +911,7 @@ export class UIOverlayRenderer {
     projection: Projection2D,
     interpFraction: number,
     currentTick: number,
-  ): { x: number; y: number; width: number } | null {
+  ): { x: number; y: number; headBar: HeadBarSprites } | null {
     const { cx: npcCenterX, cy: npcCenterY } = this.interpolatedNpcCenter(npc, interpFraction, currentTick);
     const terrainHeight = -getTerrainHeightInterpolated(this.terrainHeights, npcCenterX, npcCenterY) / 128;
     const overlayHeights = this.npcOverlayHeights.get(npc.id);
@@ -678,12 +921,18 @@ export class UIOverlayRenderer {
     return {
       x: screenPos.x,
       y: screenPos.y,
-      width: overlayHeights?.healthBarWidth ?? UIOverlayRenderer.OSRS_HEALTHBAR_WIDTH,
+      headBar: this.headBarsByNpcType.get(npc.npcTypeId) ?? UIOverlayRenderer.DEFAULT_HEAD_BAR,
     };
   }
 
   private static hasDespawnTimer(npc: NpcSnapshot): npc is NpcSnapshot & { spawnTick: number; despawnTick: number } {
     return npc.alive && npc.spawnTick != null && npc.despawnTick != null && npc.despawnTick > npc.spawnTick;
+  }
+
+  /** The NPC's charge bar while it is drawn: from its start until the NPC drops it or dies. */
+  private static shownChargeBar(npc: NpcSnapshot, interpolatedTick: number): NpcSnapshot['chargeBar'] {
+    const charge = npc.alive ? npc.chargeBar : undefined;
+    return charge && charge.endTick > charge.startTick && interpolatedTick >= charge.startTick ? charge : undefined;
   }
 
   private projectOverheadText(
@@ -721,30 +970,30 @@ export class UIOverlayRenderer {
     return `actor:${anchor.actorId}`;
   }
 
-  private updateHitsplatState(currentTick: number, events: GameEvent[]): void {
-    for (const event of events) {
-      if (event.type !== 'hitsplat_spawned') {
-        continue;
-      }
-
-      const hitsplatEvent = event as Extract<GameEvent, { type: 'hitsplat_spawned' }>;
-
-      const actorId = hitsplatEvent.targetId;
-      let actorState = this.actorHitsplatState.get(actorId);
-      if (!actorState) {
-        actorState = {
-          slots: [null, null, null, null],
-          roundRobin: 0,
-          healthBarVisibleUntilTick: -1,
-        };
-        this.actorHitsplatState.set(actorId, actorState);
-      }
-
-      const type = OVERLAY_TYPE_BY_HITSPLAT_TYPE[hitsplatEvent.hitsplatType] ?? 'damage';
-      this.assignHitsplatSlot(actorState, hitsplatEvent.amount, type, hitsplatEvent.tick);
-      actorState.healthBarVisibleUntilTick = hitsplatEvent.tick + UIOverlayRenderer.HEALTHBAR_DURATION_TICKS;
+  private recordHitsplat(hitsplatEvent: Extract<GameEvent, { type: 'hitsplat_spawned' }>): void {
+    const actorId = hitsplatEvent.targetId;
+    let actorState = this.actorHitsplatState.get(actorId);
+    if (!actorState) {
+      actorState = {
+        slots: [null, null, null, null],
+        roundRobin: 0,
+        healthBarVisibleUntilTick: -1,
+        lastSpawnTick: Number.NEGATIVE_INFINITY,
+        spawnTickCount: 0,
+      };
+      this.actorHitsplatState.set(actorId, actorState);
     }
 
+    const type = hitsplatEvent.maxHit
+      ? 'max'
+      : (hitsplatEvent.otherSource && OTHER_SOURCE_OVERLAY_TYPE[hitsplatEvent.hitsplatType]) ||
+        // A recording can hold a type no longer emitted (`disease`); it draws as damage, as it did.
+        (OVERLAY_TYPE_BY_HITSPLAT_TYPE[hitsplatEvent.hitsplatType] ?? 'damage');
+    this.assignHitsplatSlot(actorState, hitsplatEvent.amount, type, hitsplatEvent.tick);
+    actorState.healthBarVisibleUntilTick = hitsplatEvent.tick + UIOverlayRenderer.HEALTHBAR_DURATION_TICKS;
+  }
+
+  private expireHitsplatSlots(currentTick: number): void {
     for (const actorState of this.actorHitsplatState.values()) {
       for (let i = 0; i < 4; i++) {
         const slot = actorState.slots[i];
@@ -768,10 +1017,17 @@ export class UIOverlayRenderer {
   private assignHitsplatSlot(
     actorState: ActorHitsplatState,
     amount: number,
-    type: 'damage' | 'block' | 'poison' | 'venom' | 'heal' | 'doom' | 'burn' | 'bleed',
+    type: HitsplatOverlayType,
     spawnTick: number,
   ): void {
-    const expiryTick = spawnTick + UIOverlayRenderer.HITSPLAT_DURATION_TICKS;
+    if (spawnTick !== actorState.lastSpawnTick) {
+      actorState.lastSpawnTick = spawnTick;
+      actorState.spawnTickCount = 0;
+    }
+    if (actorState.spawnTickCount >= UIOverlayRenderer.MAX_HITSPLATS_PER_TICK) return;
+    actorState.spawnTickCount += 1;
+
+    const expiryTick = spawnTick + HITSPLAT_DISPLAY_CYCLES[type] / CLIENT_CYCLES_PER_TICK;
     const entry: HitsplatEntry = { amount, type, spawnTick, expiryTick };
 
     const allOccupied = actorState.slots.every((s) => s !== null && s.expiryTick > spawnTick);
@@ -829,25 +1085,7 @@ export class UIOverlayRenderer {
       });
       if (!screenPos) continue;
 
-      if (!queue.hitsplats) queue.hitsplats = [];
-      for (let slotIdx = 0; slotIdx < 4; slotIdx++) {
-        const h = actorState.slots[slotIdx];
-        if (!h) continue;
-        const elapsed = interpolatedTick - h.spawnTick;
-        const progress = Math.min(elapsed / UIOverlayRenderer.HITSPLAT_DURATION_TICKS, 1);
-        const offset = UIOverlayRenderer.HITSPLAT_OFFSETS[slotIdx];
-        queue.hitsplats.push({
-          screenX: screenPos.x + offset.dx,
-          screenY: screenPos.y + offset.dy,
-          amount: h.amount,
-          type: h.type,
-          key: `hitsplat-${npc.id}-slot-${slotIdx}`,
-          progress,
-          width: UIOverlayRenderer.OSRS_HITSPLAT_SIZE,
-          height: UIOverlayRenderer.OSRS_HITSPLAT_SIZE,
-          fontSize: UIOverlayRenderer.OSRS_HITSPLAT_FONT_SIZE,
-        });
-      }
+      UIOverlayRenderer.pushHitsplatSlots(queue, actorState, screenPos, interpolatedTick, `hitsplat-${npc.id}-slot-`);
     }
   }
 
@@ -861,7 +1099,7 @@ export class UIOverlayRenderer {
     currentTick = interpolatedTick - interpFraction,
   ): void {
     for (const npc of npcs) {
-      if (!canShowNpcHealthBar(npc, interpolatedTick)) continue;
+      if (npc.chargeBar?.countsDown || !canShowNpcHealthBar(npc, interpolatedTick)) continue;
       const pinned = npc.alwaysShowHealthBar === true;
       const actorState = this.actorHitsplatState.get(npc.id);
 
@@ -886,17 +1124,51 @@ export class UIOverlayRenderer {
         progress = Math.min(elapsed / UIOverlayRenderer.HEALTHBAR_DURATION_TICKS, 1);
       }
       const { hp, maxHp } = npc.healthBarVitals ?? npc;
-      const ratio = maxHp > 0 ? Math.max(0, hp / maxHp) : 1;
+      const { headBar } = anchor;
+      // A gradual bar advances one unit a tick in the simulation; drawn, it moves through the tick.
+      const filled = headBar.gradual
+        ? Math.min(maxHp, hp + Math.min(1, Math.max(0, interpolatedTick - currentTick)))
+        : hp;
+      const ratio = maxHp > 0 ? Math.max(0, filled / maxHp) : 1;
 
       if (!queue.healthBars) queue.healthBars = [];
       queue.healthBars.push({
         screenX: anchor.x,
         screenY: anchor.y + UIOverlayRenderer.OSRS_HEALTHBAR_HEIGHT,
         ratio,
-        width: anchor.width,
-        height: UIOverlayRenderer.OSRS_HEALTHBAR_HEIGHT,
-        key: `npc-healthbar-${npc.id}`,
+        width: headBar.width,
+        height: headBar.height,
+        frontUrl: headBar.front,
+        backUrl: headBar.back,
+        key: npcHealthBarKey(npc.id),
         progress,
+      });
+    }
+  }
+
+  /** Each NPC's overhead prayer icon (`NpcSnapshot.headIcon`), centred over its health bar's place. */
+  buildNpcHeadIcons(
+    queue: RenderQueue,
+    projection: Projection2D,
+    npcs: NpcSnapshot[],
+    interpFraction = 0,
+    currentTick = 0,
+  ): void {
+    for (const npc of npcs) {
+      if (!npc.alive || npc.headIcon === undefined || npc.hidden) continue;
+      const iconPath = NPC_HEAD_ICON_PATHS[npc.headIcon];
+      if (!iconPath) continue;
+      const anchor = this.npcBarAnchor(npc, projection, interpFraction, currentTick);
+      if (!anchor) continue;
+      const iconSize = UIOverlayRenderer.OSRS_OVERHEAD_ICON_SIZE;
+      if (!queue.overheadIcons) queue.overheadIcons = [];
+      queue.overheadIcons.push({
+        screenX: anchor.x,
+        screenY: anchor.y - iconSize / 2 - 2,
+        iconPath,
+        key: `npc-head-icon-${npc.id}`,
+        width: iconSize,
+        height: iconSize,
       });
     }
   }
@@ -910,6 +1182,25 @@ export class UIOverlayRenderer {
     currentTick = interpolatedTick - interpFraction,
   ): void {
     for (const npc of npcs) {
+      const charge = UIOverlayRenderer.shownChargeBar(npc, interpolatedTick);
+      if (charge) {
+        const anchor = this.npcBarAnchor(npc, projection, interpFraction, currentTick);
+        if (anchor) {
+          const length = charge.endTick - charge.startTick;
+          if (!queue.timerBars) queue.timerBars = [];
+          queue.timerBars.push({
+            screenX: anchor.x,
+            // A countdown takes the health bar's own place.
+            screenY: UIOverlayRenderer.stackedBarY(anchor.y, charge.countsDown ? 0 : 1),
+            ratio: charge.countsDown
+              ? Math.max(0, (charge.endTick - currentTick) / length)
+              : Math.min(1, (interpolatedTick - charge.startTick) / length),
+            width: charge.countsDown ? anchor.headBar.width : CHARGE_HEAD_BAR_WIDTH,
+            height: UIOverlayRenderer.OSRS_HEALTHBAR_HEIGHT,
+            key: `npc-chargebar-${npc.id}`,
+          });
+        }
+      }
       const ratio = npcDespawnTimerRatio(npc, interpolatedTick);
       if (ratio === null) continue;
       const anchor = this.npcBarAnchor(npc, projection, interpFraction, currentTick);
@@ -918,9 +1209,10 @@ export class UIOverlayRenderer {
       if (!queue.timerBars) queue.timerBars = [];
       queue.timerBars.push({
         screenX: anchor.x,
-        screenY: UIOverlayRenderer.stackedBarY(anchor.y, 1),
+        // A charge takes the health bar's own place.
+        screenY: UIOverlayRenderer.stackedBarY(anchor.y, charge ? 0 : 1),
         ratio,
-        width: anchor.width,
+        width: anchor.headBar.width,
         height: UIOverlayRenderer.OSRS_HEALTHBAR_HEIGHT,
         key: `npc-timerbar-${npc.id}`,
       });
@@ -992,6 +1284,42 @@ export class UIOverlayRenderer {
     }
   }
 
+  /**
+   * Where the "Customizable XP drops" plugin attaches a drop (l2-/template-plugin, BSD-2-Clause, at
+   * 193e7539deb5, XpDropSceneOverlay): over the NPC's center, at its logical height but no higher than
+   * 140 units, so a tall boss's drops stay in view. Ours moves up where it would cover the
+   * NPC's health bar, whether or not the bar shows, so a drop does not jump when the bar appears.
+   */
+  buildXpDropAnchors(
+    queue: RenderQueue,
+    projection: Projection2D,
+    npcs: readonly NpcSnapshot[],
+    interpFraction = 0,
+    currentTick = 0,
+  ): void {
+    const anchors = new Map<string, ScreenPoint>();
+    for (const npc of npcs) {
+      const { cx, cy } = this.interpolatedNpcCenter(npc, interpFraction, currentTick);
+      const heights = this.npcOverlayHeights.get(npc.id);
+      const base = heights?.baseHeight ?? -getTerrainHeightInterpolated(this.terrainHeights, cx, cy) / 128;
+      const logicalHeight = (heights?.hitsplatHeight ?? 1.0) * 2;
+      const level = base + Math.min(logicalHeight, UIOverlayRenderer.XP_DROP_MAX_HEIGHT);
+      const point = projection.tileToScreen({ x: cx, y: cy, level });
+      if (!point) continue;
+      let bottom = point.y + OVERHEAD_TEXT_DESCENT;
+      const bar = this.npcBarAnchor(npc, projection, interpFraction, currentTick);
+      if (bar) {
+        // The viewports center the bar on this line (`HealthBarOverlay.screenY`).
+        const barCenter = bar.y + UIOverlayRenderer.OSRS_HEALTHBAR_HEIGHT;
+        const barTop = barCenter - bar.headBar.height / 2;
+        const barBottom = barCenter + bar.headBar.height / 2;
+        if (barTop < bottom && barBottom > bottom - UIOverlayRenderer.XP_DROP_ROW_HEIGHT) bottom = bar.y;
+      }
+      anchors.set(npc.id, { x: point.x, y: bottom });
+    }
+    queue.xpDropAnchors = anchors;
+  }
+
   buildNpcAttackTimerBars(
     queue: RenderQueue,
     projection: Projection2D,
@@ -1001,6 +1329,9 @@ export class UIOverlayRenderer {
   ): void {
     for (const npc of npcs) {
       if (!npc.alive || !npc.attackTimer) continue;
+      // A filling charge bar takes this row, and an NPC cannot attack while it charges. A countdown leaves the row free.
+      const charge = UIOverlayRenderer.shownChargeBar(npc, currentTick + interpFraction);
+      if (charge && !charge.countsDown) continue;
       const ratio = UIOverlayRenderer.attackCooldownRatio(
         npc.attackTimer.nextAttackTick,
         npc.attackTimer.attackSpeed,
@@ -1015,7 +1346,7 @@ export class UIOverlayRenderer {
         screenX: anchor.x,
         screenY: UIOverlayRenderer.stackedBarY(anchor.y, UIOverlayRenderer.hasDespawnTimer(npc) ? 2 : 1),
         ratio,
-        width: anchor.width,
+        width: anchor.headBar.width,
         height: UIOverlayRenderer.OSRS_HEALTHBAR_HEIGHT,
         key: `npc-attack-timer-${npc.id}`,
       });

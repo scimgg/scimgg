@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { GameEvent, OverheadTextAnchor } from '../../../core/events/types';
+import { type GameEvent, NPC_OVERHEAD_TEXT_CYCLES, type OverheadTextAnchor } from '../../../core/events/types';
+import { ReplayRecorder } from '../../../core/ReplayRecorder';
 import { VOID_FLARE_NPC_ID } from '../../../encounters/yamaP3/constants';
 import { yamaSnapshot } from '../../../test/helpers/encounterSnapshot';
+import { legacySolRecording } from '../../../test/helpers/legacyEncounterRecordings';
 import type { DamageHistoryEntry, NpcSnapshot, NpcState, SimulationState } from '../../../types/simulation';
 import { PrayerType } from '../../../types/simulation';
 import { DEFAULT_TZHAAR_HP_TRACKER_OPTIONS, type TzhaarHpTrackerOptions } from '../../../types/tzhaarHpTracker';
@@ -9,6 +11,7 @@ import { getTickColor } from '../../../util/tickColor';
 import type { Projection2D } from '../../core/camera';
 import type { OverheadIcon, RenderQueue, TickCounterOverlay } from '../../core/commands';
 import { OVERLAY_LAYER_Z_INDEX } from '../../core/commands';
+import { HEAD_BAR_SPRITE_WIDTHS } from '../headBar';
 import {
   type OverheadNumberPlacement,
   type PlayerOverheadNumbers,
@@ -16,8 +19,10 @@ import {
   UIOverlayRenderer,
 } from '../UIOverlayRenderer';
 
-const HITSPLAT_DURATION_TICKS = 2;
-const HEALTHBAR_DURATION_TICKS = 8;
+// Hitsplat definitions 16, 12, 43, 65, 5, 6, 67 and 73 show for 50 client cycles, 74 (burn) for 30 (cache 2772).
+const HITSPLAT_DURATION_TICKS = 50 / 30;
+// A health head bar lasts 300 client cycles (osrs-docs, "Hit mask", Head Bar Types).
+const HEALTHBAR_DURATION_TICKS = 10;
 
 type HitsplatSlot = {
   readonly amount: number;
@@ -126,7 +131,7 @@ function overheadTextEvent(
   anchor: OverheadTextAnchor,
   overheadText: string,
   tick = 1,
-  overheadCycle = 5,
+  durationCycles = NPC_OVERHEAD_TEXT_CYCLES,
   options: {
     readonly overheadTextColor?: string;
     readonly overheadTextSegments?: readonly { readonly text: string; readonly color?: string }[];
@@ -139,7 +144,7 @@ function overheadTextEvent(
     anchor,
     overheadText,
     ...options,
-    overheadCycle,
+    durationCycles,
   };
 }
 
@@ -166,6 +171,73 @@ function createNpcState(overrides: Partial<NpcSnapshot> = {}): NpcState {
     history: new Map(),
   };
 }
+
+describe('buildXpDropAnchors', () => {
+  it('stands drops at the logical height, capped at 140 units, over the gliding center', () => {
+    const renderer = new UIOverlayRenderer();
+    const levels: (number | undefined)[] = [];
+    const projection = createMockProjection();
+    const tileToScreen = projection.tileToScreen;
+    projection.tileToScreen = (tile) => {
+      levels.push(tile.level);
+      return tile.x > 50 ? null : tileToScreen(tile);
+    };
+    renderer.setNpcOverlayHeights(
+      new Map([
+        ['short', { hitsplatHeight: 0.4, healthBarHeight: 1, baseHeight: 2 }],
+        ['tall', { hitsplatHeight: 3, healthBarHeight: 6, baseHeight: 2 }],
+      ]),
+    );
+    const queue = createQueue();
+    renderer.buildXpDropAnchors(
+      queue,
+      projection,
+      [
+        createNpcSnapshot({ id: 'short', position: [11, 20], previousPosition: [10, 20], size: 1 }),
+        createNpcSnapshot({ id: 'tall', position: [20, 20], previousPosition: [20, 20], size: 5 }),
+        createNpcSnapshot({ id: 'behind', position: [60, 20], previousPosition: [60, 20], size: 1 }),
+      ],
+      0.5,
+      11,
+    );
+
+    // Each NPC's drop point, then its health bar's.
+    expect(levels[0]).toBeCloseTo(2.8);
+    expect(levels[2]).toBeCloseTo(2 + 140 / 128);
+    expect(queue.xpDropAnchors?.get('short')?.x).toBe(11 * 32);
+    expect(queue.xpDropAnchors?.get('tall')?.x).toBe(22.5 * 32);
+    expect(queue.xpDropAnchors?.has('behind')).toBe(false);
+  });
+});
+
+describe('buildXpDropAnchors beside the health bar', () => {
+  const bottomFor = (barHeight: number) => {
+    const renderer = new UIOverlayRenderer();
+    // 32 pixels to a level, up the screen.
+    const projection = createMockProjection();
+    projection.tileToScreen = (tile) => ({ x: tile.x * 32, y: 500 - (tile.level ?? 0) * 32 });
+    renderer.setNpcOverlayHeights(
+      new Map([['npc', { hitsplatHeight: 0.5, healthBarHeight: barHeight, baseHeight: 0 }]]),
+    );
+    const queue = createQueue();
+    renderer.buildXpDropAnchors(queue, projection, [createNpcSnapshot({ id: 'npc' })]);
+    return queue.xpDropAnchors?.get('npc')?.y;
+  };
+
+  it('moves a drop above a bar that would cover it', () => {
+    expect(bottomFor(1.25)).toBe(500 - 1.25 * 32);
+  });
+
+  it('moves a drop that only the top edge of the bar would reach', () => {
+    // The drop's bottom edge is at 471. The 7px bar's top edge is at 471.5, then a pixel up at 470.5.
+    expect(bottomFor(1)).toBe(471);
+    expect(bottomFor(33 / 32)).toBe(467);
+  });
+
+  it('leaves a drop at its own height when the bar is clear of it', () => {
+    expect(bottomFor(4)).toBe(500 - 32 + 3);
+  });
+});
 
 describe('crawl overlay sampling', () => {
   it.each([0, 0.5])('uses the snapshot clock for every NPC anchor at second-tick fraction %s', (fraction) => {
@@ -201,6 +273,33 @@ describe('crawl overlay sampling', () => {
     expect(queue.healthBars?.[0]?.screenX).toBe(x);
     expect(queue.timerBars?.map((bar) => bar.screenX)).toEqual([x, x]);
     expect(queue.overheadTexts?.[0]?.screenX).toBe(x);
+  });
+
+  it('draws a countdown in place of the health bar, a step a tick, and a filling charge under it', () => {
+    const renderer = new UIOverlayRenderer();
+    const npc = createNpcSnapshot({
+      position: [11, 20],
+      previousPosition: [11, 20],
+      size: 3,
+      alwaysShowHealthBar: true,
+    });
+    const draw = (snapshot: typeof npc, fraction = 0) => {
+      const queue = createQueue();
+      renderer.buildNpcHealthBars(queue, createMockProjection(), [snapshot], 11 + fraction, new Set(), fraction, 11);
+      renderer.buildNpcTimerBars(queue, createMockProjection(), [snapshot], 11 + fraction, fraction, 11);
+      return queue;
+    };
+    const health = draw(npc);
+    const countdown = { ...npc, chargeBar: { startTick: -13, endTick: 19, countsDown: true as const } };
+    const charge = draw(countdown);
+    expect(health.timerBars).toBeUndefined();
+    expect(charge.healthBars).toBeUndefined();
+    const { screenX, screenY, width } = health.healthBars![0]!;
+    expect(charge.timerBars).toMatchObject([{ screenX, screenY, width, ratio: 0.25 }]);
+    expect(draw(countdown, 0.5).timerBars).toMatchObject([{ ratio: 0.25 }]);
+    const filling = draw({ ...npc, chargeBar: { startTick: 3, endTick: 19 } });
+    expect(filling.healthBars).toEqual(health.healthBars);
+    expect(filling.timerBars).toMatchObject([{ screenY: screenY + 9, ratio: 0.5 }]);
   });
 
   it('keeps fraction-zero overlays without crawl metadata on their authoritative tile', () => {
@@ -328,15 +427,29 @@ describe('UIOverlayRenderer', () => {
       expect(getSlots(renderer)).toHaveLength(4);
     });
 
-    it('should replace earliest-expiry slot when all 4 occupied (same tick)', () => {
-      const state4 = createBaseState({
-        damageHistory: [makeDamageEntry(1, 10), makeDamageEntry(1, 20), makeDamageEntry(1, 30), makeDamageEntry(1, 40)],
+    // Only the first four hits of one tick render on an entity (osrs-docs, "Hit mask", Hits).
+    it('drops hitsplats past the first four of one tick, whether or not they arrive in the same update', () => {
+      const state = createBaseState({
+        damageHistory: [
+          makeDamageEntry(1, 10),
+          makeDamageEntry(1, 20),
+          makeDamageEntry(1, 30),
+          makeDamageEntry(1, 40),
+          makeDamageEntry(1, 50),
+        ],
       });
-      renderer.update(1, damageEntriesToEvents(state4.damageHistory));
+      renderer.update(1, damageEntriesToEvents(state.damageHistory));
+      renderer.update(1, [damageToEvent(makeDamageEntry(1, 99), 6)]);
 
-      renderer.update(1, [damageToEvent(makeDamageEntry(1, 99), 5)]);
+      expect(getSlots(renderer).map((slot) => (slot as HitsplatSlot).amount)).toEqual([10, 20, 30, 40]);
+      expect(getRoundRobin(renderer)).toBe(0);
+    });
 
-      expect((getSlots(renderer)[0] as any).amount).toBe(99);
+    it("counts each tick's four afresh, a full set of earlier ones replaced earliest expiry first", () => {
+      renderer.update(1, damageEntriesToEvents([1, 2, 3, 4].map((amount) => makeDamageEntry(1, amount))));
+      renderer.update(2, damageEntriesToEvents([5, 6, 7, 8, 9].map((amount) => makeDamageEntry(2, amount))));
+
+      expect(getSlots(renderer).map((slot) => (slot as HitsplatSlot).amount)).toEqual([5, 6, 7, 8]);
     });
 
     it('should replace slot with genuinely earliest expiry across ticks', () => {
@@ -406,6 +519,39 @@ describe('UIOverlayRenderer', () => {
   });
 
   describe('hitsplat expiry', () => {
+    // Recordings made while `disease` was a type keep it; nothing emits it now.
+    it("draws a recorded type no longer emitted as damage, for damage's 50 cycles", () => {
+      const { data } = legacySolRecording();
+      const recorder = new ReplayRecorder();
+      recorder.load({
+        ...data,
+        frames: data.frames.map((frame) =>
+          frame.tick === 2
+            ? {
+                ...frame,
+                events: [
+                  ...frame.events,
+                  {
+                    type: 'hitsplat_spawned',
+                    eventId: 900,
+                    tick: 2,
+                    targetId: 'player',
+                    amount: 4,
+                    hitsplatType: 'disease',
+                  },
+                ] as unknown as GameEvent[],
+              }
+            : frame,
+        ),
+      });
+      const { events } = recorder.getDisplayFrames().find((frame) => frame.state.currentTick === 2)!;
+      renderer.update(2, [...events]);
+
+      expect(getSlots(renderer)[0]).toMatchObject({ type: 'damage', amount: 4, expiryTick: 2 + 50 / 30 });
+      renderer.update(4, []);
+      expect(getSlots(renderer)[0]).toBeNull();
+    });
+
     it('should expire hitsplat after HITSPLAT_DURATION_TICKS', () => {
       const state = createBaseState({
         damageHistory: [makeDamageEntry(1, 10)],
@@ -413,7 +559,7 @@ describe('UIOverlayRenderer', () => {
       renderer.update(1, damageEntriesToEvents(state.damageHistory));
       expect(getSlots(renderer)[0]).not.toBeNull();
 
-      renderer.update(1 + HITSPLAT_DURATION_TICKS, []);
+      renderer.update(Math.ceil(1 + HITSPLAT_DURATION_TICKS), []);
       expect(getSlots(renderer)[0]).toBeNull();
     });
 
@@ -423,7 +569,7 @@ describe('UIOverlayRenderer', () => {
       });
       renderer.update(1, damageEntriesToEvents(state.damageHistory));
 
-      renderer.update(1 + HITSPLAT_DURATION_TICKS - 1, []);
+      renderer.update(Math.floor(1 + HITSPLAT_DURATION_TICKS), []);
       expect(getSlots(renderer)[0]).not.toBeNull();
     });
 
@@ -442,6 +588,16 @@ describe('UIOverlayRenderer', () => {
 
       renderer.update(4, []);
       expect(getSlots(renderer)[1]).toBeNull();
+    });
+
+    it('should show a burn for its own 30 cycles, one tick', () => {
+      renderer.update(1, [
+        { type: 'hitsplat_spawned', eventId: 1, tick: 1, targetId: 'player', amount: 3, hitsplatType: 'burn' },
+      ]);
+      expect(getSlots(renderer)[0]).toMatchObject({ type: 'burn', expiryTick: 2 });
+
+      renderer.update(2, []);
+      expect(getSlots(renderer)[0]).toBeNull();
     });
 
     it('should set expiryTick = spawnTick + DURATION', () => {
@@ -534,13 +690,73 @@ describe('UIOverlayRenderer', () => {
       expect(slot?.amount).toBe(12);
     });
 
-    it('should fall back to the damage sprite for a type with no sprite of its own', () => {
-      const events: GameEvent[] = [
-        { type: 'hitsplat_spawned', eventId: 1, tick: 1, targetId: 'yama', amount: 4, hitsplatType: 'disease' },
-      ];
-      renderer.update(1, events);
+    it('should classify a venom hitsplat as venom', () => {
+      renderer.update(1, [
+        { type: 'hitsplat_spawned', eventId: 1, tick: 1, targetId: 'player', amount: 6, hitsplatType: 'venom' },
+      ]);
 
-      expect(getActorState(renderer, 'yama')?.slots[0]?.type).toBe('damage');
+      expect(getActorState(renderer, 'player')?.slots[0]).toMatchObject({ type: 'venom', amount: 6 });
+    });
+
+    it("should draw a damage hitsplat that is its hit's maximum as the max-hit splat", () => {
+      renderer.update(1, [
+        {
+          type: 'hitsplat_spawned',
+          eventId: 1,
+          tick: 1,
+          targetId: 'yama',
+          amount: 40,
+          hitsplatType: 'damage',
+          maxHit: true,
+        },
+        { type: 'hitsplat_spawned', eventId: 2, tick: 1, targetId: 'yama', amount: 12, hitsplatType: 'damage' },
+      ]);
+
+      const slots = getActorState(renderer, 'yama')?.slots;
+      expect(slots?.[0]).toMatchObject({ type: 'max', amount: 40 });
+      expect(slots?.[1]).toMatchObject({ type: 'damage', amount: 12 });
+    });
+
+    // 17 and 13: a nibbler on a pillar (inferno-waves-1-68-packet-data.txt P:592). The other types are
+    // osrs-docs' "always active" hitsplats, the same whoever dealt them.
+    it("should draw another source's damage and block as theirs, and its other splats as usual", () => {
+      renderer.update(1, [
+        {
+          type: 'hitsplat_spawned',
+          eventId: 1,
+          tick: 1,
+          targetId: 'pillar',
+          amount: 4,
+          hitsplatType: 'damage',
+          otherSource: true,
+        },
+        {
+          type: 'hitsplat_spawned',
+          eventId: 2,
+          tick: 1,
+          targetId: 'pillar',
+          amount: 0,
+          hitsplatType: 'block',
+          otherSource: true,
+        },
+        {
+          type: 'hitsplat_spawned',
+          eventId: 3,
+          tick: 1,
+          targetId: 'pillar',
+          amount: 2,
+          hitsplatType: 'burn',
+          otherSource: true,
+        },
+        { type: 'hitsplat_spawned', eventId: 4, tick: 1, targetId: 'pillar', amount: 9, hitsplatType: 'damage' },
+      ]);
+
+      expect(getActorState(renderer, 'pillar')?.slots.map((slot) => slot?.type)).toEqual([
+        'damage-other',
+        'block-other',
+        'burn',
+        'damage',
+      ]);
     });
 
     it('should handle mixed damage and block in same tick', () => {
@@ -562,6 +778,16 @@ describe('UIOverlayRenderer', () => {
       renderer.update(5, damageEntriesToEvents(state.damageHistory));
 
       expect(getHealthBarUntil(renderer)).toBe(5 + HEALTHBAR_DURATION_TICKS);
+    });
+
+    // Players get head bar type 0, 30px in the cache, drawn with RuneLite's 40px sprite.
+    it("draws the player's bar 40px wide", () => {
+      const state = createBaseState({ damageHistory: [makeDamageEntry(5, 10)] });
+      renderer.update(5, damageEntriesToEvents(state.damageHistory));
+
+      const queue = createQueue();
+      renderer.buildHealthBar(queue, createMockProjection(), state, [31, 25], 5);
+      expect(queue.healthBars?.map((bar) => bar.width)).toEqual([40]);
     });
 
     it('should not show health bar before any damage', () => {
@@ -591,12 +817,12 @@ describe('UIOverlayRenderer', () => {
       const queue = createQueue();
       const projection = createMockProjection();
 
-      renderer.buildHealthBar(queue, projection, state, [31, 25], 13);
+      renderer.buildHealthBar(queue, projection, state, [31, 25], 5 + HEALTHBAR_DURATION_TICKS - 1);
       expect(queue.healthBars).toBeDefined();
       expect(queue.healthBars!.length).toBe(1);
 
       const queue2 = createQueue();
-      renderer.buildHealthBar(queue2, projection, state, [31, 25], 14);
+      renderer.buildHealthBar(queue2, projection, state, [31, 25], 5 + HEALTHBAR_DURATION_TICKS + 1);
       expect(queue2.healthBars).toBeUndefined();
     });
 
@@ -916,6 +1142,12 @@ describe('UIOverlayRenderer', () => {
       expect(values).toEqual(['1', '2', '3', '4', '1']);
     });
 
+    it('counts and colors from the tick the player reset it on', () => {
+      const queue = createQueue();
+      build(queue, createBaseState({ currentTick: 7 }), { origin: 7 });
+      expect(queue.tickCounters![0]).toMatchObject({ text: '1', textColor: getTickColor(1, 4) });
+    });
+
     it('paints an overridden tick in its chosen color and leaves the rest on the gradient', () => {
       const colorAt = (currentTick: number) => {
         const queue = createQueue();
@@ -1001,7 +1233,7 @@ describe('UIOverlayRenderer', () => {
       expect(keys).toContain('hitsplat-slot-3');
     });
 
-    it('should compute progress from 0 at spawn to 1 at expiry', () => {
+    it('should compute progress from 0 at spawn towards 1, and drop the splat at expiry', () => {
       const state = createBaseState({
         damageHistory: [makeDamageEntry(2, 10)],
       });
@@ -1017,10 +1249,30 @@ describe('UIOverlayRenderer', () => {
 
       const queue1 = createQueue();
       renderer.buildHitsplats(queue1, createMockProjection(), state, [31, 25], 2 + HITSPLAT_DURATION_TICKS);
-      expect(queue1.hitsplats![0].progress).toBeCloseTo(1.0, 5);
+      expect(queue1.hitsplats).toEqual([]);
     });
 
-    it('should clamp progress to max 1.0', () => {
+    // Slots are pruned only on whole ticks; a 50-cycle splat must not stand to the next one (60).
+    it('should show a splat for its 50 cycles between ticks, on the player and on an NPC', () => {
+      const npc = createNpcSnapshot({ id: 'npc-1' });
+      renderer.update(2, [
+        { type: 'hitsplat_spawned', eventId: 1, tick: 2, targetId: 'player', amount: 7, hitsplatType: 'damage' },
+        { type: 'hitsplat_spawned', eventId: 2, tick: 2, targetId: npc.id, amount: 8, hitsplatType: 'damage' },
+      ]);
+      renderer.update(3, []);
+      const at = (cycle: number) => {
+        const tick = 2 + cycle / 30;
+        const queue = createQueue();
+        renderer.buildHitsplats(queue, createMockProjection(), createBaseState(), [31, 25], tick);
+        renderer.buildNpcHitsplats(queue, createMockProjection(), [npc], tick, tick - 3, 3);
+        return queue.hitsplats?.map((splat) => splat.key);
+      };
+
+      expect(at(49)).toEqual(['hitsplat-slot-0', 'hitsplat-npc-1-slot-0']);
+      expect(at(50)).toEqual([]);
+    });
+
+    it('should never queue a splat past its expiry', () => {
       const state = createBaseState({
         damageHistory: [makeDamageEntry(1, 10)],
       });
@@ -1028,9 +1280,7 @@ describe('UIOverlayRenderer', () => {
 
       const queue = createQueue();
       renderer.buildHitsplats(queue, createMockProjection(), state, [31, 25], 1 + HITSPLAT_DURATION_TICKS + 5);
-      if (queue.hitsplats && queue.hitsplats.length > 0) {
-        expect(queue.hitsplats[0].progress).toBeLessThanOrEqual(1.0);
-      }
+      expect(queue.hitsplats ?? []).toEqual([]);
     });
 
     it('should set correct OSRS dimensions on hitsplat overlays', () => {
@@ -1247,8 +1497,8 @@ describe('UIOverlayRenderer', () => {
       renderer.setTerrainHeights(Array.from({ length: 20 }, () => new Int32Array(20).fill(-128)));
       renderer.setNpcOverlayHeights(
         new Map([
-          ['healer-a', { hitsplatHeight: 1, healthBarHeight: 2, healthBarWidth: 40, baseHeight: 3 }],
-          ['healer-b', { hitsplatHeight: 2, healthBarHeight: 4, healthBarWidth: 40, baseHeight: 0.5 }],
+          ['healer-a', { hitsplatHeight: 1, healthBarHeight: 2, baseHeight: 3 }],
+          ['healer-b', { hitsplatHeight: 2, healthBarHeight: 4, baseHeight: 0.5 }],
         ]),
       );
       renderer.update(
@@ -1281,6 +1531,28 @@ describe('UIOverlayRenderer', () => {
   });
 
   describe('overhead text', () => {
+    it('shows a Verzik mistake above the player only while its plugin is enabled', () => {
+      const state = createBaseState({ activePrayer: PrayerType.ProtectRange });
+      const projection = createMockProjection();
+      const position: [number, number] = [30, 24];
+      renderer.update(10, [
+        {
+          ...overheadTextEvent({ kind: 'actor', actorId: 'player' }, 'Bye!', 10, 90),
+          overheadTextPlugin: 'tobMistakes',
+        },
+      ]);
+
+      const shown = createQueue();
+      renderer.buildPrayerOverheads(shown, projection, state, position);
+      renderer.buildPlayerOverheadText(shown, projection, state, position, 10, null, ['tobMistakes']);
+      expect(shown.overheadTexts?.[0]?.text).toBe('Bye!');
+      expect(shown.overheadTexts?.[0]?.screenY).toBeLessThan(shown.overheadIcons![0].screenY);
+
+      const hidden = createQueue();
+      renderer.buildPlayerOverheadText(hidden, projection, state, position, 11);
+      expect(hidden.overheadTexts).toBeUndefined();
+    });
+
     it('projects active NPC speech below the NPC health bar', () => {
       const npc = createNpcState({
         id: 'test_boss',
@@ -1289,10 +1561,8 @@ describe('UIOverlayRenderer', () => {
         size: 5,
       });
       const state = createBaseState({ npcs: [npc] });
-      renderer.setNpcOverlayHeights(
-        new Map([['test_boss', { hitsplatHeight: 1, healthBarHeight: 2, healthBarWidth: 100, baseHeight: 0 }]]),
-      );
-      renderer.update(10, [overheadTextEvent({ kind: 'actor', actorId: 'test_boss' }, 'Not bad.', 10, 5)]);
+      renderer.setNpcOverlayHeights(new Map([['test_boss', { hitsplatHeight: 1, healthBarHeight: 2, baseHeight: 0 }]]));
+      renderer.update(10, [overheadTextEvent({ kind: 'actor', actorId: 'test_boss' }, 'Not bad.', 10)]);
 
       const queue = createQueue();
       renderer.buildOverheadTexts(queue, createMockProjection(), state, 10);
@@ -1318,10 +1588,8 @@ describe('UIOverlayRenderer', () => {
         size: 5,
       });
       const state = createBaseState({ npcs: [npc] });
-      renderer.setNpcOverlayHeights(
-        new Map([['test_boss', { hitsplatHeight: 1, healthBarHeight: 2, healthBarWidth: 100, baseHeight: 0 }]]),
-      );
-      renderer.update(10, [overheadTextEvent({ kind: 'actor', actorId: 'test_boss' }, 'Not bad.', 10, 5)]);
+      renderer.setNpcOverlayHeights(new Map([['test_boss', { hitsplatHeight: 1, healthBarHeight: 2, baseHeight: 0 }]]));
+      renderer.update(10, [overheadTextEvent({ kind: 'actor', actorId: 'test_boss' }, 'Not bad.', 10)]);
 
       const queue = createQueue();
       // Half a tick between ticks -> text follows the interpolated center, not
@@ -1337,7 +1605,7 @@ describe('UIOverlayRenderer', () => {
       const npc = createNpcState({ id: 'test_boss', npcTypeId: 1234 });
       const state = createBaseState({ npcs: [npc] });
       renderer.update(10, [
-        overheadTextEvent({ kind: 'actor', actorId: 'test_boss' }, 'DANGER!', 10, 5, {
+        overheadTextEvent({ kind: 'actor', actorId: 'test_boss' }, 'DANGER!', 10, NPC_OVERHEAD_TEXT_CYCLES, {
           overheadTextColor: '#ff0000',
           overheadTextSegments: [{ text: 'DAN' }, { text: 'GER', color: '#ffffff' }, { text: '!' }],
         }),
@@ -1355,15 +1623,22 @@ describe('UIOverlayRenderer', () => {
       ]);
     });
 
-    it('expires NPC speech when the overhead cycle elapses', () => {
+    // An NPC's chat lasts 100 client cycles, 3 1/3 ticks (osrs-docs, "Say" mask).
+    it('expires NPC speech once its duration in client cycles elapses', () => {
       const npc = createNpcState({ id: 'test_boss', npcTypeId: 1234 });
       const state = createBaseState({ npcs: [npc] });
-      renderer.update(10, [overheadTextEvent({ kind: 'actor', actorId: 'test_boss' }, 'You cannot win!', 10, 5)]);
+      renderer.update(10, [overheadTextEvent({ kind: 'actor', actorId: 'test_boss' }, 'You cannot win!', 10)]);
 
-      const queue = createQueue();
-      renderer.buildOverheadTexts(queue, createMockProjection(), state, 15);
+      const textsAt = (tick: number) => {
+        const queue = createQueue();
+        renderer.buildOverheadTexts(queue, createMockProjection(), state, tick);
+        return queue.overheadTexts?.map((text) => text.text);
+      };
+      expect(textsAt(13.3)).toEqual(['You cannot win!']);
+      expect(textsAt(10 + 100 / 30)).toBeUndefined();
 
-      expect(queue.overheadTexts).toBeUndefined();
+      renderer.update(14, []);
+      expect(textsAt(13.3)).toBeUndefined();
     });
 
     it('replaces active NPC speech for the same actor', () => {
@@ -1371,8 +1646,8 @@ describe('UIOverlayRenderer', () => {
       const state = createBaseState({ npcs: [npc] });
       const anchor: OverheadTextAnchor = { kind: 'actor', actorId: 'test_boss' };
 
-      renderer.update(1, [overheadTextEvent(anchor, 'First line.', 1, 5)]);
-      renderer.update(2, [overheadTextEvent(anchor, 'Second line.', 2, 5)]);
+      renderer.update(1, [overheadTextEvent(anchor, 'First line.', 1)]);
+      renderer.update(2, [overheadTextEvent(anchor, 'Second line.', 2)]);
 
       const queue = createQueue();
       renderer.buildOverheadTexts(queue, createMockProjection(), state, 2);
@@ -1383,7 +1658,7 @@ describe('UIOverlayRenderer', () => {
     it('clears active speech on tick rewind', () => {
       const npc = createNpcState({ id: 'test_boss', npcTypeId: 1234 });
       const state = createBaseState({ npcs: [npc] });
-      renderer.update(10, [overheadTextEvent({ kind: 'actor', actorId: 'test_boss' }, 'Before rewind.', 10, 5)]);
+      renderer.update(10, [overheadTextEvent({ kind: 'actor', actorId: 'test_boss' }, 'Before rewind.', 10)]);
 
       renderer.update(9, []);
 
@@ -1398,7 +1673,7 @@ describe('UIOverlayRenderer', () => {
       // animation, and that window is exactly when Yama says his parting line.
       const npc = createNpcState({ id: 'yama', npcTypeId: 14176, alive: false, hp: 0 });
       const state = createBaseState({ npcs: [npc] });
-      renderer.update(10, [overheadTextEvent({ kind: 'actor', actorId: 'yama' }, 'Fair is fair.', 10, 7)]);
+      renderer.update(10, [overheadTextEvent({ kind: 'actor', actorId: 'yama' }, 'Fair is fair.', 10, 210)]);
 
       const queue = createQueue();
       renderer.buildOverheadTexts(queue, createMockProjection(), state, 10);
@@ -1408,7 +1683,7 @@ describe('UIOverlayRenderer', () => {
 
     it('drops speech once the actor leaves the snapshot', () => {
       const state = createBaseState({ npcs: [] });
-      renderer.update(10, [overheadTextEvent({ kind: 'actor', actorId: 'yama' }, 'Fair is fair.', 10, 7)]);
+      renderer.update(10, [overheadTextEvent({ kind: 'actor', actorId: 'yama' }, 'Fair is fair.', 10, 210)]);
 
       const queue = createQueue();
       renderer.buildOverheadTexts(queue, createMockProjection(), state, 10);
@@ -1434,6 +1709,57 @@ describe('UIOverlayRenderer', () => {
       expect(queue.healthBars).toBeDefined();
       expect(queue.healthBars).toHaveLength(1);
       expect(queue.healthBars![0].key).toContain('flare-1');
+    });
+
+    // The claw timer's one gradual head bar fills 0 to 120 over 900 cycles (RSProx sub-820 and four
+    // more); the encounter steps it a tick at a time over the same 30 ticks.
+    it.each([
+      { tick: 10, filled: 0, ratio: 0 },
+      { tick: 10.5, filled: 0, ratio: 0.5 / 30 },
+      { tick: 24.25, filled: 14, ratio: 14.25 / 30 },
+      { tick: 39.999, filled: 29, ratio: 29.999 / 30 },
+    ])("draws the Olm claw timer's sprites, filling through each tick ($tick)", ({ tick, filled, ratio }) => {
+      const renderer = new UIOverlayRenderer();
+      renderer.setTerrainHeights(null);
+      renderer.setNpcHeadBarTypes(new Map([[7557, 8]]));
+      const timer = pinned({
+        id: 'claw-timer',
+        npcTypeId: 7557,
+        alive: true,
+        healthBarVitals: { hp: filled, maxHp: 30 },
+      });
+      const queue = createQueue();
+      renderer.buildNpcHealthBars(queue, createMockProjection(), [timer], tick, new Set(), tick % 1, Math.floor(tick));
+
+      expect(queue.healthBars?.[0]).toMatchObject({
+        width: 100,
+        height: 5,
+        frontUrl: '/assets/ui/headbar-olm-timer-front.png',
+        backUrl: '/assets/ui/headbar-olm-timer-back.png',
+      });
+      expect(queue.healthBars?.[0]?.ratio).toBeCloseTo(ratio, 9);
+    });
+
+    it('steps an ordinary health bar only on the tick', () => {
+      const renderer = new UIOverlayRenderer();
+      renderer.setTerrainHeights(null);
+      const queue = createQueue();
+      renderer.buildNpcHealthBars(
+        queue,
+        createMockProjection(),
+        [pinned({ hp: 70, maxHp: 140 })],
+        3.5,
+        new Set(),
+        0.5,
+        3,
+      );
+
+      expect(queue.healthBars?.[0]).toMatchObject({
+        ratio: 0.5,
+        width: 40,
+        frontUrl: '/assets/ui/healthbar/default_front_40px.png',
+        backUrl: '/assets/ui/healthbar/default_back_40px.png',
+      });
     });
 
     it('should show health bar during death animation (alive=false, still dying)', () => {
@@ -1899,9 +2225,9 @@ describe('NPC Attack Timer Metronome bars', () => {
   it('sits flush beneath the NPC health bar, sharing its anchor and width', () => {
     const renderer = new UIOverlayRenderer();
     renderer.setTerrainHeights(null);
-    renderer.setNpcOverlayHeights(
-      new Map([['yama', { hitsplatHeight: 1, healthBarHeight: 2, healthBarWidth: 100, baseHeight: 0 }]]),
-    );
+    renderer.setNpcOverlayHeights(new Map([['yama', { hitsplatHeight: 1, healthBarHeight: 2, baseHeight: 0 }]]));
+    // A type 19 bar (100px), from the render config by NPC type.
+    renderer.setNpcHeadBarTypes(new Map([[1234, 19]]));
     const npc = cooldownNpc(
       'yama',
       { nextAttackTick: 8, attackSpeed: 4 },
@@ -1936,6 +2262,52 @@ describe('NPC Attack Timer Metronome bars', () => {
     ]);
   });
 
+  // The Doom of Mokhaiotl's charge, on a boss with a type 20 (120px) health bar.
+  const charging = (overrides: Partial<NpcSnapshot> = {}) =>
+    cooldownNpc(
+      'doom',
+      { nextAttackTick: 12, attackSpeed: 10 },
+      { npcTypeId: 14707, chargeBar: { startTick: 5, endTick: 10 }, ...overrides },
+    );
+  const bothTimerBars = (npcs: NpcSnapshot[], tick: number, fraction = 0) => {
+    const renderer = new UIOverlayRenderer();
+    renderer.setTerrainHeights(null);
+    renderer.setNpcHeadBarTypes(new Map([[14707, 20]]));
+    const queue = createQueue();
+    renderer.buildNpcTimerBars(queue, projection, npcs, tick + fraction, fraction, tick);
+    renderer.buildNpcAttackTimerBars(queue, projection, npcs, tick, fraction);
+    return queue.timerBars ?? [];
+  };
+
+  it('gives its row to the charge bar for exactly as long as that shows, leaving other NPCs alone', () => {
+    const other = cooldownNpc('other', { nextAttackTick: 12, attackSpeed: 10 });
+    const keysAt = (tick: number, fraction = 0) =>
+      bothTimerBars([charging(), other], tick, fraction).map((bar) => bar.key);
+
+    expect(keysAt(4, 0.9)).toEqual(['npc-attack-timer-doom', 'npc-attack-timer-other']);
+    for (const [tick, fraction] of [
+      [5, 0],
+      [7, 0.5],
+      [10, 0],
+      [11, 0],
+    ] as const) {
+      expect(keysAt(tick, fraction)).toEqual(['npc-chargebar-doom', 'npc-attack-timer-other']);
+    }
+    // A charge with no length draws no bar, so the metronome stays.
+    expect(bothTimerBars([charging({ chargeBar: { startTick: 5, endTick: 5 } })], 7).map((bar) => bar.key)).toEqual([
+      'npc-attack-timer-doom',
+    ]);
+  });
+
+  // Head bar definition 81 (cache 2772, config index 2 group 33): scale 100, sprites 2479/2480, both 100x5.
+  it("draws the charge bar at its own head bar's 100px, not the health bar's width", () => {
+    const [bar] = bothTimerBars([charging()], 7);
+    expect(bar).toMatchObject({ key: 'npc-chargebar-doom', width: 100, height: 7 });
+    expect(bar.ratio).toBeCloseTo(0.4);
+    // The viewports draw timer bars from the sprites setup makes at these widths.
+    expect(HEAD_BAR_SPRITE_WIDTHS).toContain(bar.width);
+  });
+
   it('follows the interpolated NPC center while the NPC is moving', () => {
     const moving = cooldownNpc(
       'yama',
@@ -1950,7 +2322,7 @@ describe('NPC Attack Timer Metronome bars', () => {
 });
 
 describe('TzHaar HP Tracker HP text', () => {
-  const heights = { hitsplatHeight: 1, healthBarHeight: 2, healthBarWidth: 40, baseHeight: 0.5 };
+  const heights = { hitsplatHeight: 1, healthBarHeight: 2, baseHeight: 0.5 };
 
   function hpTexts(npcs: NpcSnapshot[], options: Partial<TzhaarHpTrackerOptions> = {}) {
     const renderer = new UIOverlayRenderer();
@@ -2031,5 +2403,56 @@ describe('TzHaar HP Tracker HP text', () => {
     expect(texts[1]?.screenY).toBe((texts[0]?.screenY ?? 0) - 12);
     expect(texts[2]?.screenY).toBe((texts[0]?.screenY ?? 0) - 24);
     expect(texts[3]?.screenY).toBe(texts[0]?.screenY);
+  });
+});
+
+describe('a despawned actor and its same-id replacement', () => {
+  const ID = 'verzik-phase-three';
+  const hit = (eventId: number, tick: number, amount: number): GameEvent => ({
+    type: 'hitsplat_spawned',
+    eventId,
+    tick,
+    targetId: ID,
+    amount,
+    hitsplatType: 'damage',
+  });
+  const despawn = (eventId: number, tick: number): GameEvent => ({
+    type: 'actor_despawned',
+    eventId,
+    tick,
+    actorId: ID,
+  });
+  const drawn = (renderer: UIOverlayRenderer, tick: number) => {
+    const npc = createNpcState({ id: ID, size: 1 });
+    const queue = createQueue();
+    const projection = createMockProjection();
+    renderer.buildNpcHitsplats(queue, projection, [npc], tick, 0, tick);
+    renderer.buildNpcHealthBars(queue, projection, [npc], tick, new Set(), 0, tick);
+    renderer.buildOverheadTexts(queue, projection, createBaseState({ currentTick: tick, npcs: [npc] }), tick, 0);
+    return {
+      hitsplats: (queue.hitsplats ?? []).map((splat) => splat.amount),
+      healthBars: queue.healthBars?.length ?? 0,
+      overheadTexts: (queue.overheadTexts ?? []).map((text) => text.text),
+    };
+  };
+
+  it("drops the old actor's splats, bar and overhead text, but not the replacement's from the same batch", () => {
+    const renderer = new UIOverlayRenderer();
+    renderer.update(10, [hit(1, 10, 7), overheadTextEvent({ kind: 'actor', actorId: ID }, 'old', 10)]);
+    expect(drawn(renderer, 10).healthBars).toBe(1);
+
+    renderer.update(11, [despawn(2, 11)]);
+    expect(drawn(renderer, 11)).toEqual({ hitsplats: [], healthBars: 0, overheadTexts: [] });
+
+    renderer.update(12, [hit(3, 12, 4), overheadTextEvent({ kind: 'actor', actorId: ID }, 'stale', 12)]);
+    renderer.update(13, [despawn(4, 13), hit(5, 13, 9), overheadTextEvent({ kind: 'actor', actorId: ID }, 'new', 13)]);
+    const after = drawn(renderer, 13);
+    expect(after.healthBars).toBe(1);
+    expect(after.overheadTexts).toEqual(['new']);
+    expect(
+      getActorState(renderer, ID)
+        ?.slots.filter((slot) => slot !== null)
+        .map((slot) => slot!.amount),
+    ).toEqual([9]);
   });
 });

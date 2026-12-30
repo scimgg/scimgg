@@ -1,4 +1,6 @@
-import type { EncounterControls } from '../../core/encounters/types';
+import type { BossHpPreset, EncounterControls } from '../../core/encounters/types';
+import { getMonsterHp } from '../../data/monsterData';
+import { ZULRAH_RANGED_NPC_ID } from '../../npcs/zulrah/constants';
 import type { MechanicsConfig } from '../../types/simulation';
 import type { ZulrahRotationNumber } from './rotation';
 
@@ -23,14 +25,44 @@ export function zulrahRotationPin(mechanics: Readonly<Partial<MechanicsConfig>>)
   return pin === '1' || pin === '2' || pin === '3' || pin === '4' ? (Number(pin) as ZulrahRotationNumber) : null;
 }
 
+/** Setup choice: the phase an attempt starts at, one of `ZULRAH_START_PHASES`. */
+export const ZULRAH_START_PHASE_KEY = 'zulrahStartPhase';
+
+export type ZulrahStartPhase = 'opening' | 'melee' | 'jad';
+
+/** The phases an attempt can start at, and Practice's phase chips (docs/encounters/zulrah-policy.md, Practice entries). */
+export const ZULRAH_START_PHASES: readonly (Pick<BossHpPreset, 'label' | 'hint'> & {
+  readonly phase: ZulrahStartPhase;
+})[] = [
+  { phase: 'opening', label: 'Opening' },
+  { phase: 'melee', label: 'Melee', hint: 'Dodge the tail slams.' },
+  { phase: 'jad', label: 'Jad', hint: 'Alternating Ranged and Magic.' },
+];
+
+/** The start phase named by a stored setting or a preset; undefined for anything else. */
+export function parseZulrahStartPhase(value: unknown): ZulrahStartPhase | undefined {
+  return ZULRAH_START_PHASES.find(({ phase }) => phase === value)?.phase;
+}
+
+/** Zulrah's full HP, the same in every form. */
+export function zulrahMaxHp(): number {
+  const hp = getMonsterHp(ZULRAH_RANGED_NPC_ID);
+  if (hp === undefined) throw new TypeError('Missing Zulrah monster HP');
+  return hp;
+}
+
 export function buildZulrahControls(): EncounterControls {
+  const maxHp = zulrahMaxHp();
   return {
+    // Every phase can come at any HP, so the chips name theirs.
+    bossHpPresets: ZULRAH_START_PHASES.map((entry) => ({ ...entry, hp: maxHp })),
     defaultMechanicsConfig: {
       infiniteHealth: false,
       [ZULRAH_ATTACKS_KEY]: true,
       [ZULRAH_CLOUDS_KEY]: true,
       [ZULRAH_SNAKELINGS_KEY]: true,
       [ZULRAH_VENOM_KEY]: true,
+      [ZULRAH_START_PHASE_KEY]: 'opening',
       [ZULRAH_ROTATION_KEY]: 'random',
     },
     mechanicsToggles: [
@@ -39,12 +71,18 @@ export function buildZulrahControls(): EncounterControls {
       { key: ZULRAH_SNAKELINGS_KEY, label: 'Snakelings' },
       { key: ZULRAH_VENOM_KEY, label: 'Venom' },
       {
+        key: ZULRAH_START_PHASE_KEY,
+        label: 'Start at',
+        setup: true,
+        choices: ZULRAH_START_PHASES.map(({ phase, label }) => ({ value: phase, label })),
+        // Practice has the phase chips.
+        visibleInPractice: () => false,
+      },
+      {
         key: ZULRAH_ROTATION_KEY,
         label: 'Rotation',
         setup: true,
-        info:
-          'Random picks a new rotation each time one ends. A number repeats that rotation: ' +
-          '1 Crimson A, 2 Crimson B, 3 Serp, 4 Tanz.',
+        info: '1 Crimson A, 2 Crimson B, 3 Serp, 4 Tanz.',
         // Short labels: the Practice panel splits one row between all five, and the rotation names
         // did not fit there. The names are in `info`.
         choices: [

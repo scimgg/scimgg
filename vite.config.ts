@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
 import glsl from 'vite-plugin-glsl';
+import { configDefaults } from 'vitest/config';
 import { licenseNoticesPlugin } from './scripts/licenseNotices.ts';
 
 function contentTypeFixPlugin(): Plugin {
@@ -117,6 +118,11 @@ export default defineConfig(({ command }) => {
       // BSD require in a binary distribution actually survive.
       licenseNoticesPlugin(),
     ],
+    server: {
+      // Worktrees live inside the checkout. Watching them from the main checkout's dev server
+      // exhausts the system's file watchers; each worktree's own server still watches itself.
+      watch: { ignored: [join(import.meta.dirname, '.worktrees')] },
+    },
     worker: {
       format: 'es',
     },
@@ -157,6 +163,8 @@ export default defineConfig(({ command }) => {
       globals: true,
       environment: 'node',
       setupFiles: ['./src/test/setup.ts'],
+      // Each worktree runs its own suite.
+      exclude: [...configDefaults.exclude, '.worktrees/**'],
       coverage: {
         provider: 'v8',
         reporter: ['text', 'html'],
@@ -168,6 +176,9 @@ export default defineConfig(({ command }) => {
       // past vitest's 5s default, timing out a different test on each run.
       maxWorkers: Math.min(8, availableParallelism()),
       fileParallelism: true,
+      // A guard against hangs, not a speed limit: CI machines run a test two to three times slower
+      // than a dev machine, and vitest's 5s default failed sound tests there at random.
+      testTimeout: 20_000,
       // The ESM build the app bundles. Node would otherwise load picogl's `main` UMD build, whose
       // wrapper reads the browser global `self` and forces every importing suite into a DOM environment.
       alias: [

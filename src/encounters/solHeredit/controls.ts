@@ -237,8 +237,8 @@ export function buildSolHereditControls(): EncounterControls {
     bossHpPresets: [
       { label: 'Start', hp: maxHp, hint: 'Spear and shield only.' },
       ...[
-        { threshold: 0.9, hint: 'Adds triple attack and beams.' },
-        { threshold: 0.75, hint: 'Adds grapple. Faster attacks.' },
+        { threshold: 0.9, hint: 'Triple attack and beams.' },
+        { threshold: 0.75, hint: 'Grapple and faster attacks.' },
         { threshold: 0.5, hint: 'Harder triple attack.' },
         { threshold: 0.1, hint: 'Enrage.' },
       ].map(({ threshold, hint }) => {
@@ -267,7 +267,7 @@ export function buildSolHereditControls(): EncounterControls {
           value: String(index + 1),
           label: index + 1 === DIRECT_SOL_WAVE ? `${DIRECT_SOL_WAVE} · Sol Heredit` : String(index + 1),
         })),
-        info: 'The wave the run starts on. Each cleared wave offers a modifier and continues into the next, through Sol Heredit on wave 12. Your chosen modifiers are in force from the start wave; a wave 1 start owns none. Applies from your next attempt.',
+        info: 'Applies next attempt. Wave 1 starts without modifiers.',
       },
       ...(
         [
@@ -289,7 +289,7 @@ export function buildSolHereditControls(): EncounterControls {
             key: 'solHereditTelegraph',
             label: 'Attack Telegraphs',
             group: 'aid',
-            info: 'Shows where his next attack will land.',
+            info: 'Shows where Sol will hit.',
           },
         ] satisfies MechanicsToggleInfo[]
       ).map(appliesFromSolWave),

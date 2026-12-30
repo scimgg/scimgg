@@ -7,7 +7,7 @@ import { useCallback, useMemo, useState } from 'react';
 import type { BossHpPreset, MechanicsToggleInfo } from '../core/encounters/types';
 import type { SimulationEngine } from '../core/SimulationEngine';
 import { npcDisplayName } from '../data/npcDisplayName';
-import { encounterControlsForKind } from '../encounters/modules';
+import { encounterControlsForKind, raidScaleForKind } from '../encounters/modules';
 import { THEME } from '../theme';
 import type { NpcSnapshot, SimulationState } from '../types/simulation';
 import { loadSetting, saveSetting } from '../util/storage';
@@ -126,6 +126,14 @@ export function useHudReadouts({
   };
 }
 
+/**
+ * The raid scale the fight in progress was started at, whatever has been saved for the next one since; undefined
+ * for an encounter without one. The dead still count: they were there at the start.
+ */
+export function runningRaidScale(engine: SimulationEngine, { partners = [] }: SimulationState): number | undefined {
+  return raidScaleForKind(engine.getEncounterKind(), engine.getOpeningMechanicsConfig(), 1 + partners.length);
+}
+
 export interface PracticeControls {
   readonly optionsExpanded: boolean;
   readonly setOptionsExpanded: (expanded: boolean) => void;
@@ -133,6 +141,8 @@ export interface PracticeControls {
   readonly inFightMechanicsToggles: readonly MechanicsToggleInfo[];
   readonly bossNpc: NpcSnapshot | undefined;
   readonly bossHpPresets: readonly BossHpPreset[];
+  /** The running fight's ({@link runningRaidScale}). */
+  readonly raidScale?: number;
   /** Practice has something to show: a toggle, or a boss to set the health of. */
   readonly hasPracticeControls: boolean;
 }
@@ -166,6 +176,7 @@ export function usePracticeControls({
     setOptionsExpanded,
     bossNpc,
     bossHpPresets,
+    raidScale: engine && runningRaidScale(engine, simulationState),
     hasPracticeControls: mechanicsToggles.length > 0 || bossNpc !== undefined,
   };
 }

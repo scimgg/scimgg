@@ -12,17 +12,20 @@ import { LocModelLoader } from '../../rs/config/loctype/LocModelLoader';
 import { LocModelType } from '../../rs/config/loctype/LocModelType';
 import { LocType } from '../../rs/config/loctype/LocType';
 import { SpotAnimType } from '../../rs/config/spotanimtype/SpotAnimType';
-import type { MapSquareData } from '../../rs/map/MapLoader';
+import { MAX_LEVELS, type MapSquareData } from '../../rs/map/MapLoader';
+import { createTerrainContext } from '../../rs/map/mapSquareBlock';
 import { ModelData } from '../../rs/model/ModelData';
 import { SpotAnimModelLoader } from '../../rs/model/SpotAnimModelLoader';
 import { ResidentMeshEmbedder } from '../../test/helpers/residentMeshDraws';
 import type { LineMarker } from '../../types/lineMarkers';
 import type { TileGridStyle } from '../../types/tileGrid';
+import type { TileMarker } from '../../types/tileMarkers';
 import { classifyMesh3DCommands } from '../backends/picogl/commandClassifier';
 import type { Projection2D } from '../core/camera';
-import { createQueue, type RenderQueue } from '../core/commands';
+import { createQueue, type NpcMesh3DCommand, type RenderQueue } from '../core/commands';
 import { describePlayerEffects } from '../effects/playerEffectDescriptors';
 import { getTerrainHeightInterpolated } from '../shared/renderUtils';
+import { getEncounterRenderConfig } from './encounterRenderConfig';
 import { SceneCompositor, Z_LAYERS } from './SceneCompositor';
 import type { RenderContext } from './types';
 
@@ -496,6 +499,491 @@ describe('SceneCompositor tile grid', () => {
   });
 });
 
+describe('SceneCompositor overlays on an arena with floor LOCs', () => {
+  /**
+   * A platform of bridge tiles (x 21–29, level 1 drawn 104 above level 0) on -144 ground in -88 ground, with floor LOC
+   * tops on x 22–28 at the bridge's -248, so the lifted height grid gives the corners on x 22 and 29 to the floor.
+   */
+  function platformScene() {
+    const level = <T>(make: () => T) => Array.from({ length: MAX_LEVELS }, () => Array.from({ length: 64 }, make));
+    const platform = (x: number) => x >= 22 && x <= 29;
+    const map: MapSquareData = {
+      mapX: 32,
+      mapY: 99,
+      tileHeights: Array.from({ length: MAX_LEVELS }, (_, l) =>
+        Array.from({ length: 65 }, (_, x) => new Int32Array(65).fill((platform(x) ? -144 : -88) - (l === 1 ? 104 : 0))),
+      ),
+      tileUnderlays: level(() => new Uint16Array(64)),
+      tileOverlays: level(() => new Int16Array(64)),
+      tileShapes: level(() => new Uint8Array(64)),
+      tileRotations: level(() => new Uint8Array(64)),
+      tileRenderFlags: level(() => new Uint8Array(64)),
+      tileLightOcclusions: Array.from({ length: MAX_LEVELS }, () =>
+        Array.from({ length: 65 }, () => new Uint8Array(65)),
+      ),
+    };
+    const floors = new Map<string, number>();
+    for (let y = 0; y < 64; y++) {
+      for (let x = 21; x <= 29; x++) map.tileRenderFlags[1][x][y] = 2;
+      for (let x = 22; x <= 28; x++) floors.set(`${x},${y}`, -248);
+    }
+    const scene = new TestCompositor();
+    scene['surfaceHeightResolver'].setTerrain([
+      {
+        terrain: createTerrainContext(map, (x, y) => (x === 32 && y === 99 ? map : undefined)),
+        tileOffsetX: 0,
+        tileOffsetY: 0,
+      },
+    ]);
+    scene['floorHeights'] = floors;
+    scene['prepareCenterTerrain'](map.tileHeights[0], { minX: 18, maxX: 25, minY: 34, maxY: 38, width: 8, height: 5 });
+    return scene;
+  }
+
+  /**
+   * Cache height units (up is positive) of a mesh's vertices by their nearest whole x where `keep` holds, without the
+   * 0.01 lift.
+   */
+  const heightsByX = (
+    { positions }: { positions: Float32Array },
+    keep: (x: number, y: number) => boolean = () => true,
+  ) => {
+    const heights = new Map<number, Set<number>>();
+    for (let i = 0; i < positions.length; i += 3) {
+      if (!keep(positions[i], positions[i + 1])) continue;
+      const x = Math.round(positions[i]);
+      heights.set(x, (heights.get(x) ?? new Set()).add(Math.round((positions[i + 2] - 0.01) * 128)));
+    }
+    return Object.fromEntries([...heights].map(([x, values]) => [x, [...values].sort((a, b) => a - b)]));
+  };
+
+  it('runs a line marker on the bridge level its tile marker uses, not up the lifted corner beside it', () => {
+    const scene = platformScene();
+    // The rim tile's marker: its west corners on the bridge (192), its east ones on the floor (248).
+    expect(heightsByX(scene['createOutlineMesh3D'](21, 36, 21, 36, 100))).toEqual({ 21: [192], 22: [248] });
+    // A line along that tile's south edge agrees, where the height grid alone would drop its west end to 88.
+    expect(heightsByX(scene['createEdgeMesh3D'](21, 36, 22, 36, 100))).toEqual({ 21: [192], 22: [248] });
+    // Between two ground tiles beside the platform it stays flat, as their markers do.
+    expect(heightsByX(scene['createEdgeMesh3D'](20, 36, 21, 36, 100))).toEqual({ 20: [88], 21: [88] });
+    expect(heightsByX(scene['createOutlineMesh3D'](20, 36, 20, 36, 100))).toEqual({ 20: [88], 21: [88] });
+    // Where the ground meets the rim, the line runs on the upper of the two.
+    expect(heightsByX(scene['createEdgeMesh3D'](21, 36, 21, 37, 100))).toEqual({ 21: [192] });
+    scene.dispose();
+  });
+
+  it('joins two lines at the height of the higher one', () => {
+    const scene = platformScene();
+    const joins = scene['createJoinedEdgeCommands'](
+      [
+        [
+          [21, 36],
+          [22, 36],
+        ],
+        [
+          [21, 36],
+          [21, 37],
+        ],
+      ],
+      null,
+      { color: { r: 1, g: 1, b: 1, a: 1 }, widthPx: 2, hslColor: 100, zIndex: 0 },
+    ).filter((command) => command.kind === 'mesh3d' && command.meshId.startsWith('edge-join-'));
+    expect(joins).toHaveLength(1);
+    const positions = joins[0] && 'positions' in joins[0] ? joins[0].positions : undefined;
+    if (!(positions instanceof Float32Array)) expect.fail('Expected the corner join');
+    expect(new Set(Object.values(heightsByX({ positions })).flat())).toEqual(new Set([192]));
+    scene.dispose();
+  });
+
+  it('lays the tile grid on the same heights, each line on its own edge', () => {
+    const scene = platformScene();
+    const queue = createQueue();
+    scene['buildTileGrid3D'](queue, { color: '#ffffff', opacity: 0.3, width: 1 });
+    const [grid] = queue.commands;
+    const positions = grid && 'positions' in grid ? grid.positions : undefined;
+    if (!(positions instanceof Float32Array)) expect.fail('Expected the tile grid');
+    // The east-west line on y 36: the ground segment ends on x 21 at 88 and the rim's segment starts there at 192.
+    const row = heightsByX({ positions }, (x, y) => Number.isInteger(x) && Math.abs(y - 36) < 0.1);
+    expect(row[21]).toEqual([88, 192]);
+    expect(row[22]).toEqual([248]);
+    scene.dispose();
+  });
+
+  it('keeps the height grid for every overlay when the arena has no floor LOCs', () => {
+    const scene = platformScene();
+    scene['floorHeights'] = new Map();
+    scene['prepareCenterTerrain'](scene['baseTerrainHeights'] as Int32Array[], {
+      minX: 18,
+      maxX: 25,
+      minY: 34,
+      maxY: 38,
+      width: 8,
+      height: 5,
+    });
+    expect(heightsByX(scene['createEdgeMesh3D'](21, 36, 22, 36, 100))).toEqual({ 21: [88], 22: [144] });
+    expect(scene['createEdgeMesh3D'](21, 36, 22, 36, 100).meshId).not.toContain('-on-floor');
+    scene.dispose();
+  });
+});
+
+describe('SceneCompositor tile outline reuse', () => {
+  const bounds = { minX: 0, maxX: 63, minY: 0, maxY: 63, width: 64, height: 64 };
+  const flat = (height: number) => Array.from({ length: 65 }, () => new Int32Array(65).fill(height));
+  const outlineScene = () => {
+    const scene = new TestCompositor();
+    scene['prepareCenterTerrain'](flat(-128), bounds);
+    const outline = (zIndex?: number, opacity?: number, x = 5) =>
+      scene['createOutlineMesh3D'](x, 5, x, 5, 100, 0.04, zIndex, opacity);
+    return { scene, outline };
+  };
+  const heights = ({ positions }: { positions: Float32Array }) => [
+    ...new Set([...positions].filter((_, i) => i % 3 === 2).map((z) => Math.round((z - 0.01) * 128))),
+  ];
+
+  it('shares the built arrays between calls, each with its own command and zIndex', () => {
+    const { scene, outline } = outlineScene();
+    const heightReads = vi.spyOn(scene as unknown as { overlayCornerHeight: () => unknown }, 'overlayCornerHeight');
+    const first = outline(3, 0.5);
+    const second = outline(7, 0.5);
+
+    expect(heightReads).toHaveBeenCalledTimes(1);
+    expect(second).toEqual({ ...first, zIndex: 7 });
+    expect(first.zIndex).toBe(3);
+    for (const key of ['positions', 'normals', 'perVertexHslColors', 'perVertexAlphas'] as const) {
+      expect(first[key]).toBeInstanceOf(Float32Array);
+      expect(second[key]).toBe(first[key]);
+    }
+    // Another opacity is another mesh.
+    expect(outline(3, 1).perVertexAlphas).toBeUndefined();
+    scene.dispose();
+  });
+
+  it('builds again on new terrain heights or bounds', () => {
+    const { scene, outline } = outlineScene();
+    const before = outline();
+    expect(heights(before)).toEqual([128]);
+
+    scene['prepareCenterTerrain'](flat(-256), bounds);
+    const raised = outline();
+    expect(heights(raised)).toEqual([256]);
+
+    // The tile is now just past the east bound, so only its west edge is left.
+    scene['prepareCenterTerrain'](scene['baseTerrainHeights'] as Int32Array[], { ...bounds, maxX: 4, width: 5 });
+    const clipped = outline();
+    expect(clipped.positions.length).toBeLessThan(raised.positions.length);
+    expect(Math.max(...clipped.positions.filter((_, i) => i % 3 === 0))).toBeCloseTo(5.02);
+    scene.dispose();
+  });
+
+  it('builds again when floor LOC heights arrive or change', () => {
+    const { scene, outline } = outlineScene();
+    expect(heights(outline())).toEqual([128]);
+
+    for (const top of [-384, -512]) {
+      scene['floorHeights'] = new Map([['5,5', top]]);
+      scene['prepareCenterTerrain'](scene['baseTerrainHeights'] as Int32Array[], bounds);
+      expect(heights(outline())).toEqual([-top]);
+    }
+    scene.dispose();
+  });
+
+  it('starts over instead of keeping an outline for every place a moving NPC passes', () => {
+    const { scene, outline } = outlineScene();
+    const first = outline();
+    for (let i = 1; i <= 5000; i++) outline(undefined, 1, 5 + i / 5001);
+    expect(scene['cachedOutlines']?.byMeshId.size).toBeLessThanOrEqual(2048);
+    expect(outline()).toEqual(first);
+    scene.dispose();
+  });
+});
+
+describe('SceneCompositor marker command reuse', () => {
+  const bounds = { minX: 0, maxX: 63, minY: 0, maxY: 63, width: 64, height: 64 };
+  const flat = (height: number) => Array.from({ length: 65 }, () => new Int32Array(65).fill(height));
+  const tiles: TileMarker[] = [
+    { x: 5, y: 5, color: '#ff0000', opacity: 0.5, fillOpacity: 0.25, label: 'A' },
+    { x: 7, y: 5, color: '#00ff00', opacity: 1 },
+    { x: 9, y: 5, color: '#0000ff', opacity: 0, fillOpacity: 0.4 },
+  ];
+  const lines: LineMarker[] = [
+    { x: 20, y: 20, orientation: 'horizontal', color: '#ff0000', opacity: 0.6, label: 'B' },
+    { x: 20, y: 20, orientation: 'vertical', color: '#ff0000', opacity: 0.6 },
+  ];
+  type Frame = {
+    tiles?: TileMarker[];
+    lines?: LineMarker[];
+    tileWidth?: number;
+    lineWidth?: number;
+    view?: Projection2D;
+    is2D?: boolean;
+  };
+  const markerScene = () => {
+    const scene = new TestCompositor();
+    scene['prepareCenterTerrain'](flat(-128), bounds);
+    /** One frame's tile commands, line commands and labels. */
+    const frame = ({
+      tiles: tileList = tiles,
+      lines: lineList = lines,
+      tileWidth = 2,
+      lineWidth = 1,
+      view = projection,
+      is2D = false,
+    }: Frame = {}) => {
+      const queue = createQueue();
+      scene['buildTileMarkers'](queue, view, tileList, is2D, true, tileWidth);
+      const tileCount = queue.commands.length;
+      scene['buildLineMarkers'](queue, view, lineList, is2D, true, lineWidth);
+      return {
+        tiles: queue.commands.slice(0, tileCount),
+        lines: queue.commands.slice(tileCount),
+        labels: queue.tileMarkerLabels,
+      };
+    };
+    return { scene, frame };
+  };
+  const expectSame = (actual: readonly unknown[], expected: readonly unknown[]) => {
+    expect(actual).toHaveLength(expected.length);
+    for (const [index, command] of actual.entries()) expect(command).toBe(expected[index]);
+  };
+  /** That `actual` shares no command with `before`, and is what a scene that never cached anything builds. */
+  const expectFresh = (actual: readonly unknown[], before: readonly unknown[], uncached: readonly unknown[]) => {
+    for (const command of actual) expect(before.some((old) => old === command)).toBe(false);
+    expect(actual).toEqual(uncached);
+  };
+
+  it('queues the same tile and line command objects every frame, both lists side by side', () => {
+    const { scene, frame } = markerScene();
+    const first = frame();
+    // Each tile's fill, then its outline; an invisible border has none.
+    expect(first.tiles.map((command) => command.zIndex)).toEqual([
+      Z_LAYERS.TILE_MARKERS - 1,
+      Z_LAYERS.TILE_MARKERS,
+      Z_LAYERS.TILE_MARKERS,
+      Z_LAYERS.TILE_MARKERS - 1,
+    ]);
+    // Two edges and the corner that joins them.
+    expect(first.lines).toHaveLength(3);
+    for (let i = 0; i < 3; i++) {
+      const next = frame();
+      expectSame(next.tiles, first.tiles);
+      expectSame(next.lines, first.lines);
+    }
+    scene.dispose();
+  });
+
+  it('reuses them across whole scene builds, which leave them unchanged', () => {
+    const { scene, draw } = shotScene();
+    scene['prepareCenterTerrain'](flat(-128), bounds);
+    const build = (tick: number) =>
+      draw(tick, [], {
+        tileMarkers: tiles,
+        lineMarkers: lines,
+        options: {
+          renderMode: '3d',
+          showCoordinates: false,
+          showNpcClickbox: false,
+          showTileMarkers: true,
+          showTileMarkerLabels: true,
+          showLineMarkers: true,
+          showLineMarkerLabels: true,
+          smoothTerrain: false,
+          brightness: 1,
+          contrast: 1,
+          saturation: 1,
+          encounterDebugFlags: {},
+        },
+      }).commands.filter(({ zIndex }) => zIndex === Z_LAYERS.TILE_MARKERS || zIndex === Z_LAYERS.TILE_MARKERS - 1);
+    const first = build(0);
+    const copy = structuredClone(first);
+    expect(first).toHaveLength(7);
+    expectSame(build(0.5), first);
+    expectSame(build(1), first);
+    expect(first).toEqual(copy);
+    scene.dispose();
+  });
+
+  it('draws the region the drawn snapshot shows, reusing its commands while it does', () => {
+    const { scene, draw, state } = shotScene();
+    scene['prepareCenterTerrain'](flat(-128), bounds);
+    scene['encounterRenderConfig'] = getEncounterRenderConfig('whisperer');
+    const marked = [
+      { ...tiles[1], x: 5, color: '#ff0000', regionId: 10595 },
+      { ...tiles[1], x: 5, color: '#00ff00', regionId: 9571 },
+      { ...tiles[1], x: 7 },
+    ];
+    let tick = 0;
+    const build = (shadowRealm: boolean) => {
+      const encounter = { kind: 'whisperer', state: { shadowRealm } } as unknown as typeof state.encounter;
+      return draw(tick++, [], {
+        // A new snapshot every time, as each tick's is.
+        simulationState: { ...state, currentTick: tick, npcs: [], encounter },
+        tileMarkers: marked,
+        options: {
+          renderMode: '3d',
+          showCoordinates: false,
+          showNpcClickbox: false,
+          showTileMarkers: true,
+          showTileMarkerLabels: false,
+          showLineMarkers: false,
+          showLineMarkerLabels: false,
+          smoothTerrain: false,
+          brightness: 1,
+          contrast: 1,
+          saturation: 1,
+          encounterDebugFlags: {},
+        },
+      }).commands.filter(({ zIndex }) => zIndex === Z_LAYERS.TILE_MARKERS);
+    };
+    const over = build(false);
+    expect(over).toHaveLength(2);
+    expectSame(build(false), over);
+    const shadow = build(true);
+    expect(shadow).toHaveLength(2);
+    expect(shadow[0]).not.toEqual(over[0]);
+    expectSame(build(true), shadow);
+    expect(build(false)).toEqual(over);
+    scene.dispose();
+  });
+
+  it.each<{ name: string; change: Frame }>([
+    { name: 'color', change: { tiles: [{ ...tiles[0], color: '#ffffff' }, ...tiles.slice(1)] } },
+    { name: 'opacity', change: { tiles: [{ ...tiles[0], opacity: 0.75 }, ...tiles.slice(1)] } },
+    { name: 'fill', change: { tiles: [{ ...tiles[0], fillOpacity: 0.75 }, ...tiles.slice(1)] } },
+    { name: 'list', change: { tiles: tiles.slice(1) } },
+    { name: 'width', change: { tileWidth: 4 } },
+  ])('builds the tiles again on a new $name, and leaves the lines', ({ change }) => {
+    const { scene, frame } = markerScene();
+    const uncached = markerScene();
+    const before = frame();
+    const after = frame(change);
+    expect(after.tiles).not.toEqual(before.tiles);
+    expectFresh(after.tiles, before.tiles, uncached.frame(change).tiles);
+    expectSame(after.lines, before.lines);
+    expectSame(frame(change).tiles, after.tiles);
+    scene.dispose();
+    uncached.scene.dispose();
+  });
+
+  it.each<{ name: string; change: Frame }>([
+    { name: 'color', change: { lines: lines.map((line) => ({ ...line, color: '#ffffff' })) } },
+    { name: 'opacity', change: { lines: lines.map((line) => ({ ...line, opacity: 1 })) } },
+    { name: 'list', change: { lines: lines.slice(1) } },
+    { name: 'width', change: { lineWidth: 3 } },
+  ])('builds the lines again on a new $name, and leaves the tiles', ({ change }) => {
+    const { scene, frame } = markerScene();
+    const uncached = markerScene();
+    const before = frame();
+    const after = frame(change);
+    expect(after.lines).not.toEqual(before.lines);
+    expectFresh(after.lines, before.lines, uncached.frame(change).lines);
+    expectSame(after.tiles, before.tiles);
+    scene.dispose();
+    uncached.scene.dispose();
+  });
+
+  it.each<{ name: string; change: (scene: TestCompositor) => void; linesChange: boolean }>([
+    { name: 'terrain', change: (scene) => scene['prepareCenterTerrain'](flat(-256), bounds), linesChange: true },
+    {
+      name: 'bounds',
+      change: (scene) =>
+        scene['prepareCenterTerrain'](scene['baseTerrainHeights'] as Int32Array[], { ...bounds, maxX: 6, width: 7 }),
+      // Only outlines are clipped to the bounds.
+      linesChange: false,
+    },
+    {
+      name: 'floor heights',
+      change: (scene) => {
+        scene['floorHeights'] = new Map(['5,5', '20,20'].map((tile) => [tile, -384]));
+        scene['prepareCenterTerrain'](scene['baseTerrainHeights'] as Int32Array[], bounds);
+      },
+      linesChange: true,
+    },
+  ])('builds both again on new $name', ({ change, linesChange }) => {
+    const { scene, frame } = markerScene();
+    const uncached = markerScene();
+    const before = frame();
+    change(scene);
+    change(uncached.scene);
+    const after = frame();
+    const expected = uncached.frame();
+    expect(after.tiles).not.toEqual(before.tiles);
+    if (linesChange) expect(after.lines).not.toEqual(before.lines);
+    expectFresh(after.tiles, before.tiles, expected.tiles);
+    expectFresh(after.lines, before.lines, expected.lines);
+    scene.dispose();
+    uncached.scene.dispose();
+  });
+
+  it('projects the labels every frame while the commands are reused', () => {
+    const { scene, frame } = markerScene();
+    const first = frame();
+    const moved = frame({ view: { ...projection, tileToScreen: ({ x, y }) => ({ x: x + 100, y: y + 50 }) } });
+    expectSame(moved.tiles, first.tiles);
+    expectSame(moved.lines, first.lines);
+    expect(first.labels).toMatchObject([
+      { text: 'A', screenX: 5.5, screenY: 5.5 },
+      { text: 'B', screenX: 20.5, screenY: 20 },
+    ]);
+    expect(moved.labels).toMatchObject([
+      { text: 'A', screenX: 105.5, screenY: 55.5 },
+      { text: 'B', screenX: 120.5, screenY: 70 },
+    ]);
+    scene.dispose();
+  });
+
+  it('never hands 3D commands to a 2D frame, and keeps none after disposal', () => {
+    const { scene, frame } = markerScene();
+    frame();
+    const flatView = frame({ is2D: true });
+    for (const command of [...flatView.tiles, ...flatView.lines]) expect(command.kind).not.toBe('mesh3d');
+    scene.dispose();
+    expect(scene['tileMarkerMeshes']).toBeNull();
+    expect(scene['lineMarkerMeshes']).toBeNull();
+  });
+});
+
+describe('SceneCompositor player mesh revisions', () => {
+  it('gives the queued player a new revision for every rebuild into the same buffers, and only then', () => {
+    const { scene, draw } = shotScene();
+    const mesh = () => ({
+      positions: new Float32Array(9),
+      normals: new Float32Array(9),
+      hslColors: new Float32Array(3).fill(100),
+      alphas: new Float32Array(3).fill(1),
+      faceBias: new Float32Array(3),
+    });
+    scene['cachedPlayerMeshes'] = scene['buildPlayerMesh3D'](mesh());
+    const playerCommand = () => {
+      const found = draw(0).commands.find(
+        (command) => command.kind === 'mesh3d' && command.meshId.startsWith('player-model-'),
+      );
+      if (!found || !('positions' in found)) throw new Error('Expected the player');
+      return found as NpcMesh3DCommand;
+    };
+    // Before its first pose the player compares, as without revisions.
+    expect(playerCommand().contentsRevision).toBeUndefined();
+
+    const opaque = mesh();
+    scene['applyPlayerAnimatedMesh']({ opaque, transparent: null });
+    const posed = playerCommand();
+    expect(posed.contentsRevision).toBeDefined();
+    expect(playerCommand().contentsRevision).toBe(posed.contentsRevision);
+
+    opaque.positions.fill(3);
+    scene['applyPlayerAnimatedMesh']({ opaque, transparent: null });
+    const rebuilt = playerCommand();
+    expect(rebuilt.positions).toBe(posed.positions);
+    expect(rebuilt.contentsRevision).not.toBe(posed.contentsRevision);
+
+    // A glow swaps in another color array, so it needs no revision of its own.
+    const glow = [10, 5, 60, 100];
+    vi.spyOn(scene as unknown as { playerColorOverride: () => unknown }, 'playerColorOverride').mockReturnValue(glow);
+    const glowing = playerCommand();
+    expect(glowing.contentsRevision).toBe(rebuilt.contentsRevision);
+    expect(glowing.perVertexHslColors).not.toBe(rebuilt.perVertexHslColors);
+    scene.dispose();
+  });
+});
+
 describe('SceneCompositor player shot rendering', () => {
   it.each(
     [
@@ -695,6 +1183,19 @@ describe('SceneCompositor player shot rendering', () => {
     );
     if (!projectile || projectile.kind !== 'mesh3d') expect.fail('Expected Ancient projectile');
     expect(Array.from(projectile.modelMatrix).slice(12, 15)).toEqual([7.5, 2.5, 172 / 128]);
+
+    // Mid-flight it falls straight down, and its model stays upright: the matrix's model-up column
+    // stays vertical, so a model drawn high above its origin stays above the target.
+    const falling = draw(80 / 30).commands.find(
+      (command) => command.kind === 'mesh3d' && command.meshId === `spotanim-${projectileId}-opaque`,
+    );
+    if (!falling || falling.kind !== 'mesh3d') expect.fail('Expected Ancient projectile mid-flight');
+    const m = falling.modelMatrix;
+    expect([m[12], m[13]]).toEqual([7.5, 2.5]);
+    expect(m[14]).toBeLessThan(172 / 128);
+    expect(m[4]).toBeCloseTo(0, 9);
+    expect(m[5]).toBeCloseTo(0, 9);
+    expect(m[6]).toBeLessThan(0);
   });
 
   it.each([
@@ -862,7 +1363,7 @@ describe('SceneCompositor player shot rendering', () => {
     expect(scene['projectileController']['activeProjectiles'].size).toBe(0);
     expect(scene['playerGraphicController']['activeGraphic']).toBeNull();
     expect(effects['meshCache'].size).toBe(0);
-    expect(scene['pendingPlayerAttack']?.kind).not.toBe('weapon');
+    expect(scene['playerEventClips']['attack']?.kind).not.toBe('weapon');
   });
 
   it('does not launch equipped ammunition for a melee attack event', () => {
@@ -977,6 +1478,24 @@ describe('SceneCompositor surface loading', () => {
     expect(getTerrainHeightInterpolated(heights, 64.5, 10.5)).toBe(-384);
     expect(scene['isInArenaFootprint']([64, 10])).toBe(true);
     expect(scene['isInArenaFootprint']([-1, 10])).toBe(false);
+  });
+
+  it('stands actors and flies projectiles on the level the encounter declares', async () => {
+    const { scene, mapLoader } = terrainFixture();
+    scene.setEncounterRenderConfig({
+      terrainMapSquare: { x: 0, y: 0 },
+      mapSquareOffsets: [{ dx: 0, dy: 0 }],
+      // An upper-floor room (General Graardor's is on level 2): level 0 lies two storeys below it.
+      arenaLevel: 2,
+      locRender: { levels: [2] },
+    });
+
+    await scene.buildTerrainMeshes3D(mapLoader);
+
+    // The fixture's origin square sits at -128 * (2 + level): -256 on level 0, -512 on level 2.
+    expect(getTerrainHeightInterpolated(scene.getTerrainHeights(), 10.5, 10.5)).toBe(-512);
+    // A projectile or cue resolves its ground on the same level as the actors it flies between.
+    expect(scene['resolveSurfaceHeight'](10.5, 10.5)).toBe(-512);
   });
 
   it('keeps the origin square as the height grid when it is the only arena square', async () => {

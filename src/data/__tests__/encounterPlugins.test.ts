@@ -15,7 +15,11 @@ describe('isEncounterPluginShown', () => {
   it('shows each plugin only in its own encounters', () => {
     expect(shownIn('inferno')).toEqual(['infernoAdditions', 'tzhaarHpTracker', 'setTimer']);
     expect(shownIn('sol_heredit')).toEqual(['colosseumAdditions', 'tzhaarHpTracker']);
+    expect(shownIn('leviathan')).toEqual(['leviathanAdditions']);
     expect(shownIn('vardorvis')).toEqual(['vardorvisAdditions']);
+    expect(shownIn('whisperer')).toEqual(['whispererAdditions']);
+    expect(shownIn('verzik')).toEqual(['tobMistakes']);
+    expect(shownIn('xarpus')).toEqual(['annoyanceMute']);
     expect(shownIn('yama_p3')).toEqual([]);
     expect(shownIn('lobby')).toEqual([]);
     expect(shownIn(null)).toEqual([]);
@@ -57,7 +61,9 @@ describe('encounterPluginSectionName', () => {
     expect(encounterPluginSectionName('inferno')).toBe('Inferno');
     expect(encounterPluginSectionName('zuk')).toBe('Inferno');
     expect(encounterPluginSectionName('sol_heredit')).toBe('Colosseum');
+    expect(encounterPluginSectionName('leviathan')).toBe('Leviathan');
     expect(encounterPluginSectionName('vardorvis')).toBe('Vardorvis');
+    expect(encounterPluginSectionName('whisperer')).toBe('Whisperer');
     expect(encounterPluginSectionName('yama_p3')).toBeNull();
     expect(encounterPluginSectionName('lobby')).toBeNull();
     expect(encounterPluginSectionName(null)).toBeNull();

@@ -10,7 +10,9 @@ import {
 import type { PlayerEquipment } from '../../../rs/model/PlayerModelLoader';
 import { type Coordinate, type MechanicsConfig, PrayerType } from '../../../types/simulation';
 import { OLM_EAST_ALCOVE, OLM_WEST_ALCOVE, type OlmHeadDirection } from '../constants';
-import { createOlmTestEngine, olmState } from './olmTestHelpers';
+import { createOlmTestEngine, olmState, restoreArenaGlobalsAfterEach } from './olmTestHelpers';
+
+restoreArenaGlobalsAfterEach();
 
 const TRIDENT_GEAR: PlayerEquipment = { weapon: 12899, head: 21018, body: 21021, legs: 21024, amulet: 12002 };
 const SANG_GEAR: PlayerEquipment = {
@@ -48,6 +50,16 @@ const HEAD_ATTACK_SEQS = new Set<number>([
   OLM_SEQS.headEmpowered.attackRight,
 ]);
 
+const CLAW_SPECIAL_SEQS = new Set<number>([
+  OLM_SEQS.leftClaw.crystalBurstSpec,
+  OLM_SEQS.leftClaw.lightningSpec,
+  OLM_SEQS.leftClaw.portalsSpec,
+  OLM_SEQS.leftClaw.crystalBurstSoloSpec,
+  OLM_SEQS.leftClaw.lightningSoloSpec,
+  OLM_SEQS.leftClaw.portalsSoloSpec,
+  OLM_SEQS.leftClaw.autoHealSpec,
+]);
+
 interface OlmStandardTiles {
   readonly mageFar: Coordinate;
   readonly mageMidTurn: Coordinate;
@@ -81,7 +93,7 @@ function setupSoloEngine(
   equipment: PlayerEquipment,
   seed = 777,
 ): SimulationEngine {
-  const engine = createOlmTestEngine(startPos, { olmAttacks: true, ...mechanics }, seed);
+  const engine = createOlmTestEngine(startPos, { olmAttacks: true, olmSpecials: true, ...mechanics }, seed);
   engine.setEquipment(equipment);
   if (equipment.weapon === 12899 || equipment.weapon === 22323) {
     // Accurate (range 7) for canonical 3:0 Pinky drag.
@@ -92,6 +104,7 @@ function setupSoloEngine(
 
 interface SoloRunMetrics {
   readonly headAttackTicks: number[];
+  readonly clawSpecialTicks: number[];
   readonly playerAttackTicks: number[];
   readonly headDirectionHistory: OlmHeadDirection[];
   readonly visitedPositions: Coordinate[];
@@ -106,6 +119,7 @@ interface SoloRunResult {
 interface RunSession {
   readonly engine: SimulationEngine;
   readonly headAttackTicks: number[];
+  readonly clawSpecialTicks: number[];
   readonly playerAttackTicks: number[];
   readonly headDirectionHistory: OlmHeadDirection[];
   readonly visitedPositions: Coordinate[];
@@ -132,6 +146,7 @@ function startSoloOlmSession(
 
   const initState = engine.getState();
   const headAttackTicks: number[] = [];
+  const clawSpecialTicks: number[] = [];
   const playerAttackTicks: number[] = [];
   const headDirectionHistory: OlmHeadDirection[] = [olmState(engine).headDirection];
   const visitedPositions: Coordinate[] = [[...initState.playerPosition] as Coordinate];
@@ -140,6 +155,7 @@ function startSoloOlmSession(
   const session: RunSession = {
     engine,
     headAttackTicks,
+    clawSpecialTicks,
     playerAttackTicks,
     headDirectionHistory,
     visitedPositions,
@@ -166,6 +182,9 @@ function startSoloOlmSession(
       if (snap.head.seqStartTick === state.currentTick && HEAD_ATTACK_SEQS.has(snap.head.seqId)) {
         headAttackTicks.push(state.currentTick);
       }
+      if (snap.leftClaw.seqStartTick === state.currentTick && CLAW_SPECIAL_SEQS.has(snap.leftClaw.seqId)) {
+        clawSpecialTicks.push(state.currentTick);
+      }
       if (events.some((event) => event.type === 'attack_started' && event.sourceId === 'player')) {
         playerAttackTicks.push(state.currentTick);
       }
@@ -183,6 +202,7 @@ function startSoloOlmSession(
         engine,
         metrics: {
           headAttackTicks,
+          clawSpecialTicks,
           playerAttackTicks,
           headDirectionHistory,
           visitedPositions,
@@ -235,7 +255,7 @@ function runMage30(
 
   const session = startSoloOlmSession(
     tiles.pinky,
-    { olmSide: side, olmStartPhase: '1', olmAttacks: true },
+    { olmSide: side, olmStartPhase: '1', olmAttacks: true, olmSpecials: true },
     options.equipment ?? SANG_GEAR,
     { seed: options.seed ?? 3001, prepotOverload: options.prepotOverload ?? true },
   );
@@ -355,6 +375,7 @@ function runEastMelee41(
       olmStartPhase: '1',
       olmMageHandDead: true,
       olmAttacks: true,
+      olmSpecials: true,
     },
     MELEE_GEAR,
     { seed: options.seed ?? 4101, prepotOverload: true },
@@ -455,6 +476,7 @@ describe('Great Olm solo running methods (headless SimulationEngine)', () => {
       expect(Math.max(...result.metrics.visitedPositions.map((p) => p[1]))).toBe(tiles.mageMidTurn[1]);
       expect(rightClaw?.hp ?? 600).toBeLessThan(600);
       expect(result.metrics.headAttackTicks).toHaveLength(0);
+      expect(result.metrics.clawSpecialTicks).toHaveLength(0);
       expect(result.engine.getState().damageHistory.filter((h) => h.source === 'GreatOlm')).toHaveLength(0);
       expect(new Set(result.metrics.headDirectionHistory)).toEqual(new Set(['LEFT', 'MIDDLE', 'RIGHT']));
     });
@@ -479,6 +501,7 @@ describe('Great Olm solo running methods (headless SimulationEngine)', () => {
         recovered.metrics.visitedPositions.some((p) => p[0] === tiles.mageFar[0] && p[1] === tiles.mageFar[1]),
       ).toBe(true);
       expect(recovered.metrics.headAttackTicks).toHaveLength(0);
+      expect(recovered.metrics.clawSpecialTicks).toHaveLength(0);
       expect(recovered.engine.getState().damageHistory.filter((h) => h.source === 'GreatOlm')).toHaveLength(0);
 
       // Without splash recovery: running back south to Mage Back stays in MIDDLE LOS -> Olm fires auto-attacks!
@@ -487,10 +510,11 @@ describe('Great Olm solo running methods (headless SimulationEngine)', () => {
       expect(failed.metrics.headAttackTicks.length).toBeGreaterThan(0);
     });
 
-    it('fails Mage 3:0 when leaving Mage Back -> Pinky 1 tick late (lands on [37, 39], takes Olm autos)', () => {
+    it('fails Mage 3:0 when leaving Mage Back -> Pinky 1 tick late (lands on [37, 39], takes Olm autos & specials)', () => {
       const result = runMage30(tiles, { side: 'east', loops: 3, seed: 3001, pinkyLeaveDelayTicks: 1 });
 
       expect(result.metrics.headAttackTicks.length).toBeGreaterThan(0);
+      expect(result.metrics.clawSpecialTicks.length).toBeGreaterThan(0);
     });
 
     it('fails Mage 3:0 when leaving drag tile -> Mage Mid / Turn 1 tick late (lands on center row [37, 44], still in RIGHT LOS)', () => {
@@ -503,9 +527,10 @@ describe('Great Olm solo running methods (headless SimulationEngine)', () => {
   describe('East Melee 4:1 (OLM_STANDARD_EAST marked tiles)', () => {
     const tiles = loadStandardTiles('great_olm_standard_east');
 
-    it('executes 16-tick 0-lost-tick Melee 4:1 using Mage Mid / Turn [37, 45] (12 melee hits : 3 Olm autos)', () => {
+    it('executes 16-tick 0-lost-tick Melee 4:1 using Mage Mid / Turn [37, 45] (12 melee hits : 3 Olm autos : 0 specials)', () => {
       const result = runEastMelee41(tiles, { loops: 3, seed: 4101 });
       const loopHeadAttacks = result.metrics.headAttackTicks.filter((tick) => tick > result.setupEndTick);
+      const loopSpecials = result.metrics.clawSpecialTicks.filter((tick) => tick > result.setupEndTick);
       const loopPlayerAttacks = result.metrics.playerAttackTicks.filter((tick) => tick > result.setupEndTick);
       const leftClaw = result.engine.getState().npcs.find((n) => n.id === OLM_LEFT_CLAW_ACTOR_ID);
 
@@ -514,33 +539,42 @@ describe('Great Olm solo running methods (headless SimulationEngine)', () => {
       expect(loopPlayerAttacks).toEqual([20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 60, 64]);
       expect(leftClaw?.hp ?? 600).toBeLessThan(600);
       expect(loopHeadAttacks).toEqual([23, 39, 55]); // Exactly 1 Olm auto per 16-tick loop (4:1!)
+      expect(loopSpecials).toHaveLength(0); // All SPECIAL slots skipped on Pinky!
     });
 
     it('fails Melee 4:1 when stepping only to [37, 43] instead of LHS [37, 45] (Olm facing RHS still sees [37, 43]!)', () => {
       const result = runEastMelee41(tiles, { loops: 3, seed: 4101, turnTileOverride: tiles.mageBack });
       const loopHeadAttacks = result.metrics.headAttackTicks.filter((tick) => tick > result.setupEndTick);
+      const loopSpecials = result.metrics.clawSpecialTicks.filter((tick) => tick > result.setupEndTick);
 
       expect(loopHeadAttacks.length).toBeGreaterThan(3);
+      expect(loopSpecials.length).toBeGreaterThan(0);
     });
 
-    it('fails Melee 4:1 when clicking Mage Mid / Turn [37, 45] 1 tick late (lands on [37, 43] on AUTO_2, takes extra autos)', () => {
+    it('fails Melee 4:1 when clicking Mage Mid / Turn [37, 45] 1 tick late (lands on [37, 43] on AUTO_2, takes extra autos & specials)', () => {
       const result = runEastMelee41(tiles, { loops: 3, seed: 4101, meleeTurnClickDelayTicks: 1 });
       const loopHeadAttacks = result.metrics.headAttackTicks.filter((tick) => tick > result.setupEndTick);
+      const loopSpecials = result.metrics.clawSpecialTicks.filter((tick) => tick > result.setupEndTick);
 
       expect(loopHeadAttacks.length).toBeGreaterThan(3);
+      expect(loopSpecials.length).toBeGreaterThan(0);
     });
 
-    it('fails Melee 4:1 when clicking Pinky 1 tick late (lands on [37, 39], takes extra autos)', () => {
+    it('fails Melee 4:1 when clicking Pinky 1 tick late (lands on [37, 39], triggers specials & extra autos)', () => {
       const result = runEastMelee41(tiles, { loops: 3, seed: 4101, pinkyClickDelayTicks: 1 });
       const loopHeadAttacks = result.metrics.headAttackTicks.filter((tick) => tick > result.setupEndTick);
+      const loopSpecials = result.metrics.clawSpecialTicks.filter((tick) => tick > result.setupEndTick);
 
+      expect(loopSpecials.length).toBeGreaterThan(0);
       expect(loopHeadAttacks.length).toBeGreaterThan(3);
     });
 
-    it('fails Melee 4:1 when staying on Thumb instead of running to Pinky (staying inside MIDDLE LOS on NULL_2 takes the shifted auto)', () => {
+    it('fails Melee 4:1 when staying on Thumb instead of running to Pinky (staying inside MIDDLE LOS on SPECIAL takes the shifted auto & claw special)', () => {
       const result = runEastMelee41(tiles, { loops: 3, seed: 4101, skipPinky: true });
       const loopHeadAttacks = result.metrics.headAttackTicks.filter((tick) => tick > result.setupEndTick);
+      const loopSpecials = result.metrics.clawSpecialTicks.filter((tick) => tick > result.setupEndTick);
 
+      expect(loopSpecials.length).toBeGreaterThan(0);
       expect(loopHeadAttacks.length).toBeGreaterThan(3);
     });
   });
@@ -558,67 +592,59 @@ describe('Great Olm solo running methods (headless SimulationEngine)', () => {
     expect(Math.min(...result.metrics.visitedPositions.map((p) => p[1]))).toBe(westTiles.mageMidTurn[1]);
     expect(rightClaw?.hp ?? 600).toBeLessThan(600);
     expect(result.metrics.headAttackTicks).toHaveLength(0);
+    expect(result.metrics.clawSpecialTicks).toHaveLength(0);
     expect(result.engine.getState().damageHistory.filter((h) => h.source === 'GreatOlm')).toHaveLength(0);
   });
 
-  it('validates 12:0 East Shadow cycle reaching the walkable West alcove [27, 40]', () => {
+  // Not one of the marker pack's cycles (a cast every 5 ticks; 8:1 with Olm East, 12:0 with Olm West): its tiles do
+  // not fix the route between them, so both are unverified. This runs two casts across one 16-tick cycle.
+  it('turns RIGHT -> LEFT on a Shadow cast made before an AUTO turn, and reaches the walkable West alcove [27, 40] (East)', () => {
     const engine = setupSoloEngine([31, 38], { olmSide: 'east', olmStartPhase: '1' }, SHADOW_GEAR, 202);
-    // Ticks 1..6 stand at [31, 38] (s = +6); tick 7 Band 3 turns MIDDLE -> RIGHT before Band 4 starts running north to [34, 50].
-    for (let i = 0; i < 6; i++) engine.advanceTick([31, 38]);
-    engine.advanceTick([34, 50]);
-    expect(olmState(engine).headDirection).toBe('RIGHT');
+    const mageHandHp = () => engine.getState().npcs.find((n) => n.id === OLM_RIGHT_CLAW_ACTOR_ID)?.hp ?? 0;
+    const run = (ticks: number, target: Coordinate, castOn?: number) => {
+      for (let t = 1; t <= ticks; t++) {
+        engine.setAttackTarget(t === castOn ? OLM_RIGHT_CLAW_ACTOR_ID : null);
+        engine.advanceTick([...target]);
+      }
+      return olmState(engine).headDirection;
+    };
+    const startHp = mageHandHp();
 
-    // Ticks 8..11 finish running north across y = 44 (arriving [34, 46] at end of tick 10) -> tick 11 turns RIGHT -> MIDDLE.
-    for (let i = 0; i < 4; i++) engine.advanceTick([34, 50]);
-    expect(olmState(engine).headDirection).toBe('MIDDLE');
+    // Tick 7 (AUTO_1) sees [31, 38] (s = +6); tick 11 (NULL) sees [34, 46] (s = -2) and no hit yet.
+    run(6, [31, 38]);
+    expect(run(1, [34, 50])).toBe('RIGHT');
+    expect(run(4, [34, 50])).toBe('MIDDLE');
+    // Cast on 14 at [34, 50] (s = -6); tick 15 (AUTO_2) turns LEFT, tick 19 (SPECIAL) sees [31, 42] (s = +2).
+    run(3, [34, 50], 3);
+    expect(run(1, [31, 38])).toBe('LEFT');
+    expect(run(4, [31, 38])).toBe('MIDDLE');
+    // Cast on 20; tick 23 (AUTO_1) sees [31, 38] (s = +6).
+    run(3, [31, 38], 1);
+    expect(run(1, [34, 50])).toBe('RIGHT');
+    // Tick 27 (NULL) sees [34, 46]: the turn on 23 kept the hit cast on 20 (`b23xFqmF@2608`).
+    expect(run(4, [34, 50])).toBe('LEFT');
 
-    // Run Shadow north/south cycles crossing y = 44 by the tick before each turn -> damages Mage Hand with 0 Olm hits.
-    const startHp = engine.getState().npcs.find((n) => n.id === OLM_RIGHT_CLAW_ACTOR_ID)?.hp ?? 0;
-    for (let loop = 0; loop < 2; loop++) {
-      // Ticks +1..+3: finish reaching [34, 50] (s = -6) and cast Shadow on +3; +4 Band 3 turns MIDDLE -> LEFT before running south!
-      for (let t = 1; t <= 4; t++) {
-        engine.setAttackTarget(t === 3 ? OLM_RIGHT_CLAW_ACTOR_ID : null);
-        engine.advanceTick(t <= 3 ? [34, 50] : [31, 38]);
-      }
-      // Ticks +5..+7 reach [31, 42] (s = +2, outside LEFT LOS); +8 Band 3 turns LEFT -> MIDDLE before continuing south.
-      for (let t = 5; t <= 8; t++) {
-        engine.setAttackTarget(null);
-        engine.advanceTick([31, 38]);
-      }
-      // Ticks +9..+11: cast on +9 at [31, 40], reach [31, 38] (s = +6) at end of +11; +12 Band 3 turns MIDDLE -> RIGHT before running north.
-      for (let t = 9; t <= 12; t++) {
-        engine.setAttackTarget(t === 9 ? OLM_RIGHT_CLAW_ACTOR_ID : null);
-        engine.advanceTick(t <= 11 ? [31, 38] : [34, 50]);
-      }
-      // Ticks +13..+15 reach [34, 46] (s = -2, outside RIGHT LOS); +16 Band 3 turns RIGHT -> MIDDLE before reaching [34, 48].
-      for (let t = 13; t <= 16; t++) {
-        engine.setAttackTarget(null);
-        engine.advanceTick([34, 50]);
-      }
-    }
-    const endHp = engine.getState().npcs.find((n) => n.id === OLM_RIGHT_CLAW_ACTOR_ID)?.hp ?? 0;
-    expect(endHp).toBeLessThan(startHp);
+    expect(mageHandHp()).toBeLessThan(startHp);
     expect(engine.getState().damageHistory.filter((h) => h.source === 'GreatOlm')).toHaveLength(0);
 
-    // Also verify the East-wall West alcove [27, 40] is reachable during a Shadow cycle.
-    for (let i = 0; i < 6; i++) engine.advanceTick(OLM_WEST_ALCOVE);
+    run(6, OLM_WEST_ALCOVE);
     expect(engine.getState().playerPosition).toEqual(OLM_WEST_ALCOVE);
   });
 
-  it('validates 8:1 West Shadow cycle reaching the walkable East alcove [38, 48]', () => {
+  it('casts Shadow twice per 16-tick cycle, and reaches the walkable East alcove [38, 48] (West)', () => {
     const engine = setupSoloEngine([33, 50], { olmSide: 'west', olmStartPhase: '1' }, SHADOW_GEAR, 203);
     for (let i = 0; i < 6; i++) engine.advanceTick([33, 50]);
     // Tick 7 Band 3 sees [33, 50] -> turns MIDDLE -> RIGHT before running to East alcove [38, 48].
     engine.advanceTick(OLM_EAST_ALCOVE);
     expect(olmState(engine).headDirection).toBe('RIGHT');
 
-    // Step into the East alcove [38, 48] (s = +4, inside West RIGHT LOS -> tick 8 tanks the single 8:1 shifted auto before running south).
+    // Step into the East alcove [38, 48] (s = +4, inside West RIGHT LOS -> tick 11 takes the one shifted auto before running south).
     for (let i = 0; i < 3; i++) engine.advanceTick(OLM_EAST_ALCOVE);
     expect(engine.getState().playerPosition).toEqual(OLM_EAST_ALCOVE);
     engine.advanceTick([31, 38]);
     expect(olmState(engine).headDirection).toBe('RIGHT');
 
-    // Ticks 9..12 reach [31, 40] (West s = -4, outside West RIGHT LOS) by end of tick 11 -> tick 12 turns RIGHT -> MIDDLE.
+    // Ticks 11..14 reach [34, 41] (West s = -3, outside West RIGHT LOS) -> tick 15 turns RIGHT -> MIDDLE.
     for (let i = 0; i < 4; i++) engine.advanceTick([31, 38]);
     expect(olmState(engine).headDirection).toBe('MIDDLE');
 

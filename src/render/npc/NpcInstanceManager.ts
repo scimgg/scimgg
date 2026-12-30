@@ -1,5 +1,6 @@
 import type { ActorId } from '../../core/actors/types';
 import { exactBearing } from '../../core/coordinates';
+import { PLAYER_ACTOR_ID } from '../../core/players/playerIds';
 import type { NpcType } from '../../rs/config/npctype/NpcType';
 import {
   modelDataToMesh,
@@ -7,6 +8,7 @@ import {
   type NpcModelData,
   type NpcModelLoader,
 } from '../../rs/model/NpcModelLoader';
+import type { FrameTween } from '../../rs/model/seq/tweenSeqFrame';
 import type { SkeletalSeq } from '../../rs/model/skeletal/SkeletalSeq';
 import {
   type FaceTextureGeometry,
@@ -14,11 +16,11 @@ import {
   modelHasTextures,
   writeFaceTextureAttributes,
 } from '../../rs/model/textureUv';
-import { writeUnitNormal } from '../../rs/model/VertexNormal';
+import { type VertexNormalSums, writeUnitNormal } from '../../rs/model/VertexNormal';
 import { type Coordinate, type NpcSnapshot, OSRS_TICK_MS } from '../../types/simulation';
 import type { AnimatedModel, AnimationSystem } from '../core/animation';
-import type { NpcMesh3DCommand, RenderQueue } from '../core/commands';
-import { type FaceSortInput, type SorterProjection, sortModelFaces } from '../core/FacePrioritySorter';
+import { type NpcMesh3DCommand, nextContentsRevision, type RenderQueue } from '../core/commands';
+import { type FaceSortInput, type SorterProjection, sortTransparentFacesOnly } from '../core/FacePrioritySorter';
 import { sharedModelTextureIndex } from '../core/modelTextures';
 import type { ReplayActorDestination, ReplayDeferredPrimaryIndex } from '../core/replayDeferredPrimaryIndex';
 import type { ReplayEffectDestination } from '../core/replayEffectIndex';
@@ -36,9 +38,10 @@ import {
   splitTriangleSoupByAlpha,
   type TransparentFaceMap,
 } from '../core/splitMeshByAlpha';
+import type { ActorVisualPositionResolver } from '../effects/projectileAim';
 import type { NpcDeathClipRenderConfig, NpcRenderConfig } from '../scene/encounterRenderConfig';
 import type { ModelBounds, NpcHitTestData } from '../scene/types';
-import { getLocCenterHeight } from '../shared/renderUtils';
+import { npcGroundZ } from '../shared/renderUtils';
 import {
   type AnimClipRef,
   type AnimPlayMode,
@@ -62,12 +65,6 @@ import {
 } from './npcRenderPosition';
 import { isNpcStandingAt } from './npcStanding';
 
-/**
- * Health bar width in pixels by NPC size, capped at size 5. Every width here has a sprite set under
- * `/assets/ui/healthbar/`, which the preloader warms from this table.
- */
-export const HEALTHBAR_WIDTH_BY_SIZE: Readonly<Record<number, number>> = { 1: 40, 2: 60, 3: 80, 4: 100, 5: 120 };
-
 export const PRIMARY_NPC_ACTOR_ID = 'primary-npc';
 
 function deathClipDurationsMs(config: NpcTypeLoadConfig | undefined): Record<string, number> | undefined {
@@ -76,8 +73,8 @@ function deathClipDurationsMs(config: NpcTypeLoadConfig | undefined): Record<str
   );
   return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 }
-const PLAYER_ACTOR_ID = 'player';
 const DEFAULT_NPC_Z_INDEX = 45;
+const NO_INSTANCES: ReadonlySet<string> = new Set();
 const TRIG_EPSILON = 1e-6;
 const TILE_TO_OSRS = 128;
 const MODEL_SCALE = 1 / 128;
@@ -85,6 +82,11 @@ export const CLIENT_TICKS_PER_GAME_TICK = OSRS_TICK_MS / CLIENT_TICK_MS;
 
 export function usesBoundingBoxClickboxForNpcSize(npcSize: number): boolean {
   return npcSize === 1;
+}
+
+/** Whether two model matrices turn and place a model alike, as far as a transparent sort reads them. */
+function samePlacement(a: Float32Array, b: Float32Array): boolean {
+  return a[0] === b[0] && a[8] === b[8] && a[12] === b[12] && a[13] === b[13] && a[14] === b[14];
 }
 
 /** Model geometry never contributes lift; only the active sequence's cache heightOffset does. */
@@ -106,23 +108,37 @@ interface NpcFacingFrame {
   readonly playerVisualPosition: [number, number];
   readonly scaledNpcDeltaMs: number;
   readonly snap: boolean;
+  /** The rendered south-west position of a simulated partner, or null for any other actor. */
+  readonly resolvePartner?: ActorVisualPositionResolver;
 }
 
 export interface NpcTypeLoadConfig {
   idleSeqId?: number;
   walkSeqId?: number;
   idlePlayMode?: AnimPlayMode;
+  /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.scriptedIdle}. */
+  scriptedIdle?: boolean;
   attackClips?: Record<string, number>;
+  /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.interruptClips}. */
+  interruptClips?: readonly string[];
   deathSeqId?: number;
+  /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.recolors}. */
+  recolors?: Readonly<Record<string, readonly number[]>>;
   /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.spawnSeqId}. */
   spawnSeqId?: number;
   /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.holdFinishedClips}. */
   holdFinishedClips?: boolean;
   /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.loopingAttackClips}. */
   loopingAttackClips?: readonly string[];
+  /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.resentAttackClipsPlayOn}. */
+  resentAttackClipsPlayOn?: readonly string[];
+  /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.keepsBasePhase}. */
+  keepsBasePhase?: boolean;
   /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.deathClips}. */
   deathClips?: Record<string, NpcDeathClipRenderConfig>;
   bossDeathAnimationEnabled?: boolean;
+  /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.sunken}. */
+  sunken?: true;
   deathDurationMs?: number;
   /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.holdDeathUntilRemoved}. */
   holdDeathUntilRemoved?: boolean;
@@ -138,7 +154,6 @@ export interface NpcTypeLoadConfig {
 export interface NpcOverlayHeights {
   readonly hitsplatHeight: number;
   readonly healthBarHeight: number;
-  readonly healthBarWidth: number;
   readonly baseHeight: number;
 }
 
@@ -201,6 +216,58 @@ function ensureAnimMeshScratch(
   return next;
 }
 
+/** The model vertex each corner of a split mesh is posed from, in the order of the split's buffers. */
+interface SplitCorners {
+  readonly opaque: Uint32Array;
+  readonly transparent: Uint32Array;
+}
+
+function splitCornersOf(
+  splitMap: FaceSplitMap,
+  model: NonNullable<NpcModelData['mergedModel']>,
+  faceColors3: Int32Array,
+): SplitCorners {
+  // The split counts only the triangles drawn, which leaves out the faces `buildAnimatedMesh` does.
+  const drawnFaces = new Uint32Array(model.faceCount);
+  let drawn = 0;
+  for (let face = 0; face < model.faceCount; face++) if (faceColors3[face] !== -2) drawnFaces[drawn++] = face;
+  const cornersOf = (triangles: Uint32Array) => {
+    const corners = new Uint32Array(triangles.length * 3);
+    for (let i = 0; i < triangles.length; i++) {
+      const face = drawnFaces[triangles[i]];
+      corners[i * 3] = model.indices1[face];
+      corners[i * 3 + 1] = model.indices2[face];
+      corners[i * 3 + 2] = model.indices3[face];
+    }
+    return corners;
+  };
+  return { opaque: cornersOf(splitMap.opaqueTriIndices), transparent: cornersOf(splitMap.transparentTriIndices) };
+}
+
+function writeCornerPositions(
+  corners: Uint32Array,
+  {
+    verticesX,
+    verticesY,
+    verticesZ,
+  }: Pick<NonNullable<NpcModelData['mergedModel']>, 'verticesX' | 'verticesY' | 'verticesZ'>,
+  out: Float32Array,
+): void {
+  for (let corner = 0, at = 0; corner < corners.length; corner++, at += 3) {
+    const vertex = corners[corner];
+    out[at] = verticesX[vertex];
+    out[at + 1] = verticesY[vertex];
+    out[at + 2] = verticesZ[vertex];
+  }
+}
+
+function sameFaceAlphas(a: Int8Array | null | undefined, b: Int8Array | null | undefined): boolean {
+  if (!a || !b) return !a && !b;
+  if (a.length !== b.length) return false;
+  for (let face = 0; face < a.length; face++) if (a[face] !== b[face]) return false;
+  return true;
+}
+
 class NpcModelAdapter implements NpcAnimModelAdapter {
   constructor(
     private model: NpcModelData['mergedModel'],
@@ -211,8 +278,7 @@ class NpcModelAdapter implements NpcAnimModelAdapter {
     private widthScale: number,
     private heightScale: number,
     private animationSystem: AnimationSystem,
-    private buildMeshFn: () => AnimatedNpcMeshData | null,
-    private applyMeshFn: (mesh: AnimatedNpcMeshData) => void,
+    private commitMeshFn: () => void,
     private snapshotPosedVerticesFn?: (vx: Int32Array, vy: Int32Array, vz: Int32Array) => void,
   ) {
     const restFaceAlphas = originalFaceAlphas ?? model?.faceAlphas ?? null;
@@ -233,9 +299,9 @@ class NpcModelAdapter implements NpcAnimModelAdapter {
     this.model?.animateSkeletal(seq, frame);
   }
 
-  applyFrame(frameId: number): void {
+  applyFrame(frameId: number, tween?: FrameTween | null): void {
     if (!this.model) return;
-    const frame = this.animationSystem.loadFrame(frameId);
+    const frame = this.animationSystem.loadFrame(frameId, tween);
     if (frame) {
       this.model.animate(frame);
     }
@@ -266,15 +332,14 @@ class NpcModelAdapter implements NpcAnimModelAdapter {
     if (this.snapshotPosedVerticesFn && this.model) {
       this.snapshotPosedVerticesFn(this.model.verticesX, this.model.verticesY, this.model.verticesZ);
     }
-    const mesh = this.buildMeshFn();
-    if (mesh) {
-      this.applyMeshFn(mesh);
-    }
+    this.commitMeshFn();
   }
 }
 
 interface NpcTypeRenderData {
   npcTypeId: number;
+  /** The same type in each of its declared recolors, by `NpcActor.modelVariant`. */
+  variants?: Map<string, NpcTypeRenderData>;
   modelData: NpcModelData | null;
   litColors: NpcModelData['litColors'];
   baseMeshCommands: NpcMesh3DCommand[];
@@ -301,6 +366,8 @@ interface NpcTypeRenderData {
   depthBias?: number;
   /** OSRS height units every instance stands above its tile's ground (`NpcTypeLoadConfig.heightOffset`). */
   heightOffset?: number;
+  /** `NpcTypeLoadConfig.sunken`. */
+  sunken?: true;
   /** `NpcTypeLoadConfig.healthBarModelHeight`. */
   healthBarModelHeight?: number;
 }
@@ -308,6 +375,7 @@ interface NpcTypeRenderData {
 interface NpcRenderInstance {
   actorId: string;
   npcTypeId: number;
+  modelVariant?: string;
   animController: NpcAnimationController | null;
   modelAdapter: NpcAnimModelAdapter | null;
   animatedModel: AnimatedModel | null;
@@ -323,13 +391,21 @@ interface NpcRenderInstance {
   posedVerticesZ: Int32Array | null;
   instanceFaceSplitMap: FaceSplitMap | null;
   instanceSplitBuffers: SplitMapBuffers | null;
+  /** The normals the mesh was last built whole with. Absent before the first build, and for a textured model. */
+  builtMesh?: { readonly normals: VertexNormalSums | undefined };
   alphaAnimated: boolean;
   dynamicTransparentFaceMap: TransparentFaceMap | null;
   dynamicTransparentStatic: TransparentStaticAttrs | null;
   dynamicFaceAlphas: Int8Array | null;
   dynamicFaceColors3: Int32Array | null;
   lastAttackTriggerTick: number;
+  /** The pose or the camera changed since the last transparent sort. */
   transparentSortDirty: boolean;
+  /**
+   * The model matrix the last transparent sort read. A move is found by comparing with it when sorting, not as the
+   * matrix is written: turning NPCs and scenes that place a model themselves rewrite it to and fro within a frame.
+   */
+  sortedModelMatrix?: Float32Array;
   permuteSortOutputBuffers: PermuteOutputBuffers | null;
   /**
    * Last render position + size written into `currentModelMatrix` by
@@ -407,6 +483,7 @@ export class NpcInstanceManager {
   private dyingActorIdsCacheDirty = true;
   private primaryNpcRenderConfig: NpcRenderConfig | null = null;
   private animSystem: AnimationSystem | null = null;
+  private animationSmoothing = false;
   private terrainHeights: Int32Array[] | null = null;
   private movementByActorId = new Map<string, boolean>();
   private sorterCameraX = 0;
@@ -432,12 +509,28 @@ export class NpcInstanceManager {
   // Set on a replay timeline discontinuity so the next facing pass snaps every
   // NPC to its resolved target instead of rotating from a stale future angle.
   private facingSnapPending = false;
+  /** Built for a split the first time a pose keeps it. A type whose alphas never change has one split for all. */
+  private readonly splitCorners = new WeakMap<FaceSplitMap, SplitCorners>();
   /** Scratch for deriving transparent model-face indices without a per-frame allocation. */
   private transparentFaceIndexScratch: Uint32Array | null = null;
   private primaryNpcSmoothedFacingAngle: number | undefined = undefined;
+  private undrawnInstances: ReadonlySet<string> = NO_INSTANCES;
+
+  /**
+   * The live instances, by render id, that the scene leaves out of its next frames, until set again. Their clips,
+   * movement and facing go on; posing and sorting them waits for the first frame they are not in the set. Until
+   * then their meshes and hit-test vertices keep the last pose, so a scene must not draw or pick them.
+   */
+  setUndrawnInstances(renderIds: ReadonlySet<string>): void {
+    this.undrawnInstances = renderIds;
+  }
 
   setPrimaryNpcRenderConfig(config: NpcRenderConfig | null): void {
     this.primaryNpcRenderConfig = config;
+  }
+
+  setAnimationSmoothing(enabled: boolean): void {
+    this.animationSmoothing = enabled;
   }
 
   async loadNpcType(
@@ -447,10 +540,32 @@ export class NpcInstanceManager {
     config?: NpcTypeLoadConfig,
   ): Promise<void> {
     if (this.typeRegistry.has(npcTypeId)) return;
+    this.registerNpcType(npcTypeId, npcModelLoader, animSystem, config);
+    for (const variant of Object.keys(config?.recolors ?? {})) {
+      this.registerNpcType(npcTypeId, npcModelLoader, animSystem, config, variant);
+    }
+  }
+
+  /** The render data an NPC is drawn from: its type's, in its recolor when it has one. */
+  private typeDataOf(npc: Pick<NpcSnapshot, 'npcTypeId' | 'modelVariant'>): NpcTypeRenderData | undefined {
+    const typeData = this.typeRegistry.get(npc.npcTypeId);
+    return (npc.modelVariant && typeData?.variants?.get(npc.modelVariant)) || typeData;
+  }
+
+  private registerNpcType(
+    npcTypeId: number,
+    npcModelLoader: NpcModelLoader,
+    animSystem: AnimationSystem | undefined,
+    config: NpcTypeLoadConfig | undefined,
+    variant?: string,
+  ): void {
     if (animSystem) this.animSystem = animSystem;
     const effectiveAnimSystem = animSystem ?? this.animSystem;
 
-    const modelData = npcModelLoader.loadNpcModelData(npcTypeId);
+    const modelData =
+      variant === undefined
+        ? npcModelLoader.loadNpcModelData(npcTypeId)
+        : npcModelLoader.loadNpcModelData(npcTypeId, config?.recolors?.[variant]);
     if (!modelData || !modelData.mergedModel) {
       throw new Error(`Failed to load NPC model (ID: ${npcTypeId})`);
     }
@@ -477,9 +592,14 @@ export class NpcInstanceManager {
       animationSet = npcType ? this.loadAnimationSet(effectiveAnimSystem, npcType, config) : null;
       if (animationSet) {
         if (config?.holdFinishedClips) animationSet.holdFinishedClips = true;
+        if (config?.keepsBasePhase) animationSet.keepsBasePhase = true;
         for (const clipId of config?.loopingAttackClips ?? []) {
           const clip = animationSet.attackClips?.[clipId];
           if (clip) clip.loops = true;
+        }
+        for (const clipId of config?.resentAttackClipsPlayOn ?? []) {
+          const clip = animationSet.attackClips?.[clipId];
+          if (clip?.loops) clip.playsOnWhenResent = true;
         }
         originalVerticesX = new Int32Array(model.verticesX);
         originalVerticesY = new Int32Array(model.verticesY);
@@ -495,10 +615,8 @@ export class NpcInstanceManager {
           modelData.widthScale,
           modelData.heightScale,
           effectiveAnimSystem,
-          () => this.buildAnimatedMesh(modelData, animController !== null, animatedModel),
-          (updatedMesh) => {
-            if (!instanceRef) return;
-            this.applyUpdatedMeshToInstance(instanceRef, typeData, updatedMesh);
+          () => {
+            if (instanceRef) this.commitPosedMesh(instanceRef, typeData);
           },
           (vx, vy, vz) => {
             if (!instanceRef) return;
@@ -577,13 +695,20 @@ export class NpcInstanceManager {
       deathClipDurationsMs: deathClipDurationsMs(config),
       holdDeathUntilRemoved: config?.holdDeathUntilRemoved ?? false,
       depthBias: config?.depthBias,
+      ...(config?.sunken ? { sunken: true } : {}),
       ...(config?.heightOffset ? { heightOffset: config.heightOffset } : {}),
       ...(config?.healthBarModelHeight !== undefined ? { healthBarModelHeight: config.healthBarModelHeight } : {}),
     };
 
+    const base = variant === undefined ? undefined : this.typeRegistry.get(npcTypeId);
+    if (variant !== undefined && base) {
+      base.variants ??= new Map();
+      base.variants.set(variant, typeData);
+      return;
+    }
     this.typeRegistry.set(npcTypeId, typeData);
 
-    if (this.isPrimaryNpcType(npcTypeId)) {
+    if (this.isPrimaryNpcType(npcTypeId) && !this.primaryNpcRenderConfig?.snapshotOnly) {
       const instance: NpcRenderInstance = {
         actorId: PRIMARY_NPC_ACTOR_ID,
         npcTypeId,
@@ -630,7 +755,7 @@ export class NpcInstanceManager {
       // spawn clip) when it shows again.
       if (npc.hidden) continue;
       seenIds.add(npc.id);
-      const typeData = this.typeRegistry.get(npc.npcTypeId);
+      const typeData = this.typeDataOf(npc);
       // A death animation that starts after the killing tick (a queued death) keeps the NPC standing as
       // a live instance until then, moving and attacking. Without a clock it starts at once.
       const deathPending = !npc.alive && cycle !== undefined && isNpcStandingAt(npc, cycle);
@@ -649,7 +774,9 @@ export class NpcInstanceManager {
 
       // An NPC that changed type (a transformation) gets a fresh instance of its new model.
       const current = this.instanceRegistry.get(npc.id);
-      if (current && current.npcTypeId !== npc.npcTypeId) this.removePresentation(npc.id);
+      if (current && (current.npcTypeId !== npc.npcTypeId || current.modelVariant !== npc.modelVariant)) {
+        this.removePresentation(npc.id);
+      }
       const existing = this.instanceRegistry.get(npc.id);
       const instance = existing ?? this.createInstance(npc, typeData);
       if (!existing) {
@@ -674,13 +801,6 @@ export class NpcInstanceManager {
       );
 
       const modelMatrix = instance.currentModelMatrix;
-      const prevM0 = modelMatrix[0];
-      const prevM1 = modelMatrix[1];
-      const prevM8 = modelMatrix[8];
-      const prevM9 = modelMatrix[9];
-      const prevM12 = modelMatrix[12];
-      const prevM13 = modelMatrix[13];
-      const prevM14 = modelMatrix[14];
       const interpPos = held?.position ?? interpolateNpcPosition(npc, interpFraction, currentTick);
       this.computeModelMatrixInto(
         modelMatrix,
@@ -694,17 +814,6 @@ export class NpcInstanceManager {
       instance.lastRenderSize = typeData.size;
       instance.lastRenderFacingAngle = npc.facingAngle;
       instance.currentFacingIntent = deriveNpcRenderFacingIntent(npc);
-      if (
-        prevM0 !== modelMatrix[0] ||
-        prevM1 !== modelMatrix[1] ||
-        prevM8 !== modelMatrix[8] ||
-        prevM9 !== modelMatrix[9] ||
-        prevM12 !== modelMatrix[12] ||
-        prevM13 !== modelMatrix[13] ||
-        prevM14 !== modelMatrix[14]
-      ) {
-        instance.transparentSortDirty = true;
-      }
 
       for (const cmd of instance.instanceMeshCommands) {
         cmd.modelMatrix = modelMatrix;
@@ -712,7 +821,7 @@ export class NpcInstanceManager {
     }
 
     for (const [id] of this.instanceRegistry) {
-      if (id === PRIMARY_NPC_ACTOR_ID) continue;
+      if (id === PRIMARY_NPC_ACTOR_ID && !this.primaryNpcRenderConfig?.snapshotOnly) continue;
       if (!seenIds.has(id)) {
         this.instanceRegistry.delete(id);
         this.pendingAttackTriggersByActor.delete(id);
@@ -755,7 +864,7 @@ export class NpcInstanceManager {
    *   `syncInstances`, which keeps it standing.
    */
   reconstructDyingInstance(npc: NpcSnapshot, elapsedMs: number): void {
-    const typeData = this.typeRegistry.get(npc.npcTypeId);
+    const typeData = this.typeDataOf(npc);
     if (npc.alive || !typeData || (npc.role === 'boss' && !typeData.bossDeathAnimationEnabled)) {
       return;
     }
@@ -809,6 +918,7 @@ export class NpcInstanceManager {
         speedMultiplier: 1,
         turn: { isTurning: false, turnDeltaSigned: 0 },
         movement: { isMoving: false },
+        animationSmoothing: this.animationSmoothing,
       });
     }
     this.refreshAnimationHeightOffset(dying.instance);
@@ -819,13 +929,6 @@ export class NpcInstanceManager {
     const instance = this.instanceRegistry.get(actorId);
     if (!instance) return;
     const modelMatrix = instance.currentModelMatrix;
-    const prevM0 = modelMatrix[0];
-    const prevM1 = modelMatrix[1];
-    const prevM8 = modelMatrix[8];
-    const prevM9 = modelMatrix[9];
-    const prevM12 = modelMatrix[12];
-    const prevM13 = modelMatrix[13];
-    const prevM14 = modelMatrix[14];
     this.computeModelMatrixInto(
       modelMatrix,
       position,
@@ -834,17 +937,6 @@ export class NpcInstanceManager {
       npcModelLiftFromAnimationHeightOffset(instance.animController?.getAnimationHeightOffset()),
       this.typeRegistry.get(instance.npcTypeId)?.heightOffset ?? 0,
     );
-    if (
-      prevM0 !== modelMatrix[0] ||
-      prevM1 !== modelMatrix[1] ||
-      prevM8 !== modelMatrix[8] ||
-      prevM9 !== modelMatrix[9] ||
-      prevM12 !== modelMatrix[12] ||
-      prevM13 !== modelMatrix[13] ||
-      prevM14 !== modelMatrix[14]
-    ) {
-      instance.transparentSortDirty = true;
-    }
     for (const cmd of instance.instanceMeshCommands) {
       cmd.modelMatrix = modelMatrix;
     }
@@ -874,8 +966,17 @@ export class NpcInstanceManager {
    * {@link getPrimaryNpcSmoothedFacingAngle}, clearing it when no primary
    * instance is live this frame.
    */
-  updateNpcVisualFacing(playerVisualPosition: [number, number], scaledNpcDeltaMs: number): number | undefined {
-    const frame: NpcFacingFrame = { playerVisualPosition, scaledNpcDeltaMs, snap: this.facingSnapPending };
+  updateNpcVisualFacing(
+    playerVisualPosition: [number, number],
+    scaledNpcDeltaMs: number,
+    resolvePartner?: ActorVisualPositionResolver,
+  ): number | undefined {
+    const frame: NpcFacingFrame = {
+      playerVisualPosition,
+      scaledNpcDeltaMs,
+      snap: this.facingSnapPending,
+      resolvePartner,
+    };
     let primaryAngle: number | undefined;
     let sawPrimary = false;
     for (const [actorId, instance] of this.instanceRegistry) {
@@ -893,7 +994,7 @@ export class NpcInstanceManager {
   private advanceInstanceFacing(instance: NpcRenderInstance, frame: NpcFacingFrame): number {
     const typeData = this.typeRegistry.get(instance.npcTypeId);
     const placement = this.resolveInstanceRenderPlacement(instance, typeData);
-    const target = this.resolveFacingTarget(instance, placement, frame.playerVisualPosition);
+    const target = this.resolveFacingTarget(instance, placement, frame);
     const step: NpcFacingStep = {
       actorId: instance.actorId,
       seedAngle: instance.lastRenderFacingAngle ?? 0,
@@ -923,7 +1024,7 @@ export class NpcInstanceManager {
   private resolveFacingTarget(
     instance: NpcRenderInstance,
     placement: NpcRenderPlacement,
-    playerVisualPosition: [number, number],
+    frame: NpcFacingFrame,
   ): { mode: 'fixed' | 'smooth'; angle: number } {
     const sourceX = placement.position[0] + placement.size / 2;
     const sourceY = placement.position[1] + placement.size / 2;
@@ -932,8 +1033,8 @@ export class NpcInstanceManager {
 
     if (intent === undefined) {
       if (instance.actorId === PRIMARY_NPC_ACTOR_ID) {
-        const px = playerVisualPosition[0] + 0.5;
-        const py = playerVisualPosition[1] + 0.5;
+        const px = frame.playerVisualPosition[0] + 0.5;
+        const py = frame.playerVisualPosition[1] + 0.5;
         return { mode: 'smooth', angle: computeFacingBearing(sourceX, sourceY, px, py) };
       }
       return { mode: 'smooth', angle: fallbackAngle };
@@ -944,7 +1045,7 @@ export class NpcInstanceManager {
       case 'turn-to-angle':
         return { mode: 'smooth', angle: intent.angle };
       case 'track-actor': {
-        const center = this.resolveActorCenter(intent.targetId, playerVisualPosition);
+        const center = this.resolveActorCenter(intent.targetId, frame);
         if (!center) return { mode: 'smooth', angle: fallbackAngle };
         return { mode: 'smooth', angle: computeFacingBearing(sourceX, sourceY, center[0], center[1]) };
       }
@@ -955,11 +1056,10 @@ export class NpcInstanceManager {
     }
   }
 
-  /** Player center is `playerVisualPosition + 0.5`; any NPC is its render position + size/2. */
-  private resolveActorCenter(targetId: ActorId, playerVisualPosition: [number, number]): [number, number] | null {
-    if (targetId === PLAYER_ACTOR_ID) {
-      return [playerVisualPosition[0] + 0.5, playerVisualPosition[1] + 0.5];
-    }
+  /** A player's center (the user's or a partner's) is its rendered tile + 0.5; an NPC's its render position + size/2. */
+  private resolveActorCenter(targetId: ActorId, frame: NpcFacingFrame): [number, number] | null {
+    const player = targetId === PLAYER_ACTOR_ID ? frame.playerVisualPosition : frame.resolvePartner?.(targetId);
+    if (player) return [player[0] + 0.5, player[1] + 0.5];
     const target = this.instanceRegistry.get(targetId);
     return target ? this.resolveInstanceCenter(target) : null;
   }
@@ -996,7 +1096,6 @@ export class NpcInstanceManager {
     const instance = this.instanceRegistry.get(actorId);
     if (!instance) return;
     instance.currentModelMatrix = modelMatrix;
-    instance.transparentSortDirty = true;
     for (const cmd of instance.instanceMeshCommands) {
       cmd.modelMatrix = modelMatrix;
     }
@@ -1048,8 +1147,8 @@ export class NpcInstanceManager {
   updateTransparentSort(): void {
     if (!this.hasSorterProjection) return;
 
-    for (const [, instance] of this.instanceRegistry) {
-      this.sortTransparentForInstance(instance);
+    for (const [actorId, instance] of this.instanceRegistry) {
+      if (!this.undrawnInstances.has(actorId)) this.sortTransparentForInstance(instance);
     }
     for (const [, dying] of this.dyingInstances) {
       this.sortTransparentForInstance(dying.instance);
@@ -1096,13 +1195,13 @@ export class NpcInstanceManager {
       }
 
       const typeData = this.typeRegistry.get(instance.npcTypeId);
-      const attackClips = typeData?.animationSet?.attackClips;
+      const animationSet = typeData?.animationSet;
 
       const triggers = attackTriggersByActor.get(actorId) ?? this.pendingAttackTriggersByActor.get(actorId);
       if (triggers) {
         this.pendingAttackTriggersByActor.delete(actorId);
         for (const trigger of triggers) {
-          this.applyAttackTrigger(instance, attackClips, trigger);
+          this.applyAttackTrigger(instance, animationSet ?? undefined, trigger);
         }
       }
 
@@ -1111,6 +1210,8 @@ export class NpcInstanceManager {
         speedMultiplier,
         turn: { isTurning: false, turnDeltaSigned: 0 },
         movement: { isMoving: this.movementByActorId.get(actorId) === true },
+        animationSmoothing: this.animationSmoothing,
+        skipPose: this.undrawnInstances.has(actorId),
       });
       this.refreshAnimationHeightOffset(instance);
     }
@@ -1124,6 +1225,7 @@ export class NpcInstanceManager {
           speedMultiplier,
           turn: { isTurning: false, turnDeltaSigned: 0 },
           movement: { isMoving: false },
+          animationSmoothing: this.animationSmoothing,
         });
         this.refreshAnimationHeightOffset(dying.instance);
       }
@@ -1132,6 +1234,15 @@ export class NpcInstanceManager {
         this.dyingInstances.delete(actorId);
         this.markDyingActorIdsCacheDirty();
       }
+    }
+  }
+
+  /** Plays time the fight is held on each live instance's ordinary idle; see `NpcAnimationController.advanceHeldIdle`. */
+  advanceHeldIdles(deltaMs: number): void {
+    for (const instance of this.instanceRegistry.values()) {
+      if (!instance.animController) continue;
+      instance.animController.advanceHeldIdle(deltaMs);
+      this.refreshAnimationHeightOffset(instance);
     }
   }
 
@@ -1153,6 +1264,7 @@ export class NpcInstanceManager {
                 ? undefined
                 : trigger.durationGameTicks * CLIENT_TICKS_PER_GAME_TICK,
             delayClientTicks: trigger.delayClientTicks,
+            interrupts: trigger.clipId !== undefined && animationSet.interruptClips?.has(trigger.clipId) === true,
           })
         : undefined;
     });
@@ -1174,7 +1286,7 @@ export class NpcInstanceManager {
     if (!controller || !animationSet) return false;
     const result = timeline.sample(destination, animationSet, (clipId) => {
       const clip = animationSet.attackClips?.[clipId];
-      return clip ? npcPrimarySpec(clip) : null;
+      return clip ? npcPrimarySpec(clip, { interrupts: animationSet.interruptClips?.has(clipId) === true }) : null;
     });
     const spawnPrimary = this.sampleSpawnPrimary(instance, destination.cycle);
     if (result.firstCycle === undefined) {
@@ -1276,9 +1388,10 @@ export class NpcInstanceManager {
 
   private applyAttackTrigger(
     instance: NpcRenderInstance,
-    attackClips: Record<string, AnimClipRef> | undefined,
+    animationSet: NpcAnimationSet | undefined,
     trigger: NpcAnimationTrigger,
   ): void {
+    const attackClips = animationSet?.attackClips;
     const triggerTick = trigger.tick;
     if (triggerTick !== undefined) {
       const previousTriggers = this.appliedAttackTriggers.get(instance);
@@ -1296,7 +1409,12 @@ export class NpcInstanceManager {
       trigger.durationGameTicks !== undefined ? trigger.durationGameTicks * CLIENT_TICKS_PER_GAME_TICK : undefined;
     const delayClientTicks = trigger.delayClientTicks;
     if (clipId && attackClips?.[clipId]) {
-      instance.animController!.triggerAttack({ clip: attackClips[clipId], durationClientTicks, delayClientTicks });
+      instance.animController!.triggerAttack({
+        clip: attackClips[clipId],
+        durationClientTicks,
+        delayClientTicks,
+        interrupts: animationSet?.interruptClips?.has(clipId) === true,
+      });
     } else {
       instance.animController!.triggerAttack({ durationClientTicks, delayClientTicks });
     }
@@ -1380,9 +1498,11 @@ export class NpcInstanceManager {
       indices3: model.indices3,
       faceCount: model.faceCount,
       faceColors3: instance.dynamicFaceColors3 ?? typeData.litColors?.faceColors3 ?? null,
+      faceBias: model.faceBias,
       modelMatrix: instance.currentModelMatrix,
       depthBias: typeData.depthBias,
       useBoundingBox: usesBoundingBoxClickboxForNpcSize(typeData.size),
+      ...(typeData.sunken ? { sunkenSize: typeData.size } : {}),
     };
   }
 
@@ -1442,22 +1562,16 @@ export class NpcInstanceManager {
     return this.typeRegistry.get(npcTypeId)?.faceSplitMap ?? null;
   }
 
-  getNpcTypeOverlayHeights(
-    npcTypeId: number,
-  ): { hitsplatHeight: number; healthBarHeight: number; healthBarWidth: number } | null {
+  getNpcTypeOverlayHeights(npcTypeId: number): { hitsplatHeight: number; healthBarHeight: number } | null {
     const typeData = this.typeRegistry.get(npcTypeId);
     if (!typeData?.modelBounds) return null;
 
     const bounds = typeData.modelBounds;
     const effectiveHeight = (-bounds.minY * typeData.heightScale) / 128;
 
-    const size = typeData.size;
-    const healthBarWidth = HEALTHBAR_WIDTH_BY_SIZE[Math.min(size, 5)] ?? 40;
-
     return {
       hitsplatHeight: effectiveHeight / 2 / 128,
       healthBarHeight: (effectiveHeight + 15) / 128,
-      healthBarWidth,
     };
   }
 
@@ -1485,7 +1599,6 @@ export class NpcInstanceManager {
     return {
       hitsplatHeight: modelHeight / 2 / 128,
       healthBarHeight: configuredBar ?? (modelHeight + 15) / 128,
-      healthBarWidth: typeHeights.healthBarWidth,
       baseHeight: geometry.modelMatrix[14],
     };
   }
@@ -1580,6 +1693,7 @@ export class NpcInstanceManager {
     this.instanceRegistry.clear();
     this.dyingInstances.clear();
     this.snapshotActorIds = new Set();
+    this.undrawnInstances = NO_INSTANCES;
     this.pendingAttackTriggersByActor.clear();
     this.markDyingActorIdsCacheDirty();
     this.dyingActorIdsCache = null;
@@ -1678,10 +1792,7 @@ export class NpcInstanceManager {
       typeData.widthScale,
       typeData.heightScale,
       this.animSystem,
-      () => this.buildAnimatedMesh(typeData.modelData!, true, null),
-      (updatedMesh) => {
-        this.applyUpdatedMeshToInstance(instance, typeData, updatedMesh);
-      },
+      () => this.commitPosedMesh(instance, typeData),
       (vx, vy, vz) => {
         if (!instance.posedVerticesX) instance.posedVerticesX = new Int32Array(vx.length);
         if (!instance.posedVerticesY) instance.posedVerticesY = new Int32Array(vy.length);
@@ -1710,9 +1821,9 @@ export class NpcInstanceManager {
     const SCALE = 1 / 128;
     const tx = position[0] + size / 2;
     const ty = position[1] + size / 2;
+    // The ground under its centre (burst capture, 2026-12-01: the Leviathan's is -88 against -144 at its corners).
     const tz =
-      getLocCenterHeight(this.terrainHeights, position[0], position[1], size, size) +
-      (modelLift + heightOffset) * MODEL_SCALE;
+      npcGroundZ(this.terrainHeights, position[0], position[1], size) + (modelLift + heightOffset) * MODEL_SCALE;
     const theta = (facingAngle / 2048) * 2 * Math.PI;
     const cos = Math.cos(theta);
     const sin = Math.sin(theta);
@@ -1780,6 +1891,7 @@ export class NpcInstanceManager {
     const instance: NpcRenderInstance = {
       actorId: npc.id,
       npcTypeId: npc.npcTypeId,
+      ...(npc.modelVariant ? { modelVariant: npc.modelVariant } : {}),
       animController: null,
       modelAdapter: null,
       animatedModel: null,
@@ -1828,10 +1940,7 @@ export class NpcInstanceManager {
         typeData.widthScale,
         typeData.heightScale,
         this.animSystem,
-        () => this.buildAnimatedMesh(typeData.modelData!, true, null),
-        (updatedMesh) => {
-          this.applyUpdatedMeshToInstance(instance, typeData, updatedMesh);
-        },
+        () => this.commitPosedMesh(instance, typeData),
         (vx, vy, vz) => {
           if (!instance.posedVerticesX) instance.posedVerticesX = new Int32Array(vx.length);
           if (!instance.posedVerticesY) instance.posedVerticesY = new Int32Array(vy.length);
@@ -1896,8 +2005,11 @@ export class NpcInstanceManager {
     return false;
   }
 
+  /** Hands the commands the split buffers just written, usually the very arrays they hold already: hence the revision. */
   private applySplitBuffersToCommands(commands: NpcMesh3DCommand[], split: SplitMapBuffers): void {
+    const contentsRevision = nextContentsRevision();
     for (const cmd of commands) {
+      cmd.contentsRevision = contentsRevision;
       if (cmd.meshId.includes('-opaque')) {
         cmd.positions = split.opaquePositions;
         cmd.normals = split.opaqueNormals;
@@ -1959,6 +2071,41 @@ export class NpcInstanceManager {
     // slice(), not subarray(): the map retains this array, so it must not alias
     // the scratch buffer the next frame overwrites.
     return buildTransparentFaceMap(scratch.slice(0, count));
+  }
+
+  /** Brings an instance's mesh to the pose its type's shared model now holds. */
+  private commitPosedMesh(instance: NpcRenderInstance, typeData: NpcTypeRenderData): void {
+    const { modelData } = typeData;
+    if (!modelData?.mergedModel || this.moveBuiltMesh(instance, typeData)) return;
+    const mesh = this.buildAnimatedMesh(modelData, true, null);
+    if (!mesh) return;
+    this.applyUpdatedMeshToInstance(instance, typeData, mesh);
+    instance.builtMesh = mesh.uvs ? undefined : { normals: modelData.mergedModel.normals };
+  }
+
+  /**
+   * Nearly every pose only moves vertices. The split, colors, alphas, bias and normals of the last build then still
+   * stand, so only positions are written. False when the mesh must be built whole: its first pose, new face alphas or
+   * normals, or a textured model, whose UVs follow the pose.
+   */
+  private moveBuiltMesh(instance: NpcRenderInstance, typeData: NpcTypeRenderData): boolean {
+    const model = typeData.modelData?.mergedModel;
+    const { builtMesh, instanceFaceSplitMap: splitMap, instanceSplitBuffers: buffers } = instance;
+    if (!model || !typeData.litColors || !builtMesh || !splitMap || !buffers) return false;
+    if (builtMesh.normals !== model.normals || !sameFaceAlphas(instance.dynamicFaceAlphas, model.faceAlphas)) {
+      return false;
+    }
+    let corners = this.splitCorners.get(splitMap);
+    if (!corners) {
+      corners = splitCornersOf(splitMap, model, typeData.litColors.faceColors3);
+      this.splitCorners.set(splitMap, corners);
+    }
+    writeCornerPositions(corners.opaque, model, buffers.opaquePositions);
+    writeCornerPositions(corners.transparent, model, buffers.transparentPositions);
+    // The last sort, and the lobby's recoloring, put arrays of their own on the commands.
+    this.applySplitBuffersToCommands(instance.instanceMeshCommands, buffers);
+    instance.transparentSortDirty = true;
+    return true;
   }
 
   private applyUpdatedMeshToInstance(
@@ -2205,6 +2352,8 @@ export class NpcInstanceManager {
 
     const emptyVec3 = new Float32Array(0);
     const emptyScalar = new Float32Array(0);
+    // Every instance starts on these arrays, which nothing writes to: a pose goes into the instance's own buffers.
+    const contentsRevision = nextContentsRevision();
     const commands: NpcMesh3DCommand[] = [
       {
         kind: 'mesh3d',
@@ -2222,6 +2371,7 @@ export class NpcInstanceManager {
         cullFace: 'back',
         zIndex: DEFAULT_NPC_Z_INDEX,
         animated,
+        contentsRevision,
       },
       {
         kind: 'mesh3d',
@@ -2240,6 +2390,7 @@ export class NpcInstanceManager {
         cullFace: 'back',
         zIndex: DEFAULT_NPC_Z_INDEX,
         animated,
+        contentsRevision,
       },
     ];
 
@@ -2558,6 +2709,7 @@ export class NpcInstanceManager {
         },
       };
       animationSet.idlePlayMode = config?.idlePlayMode;
+      animationSet.scriptedIdle = config?.scriptedIdle;
 
       if (walkSeqId !== -1) {
         const walkSeqType = animSystem.loadSeqType(walkSeqId);
@@ -2579,6 +2731,7 @@ export class NpcInstanceManager {
         animationSet.attackClips = attackClips;
         animationSet.attack = attackClips.default;
       }
+      if (config?.interruptClips?.length) animationSet.interruptClips = new Set(config.interruptClips);
 
       this.loadLifecycleClips(animSystem, config, animationSet);
       return animationSet;
@@ -2597,6 +2750,7 @@ export class NpcInstanceManager {
       },
     };
     animationSet.idlePlayMode = config?.idlePlayMode;
+    animationSet.scriptedIdle = config?.scriptedIdle;
 
     if (walkSeqId !== -1) {
       const walkClip = this.loadAnimClip(animSystem, walkSeqId, 'walk');
@@ -2624,6 +2778,7 @@ export class NpcInstanceManager {
       animationSet.attackClips = attackClips;
       animationSet.attack = attackClips.default;
     }
+    if (config?.interruptClips?.length) animationSet.interruptClips = new Set(config.interruptClips);
   }
 
   /** The one-shot clips bracketing an instance's life: spawn, the default death and per-cause deaths. */
@@ -2690,9 +2845,13 @@ export class NpcInstanceManager {
   }
 
   private sortTransparentForInstance(instance: NpcRenderInstance): void {
-    if (!instance.transparentSortDirty) return;
+    const mat = instance.currentModelMatrix;
+    const sorted = instance.sortedModelMatrix;
+    if (!instance.transparentSortDirty && sorted && samePlacement(sorted, mat)) return;
+    if (sorted) sorted.set(mat);
+    else instance.sortedModelMatrix = new Float32Array(mat);
 
-    const typeData = this.typeRegistry.get(instance.npcTypeId);
+    const typeData = this.typeDataOf(instance);
     const model = typeData?.modelData?.mergedModel;
     const litColors = typeData?.litColors;
     const faceColors3 = instance.alphaAnimated
@@ -2717,7 +2876,6 @@ export class NpcInstanceManager {
     const vy = instance.posedVerticesY ?? typeData.restVerticesY ?? model.verticesY;
     const vz = instance.posedVerticesZ ?? typeData.restVerticesZ ?? model.verticesZ;
 
-    const mat = instance.currentModelMatrix;
     const worldTx = mat[12];
     const worldTy = mat[13];
     const worldTz = mat[14];
@@ -2757,7 +2915,7 @@ export class NpcInstanceManager {
       faceColors3,
     };
 
-    const sorted = sortModelFaces(sortInput, projection);
+    const sortedFaces = sortTransparentFacesOnly(faceMap.triToModelFace, sortInput, projection);
 
     const splitBuffers = instance.instanceSplitBuffers;
     if (!splitBuffers) {
@@ -2778,7 +2936,7 @@ export class NpcInstanceManager {
       };
     }
     const permuted = permuteTransparentTriangles(
-      sorted.transparentFaces,
+      sortedFaces,
       faceMap,
       splitBuffers.transparentPositions,
       splitBuffers.transparentNormals,
@@ -2810,6 +2968,7 @@ export class NpcInstanceManager {
     transparentCmd.perVertexFaceBias = permuted.faceBias;
     transparentCmd.uvs = permuted.uvs;
     transparentCmd.perVertexTextureIds = permuted.textureIds;
+    transparentCmd.contentsRevision = nextContentsRevision();
 
     instance.transparentSortDirty = false;
   }

@@ -12,7 +12,6 @@ import { isCamera3D, type Projection2D, type Viewport } from '../core/camera';
 import type { RenderQueue } from '../core/commands';
 import { rgbaFromHex } from '../core/types';
 import { type OneShotSpotAnimRequest, updateOneShotSpotAnim } from '../effects/spotAnimPlayback';
-import { FLOOR_EFFECT_DEPTH_BIAS } from '../effects/spotAnimRenderPolicy';
 import type { SpotAnimStyle, SpotAnimTransform } from '../effects/spotAnimTypes';
 import { PRIMARY_NPC_ACTOR_ID } from '../npc/NpcInstanceManager';
 import { SceneCompositor } from './SceneCompositor';
@@ -68,23 +67,22 @@ export interface ColosseumSceneOptions {
   readonly skipZeroAreaBeamParts?: boolean;
 }
 
-/** Tile effects (attack ripples, sand strikes) sit on the floor; actor effects ride their actor. */
-const FLOOR_STYLE: SpotAnimStyle = { depthBias: FLOOR_EFFECT_DEPTH_BIAS };
 /**
  * Sol's melee puffs (Spear and Shield) may be left out of frames whose view excludes them; the
  * compositor decides whether a view is set at all. Their timelines go on regardless.
  */
-const SOL_MELEE_FLOOR_STYLE: SpotAnimStyle = { ...FLOOR_STYLE, cullOutsideView: true };
+const SOL_MELEE_STYLE: SpotAnimStyle = { cullOutsideView: true };
 const SOL_MELEE_SPOT_ANIM_IDS: ReadonlySet<number> = new Set(COLOSSEUM_SPOTANIMS.solMelee);
 
 /**
- * How Sol's scene draws a cue graphic: tile effects (attack ripples, sand strikes, beams) sit on the
- * floor, and Sol's melee puffs may be left out of frames whose view excludes them; effects riding an
- * actor draw as the actor does.
+ * How Sol's scene draws a cue graphic: Sol's melee puffs may be left out of frames whose view
+ * excludes them. A tile cue at height 0 is a ground graphic (`EncounterCuePlayer`). The raised ones
+ * need no floor bias: the crystal beams and their impact (2689-2697, sent at 128) stay 3 units or
+ * more above the floor, and the bee jar's impact (2707, sent at 1) has no level face at or under it,
+ * only a few sloping ones that cross it.
  */
 export function colosseumGraphicStyle(cue: EncounterGraphicCue): SpotAnimStyle | undefined {
-  if (cue.target.kind !== 'tile') return undefined;
-  return SOL_MELEE_SPOT_ANIM_IDS.has(cue.spotAnimId) ? SOL_MELEE_FLOOR_STYLE : FLOOR_STYLE;
+  return cue.target.kind === 'tile' && SOL_MELEE_SPOT_ANIM_IDS.has(cue.spotAnimId) ? SOL_MELEE_STYLE : undefined;
 }
 
 /** Sol's crystal beams: the charge and fire lines and their impact, one batchable family. */
@@ -107,6 +105,7 @@ export class ColosseumSceneCompositor extends SceneCompositor {
     { readonly orb: ColosseumHeldOrb; readonly request: OneShotSpotAnimRequest }
   >();
   private heldOrbPlayerPosition: readonly [number, number] = [0, 0];
+  private heldOrbPlayerFacingAngle = 0;
   /** The jump tick the seated Sol's instance was built for (null: none yet), or undefined while he is not drawn. */
   private seatedJumpTick: number | null | undefined;
 
@@ -221,12 +220,13 @@ export class ColosseumSceneCompositor extends SceneCompositor {
     playerVisualPosition: [number, number],
     _npcPosition: Coordinate,
     _npcFacingAngle: number,
-    _playerFacingAngle: number,
+    playerFacingAngle: number,
     _mechanicsConfig: SimulationState['mechanicsConfig'],
     is2D: boolean,
   ): void {
     if (is2D) return;
     this.heldOrbPlayerPosition = playerVisualPosition;
+    this.heldOrbPlayerFacingAngle = playerFacingAngle;
     this.renderHeldOrbs();
   }
 
@@ -253,12 +253,16 @@ export class ColosseumSceneCompositor extends SceneCompositor {
             startCycle,
             transformSource: { kind: 'dynamic', resolve: this.heldOrbTransform(orb) },
             heightOffsetMode: 'actor',
+            onActor: true,
             fallbackDurationCycles: 0,
           },
         };
         this.heldOrbRequests.set(id, held);
       }
-      if (this.resolveAttachedActor(orb.actorId, state, this.heldOrbPlayerPosition) === null)
+      if (
+        this.resolveAttachedActor(orb.actorId, state, this.heldOrbPlayerPosition, this.heldOrbPlayerFacingAngle) ===
+        null
+      )
         this.spotAnimRenderer.despawn(id);
       else updateOneShotSpotAnim(this.spotAnimRenderer, held.request, this.displayedCycle);
     }
@@ -275,7 +279,9 @@ export class ColosseumSceneCompositor extends SceneCompositor {
     const lift = orb.height / 128;
     return () => {
       const state = this.heldOrbState;
-      const actor = state && this.resolveAttachedActor(orb.actorId, state, this.heldOrbPlayerPosition);
+      const actor =
+        state &&
+        this.resolveAttachedActor(orb.actorId, state, this.heldOrbPlayerPosition, this.heldOrbPlayerFacingAngle);
       if (!actor) return null;
       transform.position[0] = actor.position[0];
       transform.position[1] = actor.position[1];

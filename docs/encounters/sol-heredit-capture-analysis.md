@@ -662,7 +662,7 @@ N:7296). Tests replay each implemented rule below against the K/M/N extracts.
 
 - **OBSERVED [N:7503, 7603, 7703]:** HP +1 at control+201/301/401; damage dealt totals 1503.
   Control+101 falls at 1500/1500, so the heal due then is lost. Regeneration is implemented as a
-  generic opt-in NPC timer (`src/core/combat/npcRegeneration.ts`).
+  shared NPC timer (`src/core/combat/npcRegeneration.ts`).
 - **OBSERVED:** transition sand is emitted at taunt+1, pools appear at emission+5, and none of N's 39
   pools is removed before death. The first enraged single strike follows the burst by +6 (N), +7
   (K), +8 (M); production draws it from that range (MODEL). N's four skipped enrage drips
@@ -737,7 +737,7 @@ is modeled as a seeded roll; measuring from the warning or the charge instead do
 remove the conflict. Phase-4 warnings come after the enrage taunt, which readies an idle clock at
 once, so those bounds do not cap the ordinary delay. Pooled with L's bounds (§13), the samples show
 no phase dependence (e.g. L:4172 needs (26,32], L:5647 (20,25]): `BEAM_READY_DELAY_TICKS` is a
-uniform 22–29 and `BEAM_ENRAGE_READY_DELAY_TICKS` is 5, both MODEL fits.
+uniform 21–29 (§16) and `BEAM_ENRAGE_READY_DELAY_TICKS` is 5, both MODEL fits.
 `__tests__/beamTimeline.test.ts` replays K/M/N/L/A with the recorded attack ticks, crystal spawn
 tiles, NPC order and, for each gap, the smallest roll it allows. It matches every warning, charge
 and fire of the 83 warned K/M/N/L rounds (88 with A). That is conditioned replay conformance, not
@@ -772,12 +772,12 @@ capture tests that.
   UNVERIFIED), not regular AoE, grapple or arena/modifier hazards.
 - **Beams:** L:5583 selects the start-of-fire-tick tile and hits for 67 at
   L:5584 (one positive witness), separately from the long triple's 18.
-  Specials do not suppress beams in general. A:5184 remains unexplained by
-  three undistinguished hypotheses; see the register. Tracking 4516/4134
+  Specials do not suppress beams in general. §16 explains the no-hit A:5184
+  by distance and movement. Tracking 4516/4134
   excludes the beam and Solarflare hit L:5838, aiding attribution.
 - **Readiness/patrol:** 57 L rounds confirm warning+3 charge and 4/3-tick
   ordinary/enraged fire windows, including grapple warning L:5478. Uniform
-  post-fire readiness 22–29 is a fit to the pooled bounds (§12); enrage
+  post-fire readiness 21–29 is a fit to the pooled bounds (§12, §16); enrage
   acceleration is observed (L:5748→5755), exact reset is a model. Low-end
   first steps at spawn+4 agree 3/3 (L:3978→3982, A:5133→5137,
   N:7570→7574). Spawn distribution is unknown; warning-tick steps correlate
@@ -785,8 +785,8 @@ capture tests that.
 - **Sand/selection/modifiers:** earliest pool persists ≥1,853 ticks
   (L:3982..5835). L's enrage singles (L:5756..5822) stay on the three-tick
   grid; two enrage placement attempts fit L's skips better (6/26 empty slots;
-  one attempt predicts 11.8, P(≤6) = 0.014; two predict 5.6), but are not
-  modeled. L:5628→5650 rules out a three-regular special minimum;
+  one attempt predicts 11.8, P(≤6) = 0.014; two predict 5.6); §15 replaces
+  both with one roll over the arena's tiles. L:5628→5650 rules out a three-regular special minimum;
   the selection model is now §14's.
   Solarflare route/timing matches,
   including post-death hit L:5838 and D+11 removal L:5844.
@@ -846,9 +846,94 @@ alternation. K/M/N/L: 10 of 38, about a 0.5% result under an even split, unexpla
 (phase 2)/12; every phase opener a spear (658/658); spears 49.2% of 2,188 regulars; variants
 alternate within a style in 1,239 of 1,240 cases.
 
-**Leads, not modeled.** Beam warnings come 21 ticks after a fire 14 times, below the modeled
-minimum of 22. Enrage sand singles follow the last transition batch by 5–13 ticks (101 runs), outside the
-modeled 6–8 range in 43, though the later ones may be skipped slots.
+## 15. Molten sand placement recount
+
+Sources: K/M/N/L's lightning, and the pools in 100 recorded Blert wave-12 fights (386 ordinary
+transition bursts, 88 enrage bursts). Blert is a third-party recorder, not a packet capture. No Blert
+pool lies outside the arena or on an older pool. Strikes center on the tile the player starts the
+emission tick on: 474 of 474 Blert bursts include it.
+
+**Candidates come from inside the arena (CAPTURE-FIT).** Each enrage slot after the first landed single
+tests one roll. The expected counts use each slot's player tile and burning pools:
+
+| Rule | Blert, 253 slots | L, 25 slots |
+| --- | --- | --- |
+| Observed | 196 | 19 |
+| One roll over the whole 9x9 | 171.8 (z +3.4) | 13.2 |
+| Two rolls over the whole 9x9 | 223.9 (z −5.7) | not computed |
+| One roll over the 9x9's arena tiles, not the player's own | 202.2 (z −1.0) | 17.3 |
+
+This replaces §13's two-attempt reading. No single is underfoot: 0 of 296 in Blert, where an even draw
+including the player's tile expects 5.3 (0.5% for none), and 0 of L's 20.
+
+Burst sizes agree, with six independent candidates, the first underfoot:
+
+| Tiles in the burst | 3 or fewer | 4 | 5 | 6 |
+| --- | --- | --- | --- | --- |
+| Ordinary, observed | 2 | 23 | 103 | 258 |
+| Ordinary, arena tiles only | 3.6 | 26.7 | 113.8 | 241.8 |
+| Ordinary, whole 9x9 | 45.0 | 73.2 | 123.9 | 143.9 |
+| Enrage, observed | 0 | 16 | 28 | 44 |
+| Enrage, arena tiles only | 3.1 | 14.2 | 35.4 | 35.2 |
+
+Six distinct tiles instead fit the ordinary bursts worse (log-likelihood −302 against −281) and the
+enrage bursts about equally (−86 against −88), so a repeated candidate is lost.
+
+**The enrage burst rolls six (VERIFIED).** L:5749 and 44 of the 88 Blert enrage bursts have six tiles, so
+the Wiki's five is not a maximum.
+
+**First enrage single (MODEL).** Blert offsets from the burst: +5 18, +6 21, +7 29, +8 3, +9 7, +10 5,
++11 1, +13 1, none before death 3. A first slot uniform over +5..+7, then every three ticks until one
+lands, predicts 24, 23, 23, 4, 4, 4, 1, 0 and 4. M's +8 is then a first slot at +5 that yielded nothing.
+
+## 16. Triple prayers, beam hits and crystals recount
+
+Sources: §15's 100 Blert fights, which record the player's tile, hitpoints and active prayers and every
+crystal's tile each tick, with K/M/N/L/A. Blert's fire tick is the captures' F: crystals resume at +3 in 1,244
+of 1,249 ordinary cases and +2 in 244 of 244 enraged. Its hitpoints change on a hit's own tick.
+
+**An eager prayer is recorded as refused on that hit only.** After a drop on H−1, retries on H are refused
+(A:5248, L:5150) and work on H+1 (A:5249, L:5151); both are third hits. For the others, 1,888 Blert fights
+since 20 October 2026 hold 63 hits that landed for exactly their damage with Protect from Melee on until H−2
+and off on H−1. (Earlier recordings often show a prayer one tick before it could have counted, so they are
+left out.) The first tick it was on again:
+
+| Early on | H+1 | H+2 | Later or not seen |
+| --- | --- | --- | --- |
+| First hit | 29 | 0 | 14 |
+| Second hit | 11 | 0 | 1 |
+| Third hit | 2 | 0 | 6 |
+
+All 41 of these players who prayed on the next hit blocked it. Blert does not show refused clicks, so the
+refusal on H itself is unseen for the first two hits.
+
+**The simulator refuses it for longer (POLICY).** After a drop before the first or second hit it refuses the
+prayer on H, H+1 and H+2, a maintainer's choice that the 40 returns on H+1 above contradict. It ends in time to
+block the next hit. The third hit keeps the recorded H only.
+
+**Short triples do not root him (VERIFIED).** Five players left reach during a short triple, starting one,
+two, two, three and six ticks after the warning, and he followed on the next tick each time.
+
+**Beam hits depend on distance (CAPTURE-FIT).** Players who started F on a line, by tiles from the crystal:
+
+| Tiles | Stayed | Moved during F |
+| --- | --- | --- |
+| 1–5 | 3 of 3 hit on F (Blert, at 3, 5 and 5) | 1 of 1 hit on F (Blert, at 3) |
+| 6–13 | 1 of 1 hit on F+1 (L:5584, at 7) | 0 of 7 hit (Blert, at 6, 6, 8, 8, 9 and 10; A:5184, at 11) |
+
+The split holds across ordinary and enraged beams and three edges. A:5184 moved one tile along the line
+and stayed on it, so the later hit needs the same tile. Stepping onto a line during F is always safe (Blert
+0 of 16). The only distant player who stood still was at 7. The Blert hits took 65, 68 and 70, and a lethal one the last 46.
+
+**Crystals spawn on their edge's three lowest tiles (CAPTURE-FIT).** Blert, from the low end: north
+32/29/38, east 41/32/25, south 36/21/39, west 31/29/33, consistent with an even choice (χ² 11.3 on 8 degrees
+of freedom). First steps come at +4 from the lowest tile (140 of 140) and +3 from the others (246 of 246).
+
+**Beams can be ready 21 ticks after a fire (MODEL).** Of 480 Blert gaps, the shortest fire-to-warning ones
+without an enrage between are 21 (5) and 22 (16); all 35 shorter than 21 have one. A uniform 21–29 allows every
+gap that 22–29 does and these too.
+
+**Failed grapples.** Seven Blert failures cost 7, 22, 26, 31, 35, 41 and 42 at T+4, within the modeled 0–44.
 
 ## Appendix A. Identical geometry, different graphic ids
 

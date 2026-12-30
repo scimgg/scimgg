@@ -294,6 +294,11 @@ volleys.
     turns, first move next tick.
   - **Open, R t402:** two ticks after a player run cleared a healer's tile (R t400), the healer behind
     it still does not step in. Every other stack fits the flags.
+  - **A blocked diagonal is not a stall.** When another NPC blocks a pursuer's naive diagonal and a
+    cardinal is free, the pursuer takes the cardinal: 322 of 331 such turns in P, Q and both wave-69
+    runs, none standing still, X first in all 24 with both free (e.g. P t1278, P:13431; P t9826,
+    P:177749). The other 9 enter a stack tile whose flag was cleared, as above. Full counts:
+    [default NPC combat movement](../architecture/npc-combat-movement.md#entity-collision-flags).
 
 ### Audio
 

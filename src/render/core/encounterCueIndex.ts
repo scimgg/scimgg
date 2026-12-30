@@ -112,7 +112,10 @@ export class EncounterCueIndex {
       stream.collectUnexpired(destination, (cue) => cue.delayCycles + lifetime, lifetime, result);
     }
     return result
-      .filter((entry) => !entry.life?.isEndedBy(destination))
+      .filter(({ cue, tick, life }) => {
+        const end = cue.durationCycles === undefined ? Infinity : tick * 30 + cue.delayCycles + cue.durationCycles;
+        return destination.cycle < end && !life?.isEndedBy(destination);
+      })
       .sort((left, right) => left.order - right.order);
   }
 

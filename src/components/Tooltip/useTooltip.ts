@@ -32,7 +32,7 @@ export const useTooltipDisplay = () => {
 
 /**
  * Hook for components that RENDER from the live UI scale (panels, scaled
- * content). Subscribing re-renders on every Alt+scroll resize step, so
+ * content). Subscribing re-renders on every wheel-resize step, so
  * bindTooltip-only consumers should stick to useTooltip() — its value is
  * fully stable and never re-renders them.
  */

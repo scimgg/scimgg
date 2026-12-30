@@ -18,8 +18,8 @@ describe('isPrepottable', () => {
     }
   });
 
-  it('returns false for food, self-damage, restore-only, and no-effect items', () => {
-    const nonPrepottableIds = [13441, 29143, 3144, 22081, 229];
+  it('returns false for food (even with boosts), self-damage, restore-only, and no-effect items', () => {
+    const nonPrepottableIds = [13441, 29143, 3144, 7208, 7218, 33109, 22081, 229];
 
     for (const itemId of nonPrepottableIds) {
       expect(isPrepottable(getItemAction(itemId))).toBe(false);

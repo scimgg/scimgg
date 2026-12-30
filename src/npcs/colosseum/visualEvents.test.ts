@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { discoverCacheUsage } from '../../../scripts/discoverCacheUsage';
 import { SOL_BEAM_GRAPHIC_TICKS } from './__tests__/fixtures/solBeamGraphicsCapture';
 import type { CardinalDirection } from './solAttacks';
 import { COLOSSEUM_SPOT_ANIM_IDS, colosseumBeamGraphics } from './visualEvents';
@@ -15,12 +14,9 @@ const CAPTURED_SPOT_ANIM_IDS = [
   2722, 2723,
 ];
 
-it('preloads every captured effect, and the cache trim discovers everything it preloads', async () => {
+// That the cache trim keeps everything it preloads is `scripts/__tests__/cacheRoots.test.ts`'s.
+it('preloads every captured effect', () => {
   expect(COLOSSEUM_SPOT_ANIM_IDS).toEqual(expect.arrayContaining(CAPTURED_SPOT_ANIM_IDS));
-  const usage = await discoverCacheUsage();
-  expect(usage.npcIds.has(12826)).toBe(true);
-  expect(usage.seqIds.has(10817)).toBe(true);
-  expect(COLOSSEUM_SPOT_ANIM_IDS.filter((id) => !usage.spotAnimIds.has(id))).toEqual([]);
 });
 
 describe('directional Colosseum beam graphics', () => {

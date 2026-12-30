@@ -3,7 +3,7 @@
    readout in an info row, above a thin, clean, text-free track.
 
    Colors come entirely from the semantic tokens (--hud-bg,
-   --color-secondary, --color-success, --color-error, text ramp). DraggablePanel owns the Alt-held
+   --color-secondary, --color-success, --color-error, text ramp). DraggablePanel owns the layout-key
    grab footprint shared by movable panels. */
 
 .boss-hp {
@@ -143,6 +143,11 @@
   background-color: var(--color-success);
   background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0%, rgba(0, 0, 0, 0.05) 100%);
   transition: width 0.3s cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+/* The game's overlay bar while a boss's shield is up (the Doom of Mokhaiotl's demonic shield). */
+.boss-hp__fill.boss-hp__fill--shield {
+  background-color: #1fc99c;
 }
 
 @media (prefers-reduced-motion: reduce) {

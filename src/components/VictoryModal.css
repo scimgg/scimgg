@@ -225,7 +225,7 @@
   text-transform: uppercase;
 }
 
-/* Rows scroll here, never the page, if a screen is too short for all five. A
+/* Rows scroll here, never the page, if a screen is too short for all of them. A
    scroller gets its own compositing layer and an ancestor's fill does not count
    towards it, so this opaque background is load-bearing for LCD text. */
 .victory-modal-record-list {

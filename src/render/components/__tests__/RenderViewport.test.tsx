@@ -249,6 +249,81 @@ describe('restored presentation in both viewport clocks', () => {
   });
 
   it.each([
+    '2d',
+    '3d',
+  ] as const)("%s draws the shown frame's own destination and highlights, scrub previews included, never the live ones", (mode) => {
+    let frame: FrameRequestCallback | undefined;
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      frame = callback;
+      return 1;
+    });
+    const at = (currentTick: number, axeTrueTiles: boolean, destinationTile?: [number, number] | null) => ({
+      state: { ...makeSimulationState(), currentTick, mechanicsConfig: { infiniteHealth: false, axeTrueTiles } },
+      events: [],
+      uiState: {
+        activeGamePanelTab: 'inventory' as const,
+        ...(destinationTile === undefined ? {} : { destinationTile }),
+      },
+    });
+    const frames = [at(10, true, [5, 6]), at(11, false, [7, 8]), at(12, true, null), at(13, true)];
+    const store = new ReplayFrameStore();
+    store.setHistory(frames);
+    store.set(600, undefined);
+    const builder = makeSceneBuilder();
+    const build = vi.spyOn(builder, 'build');
+    const renderer = makeRenderer();
+    const Viewport = mode === '2d' ? RenderViewport : RenderViewport3D;
+    const outline = { npcName: 'Axe', npcTypeId: 1, mode: 'trueTile' as const, color: '#ffffff' };
+    const live = { npcName: 'Live', npcTypeId: 2, mode: 'trueTile' as const, color: '#000000' };
+    const getReplayNpcHighlights = (state: SimulationState) => (state.mechanicsConfig.axeTrueTiles ? [outline] : []);
+    const tree = (replaying: boolean) => (
+      <ReplayFrameProvider store={store}>
+        <Viewport
+          simulationState={frames[1].state}
+          eventOverrides={frames[1].events}
+          onTileClick={vi.fn()}
+          showCoordinates={false}
+          renderer={renderer}
+          sceneBuilder={builder}
+          replayIsReplaying={replaying}
+          replayPaused
+          // What a stale live target would supply; a replay must not borrow it.
+          getTargetTile={() => [40, 41]}
+          npcHighlights={[live]}
+          showNpcHighlights={false}
+          getReplayNpcHighlights={replaying ? getReplayNpcHighlights : undefined}
+        />
+      </ReplayFrameProvider>
+    );
+    const view = render(tree(true));
+    const drawn = () => {
+      act(() => frame?.(1000));
+      const context = build.mock.lastCall?.[0];
+      return {
+        tile: context?.interaction.targetTile,
+        npcs: context?.npcHighlights,
+        on: context?.options.showNpcHighlights,
+      };
+    };
+    expect(drawn()).toEqual({ tile: [7, 8], npcs: [], on: true });
+    const preview = (frameIndex: number) =>
+      act(() => store.setPreview({ frameIndex, state: frames[frameIndex].state, events: [] }));
+    preview(0);
+    expect(drawn()).toEqual({ tile: [5, 6], npcs: [outline], on: true });
+    preview(1);
+    expect(drawn()).toEqual({ tile: [7, 8], npcs: [], on: true });
+    // Neither a recorded "none" nor a recording from before destinations falls through to the live one.
+    preview(2);
+    expect(drawn()).toEqual({ tile: null, npcs: [outline], on: true });
+    preview(3);
+    expect(drawn().tile).toBeNull();
+    act(() => store.setPreview(undefined));
+    expect(drawn()).toEqual({ tile: [7, 8], npcs: [], on: true });
+    view.rerender(tree(false));
+    expect(drawn()).toEqual({ tile: [40, 41], npcs: [live], on: false });
+  });
+
+  it.each([
     ['2d', false],
     ['3d', false],
     ['2d', true],
@@ -544,6 +619,50 @@ describe.each([
     expect(renderer.render).toHaveBeenCalledTimes(2);
     expect(build).toHaveBeenCalledTimes(2);
     expect(build.mock.lastCall?.[0].replayPaused).toBe(true);
+  });
+
+  it.each([
+    { label: 'a paused fight', replaying: false },
+    { label: 'a stopped replay', replaying: true },
+  ])('hands Animation Smoothing to the next frame of $label, in the same scene', ({ replaying }) => {
+    const renderer = createRenderer();
+    const build = vi.fn((_context: RenderContext) => createQueue());
+    const sceneBuilder = createSceneBuilder(build);
+    const loadTerrain = vi.spyOn(sceneBuilder, 'loadTerrain');
+    const state = makeSimulationState();
+    const store = new ReplayFrameStore();
+    if (replaying) {
+      store.setHistory([{ state, events: [] }]);
+      store.set(0, undefined);
+    }
+    const tree = (animationSmoothing?: boolean) => (
+      <ReplayFrameProvider store={store}>
+        <ViewportComponent
+          simulationState={state}
+          onTileClick={vi.fn()}
+          showCoordinates={false}
+          renderer={renderer}
+          sceneBuilder={sceneBuilder}
+          replayIsReplaying={replaying}
+          replayPaused
+          animationSmoothing={animationSmoothing}
+        />
+      </ReplayFrameProvider>
+    );
+    const view = render(tree());
+    frameAt(1100);
+    expect(build.mock.lastCall?.[0]).toMatchObject({ replayPaused: true, options: { animationSmoothing: false } });
+    const loads = loadTerrain.mock.calls.length;
+
+    for (const [index, on] of [true, false].entries()) {
+      view.rerender(tree(on));
+      frameAt(1200 + index * 100);
+      expect(build).toHaveBeenCalledTimes(index + 2);
+      expect(build.mock.lastCall?.[0].options.animationSmoothing).toBe(on);
+    }
+    expect(renderer.render).toHaveBeenCalledTimes(3);
+    expect(renderer.init).toHaveBeenCalledOnce();
+    expect(loadTerrain).toHaveBeenCalledTimes(loads);
   });
 });
 
@@ -1558,6 +1677,8 @@ const OVERLAPPING_HEALTH_BAR: HealthBarOverlay = {
   ratio: 0.6,
   width: 40,
   height: 5,
+  frontUrl: '/assets/ui/healthbar/default_front_40px.png',
+  backUrl: '/assets/ui/healthbar/default_back_40px.png',
   key: 'npc:7:healthbar',
   progress: 0.2,
 };

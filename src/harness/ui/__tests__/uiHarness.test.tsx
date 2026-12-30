@@ -1,24 +1,32 @@
 // @vitest-environment happy-dom
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { filterModifierSelection } from '../../../core/encounters/encounterFactory';
 import type { CoreGameEvent } from '../../../core/events/types';
 import { ReplayRecorder } from '../../../core/ReplayRecorder';
 import { SOL_HEREDIT_MODIFIERS } from '../../../encounters/solHeredit/modifiers';
 import { tickBus } from '../../../tutorial/runtime/tickBus';
-import { saveSetting } from '../../../util/storage';
+import { saveSetting, setStorageNamespace } from '../../../util/storage';
 import type { DevHarnessSource, HarnessOutcome } from '../../devHarnessTypes';
+import { seedHarnessColosseumStartWave } from '../harnessColosseumFixture';
 import { applyHarnessOptions, createHarnessControls } from '../harnessControls';
 import { HARNESS_STORAGE_NAMESPACE, installHarnessEnvironment } from '../harnessEnvironment';
 import { resolveHarnessLoadout } from '../harnessLoadout';
 import { resolveHarnessModifierFixture } from '../harnessModifierFixtures';
 import { HARNESS_DEFAULT_OPTIONS, parseHarnessOptions } from '../harnessOptions';
 import { parseSurfaceList } from '../harnessSurfaces';
+import { seedHarnessVerzikStart } from '../harnessVerzikFixture';
+import { replayChapterFixture } from '../replayChapterFixture';
 import { TrainingStripPreview } from '../TrainingStripPreview';
 import { TRAINING_STRIP_FIXTURES } from '../trainingStripFixtures';
 import { UiHarnessApp } from '../UiHarnessApp';
-import { registerMountedAppEnvironment, waitForHarnessBoot } from './mountedAppEnvironment';
+import {
+  harnessBootSettled,
+  registerMountedAppEnvironment,
+  stepUntil,
+  waitForHarnessBoot,
+} from './mountedAppEnvironment';
 
 describe('parseHarnessOptions', () => {
   it('falls back to the defaults for an empty query string', () => {
@@ -201,6 +209,104 @@ describe('resolveHarnessModifierFixture', () => {
   });
 });
 
+const SETTINGS_KEY = `${HARNESS_STORAGE_NAMESPACE}osrs-yama-settings`;
+
+describe('?verzikStart=', () => {
+  afterEach(() => {
+    localStorage.removeItem(SETTINGS_KEY);
+    setStorageNamespace('');
+  });
+
+  it('reads a Start the Verzik setup offers, only for verzik', () => {
+    for (const start of ['phase-two-entry', 'phase-three', 'webs', 'enrage']) {
+      expect(parseHarnessOptions(`?encounter=verzik&verzikStart=${start}`).verzikStart).toBe(start);
+    }
+    // The test-only Phase 2 combat start is not a setup choice.
+    expect(parseHarnessOptions('?encounter=verzik&verzikStart=phase-two-combat').verzikStart).toBeNull();
+    expect(parseHarnessOptions('?encounter=verzik&verzikStart=phase-four').verzikStart).toBeNull();
+    expect(parseHarnessOptions('?encounter=yama_p3&verzikStart=phase-three').verzikStart).toBeNull();
+    expect(parseHarnessOptions('?encounter=verzik').verzikStart).toBeNull();
+  });
+
+  it('saves it in harness storage beside the saved settings, as the Start control does', () => {
+    setStorageNamespace(HARNESS_STORAGE_NAMESPACE);
+    localStorage.setItem(
+      SETTINGS_KEY,
+      JSON.stringify({ logLevel: 'none', mechanicsConfigPerEncounter: { verzik: { infiniteHealth: true } } }),
+    );
+    seedHarnessVerzikStart({ verzikStart: 'phase-three' });
+    expect(JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}')).toEqual({
+      logLevel: 'none',
+      mechanicsConfigPerEncounter: { verzik: { infiniteHealth: true, verzikStart: 'phase-three' } },
+    });
+    // Nothing to seed leaves storage alone.
+    seedHarnessVerzikStart({ verzikStart: null });
+    expect(JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}').mechanicsConfigPerEncounter.verzik.verzikStart).toBe(
+      'phase-three',
+    );
+  });
+});
+
+describe('?colosseumStartWave=', () => {
+  afterEach(() => {
+    localStorage.removeItem(SETTINGS_KEY);
+    setStorageNamespace('');
+  });
+
+  it('reads a whole wave 1-12, only for sol_heredit', () => {
+    expect(parseHarnessOptions('?encounter=sol_heredit&colosseumStartWave=4').colosseumStartWave).toBe(4);
+    expect(parseHarnessOptions('?encounter=sol_heredit&colosseumStartWave=13').colosseumStartWave).toBeNull();
+    expect(parseHarnessOptions('?encounter=sol_heredit&colosseumStartWave=2.5').colosseumStartWave).toBeNull();
+    expect(parseHarnessOptions('?encounter=inferno&colosseumStartWave=4').colosseumStartWave).toBeNull();
+    expect(parseHarnessOptions('?encounter=sol_heredit').colosseumStartWave).toBeNull();
+  });
+
+  it('saves it in harness storage beside the saved settings, as the Start wave control does', () => {
+    setStorageNamespace(HARNESS_STORAGE_NAMESPACE);
+    localStorage.setItem(
+      SETTINGS_KEY,
+      JSON.stringify({ logLevel: 'none', mechanicsConfigPerEncounter: { sol_heredit: { infiniteHealth: true } } }),
+    );
+    seedHarnessColosseumStartWave({ colosseumStartWave: 4 });
+    expect(JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}')).toEqual({
+      logLevel: 'none',
+      mechanicsConfigPerEncounter: { sol_heredit: { infiniteHealth: true, colosseumStartWave: '4' } },
+    });
+    // Nothing to seed leaves storage alone.
+    seedHarnessColosseumStartWave({ colosseumStartWave: null });
+    expect(
+      JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}').mechanicsConfigPerEncounter.sol_heredit.colosseumStartWave,
+    ).toBe('4');
+  });
+});
+
+describe('replayChapterFixture', () => {
+  it('covers the full Inferno through a cleared Zuk chapter', () => {
+    const fixture = replayChapterFixture('full');
+    expect(fixture).not.toBeNull();
+    const chapters = fixture!.chapters.chapters;
+    expect(chapters.map((chapter) => chapter.label)).toEqual(
+      Array.from({ length: 69 }, (_, index) => `Wave ${index + 1}`),
+    );
+    expect(chapters.at(-1)).toMatchObject({
+      label: 'Wave 69',
+      detail: expect.stringContaining('Zuk'),
+      cleared: true,
+      endFrame: fixture!.totalFrames,
+    });
+    expect(chapters.every((chapter) => chapter.cleared)).toBe(true);
+  });
+
+  it('keeps practice on waves 35–37 with the last chapter unfinished', () => {
+    const fixture = replayChapterFixture('practice');
+    expect(fixture).not.toBeNull();
+    const chapters = fixture!.chapters.chapters;
+    expect(chapters.map((chapter) => chapter.label)).toEqual(['Wave 35', 'Wave 36', 'Wave 37']);
+    expect(chapters.map((chapter) => chapter.cleared)).toEqual([true, true, false]);
+    expect(chapters.at(-1)).toMatchObject({ label: 'Wave 37', cleared: false, endFrame: fixture!.totalFrames });
+  });
+});
+
 describe('resolveHarnessLoadout', () => {
   it('picks the first non-fallback preset for `first`', () => {
     const loadout = resolveHarnessLoadout('yama_p3', 'first');
@@ -239,7 +345,7 @@ describe('UiHarnessApp', () => {
       pending = controls.showOutcome(outcome, practice, abort.signal);
     });
     // Observe rejection immediately, including when the enclosing assertion fails. The API
-    // resolves only after App's committed state is visible; do not race it with a 1s DOM query.
+    // resolves only after App's committed state is visible.
     const observed = pending.then(
       () => {
         completion = { ok: true };
@@ -249,9 +355,7 @@ describe('UiHarnessApp', () => {
       },
     );
     try {
-      // Match the named fixture API's existing 5s committed-state budget, locally. Waiting
-      // inside Testing Library's async wrapper lets React commit without repeated role scans.
-      await waitFor(() => expect(completion).toBeDefined(), { timeout: 5000 });
+      await stepUntil(() => completion !== undefined, 'the terminal fixture to commit');
       if (!completion) throw new Error('Missing terminal fixture completion');
       if (!completion.ok) throw completion.error;
     } finally {
@@ -264,24 +368,6 @@ describe('UiHarnessApp', () => {
     [
       'sol-seven',
       ['Blasphemy III', 'Doom III', 'Frailty III', 'Myopia III', 'Quartet I', 'Relentless III', 'Solarflare III'],
-    ],
-    [
-      'sol-all',
-      [
-        'Bees! III',
-        'Blasphemy III',
-        'Doom III',
-        'Dynamic Duo I',
-        'Frailty III',
-        'Myopia III',
-        'Quartet I',
-        'Red Flag I',
-        'Reentry III',
-        'Relentless III',
-        'Solarflare III',
-        'Totemic I',
-        'Volatility III',
-      ],
     ],
     [null, ['Blasphemy III']],
   ] as const)(
@@ -306,7 +392,6 @@ describe('UiHarnessApp', () => {
         localStorage.getItem(localStorage.key(index) ?? ''),
       ).join('\n');
       expect(storedValues).not.toContain('sol-seven');
-      expect(storedValues).not.toContain('sol-all');
       expect(localStorage.getItem('osrs-yama-settings') ?? '').not.toContain('modifiersPerEncounter');
       const harnessSettings = localStorage.getItem(`${HARNESS_STORAGE_NAMESPACE}osrs-yama-settings`) ?? '';
       if (fixture) expect(harnessSettings).toContain('"modifiersPerEncounter":{"sol_heredit":{');
@@ -337,14 +422,13 @@ describe('UiHarnessApp', () => {
 
   it.each([
     '?encounter=lobby&open=encounter-panel:sol_heredit&modifierFixture=unknown',
-    '?encounter=sol_heredit&open=encounter-panel:sol_heredit&modifierFixture=sol-seven',
-    '?encounter=lobby&open=encounter-panel:yama_p3&modifierFixture=sol-all',
     '?encounter=lobby&open=webgl2-gate&modifierFixture=sol-seven',
   ])('reports invalid modifier fixture boot %s through the usual harness error', async (query) => {
     const options = parseHarnessOptions(query);
     installHarnessEnvironment(options.open);
     render(<UiHarnessApp options={options} />);
-    await waitFor(() => expect(document.body.dataset.harnessError).toBe('true'), { timeout: 15000 });
+    await harnessBootSettled();
+    expect(document.body.dataset.harnessError).toBe('true');
     expect(document.body.dataset.harnessReady).toBeUndefined();
     expect(screen.getByTestId('harness-status')).toHaveTextContent(/modifierFixture/);
     expect(screen.queryByRole('dialog', { name: 'Fortis Colosseum' })).toBeNull();
@@ -371,11 +455,22 @@ describe('UiHarnessApp', () => {
     expect(vi.isMockFunction(console.error)).toBe(true);
   }, 20000);
 
+  it('keeps the saved partner in the terminal fixture and its recording', async () => {
+    installHarnessEnvironment();
+    saveSetting('osrs-yama-settings', { partnersPerEncounter: { yama_p3: [{ slot: 1, roleId: 'yama-mage' }] } });
+    render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, chrome: false, outcome: 'victory' }} />);
+    await waitForHarnessBoot();
+    expect(window.uiHarness?.getState().partners?.map(({ label }) => label)).toEqual(['Mage']);
+    expect(window.uiHarness?.getEngine().getRunConfig().bootstrap?.partners?.[0].roleId).toBe('yama-mage');
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('Your damage')).toBeInTheDocument();
+    expect(dialog.getByText('Damage dealt by Mage')).toBeInTheDocument();
+  }, 20_000);
+
+  // The ending picks the dialog, and practice where its restart goes: each is covered once.
   it.each([
-    ['death', false],
     ['death', true],
     ['victory', false],
-    ['victory', true],
   ] as const)(
     'boots the actual %s dialog with practice=%s and preserves genuine restart/replay/lobby actions',
     async (outcome, practice) => {
@@ -392,6 +487,7 @@ describe('UiHarnessApp', () => {
       const dialog = () => screen.getByRole('dialog', { name: dialogName });
       expect(dialog()).toBeInTheDocument();
       expect(screen.getAllByRole('dialog')).toHaveLength(1);
+      if (outcome === 'death') expect(within(dialog()).getByText('Damage taken')).toBeInTheDocument();
       expect(controls.getState().currentTick).toBe(12);
       expect(controls.getEngine().currentTick).toBe(12);
       expect(controls.getState().failedCondition !== null).toBe(outcome === 'death');
@@ -425,7 +521,7 @@ describe('UiHarnessApp', () => {
       expect(controls.getState().currentTick).toBe(practice ? 9 : 0);
       expect(controls.getState().failedCondition).toBeNull();
       expect(controls.getState().encounterOutcome.phase).toBe('active');
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      act(() => vi.advanceTimersByTime(100));
       expect(screen.queryByRole('dialog', { name: dialogName })).toBeNull();
 
       await showCommittedOutcome(controls, outcome, practice);
@@ -440,15 +536,6 @@ describe('UiHarnessApp', () => {
       await waitFor(() => expect(screen.queryByRole('toolbar', { name: 'Replay controls' })).toBeNull());
       expect(screen.queryByRole('dialog', { name: dialogName })).toBeNull();
 
-      if (outcome === 'victory' && !practice) {
-        // Exercise a genuinely asynchronous stage beyond the ordinary 1s DOM-wait bound.
-        // The real App, prefix factory and callbacks still run after this import is released.
-        vi.doMock('../terminalFixtures', async (importOriginal) => {
-          const actual = await importOriginal<typeof import('../terminalFixtures')>();
-          await new Promise((resolve) => setTimeout(resolve, 1200));
-          return actual;
-        });
-      }
       await showCommittedOutcome(controls, outcome, practice);
       expect(dialog()).toBeInTheDocument();
       fireEvent.click(within(dialog()).getByRole('button', { name: 'Return to Lobby' }));
@@ -500,9 +587,16 @@ describe('UiHarnessApp', () => {
     });
     const options = parseHarnessOptions('?encounter=yama_p3&outcome=death&practice=1&chrome=0');
     render(<UiHarnessApp options={options} />);
-    await waitFor(() => expect(navigation).toBeDefined(), { timeout: 15000 });
+    await stepUntil(() => navigation !== undefined, 'the navigation to start');
+    let settled = false;
+    navigation?.then(
+      () => (settled = true),
+      () => (settled = true),
+    );
+    await stepUntil(() => settled, 'the harness navigation to settle');
     await navigation;
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    // Past anything the canceled setup could still have pending.
+    await act(() => vi.advanceTimersByTimeAsync(150));
     expect(ending).not.toHaveBeenCalled();
     expect(window.uiHarness?.getEncounterKind()).toBe(action === 'reset' ? 'yama_p3' : 'lobby');
     expect(window.uiHarness?.getState().currentTick).toBe(0);
@@ -533,6 +627,26 @@ describe('UiHarnessApp', () => {
     expect(maxHit()).toBe(`Max hit${recorded.maxHit}`);
   }, 20000);
 
+  it('opens the current course from Lessons without resetting the fight', async () => {
+    installHarnessEnvironment();
+    render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, encounter: 'bandos', ticks: 2 }} />);
+    await waitForHarnessBoot();
+    const row = screen.getByRole('navigation', { name: 'Game menu' });
+    fireEvent.click(within(row).getByRole('button', { name: 'Lessons' }));
+    expect(screen.getByRole('heading', { name: 'General Graardor lessons' })).toBeInTheDocument();
+    expect(window.uiHarness?.getState().currentTick).toBe(2);
+    expect(window.uiHarness?.getEngine().isTutorialPaused()).toBe(false);
+  }, 20000);
+
+  it('gates Lessons on the exact kind, not its base course', async () => {
+    installHarnessEnvironment();
+    render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, encounter: 'yama_p3_forfeit_breath' }} />);
+    await waitForHarnessBoot();
+    const row = screen.getByRole('navigation', { name: 'Game menu' });
+    expect(within(row).getByRole('button', { name: 'Practice' })).toBeInTheDocument();
+    expect(within(row).queryByRole('button', { name: 'Lessons' })).toBeNull();
+  }, 20000);
+
   it('keeps the Replay launcher a two-way toggle, with Practice on playback Stats meanwhile', async () => {
     installHarnessEnvironment();
     render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, encounter: 'yama_p3', ticks: 2 }} />);
@@ -549,17 +663,24 @@ describe('UiHarnessApp', () => {
     expect(replay).toBeInTheDocument();
     expect(replay).toHaveAttribute('aria-pressed', 'true');
     expect(replay).toHaveClass('is-open');
+    expect(document.querySelector('.launcher-row--live [data-launcher="training"]')).toBeNull();
     expect(screen.getByRole('toolbar', { name: 'Replay controls' })).toBeInTheDocument();
     // Practice stays open, on the recording's Stats, with Setup off.
     expect(screen.getByRole('dialog', { name: 'Practice' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Setup' })).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByText('From the replay')).toBeInTheDocument();
+    // The launchers and their panes are the viewer's chrome: window-level, never inside the
+    // recording's scaled presentation surface.
+    const stats = document.querySelector('.launcher-stats');
+    expect(stats?.closest('.workspace-chrome-host')).not.toBeNull();
+    expect(stats?.closest('.workspace-presentation-surface')).toBeNull();
 
     fireEvent.click(replay);
 
     expect(screen.queryByRole('toolbar', { name: 'Replay controls' })).toBeNull();
     expect(replay).toHaveAttribute('aria-pressed', 'false');
     expect(replay).not.toHaveClass('is-open');
+    expect(document.querySelector('.launcher-row--live [data-launcher="training"]')).not.toBeNull();
     expect(screen.getByRole('button', { name: 'Setup' })).toHaveAttribute('aria-pressed', 'true');
   }, 20000);
 
@@ -580,38 +701,34 @@ describe('UiHarnessApp', () => {
   }, 20000);
 
   it.each([
-    ['fixed', false],
-    ['modern', false],
-    ['fixed', true],
-    ['modern', true],
-  ] as const)(
-    'preserves a selected resolution in a smaller window (%s, replay=%s)',
-    async (mode, replaying) => {
-      installHarnessEnvironment();
-      saveSetting('osrs-yama-settings', {
-        clientLayoutMode: mode,
-        fixedLayoutScale: 1,
-        gameResolution: { mode: 'fixed', width: 765, height: 503, presetId: 'custom' },
-      });
-      vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(740);
-      vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(400);
-      render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, encounter: 'yama_p3', ticks: 2 }} />);
-      await waitForHarnessBoot();
+    'fixed',
+    'modern',
+  ] as const)('preserves a selected resolution in a smaller window, live and in a replay (%s)', async (mode) => {
+    installHarnessEnvironment();
+    saveSetting('osrs-yama-settings', {
+      clientLayoutMode: mode,
+      fixedLayoutScale: 1,
+      gameResolution: { mode: 'fixed', width: 765, height: 503, presetId: 'custom' },
+    });
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(740);
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(400);
+    render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, encounter: 'yama_p3', ticks: 2 }} />);
+    await waitForHarnessBoot();
 
+    for (const replaying of [false, true]) {
+      const when = replaying ? 'in a replay' : 'live';
       if (replaying) fireEvent.click(screen.getByRole('button', { name: 'Replay' }));
-
       const frame = document.querySelector<HTMLElement>('.game-viewport-frame');
-      expect(frame?.style.width).toBe('765px');
-      expect(frame?.style.height).toBe('503px');
-      expect(frame?.style.transform).toBe('');
+      expect(frame?.style.width, when).toBe('765px');
+      expect(frame?.style.height, when).toBe('503px');
+      expect(frame?.style.transform, when).toBe('');
       // An unscaled replay frame still isolates, so the recorded menu stays under the replay cursor.
-      expect(frame?.style.isolation).toBe(replaying ? 'isolate' : '');
-      expect(frame?.getBoundingClientRect().x).toBe(0);
-      expect(frame?.getBoundingClientRect().y).toBe(0);
-      expect(document.querySelector('.viewport-size-strip')).not.toBeNull();
-    },
-    20000,
-  );
+      expect(frame?.style.isolation, when).toBe(replaying ? 'isolate' : '');
+      expect(frame?.getBoundingClientRect().x, when).toBe(0);
+      expect(frame?.getBoundingClientRect().y, when).toBe(0);
+      expect(document.querySelector('.viewport-size-strip'), when).not.toBeNull();
+    }
+  }, 20000);
 
   it('centers the Fixed frame beside an open sidebar and publishes its inset to CSS', async () => {
     installHarnessEnvironment();
@@ -636,23 +753,6 @@ describe('UiHarnessApp', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Plugins' }));
     expect(frame()?.style.left).toBe('578px');
     expect(rootInset('right')).toBe('0px');
-  }, 20000);
-
-  it('keeps the viewer chrome out of the replay workspace scale', async () => {
-    installHarnessEnvironment();
-    render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, encounter: 'yama_p3', ticks: 2 }} />);
-    await waitForHarnessBoot();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Replay' }));
-    fireEvent.click(
-      within(screen.getByRole('navigation', { name: 'Game menu' })).getByRole('button', { name: 'Practice' }),
-    );
-
-    // The launchers and their panes are the viewer's chrome: window-level, never inside the
-    // recording's scaled presentation surface.
-    const stats = document.querySelector('.launcher-stats');
-    expect(stats?.closest('.workspace-chrome-host')).not.toBeNull();
-    expect(stats?.closest('.workspace-presentation-surface')).toBeNull();
   }, 20000);
 
   async function mountHarnessWithXpEvent() {
@@ -681,27 +781,21 @@ describe('UiHarnessApp', () => {
     return { controls, engine, event, now, publish };
   }
 
-  it('expires live XP drops when controlled ticks advance without wall-clock time', async () => {
-    const { controls, event, now, publish } = await mountHarnessWithXpEvent();
+  it('ages XP drops by tick, live and on replay seeks, without republishing live ticks', async () => {
+    const { controls, engine, event, now, publish } = await mountHarnessWithXpEvent();
 
     act(() => controls.tick());
-
     expect(publish).toHaveBeenCalledExactlyOnceWith(event.tick, [event]);
     expect(document.querySelectorAll('.xp-drop')).toHaveLength(1);
     expect(screen.getByText('53 (10)')).toBeInTheDocument();
 
+    // Live, controlled ticks expire it without wall-clock time.
     act(() => controls.tick(4));
-
     expect(controls.getState().currentTick).toBe(event.tick + 4);
     expect(performance.now()).toBe(now);
     expect(document.querySelectorAll('.xp-drop')).toHaveLength(0);
     expect(screen.queryByText('53 (10)')).toBeNull();
-  }, 20000);
 
-  it('reconstructs XP drops at the recorded age on replay seeks without advancing or republishing live ticks', async () => {
-    const { controls, engine, event, publish } = await mountHarnessWithXpEvent();
-    act(() => controls.tick());
-    act(() => controls.tick(4));
     const liveTick = engine.getState().currentTick;
     publish.mockClear();
 

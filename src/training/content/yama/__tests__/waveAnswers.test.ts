@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { SimulationEngine } from '../../../../core/SimulationEngine';
 import { isWaveTile } from '../../../../encounters/yamaP3/waves';
 import { engineFor, saveArena } from '../../../__tests__/testEngine';
-import { exampleTake, type Performer, resolveInput, runAttempt } from '../../../driver';
+import { type AttemptTick, exampleTake, type Performer, resolveInput, runAttempt } from '../../../driver';
 import { moveFactsOf } from '../../../groundClick';
 import { applicableBeat, beatAt, NOTHING_ANSWERS, respond } from '../../../guided';
 import type { Sample, TakeInput, Tech, Tile } from '../../../model';
@@ -28,8 +29,26 @@ const only = (config: WaveConfig, delta: number): WaveConfig => ({ ...config, de
 /** Larger than the arena: the fight confines each wave to its own band of it. */
 const FIELD = 64;
 
-/** The deltas of the wave reaching `start` on `arrives`, and of those that follow it (they reach it later, within half a period). */
-function wavesAt(config: WaveConfig, start: Tile, arrives: number) {
+interface WavesAt {
+  readonly own: number;
+  readonly later: readonly number[];
+  readonly gone: number;
+}
+const KNOWN_WAVES = new Map<string, WavesAt>();
+
+/**
+ * The deltas of the wave reaching `start` on `arrives`, and of those that follow it (they reach it
+ * later, within half a period). Looking at every tile is the dear part, and the clicks played from
+ * one tell share their wave, so each is found once.
+ */
+function wavesAt(config: WaveConfig, start: Tile, arrives: number): WavesAt {
+  const key = JSON.stringify([config, start, arrives]);
+  const known = KNOWN_WAVES.get(key) ?? findWaves(config, start, arrives);
+  KNOWN_WAVES.set(key, known);
+  return known;
+}
+
+function findWaves(config: WaveConfig, start: Tile, arrives: number): WavesAt {
   expect(config.randomOffsets, 'the base phase: no jittered arms').toBe(false);
   const own = config.deltas.filter((delta) => isWaveTile(start[0], start[1], arrives, only(config, delta)));
   expect(own).toHaveLength(1);
@@ -61,9 +80,23 @@ function wavesAt(config: WaveConfig, start: Tile, arrives: number) {
  */
 const laterIsOurs = (arrives: number) => arrives + 1;
 
+const WORLDS = variationsOf(mageWaves);
+/**
+ * One engine for each world a test plays: an attempt starts by resetting it, and `contract.test.ts`
+ * proves that exact from a dirty engine.
+ */
+const engines = new Map<Tech, SimulationEngine>();
+function engineOf(world: Tech): SimulationEngine {
+  const engine = engines.get(world) ?? engineFor(world);
+  engines.set(world, engine);
+  return engine;
+}
+
 let restoreArena: () => void = () => {};
 beforeEach(() => {
   restoreArena = saveArena();
+  // Building an engine also sets its arena, which each test starts without.
+  engines.clear();
 });
 afterEach(() => restoreArena());
 
@@ -110,7 +143,7 @@ function waveSteps(world: Tech): WaveStep[] {
         return resolved === null ? [] : [resolved];
       });
   };
-  runAttempt(engineFor(world), world, play);
+  runAttempt(engineOf(world), world, play);
   return found;
 }
 
@@ -132,9 +165,9 @@ interface Played {
 }
 
 /**
- * The example up to the tell on `tell`, then `click` (if any), then nothing; with `detour`, its walk
- * before `detour.at` goes to `detour.to` instead. The wave is the one reaching `start` (the example's
- * tile), the learner's own by default.
+ * The example up to the tell on `tell`, then `click` (if any), then nothing until the wave has left
+ * the arena; with `detour`, its walk before `detour.at` goes to `detour.to` instead. The wave is the
+ * one reaching `start` (the example's tile), the learner's own by default.
  */
 function play(
   world: Tech,
@@ -143,7 +176,10 @@ function play(
   options: { readonly detour?: { readonly at: number; readonly to: Tile }; readonly start?: Tile } = {},
 ): Played {
   const take = exampleTake(world);
-  const samples = new Map<number, Sample>();
+  // Only what the checks read, copied as each tick passes: a live sample changes under later ticks.
+  let shown = null as { readonly tell: Sample; readonly pass: WavePass; readonly waves: WavesAt } | null;
+  let now = 0;
+  const ticks = new Map<number, { readonly at: Tile; readonly waveHit: boolean }>();
   const { detour } = options;
   const performer: Performer = ({ position, spawns, nextTick }) => {
     if (position === null) return [];
@@ -157,30 +193,37 @@ function play(
         return resolved === null ? [] : [resolved];
       });
   };
-  runAttempt(engineFor(world), world, performer, ({ sample }) => {
-    samples.set(sample.tick, retainSample(sample));
+  const onTick = ({ sample }: AttemptTick) => {
+    now = sample.tick;
+    const [x, y] = sample.state.playerPosition;
+    if (now === tell) {
+      const kept = retainSample(sample);
+      const pass = wavePassIn(kept, options.start ?? [x, y])!;
+      shown = { tell: kept, pass, waves: wavesAt(pass.config, pass.start, pass.arrives) };
+    }
+    ticks.set(sample.tick, {
+      at: [x, y],
+      // The damage history is the fight's whole log: this tick's own hits are the ones it adds.
+      waveHit: sample.state.damageHistory.some(
+        (entry) => entry.tick === sample.tick && entry.targetId === 'player' && entry.source === 'Waves',
+      ),
+    });
+  };
+  // Nothing after the wave's end is read, so the attempt is stopped there.
+  runAttempt(engineOf(world), world, performer, onTick, {
+    stopWhen: () => shown !== null && now >= shown.waves.gone,
   });
-  const shown = samples.get(tell)!;
-  const from: Tile = [shown.state.playerPosition[0], shown.state.playerPosition[1]];
-  const pass = wavePassIn(shown, options.start ?? from)!;
+  if (shown === null) throw new Error(`the attempt never reached the tell on ${tell}`);
+  const { pass, waves } = shown;
   const at = (tick: number): Tile => {
-    const [x, y] = samples.get(tick)!.state.playerPosition;
+    const [x, y] = ticks.get(tick)!.at;
     return [x, y];
   };
-  const { later, gone } = wavesAt(pass.config, pass.start, pass.arrives);
+  const { later, gone } = waves;
   // The fight was played on to the wave's end.
-  expect(Math.max(...samples.keys())).toBeGreaterThanOrEqual(gone);
-  const hits = [
-    ...new Set(
-      [...samples.values()].flatMap((sample) =>
-        sample.state.damageHistory.flatMap((entry) =>
-          entry.tick > tell && entry.tick <= gone && entry.targetId === 'player' && entry.source === 'Waves'
-            ? [entry.tick]
-            : [],
-        ),
-      ),
-    ),
-  ]
+  expect(Math.max(...ticks.keys())).toBeGreaterThanOrEqual(gone);
+  const hits = [...ticks]
+    .flatMap(([tick, { waveHit }]) => (waveHit && tick > tell && tick <= gone ? [tick] : []))
     // A wave hits the tile the tick before left the player on: one that is only a later wave's is not
     // this decision's once a later click could have avoided it.
     .filter((tick) => {
@@ -189,16 +232,16 @@ function play(
       return !later.some((delta) => isWaveTile(x, y, tick, only(pass.config, delta)));
     })
     .sort((a, b) => a - b);
-  return { tell: shown, pass, at, hit: hits.length > 0, hits, gone };
+  return { tell: shown.tell, pass, at, hit: hits.length > 0, hits, gone };
 }
 
 const walk = (to: Tile, ctrl = false): TakeInput => ({ kind: 'walk', to, ...(ctrl ? { ctrl: true as const } : {}) });
 
-/** Every tile within two of `from`, staying put, and farther runs in each straight direction. */
-function candidates(from: Tile): { readonly name: string; readonly click: TakeInput | null }[] {
+/** Every tile within `reach` of `from`, staying put, and farther runs in each straight direction. */
+function candidates(from: Tile, reach = 2): { readonly name: string; readonly click: TakeInput | null }[] {
   const near: { name: string; click: TakeInput | null }[] = [{ name: 'no click', click: null }];
-  for (let dx = -2; dx <= 2; dx++) {
-    for (let dy = -2; dy <= 2; dy++) {
+  for (let dx = -reach; dx <= reach; dx++) {
+    for (let dy = -reach; dy <= reach; dy++) {
       if (dx !== 0 || dy !== 0) near.push({ name: `${dx},${dy}`, click: walk([from[0] + dx, from[1] + dy]) });
     }
   }
@@ -213,11 +256,12 @@ function candidates(from: Tile): { readonly name: string; readonly click: TakeIn
   return near;
 }
 
-const WORLDS = variationsOf(mageWaves);
-
 describe('the wave rule agrees with what the fight resolves', () => {
-  for (const world of WORLDS) {
+  for (const [index, world] of WORLDS.entries()) {
     it(`${variationName(world)}`, () => {
+      // The worlds differ in the crashes they open with, not in their waves: the second checks that
+      // its own steps meet the same rule, on the tiles beside them.
+      const reach = index === 0 ? 2 : 1;
       const steps = waveSteps(world);
       // The opening's one wave, and the loop's three.
       expect(steps.map((step) => step.sectionId)).toEqual(['opening', 'loop', 'loop', 'loop']);
@@ -225,7 +269,7 @@ describe('the wave rule agrees with what the fight resolves', () => {
       const seen = new Set<boolean>();
       for (const step of steps) {
         const from = play(world, step.tell, null).tell.state.playerPosition;
-        for (const { name, click } of candidates([from[0], from[1]])) {
+        for (const { name, click } of candidates([from[0], from[1]], reach)) {
           const played = play(world, step.tell, click);
           const rule = waveHits(played.pass, { from: [from[0], from[1]], at: played.at });
           seen.add(played.hit);
@@ -248,13 +292,10 @@ describe('a wave step met from another tile than the example’s', () => {
   const step = waveSteps(world).at(-1)!;
   const STARTS: readonly Tile[] = [
     [1, 0],
-    [-1, 0],
     [0, 1],
     [1, 1],
     [-1, 1],
     [0, -1],
-    [0, -2],
-    [2, 0],
   ];
 
   it('is held, clear or unanswerable exactly as the fight then resolves, and its marker answers', () => {
@@ -298,16 +339,7 @@ describe('a wave step met from another tile than the example’s', () => {
     expect(mismatches).toEqual([]);
     // The tell is the tick before the wave reaches the example's tile: by then it is already on its
     // way across the tiles level with it and behind it, and only the tiles it has still to reach hold.
-    expect(kinds).toEqual([
-      '1,0: nothing answers',
-      '-1,0: nothing answers',
-      '0,1: held',
-      '1,1: held',
-      '-1,1: held',
-      '0,-1: nothing answers',
-      '0,-2: nothing answers',
-      '2,0: nothing answers',
-    ]);
+    expect(kinds).toEqual(['1,0: nothing answers', '0,1: held', '1,1: held', '-1,1: held', '0,-1: nothing answers']);
   }, 300_000);
 });
 

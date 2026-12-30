@@ -96,76 +96,68 @@ describe('Sol Heredit loadouts', () => {
       "Dizana's quiver",
       'Zaryte vambraces',
     ]);
-    // Off-style weapons sit outside the zig-zag, in column 4.
-    expect(names('max', [3, 7])).toEqual(['Venator bow', 'Eye of Ayak']);
+    // Row 3: the specials, Defence reduction first, then the blood fury swap beside them.
     expect(names('max', [8, 9, 10, 11])).toEqual([
+      'Elder maul',
       'Dragon claws',
       'Saradomin godsword',
-      'Elder maul',
       'Amulet of blood fury',
     ]);
     expect(preset.supplies?.equippedAmmo).toEqual({ id: 33595 });
     expect(preset.supplies?.quiverAmmo).toEqual({ id: 33595 });
   });
 
-  it('mid lays the Bow of Faerdhinen switch out in zig-zag order, then the off-weapons', () => {
+  it('mid lays the Bow of Faerdhinen switch out in zig-zag order, the specials in the slots after it', () => {
     const preset = EQUIPMENT_PRESETS.sol_heredit.mid;
     expect(preset.equipment).toMatchObject({ weapon: 28338, ring: 28307, boots: 13239 });
-    expect(names('mid', ZIG_ZAG.slice(0, 6))).toEqual([
+    expect(names('mid', ZIG_ZAG.slice(0, 5))).toEqual([
       'Bow of Faerdhinen',
       'Crystal body',
       'Crystal legs',
       'Necklace of anguish',
       'Crystal helm',
-      'Toxic blowpipe',
     ]);
-    expect(names('mid', [3, 7, 8, 9])).toEqual([
-      'Eye of Ayak',
-      'Dragon warhammer',
-      'Dragon claws',
-      'Saradomin godsword',
-    ]);
+    // No off-hand drops (the Soulreaper axe is two-handed), so no slot is kept free: the specials
+    // start in slot 7, the one slot the five-piece switch leaves, and run into row 3.
+    expect(preset.inventory).not.toContain(null);
+    expect(names('mid', [6, 8, 9])).toEqual(['Dragon warhammer', 'Dragon claws', 'Saradomin godsword']);
     expect(preset.supplies?.equippedAmmo).toEqual({ id: 22947 });
     expect(preset.supplies?.blowpipe).toEqual({ id: 11230 });
   });
 
-  it('budget zig-zags the Bowfa switch and leaves the next stop free for the defender', () => {
+  it('budget leads with the Bowfa, keeps the defender slot directly under it, and zig-zags the armour on', () => {
     const preset = EQUIPMENT_PRESETS.sol_heredit.budget;
-    expect(names('budget', ZIG_ZAG.slice(0, 5))).toEqual([
-      'Bow of Faerdhinen',
+    expect(names('budget', [0])).toEqual(['Bow of Faerdhinen']);
+    // The two-handed bow drops the dragon defender into the one free slot, directly under the bow,
+    // so swapping back is the tentacle then the defender below it; the armour zig-zags on from slot 2.
+    expect(preset.inventory.indexOf(null)).toBe(4);
+    expect(preset.inventory.filter((item) => item === null)).toHaveLength(1);
+    expect(names('budget', ZIG_ZAG.slice(2, 6))).toEqual([
       'Crystal body',
       'Crystal legs',
       'Necklace of anguish',
       'Crystal helm',
     ]);
-    expect(names('budget', [3, 7, 8])).toEqual(['Trident of the Swamp', 'Toxic blowpipe', 'Dragon warhammer']);
-    // The dragon defender drops into the first free slot when the two-handed bow is equipped: the
-    // next zig-zag stop after the five-piece ranged cluster, so swapping back ends on it.
-    expect(preset.inventory.indexOf(null)).toBe(ZIG_ZAG[5]);
-    expect(preset.inventory.filter((item) => item === null)).toHaveLength(1);
     expect(preset.equipment).toMatchObject({ shield: 12954, boots: 11840, weapon: 12006 });
-    expect(names('budget', [9, 10, 11])).toEqual(["Osmumten's fang", 'Dragon claws', 'Saradomin godsword']);
+    expect(names('budget', [8, 9, 10, 11])).toEqual([
+      'Dragon warhammer',
+      "Osmumten's fang",
+      'Dragon claws',
+      'Saradomin godsword',
+    ]);
     expect(preset.supplies?.blowpipe).toEqual({ id: 11230 });
   });
 
-  it('ironman zig-zags the Bowfa switch without zenyte jewellery and leaves the next stop free for the defender', () => {
+  it('ironman leads with the Bowfa without zenyte jewellery, keeping the defender slot directly under it', () => {
     const preset = EQUIPMENT_PRESETS.sol_heredit.ironman;
-    expect(names('ironman', ZIG_ZAG.slice(0, 4))).toEqual([
-      'Bow of Faerdhinen',
-      'Crystal body',
-      'Crystal legs',
-      'Crystal helm',
-    ]);
-    expect(names('ironman', [3, 6, 7, 8, 9])).toEqual([
-      'Trident of the Swamp',
-      'Toxic blowpipe',
-      'Dragon warhammer',
-      'Burning claws',
-      'Saradomin godsword',
-    ]);
-    // The four-piece ranged cluster ends at slot 6; the next zig-zag stop takes the dropped defender.
-    expect(preset.inventory.indexOf(null)).toBe(ZIG_ZAG[4]);
+    expect(names('ironman', [0])).toEqual(['Bow of Faerdhinen']);
+    // The two-handed bow drops the dragon defender into the one free slot, directly under the bow;
+    // the armour zig-zags on from slot 2.
+    expect(preset.inventory.indexOf(null)).toBe(4);
     expect(preset.inventory.filter((item) => item === null)).toHaveLength(1);
+    expect(names('ironman', ZIG_ZAG.slice(2, 5))).toEqual(['Crystal body', 'Crystal legs', 'Crystal helm']);
+    // The specials start in slot 7, the one slot left in rows 1-2, and run into row 3.
+    expect(names('ironman', [6, 8, 9])).toEqual(['Dragon warhammer', 'Burning claws', 'Saradomin godsword']);
     expect(preset.equipment).toMatchObject({ shield: 12954, boots: 11840, weapon: 28810, cape: 6570, amulet: 1712 });
     const ids = [...preset.inventory.map((item) => item?.id), ...Object.values(preset.equipment)];
     // Ironman tier: no blood fury (irons are "limited on blood shards"), no late-game fang, and no
@@ -173,6 +165,28 @@ describe('Sol Heredit loadouts', () => {
     for (const lateGame of [24780, 26219, 19547, 19553, 19544, 19550, 29804]) expect(ids).not.toContain(lateGame);
     expect(preset.supplies?.blowpipe).toEqual({ id: 11230 });
     expect(preset.supplies?.equippedAmmo).toEqual({ id: 22945 });
+  });
+
+  it('keeps the off-weapons in column 4 in every Sol set: the magic switch in slot 4, the ranged one in slot 8', () => {
+    expect(SOL_KEYS.map((key) => names(key, [3, 7]))).toEqual([
+      ['Eye of Ayak', 'Venator bow'],
+      ['Eye of Ayak', 'Toxic blowpipe'],
+      ['Trident of the Swamp', 'Toxic blowpipe'],
+      ['Trident of the Swamp', 'Toxic blowpipe'],
+    ]);
+  });
+
+  it('keeps brews in columns 1-2 and restores in columns 3-4 in every Sol set', () => {
+    for (const key of SOL_KEYS) {
+      const inventory = EQUIPMENT_PRESETS.sol_heredit[key].inventory;
+      inventory.forEach((item, slot) => {
+        if (item?.id === 6685) expect(slot % 4, `${key} brew in slot ${slot + 1}`).toBeLessThan(2);
+        if (item?.id === 3024 && slot % 4 < 2) {
+          // Only a last odd restore may share the bottom row with the last odd brew, beside it.
+          expect([slot, inventory[slot - 1]?.id], `${key} restore in slot ${slot + 1}`).toEqual([25, 6685]);
+        }
+      });
+    }
   });
 
   it('puts the rune pouch bottom-right, Sanfew before it, and supplies below the switches', () => {

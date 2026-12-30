@@ -34,7 +34,8 @@ export interface NpcDeathRecord {
 
 /**
  * OBSERVED for ordinary NPCs (every warband death, Inferno ranger 3590, B:2210): the death
- * animation starts at `max(processTick, lastStepTick + 3)`.
+ * animation starts at `max(processTick, lastStepTick + 3)`. An NPC observed with another floor
+ * carries its own (`NpcActor.deathAnimationAfterStepTicks`).
  */
 export const DEATH_ANIMATION_AFTER_STEP_TICKS = 3;
 
@@ -89,10 +90,12 @@ export function lifeGenerationOf(actor: ActorBase): number {
   return actor.kind === 'npc' ? ((actor as NpcActor).lifeGeneration ?? 0) : 0;
 }
 
-export function queuedDeathAnimationTick(processTick: TickNumber, lastStepTick: TickNumber | undefined): TickNumber {
-  return lastStepTick === undefined
-    ? processTick
-    : Math.max(processTick, lastStepTick + DEATH_ANIMATION_AFTER_STEP_TICKS);
+export function queuedDeathAnimationTick(
+  processTick: TickNumber,
+  lastStepTick: TickNumber | undefined,
+  afterStepTicks = DEATH_ANIMATION_AFTER_STEP_TICKS,
+): TickNumber {
+  return lastStepTick === undefined ? processTick : Math.max(processTick, lastStepTick + afterStepTicks);
 }
 
 /**
@@ -230,7 +233,9 @@ function refreshQueuedDeathAnimationTick(npc: NpcActor): void {
   const death = npc.death;
   if (death === undefined || npcDeathPolicy(npc) !== 'queued') return;
   npc.deathAnimationTick =
-    death.causeStage === 'scripted' ? death.processTick : queuedDeathAnimationTick(death.processTick, npc.lastStepTick);
+    death.causeStage === 'scripted'
+      ? death.processTick
+      : queuedDeathAnimationTick(death.processTick, npc.lastStepTick, npc.deathAnimationAfterStepTicks);
 }
 
 /**

@@ -6,6 +6,7 @@ import {
   getFireballImpactTiles,
   getThreeFireballPositions,
 } from '../../../encounters/yamaP3/fireball';
+import type { YamaCrashSet } from '../../../encounters/yamaP3/snapshot';
 import { SpotAnimID } from '../../../rs/config/spotanimtype/SpotAnimID';
 import type { Coordinate, SimulationState } from '../../../types/simulation';
 import type { Projection2D } from '../../core/camera';
@@ -18,20 +19,21 @@ import type { SpotAnimRenderer } from '../SpotAnimRenderer';
 const Z_FIREBALL = 70;
 const Z_FIREBALL_SHADOW = 55;
 const Z_EXPLOSION = 30;
-/**
- * The fireball's falling shadow and impact are flat decals that sit at exactly the
- * terrain height. Under the renderer's reversed-Z `GL_GREATER` depth test they tie the
- * ground depth and get culled. A tiny per-decal forward depth bias nudges them ahead of
- * the ground in depth-space only — the decal stays visually flat on the floor — mirroring
- * RuneLite's per-face `faceBias` for ground graphics. The value matches the other
- * coplanar-effect depth biases.
- */
-const GROUND_DECAL_DEPTH_BIAS = 0.0005;
 const COLORS_IMPACT: ColorRGBA = rgba(1, 0.4, 0, 0.5);
 const COLORS_EXPLOSION: ColorRGBA = rgba(1, 0.2, 0, 0.4);
 
 function isFireballAngle(angle: string | null): angle is FireballAngle {
   return angle === 'vertical' || angle === 'horizontal' || angle === 'diagonal' || angle === 'diagonal-alt';
+}
+
+/**
+ * The Shadow Crash sets on screen: the user's own. The game shows a player no one else's
+ * (docs/encounters/yama-facts-spec.md, section 6), so everything drawn of a crash starts from this list.
+ */
+export function visibleCrashSets({ encounter }: Pick<SimulationState, 'encounter'>): readonly YamaCrashSet[] {
+  return isYamaSnapshot(encounter)
+    ? encounter.visuals.fireballStates.filter(({ targetId }) => targetId === undefined)
+    : [];
 }
 
 export class FireballController {
@@ -52,10 +54,9 @@ export class FireballController {
     renderMode: '2d' | '3d',
   ): void {
     const { currentTick } = state;
-    const fireballStates = isYamaSnapshot(state.encounter) ? state.encounter.visuals.fireballStates : [];
     const next3dIds = new Set<string>();
 
-    for (const fb of fireballStates) {
+    for (const fb of visibleCrashSets(state)) {
       const centerPosition = fb.centerPosition ?? null;
       if (!fb.active || !centerPosition || !isFireballAngle(fb.angle)) continue;
 
@@ -227,7 +228,8 @@ export class FireballController {
         },
         lifecycle: { kind: 'manual' },
         frameProgress: progress,
-        style: { zIndex: Z_FIREBALL, depthBias: GROUND_DECAL_DEPTH_BIAS },
+        // A ground graphic: its disc lies a unit under its origin, which its +5 sequence offset clears.
+        style: { zIndex: Z_FIREBALL, ground: true },
       });
     }
   }
@@ -282,7 +284,7 @@ export class FireballController {
         },
         lifecycle: { kind: 'manual' },
         frameProgress: tileProgress,
-        style: { zIndex: Z_EXPLOSION, depthBias: GROUND_DECAL_DEPTH_BIAS },
+        style: { zIndex: Z_EXPLOSION, ground: true },
       });
     }
   }

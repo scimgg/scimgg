@@ -43,7 +43,10 @@ export const TRANSITION_ATTACK_RESUME_TICKS = 7;
 /** Wiki: candidates come from the 9x9 centered on the player; observed maximum distance is 4. */
 export const SAND_PLACEMENT_RADIUS = 4;
 
-/** Wiki: six tiles per transition. Observed batches are 4-6 because covered tiles yield nothing. */
+/**
+ * Wiki: six tiles per transition; covered tiles yield nothing. The Wiki's five for the enrage burst is
+ * contradicted by recorded bursts of six (L:5749 and 44 of 88 Blert enrages; capture analysis §15).
+ */
 export const SAND_BATCH_SIZE = 6;
 
 /** VERIFIED: LOC appearance at emission+5 (29 batches). Visual only; damage starts earlier. */
@@ -58,20 +61,17 @@ export const SAND_POOL_DELAY_TICKS = 5;
  */
 export const SAND_DAMAGE_ONSET_TICKS = 3;
 
-/** Wiki enrage: five initial tiles, then one every three ticks (K:4207/4210/4213/4216/4219). */
-export const ENRAGE_SAND_BATCH_SIZE = 5;
 /**
- * VERIFIED: enrage singles follow a three-tick grid; some slots yield no new tile. One placement
- * roll per slot is a known under-fit (two attempts fit L better); the attempt count is UNVERIFIED.
- * See docs/encounters/sol-heredit-unverified.md#sand--pools and capture analysis §13.
+ * VERIFIED: enrage singles follow a three-tick grid (K:4207/4210/4213/4216/4219). Each slot takes one
+ * roll, so one that picks a covered tile yields nothing.
  */
 export const ENRAGE_SAND_INTERVAL_TICKS = 3;
 
 /**
- * UNVERIFIED: first singles are +6 (N 7725->7731), +7 (K and L 5749->5756), +8 (M); four offsets
- * do not establish the seeded random law used by the model.
+ * MODEL: the first slot is a uniform 5-7 ticks after the burst. Blert's first singles come 5 to 13 ticks
+ * after it (18 at +5); those past 7, like M's +8, fit a first slot that yielded nothing (analysis §15).
  */
-export const ENRAGE_SAND_FIRST_SINGLE_DELAY_TICKS: readonly [number, number] = [6, 8];
+export const ENRAGE_SAND_FIRST_SINGLE_DELAY_TICKS: readonly [number, number] = [5, 7];
 
 /** Wiki: "approximately 6-8 per tick". K:4067's 8 is only inferred to be sand and precedes the LOC. */
 export const SAND_MIN_DAMAGE = 6;
@@ -99,8 +99,8 @@ export const CRYSTAL_RESUME_AFTER_FIRE_TICKS = 3;
 export const CRYSTAL_ENRAGED_RESUME_AFTER_FIRE_TICKS = 2;
 
 /**
- * Wiki overview: up to 75. The strategy page says "70+". The one captured beam hit is 67
- * (L:5584, unprotected, Relentless II), which neither sets a minimum nor a distribution.
+ * Wiki overview: up to 75. The strategy page says "70+". Recorded hits are 67
+ * (L:5584, unprotected, Relentless II) and Blert's 65, 68 and 70, which neither set a minimum nor a distribution.
  * UNVERIFIED (simulator policy): 40..75, the higher of two rolls as Sol's AoE uses, plus the Relentless
  * max-hit bonus; one hit per fire even where lines cross; protection prayers do not reduce it.
  */
@@ -108,13 +108,19 @@ export const BEAM_MIN_HIT = 40;
 export const BEAM_MAX_HIT = 75;
 
 /**
- * MODEL: after each fire in phases 0-4 the next round is ready a uniform 22-29 ticks later, with no
+ * CAPTURE-FIT: a player within this many tiles of the crystal along its line is hit on the fire tick; one
+ * farther out a tick later, and only if they have not moved (capture analysis §16).
+ */
+export const BEAM_INSTANT_HIT_TILES = 5;
+
+/**
+ * MODEL: after each fire in phases 0-4 the next round is ready a uniform 21-29 ticks later, with no
  * phase dependence. `__tests__/beamTimeline.test.ts` replays the captures conditioned on recorded
  * attack ticks and fitted rolls, so neither the distribution nor its endpoints are verified.
  * Derivation: docs/encounters/sol-heredit-capture-analysis.md#12-beams-are-announced-on-sols-attacks;
  * status: docs/encounters/sol-heredit-unverified.md#beams--crystals.
  */
-export const BEAM_READY_DELAY_TICKS: readonly [number, number] = [22, 29];
+export const BEAM_READY_DELAY_TICKS: readonly [number, number] = [21, 29];
 /** MODEL: enraged rounds are ready 5 ticks after a fire; consistent with K/N and L's 5 enraged gaps. */
 export const BEAM_ENRAGE_READY_DELAY_TICKS = 5;
 

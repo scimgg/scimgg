@@ -5,8 +5,11 @@ import { SimulationEngine } from '../../../core/SimulationEngine';
 import { LobbyEncounter } from '../../../encounters/lobby/LobbyEncounter';
 import { LOBBY_BOSS_NPCS } from '../../../encounters/lobby/metadata';
 import { INFERNO_WAVE_NPC_IDS } from '../../../npcs/inferno/constants';
+import { createColumn } from '../../../npcs/whisperer/adds';
+import { ZULRAH_RANGED_NPC_ID } from '../../../npcs/zulrah/constants';
 import { DEFAULT_ENTITY_HIDER_OPTIONS, type EntityHiderOptions } from '../../../types/entityHider';
-import type { NpcHighlightEntry } from '../../../types/npcHighlight';
+import type { NpcHighlightEntry, SceneNpcHighlight } from '../../../types/npcHighlight';
+import { NO_SCENE_DISPLAY_EDITS, type SceneDisplayEdits } from '../../../types/sceneDisplayEdits';
 import { type NpcState, PrayerType, type SimulationState } from '../../../types/simulation';
 import {
   DEFAULT_TZHAAR_HP_TRACKER_OPTIONS,
@@ -14,6 +17,7 @@ import {
   TZHAAR_DEAD_COLOR,
   type TzhaarHpTrackerOptions,
 } from '../../../types/tzhaarHpTracker';
+import { DEFAULT_WHISPERER_ADDITIONS_OPTIONS, whispererDisplayEdits } from '../../../types/whispererAdditions';
 import type { Projection2D } from '../../core/camera';
 import type { RenderQueue } from '../../core/commands';
 import { seed } from '../../npc/__tests__/npcFacingTestHarness';
@@ -56,6 +60,7 @@ const hitTestData = { modelMatrix: new Float32Array(16) } as NpcHitTestData;
 interface HidingPluginOptions {
   entityHider?: Partial<EntityHiderOptions>;
   tzhaarHpTracker?: Partial<TzhaarHpTrackerOptions>;
+  displayEdits?: SceneDisplayEdits;
 }
 
 function lobbyState(): SimulationState {
@@ -68,7 +73,7 @@ function buildFrame(
   npcs: NpcState[],
   plugins: HidingPluginOptions,
   events: GameEvent[] = [],
-  npcHighlights: NpcHighlightEntry[] = [],
+  npcHighlights: SceneNpcHighlight[] = [],
 ): RenderQueue {
   const context: RenderContext = {
     simulationState: { ...baseState, currentTick: 5, npcs, activePrayer: PrayerType.ProtectMagic },
@@ -90,6 +95,7 @@ function buildFrame(
       tzhaarHpTracker: plugins.tzhaarHpTracker
         ? { ...DEFAULT_TZHAAR_HP_TRACKER_OPTIONS, ...plugins.tzhaarHpTracker }
         : null,
+      displayEdits: plugins.displayEdits ?? null,
       showNpcHighlights: npcHighlights.length > 0,
     },
     npcHighlights,
@@ -199,6 +205,34 @@ describe('SceneCompositor NPC hiding plugins', () => {
     ]);
   });
 
+  it("writes a Whisperer pillar's hitpoints only where its health bar is drawn: in the Shadow Realm", () => {
+    const displayEdits = whispererDisplayEdits(DEFAULT_WHISPERER_ADDITIONS_OPTIONS);
+    const drawn = (shadowRealm: boolean, edits: SceneDisplayEdits | undefined = displayEdits) => {
+      const { npcTypeId, alwaysShowHealthBar, healthBarWhenUntargetable } = createColumn(
+        'c',
+        [10, 10],
+        60,
+        100,
+        shadowRealm,
+        0,
+      );
+      const pillar = npc('c', {
+        npcTypeId,
+        alwaysShowHealthBar,
+        healthBarWhenUntargetable,
+        untargetable: true,
+        size: 2,
+        hp: 60,
+        maxHp: 100,
+      });
+      const queue = build([pillar], { displayEdits: edits });
+      return [queue.healthBars?.length ?? 0, queue.overheadTexts?.map(({ text }) => text) ?? []];
+    };
+    expect(drawn(true)).toEqual([1, ['60']]);
+    expect(drawn(false)).toEqual([0, []]);
+    expect(drawn(true, NO_SCENE_DISPLAY_EDITS)).toEqual([1, []]);
+  });
+
   it("hides TzHaar's dead NPC model and client 2D, sparing the bosses' healers", () => {
     const renderAll = vi.spyOn(scene['npcInstanceManager'], 'renderAll');
 
@@ -215,6 +249,34 @@ describe('SceneCompositor NPC hiding plugins', () => {
     expect(isHidden?.('healer', INFERNO_WAVE_NPC_IDS.jad_healer, true)).toBe(false);
     // A corpse outliving its snapshot entry is judged as dead by type.
     expect(isHidden?.('gone', MAGER, true)).toBe(true);
+  });
+
+  it("keeps the player's tag on a hidden NPC, as on submerged Zulrah, and drops an outline declared not to draw then", () => {
+    const compositor = scene as unknown as {
+      createOutlineMesh3D: (x1: number, y1: number, x2: number, y2: number, packedHsl: number) => unknown;
+      hexToPackedHsl: (hex: string) => number;
+    };
+    const outline = vi.spyOn(compositor, 'createOutlineMesh3D');
+    const outlined = (color: string) => {
+      const packed = compositor.hexToPackedHsl(color);
+      return outline.mock.calls.filter(([, , , , hsl]) => hsl === packed).map(([x, y]) => [x, y]);
+    };
+    const zulrah = npc('zulrah', { npcTypeId: ZULRAH_RANGED_NPC_ID, archetypeId: 'zulrah', size: 5, hidden: true });
+    const tag: NpcHighlightEntry = {
+      npcName: 'Zulrah',
+      npcTypeId: ZULRAH_RANGED_NPC_ID,
+      mode: 'trueTile',
+      color: '#00ffff',
+    };
+    const declared: SceneNpcHighlight = { ...tag, mode: 'swTile', color: '#ffd400', drawWhileHidden: false };
+
+    buildFrame(scene, baseState, [zulrah], {}, [], [tag, declared]);
+    expect(outlined('#00ffff')).toEqual([[10, 10]]);
+    expect(outlined('#ffd400')).toEqual([]);
+
+    outline.mockClear();
+    buildFrame(scene, baseState, [{ ...zulrah, hidden: undefined }], {}, [], [tag, declared]);
+    expect(outlined('#ffd400')).toEqual([[10, 10]]);
   });
 });
 

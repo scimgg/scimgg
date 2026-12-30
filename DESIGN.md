@@ -245,11 +245,12 @@ components:
     rounded: "{rounded.xs}"
     padding: "8px"
   badge:
-    backgroundColor: "#ffffff08"
+    # Metadata ink mixed into the surface.
+    backgroundColor: "#252019"
     textColor: "{colors.text-muted}"
     typography: "{typography.small}"
     rounded: "{rounded.xs}"
-    padding: "3px 5px 3px 6px"
+    padding: "1px 4px 1px 5px"
 ---
 
 # Design System: Scim.GG
@@ -396,7 +397,7 @@ All five faces have a 16px pixel em. Every face uses `font-display: block`. The 
 
 Depth is **quiet**. Most separation comes from borders and surface shifts, not shadows or bevels. `--color-border` carries the hierarchy that other systems push to shadows.
 
-**The Frame Rule.** A Scim-owned card has a frame and a body. The frame is the darkest ground: its header, its footer and any rail beside the body (the picker's encounter list, the configurer's kit, Training's learning path), so the frame wraps the working area on two or three sides. The body is the panel base, so the content comes forward out of the frame. The raised surface belongs to things that are acted on inside the body, never to a header or footer. One lit edge runs along the top of every floating card (dialogs, the walkthrough card, quick search, pickers, the between-waves panel): it is the product's one signature line, in the structure brass and never the accent. Docked chrome (the drawers, the launcher panes, the replay bar) takes the frame's ground and no lit edge. Inside a card, hairlines divide; the lit edge is never repeated. On the frame's ground a selection is the quiet brass well with the accent edge, a hover is the plain hover surface with no frame, and supporting text on either fill steps up from muted to label ink. Both come from `--chrome-cap-bg` and `--chrome-cap-edge`; no surface paints its own.
+**The Frame Rule.** A Scim-owned card has a frame and a body. The frame is the darkest ground: its header, its footer and any rail beside the body (the picker's encounter list, the configurer's kit, the learning path in Lessons), so the frame wraps the working area on two or three sides. The body is the panel base, so the content comes forward out of the frame. The raised surface belongs to things that are acted on inside the body, never to a header or footer. One lit edge runs along the top of every floating card (dialogs, the walkthrough card, quick search, pickers, the between-waves panel): it is the product's one signature line, in the structure brass and never the accent. Docked chrome (the drawers, the launcher panes, the replay bar) takes the frame's ground and no lit edge. Inside a card, hairlines divide; the lit edge is never repeated. On the frame's ground a selection is the quiet brass well with the accent edge, a hover is the plain hover surface with no frame, and supporting text on either fill steps up from muted to label ink. Both come from `--chrome-cap-bg` and `--chrome-cap-edge`; no surface paints its own.
 
 | Token | Value | Use |
 |---|---|---|
@@ -409,7 +410,7 @@ Depth is **quiet**. Most separation comes from borders and surface shifts, not s
 
 **The Opacity Rule (binding).** A Scim-owned surface is translucent if and only if it is click-through. Glass (a translucent fill, `--hud-bg`, or a backdrop blur) is only for overlays the player looks and clicks through, whose content layer is `pointer-events: none`: the infoboxes and the plugin overlays (XP drops, the DPS overlay, the prayer flick helper, the Zuk set timer, the boss health bar, the hint bar). Everything that takes a click or a tap is opaque, on `--color-bg-solid` or another opaque token: the launcher row and its Practice, Actions and Menu panes, Plugins, the replay bar, the sidebars, dialogs and sheets, hover cards, toasts, tutorial cards, and the Mobile tool window. An opaque control also keeps its text's LCD antialiasing. The one exception is client-faithful: the transparent chatbox reproduces the client's own setting, in either click mode. (The FPS readout's small backing is opaque yet click-through: a readout rather than a surface, kept opaque so it stays legible over the game's art and keeps LCD text.) `src/__tests__/surfaceOpacity.test.ts` enforces the rule: a new glass surface is listed there with the component that renders it click-through; a new interactive surface is listed with the rule that paints its opaque fill.
 
-**Reduced motion.** Honor `prefers-reduced-motion: reduce` in any new motion. Collapse to plain opacity, skip transforms, and keep all content visible.
+**Reduced motion.** Honor `prefers-reduced-motion: reduce` in new interface motion. Collapse to plain opacity, skip transforms, and keep all content visible. The 3D lobby's camera, creatures, stars and dust are game animation and keep moving; a statue's growth under the pointer is not.
 
 ## Shapes
 
@@ -427,7 +428,7 @@ The in-fight chrome is a row along the top, not a stack in the scene. The contra
 - **Labels or icons follow the viewport alone.** The row is all labeled or all icons, Menu included. Overlays never choose its form.
 - **One inset.** The row, panes and boss bar's default share `HUD_TOOL_GAP`, 4px scaled with the chrome, from the window's edges or Fixed's inner stone border.
 - **Boss bar default.** It places itself around the row and fixed chrome, never the reverse, with a compact form when space is tight. A bar the player placed keeps its place and full form.
-- **Menu pane.** Settings is the first row, plain text, ruled off from the places to go. It toggles the Settings drawer and closes the menu. Training carries a muted "Start here" note until the player has opened it.
+- **Menu pane.** Settings is the first row, plain text, ruled off from the places to go. It toggles the Settings drawer and closes the menu. The Lessons entry carries a muted "Start here" note until the player has opened it.
 - **One pane at a time:** Menu, Practice or Actions. The lit launcher is the pane's title and toggle; the close X and Escape also close Practice and Actions. Scene clicks play and never close Practice or Actions; the menu closes on an outside click or an item. An open pane holds its place through the fight. Click-through overlays never move a pane, except that an active practice session keeps clear of the boss bar.
 - **Title row.** Every pane opened from an icon launcher names itself in a stationary title row ("Menu", "Practice", or "Actions") with one close. Labeled launchers need no duplicate title, wherever the pane is placed. This is decided on opening, so an open pane never gains or loses its title when the row changes form. When a practice session is active, its controls come first and the pane title follows, naming the content below. Practice's Setup / Stats sit beneath the title, and the body below is the one scroller.
 - **Practice** uses Setup and Stats tabs on desktop. Immediate controls lead; a quiet Options disclosure groups mechanics and aids beneath a dividing rule. The restart action is visually separated from the scrolling controls. Labels and choices wrap at narrow widths; type never shrinks. Mobile Practice is the setup alone, in the Mobile tool window, with no Stats and no second tab strip.
@@ -448,6 +449,16 @@ Mobile tools belong to the app, not the native stone interface. The compact pane
 - **Replay uses the same material**, with a labeled tick field, clearly weighted transport glyphs and an enclosed More affordance. Secondary actions form a left-aligned list with body-color titles and readable supporting text. There is no nested floating bar or ornamental frame.
 - **Scrolling content paints its own opaque background.** A slim token-colored native scrollbar signals overflow. No outer shadow, blur or transform animation is used on these text surfaces; controls respond immediately rather than adding decorative movement.
 - **Unusable slots show a quiet notice**, not cut-off controls. The compact notice uses the same opaque material and native hint face; unavailable footer glyphs use muted ink without fading the whole surface.
+
+### Lobby Gallery
+
+The open glass floor belongs to the player. Beneath each boss, a reflection follows the figure's pose and fades into the glass, and a soft dark contact with no visible edge plants its feet. Keep the tiles visible through both. Avoid hard oval shadows, tracks, display platforms, colored backlights or a central spotlight. One cool, high light falls on every figure, and their own colors carry the scene. The boss pointed at or selected grows brighter and its reflection deeper, never tinted or outlined. The ordinary launcher row and game panels frame the view.
+
+The broken bridge behind the bosses uses the arena's square glass panes. Leave open sky between its crumbling end and the intact floor. The worn pillars and the edges of the bridge catch a silver light near the break, then fade into the night sky as they recede. Neutral midnight tones and a band of small stars around the horizon keep the sky behind the figures quiet. Keep the rim of the arena clear.
+
+In Explore, the figures themselves are the illustrations. Keep their silhouettes clear, with the name below each figure in the native display face and the available starts in quieter ink. Give lettering a close-fitting dark ground rather than framing the whole figure.
+
+The section guide reads as a fine scale with short labels and distinct position marks. Pick out the current section, chosen start and primary action in brass. Keep the other actions on the same baseline in darker fittings.
 
 ### Encounter Setup Rail
 
@@ -480,15 +491,15 @@ The between-waves choice is in-fight chrome, not a modal: a compact panel hangin
 
 **Planning and selection.** Every dialog follows the Frame Rule. Give the task a distinct header band: a display title in heading ink, a quieter subtitle when the content supplies one, and the shared close X (`CloseButton`) at the trailing edge. Use body type for sentences that explain a decision. Hint type is for incidental metadata, not for the difference between two choices.
 
-**Destinations.** The whole row is the target: an accent title, its sentence in body ink and a quiet trailing chevron. Rows are plain at rest and take the hover surface under the pointer; their text holds the column's leading edge while the press area reaches into the gutter. Space separates one row from the next, and a rule separates one group of rows from the next. A resting fill and frame mean one thing across the family, the suggested or selected choice, as on the encounter picker's standard contract: Training gives the suggested fill to the one row it suggests, a tour or a fight on home and a step of the learning path on a fight page, so it is found at a glance. On a large Training list the frame belongs to the simulator tours or the lesson index, and the search field sits above the list on the body side of the dividing rule. The selected index entry takes the quiet brass well. The dark learning path and warmer mechanic catalog keep distinct grounds. The learning path is drawn as a path: square numbered places joined by one line, the suggested place filled in label brass, and the fight the steps build marked with the crest's diamond in the accent.
+**Destinations.** The whole row is the target: an accent title, its sentence in body ink and a quiet trailing chevron. Rows are plain at rest and take the hover surface under the pointer; their text holds the column's leading edge while the press area reaches into the gutter. Space separates one row from the next, and a rule separates one group of rows from the next. A resting fill and frame mean one thing across the family, the suggested or selected choice, as on the encounter picker's standard contract: the Lessons chooser gives the suggested fill to the one row it suggests, a tour or a fight on home and a step of the learning path on a fight page, so it is found at a glance. On a large Lessons list the frame belongs to the simulator tours or the lesson index, and the search field sits above the list on the body side of the dividing rule. The selected index entry takes the quiet brass well. The dark learning path and warmer mechanic catalog keep distinct grounds. The learning path is drawn as a path: square numbered places joined by one line, the suggested place filled in label brass, and the fight the steps build marked with the crest's diamond in the accent.
 
-**Training rows.** Training uses compact, direct rows. A numbered learning path and aligned topic names establish order. The suggested step has one teaching line and a worded Watch action; other row ends use a whole-pixel forward chevron. Back links use the matching reversed mark. Do not substitute font arrows: the pixel faces have none. A topic's introduction and the other teaching lines appear only in the expanded list.
+**Lesson rows.** The Lessons chooser uses compact, direct rows. A numbered learning path and aligned topic names establish order. The suggested step has one teaching line and a worded Watch action; other row ends use a whole-pixel forward chevron. Back links use the matching reversed mark. Do not substitute font arrows: the pixel faces have none. A topic's introduction and the other teaching lines appear only in the expanded list.
 
-**The docked Training panel.** Beside the live scene the chooser has no scrim or lit edge, only a hairline on its scene side. The selected lesson takes the brass well and accent edge; the suggested step gives up its fill and keeps only its filled number. The preview foot, rather than a second highlighted row, carries the selected lesson's detail above its two starts.
+**The docked Lessons panel.** Beside the live scene the chooser has no scrim or lit edge, only a hairline on its scene side. The selected lesson takes the brass well and accent edge; the suggested step gives up its fill and keeps only its filled number. The preview foot, rather than a second highlighted row, carries the selected lesson's detail above its two starts.
 
-**The in-fight Training rail.** The rail keeps an opaque reading surface. The instruction or cause has first emphasis; a tip is smaller and quieter, directly below it, without an icon or competing heading. Next-step actions have the existing framed button treatment. Its pages close with the shared close X at its standard hit area, with a change of ink on hover rather than a local hover fill; it is not shrunk to fit a short header. In the scene, static teaching marks look like player-placed tiles: gold for standing places, the marker picker's Rose with a light shade for timing cues. The gold step arrow remains visually distinct from the pair.
+**The in-fight lesson rail.** The rail keeps an opaque reading surface. The instruction or cause has first emphasis; a tip is smaller and quieter, directly below it, without an icon or competing heading. Next-step actions have the existing framed button treatment. Its pages close with the shared close X at its standard hit area, with a change of ink on hover rather than a local hover fill; it is not shrunk to fit a short header. In the scene, static teaching marks look like player-placed tiles: gold for standing places, the marker picker's Rose with a light shade for timing cues. The gold step arrow remains visually distinct from the pair.
 
-**Headers.** A header's text starts on the leading edge of the body beneath it, so the title, the sentences and the rows share one line down the card; the inset follows each dialog's own gutter. Planning dialogs (Training, the encounter picker and configurer, Modifiers) take the display title; references (Shortcuts, Credits) keep a compact one. The close X is the same size in every dialog and sits the same distance from the card's edge. A dialog with a closing link or action carries it in a footer on the frame's ground.
+**Headers.** A header's text starts on the leading edge of the body beneath it, so the title, the sentences and the rows share one line down the card; the inset follows each dialog's own gutter. Planning dialogs (Lessons, the encounter picker and configurer, Modifiers) take the display title; references (Shortcuts, Credits) keep a compact one. The close X is the same size in every dialog and sits the same distance from the card's edge. A dialog with a closing link or action carries it in a footer on the frame's ground.
 
 **Commitments and navigation.** Pair the shared primary button with what it starts, and put alternatives beside their own explanations. Keep Back and secondary destinations visually quiet in the footer; when the footer also has a commitment, give that action the opposite edge.
 
@@ -531,13 +542,13 @@ Reset to defaults (`src/components/ResetToDefaults.tsx`) is its labeled form for
 
 ### `CloseButton`
 
-`src/components/ui/CloseButton.tsx` is the one close X: a redraw of the client's window close as a whole-pixel glyph in the launcher icon set, in label ink over the labels' pixel shadow. Every surface that closes or dismisses with an X uses it: drawers, dialogs, launcher panes, popovers, notices, toasts, the Training rail's pages and the tour popover (which draws the same glyph from `closeGlyphMarkup`, since Driver.js owns that element).
+`src/components/ui/CloseButton.tsx` is the one close X: a redraw of the client's window close as a whole-pixel glyph in the launcher icon set, in label ink over the labels' pixel shadow. Every surface that closes or dismisses with an X uses it: drawers, dialogs, launcher panes, popovers, notices, toasts, the lesson rail's pages and the tour popover (which draws the same glyph from `closeGlyphMarkup`, since Driver.js owns that element).
 
 The glyph sits in the set's fixed cell inside a box the size of a launcher icon button, and a thumb-sized box in the Mobile layout. A surface's own class places the box and may enlarge it, as the dialogs do; it never shrinks it, restyles the glyph or gives it a fill. Hover recolors the glyph only. A row shorter than the box takes the difference back with a negative margin rather than a smaller control.
 
 ### `HoverCard` and `StatusBadge`
 
-Hover cards (`role="tooltip"`) use `surface` with a 1px border, Plain 11 at 16px on 16px lines, and a measure balanced for short hints. `StatusBadge` marks metadata such as "Beta": muted text on a faint wash, deliberately not the accent or warning color.
+Hover cards (`role="tooltip"`) use `surface` with a 1px border, Plain 11 at 16px on 16px lines, and a measure balanced for short hints. Beta is a boxed status with a hairline edge and a faint wash of its own ink. The Lessons marker pairs the launcher's mortarboard with unboxed, normally spaced title-case text in muted brass. On highlighted rows it uses label brass.
 
 ### `CollapsibleSection`
 
@@ -545,7 +556,7 @@ Use it **only** when collapsing genuinely improves scanability or reduces repeti
 
 ### Victory overlay
 
-`src/components/VictoryModal.tsx` is the one terminal screen shared by every boss. It is driven by encounter descriptor data, so new bosses supply metadata, not components. It shows a fixed five-row fight record. The accent tints only the heading and emblem, using the palette tokens. The overlay is not dismissible: it clears when the outcome changes.
+`src/components/VictoryModal.tsx` is the one terminal screen shared by every boss. It is driven by encounter descriptor data, so new bosses supply metadata, not components. Its fight record has five rows, and one more for each simulated partner. The accent tints only the heading and emblem, using the palette tokens. The overlay is not dismissible: it clears when the outcome changes.
 
 ### Status bars (client-faithful)
 

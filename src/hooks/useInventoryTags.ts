@@ -19,18 +19,22 @@ function load(): InventoryTagStorage {
   const stored = loadSetting<Record<string, unknown>>(STORAGE_KEY);
   if (!stored) return DEFAULTS;
 
-  const tags: Record<string, string> = {};
-  if (stored.tags && typeof stored.tags === 'object' && !Array.isArray(stored.tags)) {
-    for (const [key, value] of Object.entries(stored.tags as Record<string, unknown>)) {
-      if (typeof value === 'string') tags[key] = value;
-    }
-  }
-
   return {
-    tags,
+    tags: normalizeInventoryTags(stored.tags),
     showTags: typeof stored.showTags === 'boolean' ? stored.showTags : DEFAULTS.showTags,
     lastColor: typeof stored.lastColor === 'string' ? stored.lastColor : DEFAULTS.lastColor,
   };
+}
+
+/** Stored or recorded tags as trusted ones: item id to color, anything else dropped. */
+export function normalizeInventoryTags(raw: unknown): Record<string, string> {
+  const tags: Record<string, string> = {};
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+      if (typeof value === 'string') tags[key] = value;
+    }
+  }
+  return tags;
 }
 
 export function useInventoryTags() {

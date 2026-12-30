@@ -7,6 +7,7 @@ import {
 } from '../../rs/model/textureUv';
 import { writeUnitNormal } from '../../rs/model/VertexNormal';
 import type { AnimationSequence } from '../core/animation';
+import { resolveFrameTween } from '../core/animationSmoothing';
 import { type FaceSortInput, type SorterProjection, sortModelFaces } from '../core/FacePrioritySorter';
 import type { PlayerPrimaryClip } from '../core/replayPrimaryCues';
 import { canReplacePrimary, type PrimarySample } from '../core/replayPrimaryIndex';
@@ -64,8 +65,8 @@ export class PlayerAnimationController {
   private primaryAnimFrameTick = 0;
   private primaryAnimTickAccumulatorMs = 0;
   private primaryAnimCompleted = true;
-  private primaryIsConsume = false;
-  private primaryIsIntro = false;
+  /** What the playing primary is, or null while there is none. */
+  private primaryKind: PlayerPrimaryClip['kind'] | null = null;
   private primaryRestored = false;
   private introAnimStarted = false;
   private introAnimCompleted = false;
@@ -94,11 +95,12 @@ export class PlayerAnimationController {
 
   private projectionDirty = false;
   /**
-   * Set by {@link reset}. Forces the next `updatePlayerAnimation` to resolve and
+   * Set by {@link reset} and an Animation Smoothing toggle. Forces the next `updatePlayerAnimation` to resolve and
    * commit a pose even when it is handed a zero delta — which is exactly the
    * case on a paused replay seek, where the compositor passes `deltaMs: 0`.
    */
   private poseRebuildPending = false;
+  private animationSmoothing = false;
 
   constructor(params: {
     playerModelData: PlayerModelData;
@@ -121,6 +123,14 @@ export class PlayerAnimationController {
       return this.animationSet.unarmed;
     }
     return this.animationSet;
+  }
+
+  private get primaryIsConsume(): boolean {
+    return this.primaryKind === 'consume';
+  }
+
+  private get primaryIsIntro(): boolean {
+    return this.primaryKind === 'intro';
   }
 
   private poseSeqFor(state: PlayerAnimState): AnimationSequence | null {
@@ -233,8 +243,7 @@ export class PlayerAnimationController {
     this.primaryAnimFrameTick = 0;
     this.primaryAnimTickAccumulatorMs = 0;
     this.primaryAnimCompleted = true;
-    this.primaryIsConsume = false;
-    this.primaryIsIntro = false;
+    this.primaryKind = null;
     this.introAnimStarted = false;
     this.introAnimCompleted = false;
     this.idleTurnCounter = 0;
@@ -269,8 +278,7 @@ export class PlayerAnimationController {
     this.primaryAnimFrameTick = primary?.elapsedTicks ?? 0;
     this.primaryAnimTickAccumulatorMs = primary?.remainderMs ?? 0;
     this.primaryAnimCompleted = primary === null;
-    this.primaryIsConsume = primary?.clip.kind === 'consume';
-    this.primaryIsIntro = primary?.clip.kind === 'intro';
+    this.primaryKind = primary?.clip.kind ?? null;
     if (this.primaryIsIntro) {
       this.introAnimStarted = true;
       this.introAnimCompleted = false;
@@ -297,6 +305,11 @@ export class PlayerAnimationController {
     this.enqueueSignal({ type: 'attack', overrideSequence: sequence });
   }
 
+  /** A shove that is no stumble; it takes the slot as an attack does. */
+  triggerKnockback(sequence: AnimationSequence): void {
+    this.enqueueSignal({ type: 'attack', overrideSequence: sequence, knockback: true });
+  }
+
   triggerConsume(): void {
     this.enqueueSignal({ type: 'consume' });
   }
@@ -306,12 +319,29 @@ export class PlayerAnimationController {
   }
 
   /**
+   * A stumble (a push's), gated as a flinch is: an attack playing at a higher forced priority keeps the slot. Recorded
+   * (R3 tick 184): a rock's push mid-crossbow-shot (forced priority 6) showed no stumble (1114, priority 5).
+   */
+  triggerStumble(sequence: AnimationSequence): void {
+    this.enqueueSignal({ type: 'block', overrideSequence: sequence });
+  }
+
+  /**
+   * The sequence a graphic on the player plays with (an overload's shock, priority 5), gated as a
+   * flinch is: it does not cut an attack (priority 6) short.
+   */
+  triggerGraphicSequence(sequence: AnimationSequence): void {
+    this.enqueueSignal({ type: 'block', overrideSequence: sequence });
+  }
+
+  /**
    * OSRS animation arbitration for the player's single primary slot: an incoming
    * sequence may only take it when `incoming.forcedPriority >= current.forcedPriority`
    * (seq config opcode 5). A losing sequence is discarded outright — it does not
    * restart the clip that is playing.
    *
-   * Only the flinch is gated. Attack/consume/intro are player-initiated actions
+   * Only the flinch, a stumble (`triggerStumble`) and a graphic's sequence (`triggerGraphicSequence`)
+   * are gated. Attack/consume/intro are player-initiated actions
    * that always claim the slot, and with real cache values gating them would be a
    * no-op anyway: every weapon attack seq explicitly sets `forcedPriority` 6
    * (`human_sword_slash`, `human_bow`, `scythe_of_vitur_attack`,
@@ -398,6 +428,11 @@ export class PlayerAnimationController {
     return { seqId: seq.id, currentFrameIndex: this.playerAnimFrame };
   }
 
+  /** Whether an attack or cast clip is what {@link getFrameState} shows. */
+  isPlayingAttack(): boolean {
+    return !this.primaryAnimCompleted && this.primaryKind === 'attack';
+  }
+
   getAnimationHeightOffset(): number {
     const primary = !this.primaryAnimCompleted ? this.primarySequence : null;
     const movement = this.currentPlayerSequence ?? this.poseSeqFor('idle');
@@ -438,8 +473,7 @@ export class PlayerAnimationController {
     this.primaryAnimFrameTick = snapshot.primaryAnimFrameTick;
     this.primaryAnimTickAccumulatorMs = snapshot.primaryAnimTickAccumulatorMs;
     this.primaryAnimCompleted = false;
-    this.primaryIsConsume = true;
-    this.primaryIsIntro = false;
+    this.primaryKind = 'consume';
     this.refreshCurrentPoseSequence();
   }
 
@@ -453,33 +487,19 @@ export class PlayerAnimationController {
       return;
     }
 
-    const poseFrameId = seq.frameIds[0];
-    let poseKey = `pose:${seq.id}:${poseFrameId}`;
-
-    let primaryFrameId: number | null = null;
-    if (!this.primaryAnimCompleted && this.primarySequence) {
-      primaryFrameId = this.primarySequence.frameIds[this.primaryAnimFrame];
-      poseKey += `+primary:${this.primarySequence.id}:${primaryFrameId}`;
-    }
-
-    this.modelAdapter.resetPose();
-    const hasPrimary = primaryFrameId !== null;
-    const idleSeq = this.activePoseSet.idle;
-    if (hasPrimary && this.primarySequence?.masks && idleSeq != null && seq.id !== idleSeq.id) {
-      this.modelAdapter.applyFrameInterleaved(primaryFrameId!, poseFrameId, this.primarySequence.masks);
-    } else if (hasPrimary) {
-      this.modelAdapter.applyFrame(primaryFrameId!);
-    } else {
-      this.modelAdapter.applyFrame(poseFrameId);
-    }
-    this.modelAdapter.commitPose();
-    this.lastPoseKey = poseKey;
-    this.projectionDirty = false;
+    this.lastPoseKey = null;
+    this.applyPose(seq, 0, 0);
   }
 
   updatePlayerAnimation(input: PlayerAnimationUpdateInput): void {
     if (!this.playerModelData?.mergedModel) {
       return;
+    }
+
+    const animationSmoothing = input.animationSmoothing === true;
+    if (animationSmoothing !== this.animationSmoothing) {
+      this.animationSmoothing = animationSmoothing;
+      this.poseRebuildPending = true;
     }
 
     while (this.signalQueue.length > 0) {
@@ -496,8 +516,7 @@ export class PlayerAnimationController {
           this.primaryAnimFrameTick = 0;
           this.primaryAnimTickAccumulatorMs = 0;
           this.primaryAnimCompleted = false;
-          this.primaryIsConsume = true;
-          this.primaryIsIntro = false;
+          this.primaryKind = 'consume';
           this.refreshCurrentPoseSequence();
         }
       } else if (signal.type === 'attack') {
@@ -508,8 +527,7 @@ export class PlayerAnimationController {
           this.primaryAnimFrameTick = 0;
           this.primaryAnimTickAccumulatorMs = 0;
           this.primaryAnimCompleted = false;
-          this.primaryIsConsume = false;
-          this.primaryIsIntro = false;
+          this.primaryKind = signal.knockback ? 'forced_move' : 'attack';
           this.refreshCurrentPoseSequence();
         }
       } else if (signal.type === 'intro') {
@@ -518,21 +536,19 @@ export class PlayerAnimationController {
         this.primaryAnimFrameTick = 0;
         this.primaryAnimTickAccumulatorMs = 0;
         this.primaryAnimCompleted = false;
-        this.primaryIsConsume = false;
-        this.primaryIsIntro = true;
+        this.primaryKind = 'intro';
         this.introAnimStarted = true;
         this.introAnimCompleted = false;
         this.refreshCurrentPoseSequence();
       } else if (signal.type === 'block') {
-        const blockSeq = this.animationSet.block;
+        const blockSeq = signal.overrideSequence ?? this.animationSet.block;
         if (blockSeq && this.canReplacePrimaryWith(blockSeq)) {
           this.primarySequence = blockSeq;
           this.primaryAnimFrame = 0;
           this.primaryAnimFrameTick = 0;
           this.primaryAnimTickAccumulatorMs = 0;
           this.primaryAnimCompleted = false;
-          this.primaryIsConsume = false;
-          this.primaryIsIntro = false;
+          this.primaryKind = 'block';
           this.refreshCurrentPoseSequence();
         }
       }
@@ -596,8 +612,7 @@ export class PlayerAnimationController {
         this.primaryAnimFrameTick = 0;
         this.primaryAnimTickAccumulatorMs = 0;
         this.primaryAnimCompleted = true;
-        this.primaryIsConsume = false;
-        this.primaryIsIntro = false;
+        this.primaryKind = null;
         this.refreshCurrentPoseSequence();
       }
     }
@@ -712,15 +727,27 @@ export class PlayerAnimationController {
       }
     }
 
-    const poseFrameId = seq.frameIds[this.playerAnimFrame];
-    let poseKey = `pose:${seq.id}:${poseFrameId}`;
+    this.applyPose(seq, this.playerAnimFrame, this.playerAnimFrameTick);
+  }
 
-    let primaryFrameId: number | null = null;
-    if (!this.primaryAnimCompleted && this.primarySequence) {
-      primaryFrameId = this.primarySequence.frameIds[this.primaryAnimFrame];
-      poseKey += `+primary:${this.primarySequence.id}:${primaryFrameId}`;
-    }
+  /** Poses the model at `poseFrame` of `seq` and the playing primary, unless `lastPoseKey` says it already is. */
+  private applyPose(seq: AnimationSequence, poseFrame: number, poseFrameTick: number): void {
+    const primary = this.primaryAnimCompleted ? null : this.primarySequence;
+    const idleSeq = this.activePoseSet.idle;
+    const masks = primary && idleSeq != null && seq.id !== idleSeq.id ? primary.masks : undefined;
 
+    // What shows alone; a primary layered over the pose by its masks is not tweened.
+    const shown = primary ?? seq;
+    const frame = primary ? this.primaryAnimFrame : poseFrame;
+    const frameTick = primary ? this.primaryAnimFrameTick : poseFrameTick;
+    const tween =
+      this.animationSmoothing && !masks ? resolveFrameTween(shown, frame, frameTick, primary ? undefined : 0) : null;
+
+    const poseFrameId = seq.frameIds[poseFrame];
+    const frameId = shown.frameIds[frame];
+    // A sequence can show one frame twice on the way to different ones, so a tween goes by its place.
+    const shownKey = tween ? `${frame}+${tween.interval}` : frameId;
+    const poseKey = `pose:${seq.id}:${poseFrameId}+primary:${primary?.id}:${shownKey}`;
     if (poseKey === this.lastPoseKey) {
       if (this.projectionDirty) {
         this.rebuildMeshOnly();
@@ -729,14 +756,10 @@ export class PlayerAnimationController {
     }
 
     this.modelAdapter.resetPose();
-    const hasPrimary = primaryFrameId !== null;
-    const idleSeq = this.activePoseSet.idle;
-    if (hasPrimary && this.primarySequence?.masks && idleSeq != null && seq.id !== idleSeq.id) {
-      this.modelAdapter.applyFrameInterleaved(primaryFrameId!, poseFrameId, this.primarySequence.masks);
-    } else if (hasPrimary) {
-      this.modelAdapter.applyFrame(primaryFrameId!);
+    if (masks) {
+      this.modelAdapter.applyFrameInterleaved(frameId, poseFrameId, masks);
     } else {
-      this.modelAdapter.applyFrame(poseFrameId);
+      this.modelAdapter.applyFrame(frameId, tween);
     }
     this.modelAdapter.commitPose();
     this.lastPoseKey = poseKey;

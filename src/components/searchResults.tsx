@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { isUnlistedEncounterPlugin } from '../data/encounterPlugins';
 import { SETTINGS_SEARCH_ENTRIES } from '../settingsSearch/entries';
 import { normalizeText } from '../settingsSearch/match';
 import type { Searchable, SearchEntry, SearchLayout, SearchResult } from '../settingsSearch/types';
@@ -70,6 +71,16 @@ export function unavailability(entry: SearchEntry, context: SearchContext, depth
     if (prerequisite) return prerequisite;
   }
   return { reason: own.reason, ...(own.route && target ? { route: { ...own.route } } : {}) };
+}
+
+/**
+ * Whether a result is listed at all. A row usable now always is. Otherwise a row of a plugin found
+ * only in unlisted encounters is left out, so "Available elsewhere" never sends the player to a
+ * fight the encounter picker does not offer.
+ */
+export function isListedResult(entry: SearchEntry, unavailable: Unavailable | null): boolean {
+  if (unavailable === null || entry.panel !== 'plugins') return true;
+  return !isUnlistedEncounterPlugin(entry.id.split('.')[1] ?? '');
 }
 
 /** Suggestions only when they plausibly are what was meant. */

@@ -31,11 +31,14 @@ export function FixedLayoutScaleField({
   onFixedLayoutScaleChange,
   integerScaling,
   onIntegerScalingChange,
+  disabled = false,
 }: {
   fixedLayoutScale: FixedLayoutScale;
   onFixedLayoutScaleChange: (scale: FixedLayoutScale) => void;
   integerScaling: boolean;
   onIntegerScalingChange: (enabled: boolean) => void;
+  /** Shows the saved choice without offering it, while a replay is drawn at its recorded size. */
+  disabled?: boolean;
 }) {
   // 'Custom' is local UI state rather than a persisted preset id: there is only one number to
   // compare, so the only thing tracking it buys is keeping the dropdown on Custom after typing a
@@ -103,11 +106,13 @@ export function FixedLayoutScaleField({
         searchId={null}
         isModified={fixedLayoutScale !== PERSISTED_SETTINGS_DEFAULTS.fixedLayoutScale}
         onReset={() => handleChange('fit')}
+        hideReset={disabled}
       >
         <select
           value={selectValue}
           onChange={(event) => handleChange(event.target.value)}
           className="select-input"
+          disabled={disabled}
           aria-label="Fixed layout scale"
         >
           <option value="fit">Fit Window</option>
@@ -135,6 +140,7 @@ export function FixedLayoutScaleField({
               min={FIXED_SCALE_MIN}
               max={FIXED_SCALE_MAX}
               step={0.05}
+              disabled={disabled}
               value={input}
               onChange={(event) => setInput(event.target.value)}
               onBlur={(event) => commit(event.target.value)}
@@ -156,9 +162,15 @@ export function FixedLayoutScaleField({
         <SettingRow
           isModified={integerScaling !== PERSISTED_SETTINGS_DEFAULTS.fixedLayoutIntegerScaling}
           onReset={() => onIntegerScalingChange(PERSISTED_SETTINGS_DEFAULTS.fixedLayoutIntegerScaling)}
+          hideReset={disabled}
           searchId={pluginSearchId('stretchedMode', 'Integer scaling')}
         >
-          <OsrsCheckbox label="Integer scaling" checked={integerScaling} onChange={onIntegerScalingChange} />
+          <OsrsCheckbox
+            label="Integer scaling"
+            checked={integerScaling}
+            onChange={onIntegerScalingChange}
+            disabled={disabled}
+          />
         </SettingRow>
       )}
       <p className="stretched-mode-hint">

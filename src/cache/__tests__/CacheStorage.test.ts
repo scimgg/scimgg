@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type CacheMeta, CacheStorage } from '../CacheStorage';
 
 describe('CacheStorage', () => {
@@ -93,49 +93,25 @@ describe('CacheStorage', () => {
     });
   });
 
-  describe('hasCacheFile', () => {
-    it('should return false for non-existent file', async () => {
-      const exists = await storage.hasCacheFile('nonexistent.dat');
-      expect(exists).toBe(false);
+  // Running out of quota as the write is flushed aborts the transaction after its request succeeded.
+  it('rejects, rather than never settling, when the transaction aborts after the write', async () => {
+    const put = IDBObjectStore.prototype.put;
+    const abortAfterPut = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(function (
+      this: IDBObjectStore,
+      value,
+    ) {
+      const request = put.call(this, value);
+      request.addEventListener('success', () => this.transaction.abort());
+      return request;
     });
-
-    it('should return true after storing a file', async () => {
-      const fileName = 'exists.dat';
-      const data = new ArrayBuffer(100);
-
-      await storage.storeCacheFile(fileName, data);
-
-      const exists = await storage.hasCacheFile(fileName);
-      expect(exists).toBe(true);
-    });
-
-    it('should return true immediately after storage', async () => {
-      const fileName = 'immediate.dat';
-      const data = new ArrayBuffer(100);
-
-      await storage.storeCacheFile(fileName, data);
-      const exists = await storage.hasCacheFile(fileName);
-
-      expect(exists).toBe(true);
-    });
-  });
-
-  describe('quota exceeded handling', () => {
-    it('should handle quota exceeded errors gracefully', async () => {
-      const fileName = 'quota_test.dat';
-      const data = new ArrayBuffer(1024);
-
-      try {
-        await storage.storeCacheFile(fileName, data);
-        expect(true).toBe(true);
-      } catch (error) {
-        if (error instanceof Error && error.message.includes('quota')) {
-          expect(error.message).toMatch(/quota/i);
-        } else {
-          throw error;
-        }
-      }
-    });
+    try {
+      await expect(storage.storeCacheFile('quota_test.dat', new ArrayBuffer(1024))).rejects.toThrow(
+        'Transaction aborted',
+      );
+    } finally {
+      abortAfterPut.mockRestore();
+    }
+    expect(await storage.getCacheFile('quota_test.dat')).toBeNull();
   });
 
   describe('cache metadata', () => {
@@ -373,6 +349,24 @@ describe('CacheStorage', () => {
       expect(await storage.getCacheMeta(2740)).toBeNull();
       expect(await storage.getCacheFile('main_file_cache.dat2', 2740)).not.toBeNull();
       expect(await storage.getCacheFile('xtea_keys_2740.json', 2740)).not.toBeNull();
+    });
+  });
+
+  describe('deleteCacheFiles', () => {
+    it("removes one cache's files with the prefix and nothing else", async () => {
+      const data = new ArrayBuffer(4);
+      for (const name of ['main_file_cache.dat2', 'main_file_cache.idx255', 'cache.pack', 'xtea_keys_7.json']) {
+        await storage.storeCacheFile(name, data, 7);
+      }
+      await storage.storeCacheFile('main_file_cache.dat2', data, 8);
+
+      await storage.deleteCacheFiles('main_file_cache.', 7);
+
+      expect(await storage.getCacheFile('main_file_cache.dat2', 7)).toBeNull();
+      expect(await storage.getCacheFile('main_file_cache.idx255', 7)).toBeNull();
+      expect(await storage.getCacheFile('cache.pack', 7)).not.toBeNull();
+      expect(await storage.getCacheFile('xtea_keys_7.json', 7)).not.toBeNull();
+      expect(await storage.getCacheFile('main_file_cache.dat2', 8)).not.toBeNull();
     });
   });
 

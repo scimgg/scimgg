@@ -358,7 +358,8 @@ describe('Strangle: choice', () => {
 
   it('never starts two in a row: an axe wave always comes between two Strangles', () => {
     let pairs = 0;
-    for (let seed = 1; seed <= 6; seed++) {
+    // 2,000 attack slots of `specials.test.ts` ask the same of the picker; here it is his published Strangles.
+    for (let seed = 1; seed <= 6 && pairs <= 5; seed++) {
       const engine = createRun(seed);
       wakeAt(engine, 1000);
       const seen = emptySeen();

@@ -23,7 +23,7 @@ import { zukWaveView } from '../../test/helpers/zukWave';
 import { createEmptyCombatSupplies } from '../../types/encounterLoadout';
 import { createEmptyInventory } from '../../types/inventory';
 import { createDefaultStats } from '../../types/playerState';
-import { PrayerType } from '../../types/simulation';
+import { type MechanicsConfig, PrayerType } from '../../types/simulation';
 import { readActualZukSetCountdown } from '../../types/zukSetTimer';
 import { encounterReplayVersion } from '../catalog';
 import { encounterControlsForKind } from '../modules';
@@ -35,6 +35,7 @@ import {
   reconstructReplayPrefix,
   type SimulationEngineBuildInput,
 } from '../simulationEngineFactory';
+import type { WhispererEncounterCommand } from '../whisperer/commands';
 
 let arenaConfig = getArenaConfig();
 let allowUnboundedFallback = false;
@@ -91,7 +92,7 @@ describe('unified encounter setup', () => {
         mechanics: choice === undefined ? ZUK_START : { ...ZUK_START, zukShieldStart: choice },
       },
     });
-    if (tick === 1) engine.advanceTick(engine.getState().playerPosition);
+    if (tick === 1) engine.advanceTick(engine.playerPosition);
 
     expect(zukWaveView(engine)).toMatchObject({
       state: { shieldX: 30 + tick * (movingEast ? 1 : -1), shieldMovingEast: movingEast },
@@ -146,6 +147,109 @@ describe('unified encounter setup', () => {
     }
   });
 
+  // A frame keeps its final settings and its picks, not which of the two came first.
+  it.each(
+    [[1350], [540], [1350, 540]].flatMap((chips) =>
+      [
+        { before: false, after: true },
+        { before: true, after: false },
+      ].map((tornado) => ({ chips, ...tornado })),
+    ),
+  )('rebuilds the Leviathan with chips $chips picked before the first tick, its tornado switched $before then $after', ({
+    chips,
+    before,
+    after,
+  }) => {
+    const mechanics = { infiniteHealth: true, leviathanTornado: before };
+    const original = newRun({ encounterConfig: { kind: 'leviathan', mechanics } });
+    const config = original.getRunConfig();
+    const start = original.playerPosition;
+    const recorder = new ReplayRecorder();
+    recorder.startRun(config);
+    recorder.recordFrame(0, start, original.getState(), []);
+    for (const hp of chips) {
+      const action = { type: 'applyBossHpPreset', hp } as const;
+      original.applyAction(action);
+      recorder.recordAction(action);
+    }
+    original.setMechanicsConfig({ ...original.getMechanicsConfig(), leviathanTornado: after });
+    for (let tick = 1; tick <= 5; tick++) {
+      original.advanceTick(start);
+      recorder.recordFrame(tick, start, original.getState(), original.getLastTickEvents());
+      const rebuilt = reconstructReplayPrefix(config, recorder.exportData().frames, tick, null);
+      if (!rebuilt) throw new TypeError('Missing Leviathan reconstruction');
+      expect(diffResumableState(original.getState(), rebuilt.getState()), `tick ${tick}`).toEqual([]);
+    }
+    expect(original.getState().npcs.some(({ id }) => id === 'leviathan-tornado')).toBe(after);
+  });
+
+  it('rebuilds and continues a Whisperer run through its practice switches and actions', () => {
+    setArenaConfig({ bounds: null, collisionMap: null, walkableTiles: null }, true);
+    const act = (attack: WhispererEncounterCommand['attack']): EngineAction => ({
+      type: 'encounterCommand',
+      command: { encounter: 'whisperer', type: 'trigger', attack },
+    });
+    const switches: Readonly<Record<number, Partial<MechanicsConfig>>> = {
+      // Off within the triggered volley, and on within the silent one after it.
+      12: { whispererVolleys: false },
+      22: { whispererVolleys: true, whispererTentacles: false },
+      50: { whispererBind: false },
+      110: { whispererTentacles: true },
+      // The enrage's shots.
+      150: { whispererVolleys: false },
+      155: { whispererVolleys: true },
+    };
+    const actions: Readonly<Record<number, readonly EngineAction[]>> = {
+      10: [act('volley')],
+      24: [act('tentacles')],
+      40: [act('screech')],
+      120: [act('bind')],
+      140: [act('enrage')],
+    };
+    const TICKS = 165;
+    const original = newRun({ encounterConfig: { kind: 'whisperer', mechanics: { infiniteHealth: true } } });
+    const config = original.getRunConfig();
+    const start = original.playerPosition;
+    const recorder = new ReplayRecorder();
+    recorder.startRun(config);
+    recorder.recordFrame(0, start, original.getState(), []);
+    const play = (engine: typeof original, tick: number, record?: ReplayRecorder) => {
+      if (switches[tick]) engine.setMechanicsConfig({ ...engine.getMechanicsConfig(), ...switches[tick] });
+      for (const action of actions[tick] ?? []) {
+        engine.applyAction(action);
+        record?.recordAction(action);
+      }
+      engine.advanceTick(start);
+      record?.recordFrame(tick, start, engine.getState(), engine.getLastTickEvents());
+    };
+    // Copies: a run's state shares the history it goes on adding to.
+    const states = [structuredClone(original.getState())];
+    for (let tick = 1; tick <= TICKS; tick++) {
+      play(original, tick, recorder);
+      states.push(structuredClone(original.getState()));
+    }
+    const { frames } = recorder.exportData();
+    // Within each volley, the special, the time the bind would take, the triggered bind and the enrage; played on past
+    // the switches and actions that come next. The whole state is compared each tick, so a divergence shows at once.
+    for (const handoff of [11, 13, 21, 23, 25, 48, 70, 90, 123, 145, 152, TICKS]) {
+      const rebuilt = reconstructReplayPrefix(config, frames, handoff, null);
+      if (!rebuilt) throw new TypeError('Missing Whisperer reconstruction');
+      expect(diffResumableState(states[handoff], rebuilt.getState()), `handoff ${handoff}`).toEqual([]);
+      for (let tick = handoff + 1; tick <= Math.min(handoff + 40, TICKS); tick++) {
+        play(rebuilt, tick);
+        expect(diffResumableState(states[tick], rebuilt.getState()), `handoff ${handoff}, tick ${tick}`).toEqual([]);
+      }
+    }
+    // Not a run of nothing: the forced wave rose with its switch off, and the special and the enrage came.
+    expect(states[24].npcs.length).toBeGreaterThan(1);
+    const fight = (tick: number) => {
+      const { encounter } = states[tick];
+      return encounter.kind === 'whisperer' ? encounter.state : null;
+    };
+    expect(fight(40)?.special).toBe('screech');
+    expect(fight(TICKS)?.enraged).toBe(true);
+  });
+
   it('continues event IDs past the recorded prefix so a taken-over branch never repeats one', () => {
     const original = newRun();
     // The recorded engine can be far ahead of a rebuild, e.g. after earlier attempts on the same engine.
@@ -197,8 +301,8 @@ describe('unified encounter setup', () => {
     expect(rebuilt.getRunConfig()).toEqual(recorded);
     expect(diffResumableState(original.getState(), rebuilt.getState())).toEqual([]);
     for (let tick = 0; tick < 100; tick++) {
-      original.advanceTick(original.getState().playerPosition);
-      rebuilt.advanceTick(rebuilt.getState().playerPosition);
+      original.advanceTick(original.playerPosition);
+      rebuilt.advanceTick(rebuilt.playerPosition);
       expect(diffResumableState(original.getState(), rebuilt.getState())).toEqual([]);
     }
   });
@@ -233,7 +337,7 @@ describe('unified encounter setup', () => {
     { runSeed: 7, shieldDirection: 'west' },
   ])('preserves the active arena and engine when rejecting invalid Zuk seeds %j', (seeds) => {
     const original = newRun({ startPosition: [29, 35] });
-    original.advanceTick(original.getState().playerPosition);
+    original.advanceTick(original.playerPosition);
     const originalState = structuredClone(original.getState());
     const originalRunConfig = structuredClone(original.getRunConfig());
     const { collisionMap } = analyzeWalkability({
@@ -316,7 +420,7 @@ describe('unified encounter setup', () => {
     const engine = newRun({
       encounterConfig: { kind: 'yama_p3', options: { fixtureOption: 'recorded' }, mechanics: { infiniteHealth: true } },
     });
-    for (let tick = 0; tick < 10; tick++) engine.advanceTick(engine.getState().playerPosition);
+    for (let tick = 0; tick < 10; tick++) engine.advanceTick(engine.playerPosition);
     const before = structuredClone(engine.getState());
     const recorded = engine.getRunConfig();
 
@@ -331,8 +435,8 @@ describe('unified encounter setup', () => {
     expect(engine.getMechanicsConfig().fireballs).toBe(false);
     expect(engine.getRunConfig().encounter.seeds).toEqual(recorded.encounter.seeds);
     expect(engine.getRunConfig().bootstrap?.encounterConfig).toEqual({ fixtureOption: 'recorded' });
-    engine.advanceTick(engine.getState().playerPosition);
-    expect(engine.getState().currentTick).toBe(11);
+    engine.advanceTick(engine.playerPosition);
+    expect(engine.currentTick).toBe(11);
   });
 });
 
@@ -442,7 +546,7 @@ describe('createSimulationEngineFromRunConfig', () => {
     });
     const config = original.getRunConfig();
     const recorder = new ReplayRecorder();
-    const position = original.getState().playerPosition;
+    const position = original.playerPosition;
     recorder.startRun(config);
     recorder.recordFrame(0, position, original.getState(), []);
     const action = { type: 'runToggle' } as const;
@@ -456,14 +560,14 @@ describe('createSimulationEngineFromRunConfig', () => {
 
     if (!rebuilt) throw new Error('Expected reconstructed prefix');
     expect(diffResumableState(original.getState(), rebuilt.getState())).toEqual([]);
-    expect(work.getStats()).toEqual({ actions: 1, ticks: 1, npcTicks: 2, spawns: 2 });
+    expect(work.getStats()).toEqual({ actions: 1, ticks: 1, npcTicks: 2, partnerTicks: 0, spawns: 2 });
     rebuilt.releaseReplayTakeoverLimits();
     for (const engine of [original, rebuilt]) {
       engine.applyAction({ type: 'encounterCommand', command: { encounter: 'zuk', type: 'spawn-healers' } });
       engine.advanceTick(position);
     }
     expect(diffResumableState(original.getState(), rebuilt.getState())).toEqual([]);
-    expect(work.getStats()).toEqual({ actions: 1, ticks: 1, npcTicks: 2, spawns: 2 });
+    expect(work.getStats()).toEqual({ actions: 1, ticks: 1, npcTicks: 2, partnerTicks: 0, spawns: 2 });
   });
 
   it('keeps a version-15 recording (before the one poison counter) playable but refuses its takeover', () => {
@@ -471,7 +575,7 @@ describe('createSimulationEngineFromRunConfig', () => {
     const config = original.getRunConfig();
     expect(config.bootstrap?.version).toBe(ENGINE_RUN_BOOTSTRAP_VERSION);
     const recorder = new ReplayRecorder();
-    const position = original.getState().playerPosition;
+    const position = original.playerPosition;
     recorder.startRun(config);
     recorder.recordFrame(0, position, original.getState(), []);
     for (let tick = 1; tick <= 6; tick++) {
@@ -495,7 +599,7 @@ describe('createSimulationEngineFromRunConfig', () => {
     /** Records `ticks` idle ticks of `original` under `runConfig`, then exports and reloads them. */
     function reloadedRecording(original: ReturnType<typeof newRun>, runConfig: EngineRunConfig, ticks: number) {
       const recorder = new ReplayRecorder();
-      const position = original.getState().playerPosition;
+      const position = original.playerPosition;
       recorder.startRun(runConfig);
       recorder.recordFrame(0, position, original.getState(), []);
       for (let tick = 1; tick <= ticks; tick++) {
@@ -578,7 +682,7 @@ describe('createSimulationEngineFromRunConfig', () => {
     const original = newRun();
     const config = original.getRunConfig();
     const recorder = new ReplayRecorder();
-    const position = original.getState().playerPosition;
+    const position = original.playerPosition;
     recorder.startRun(config);
     recorder.recordFrame(0, position, original.getState(), []);
     const command = { encounter: 'yama_p3', type: 'spawn-void-flare' } as const;
@@ -608,7 +712,7 @@ describe('createSimulationEngineFromRunConfig', () => {
   it('imposes no frame cap on a long local prefix', () => {
     const original = newRun();
     const recorder = new ReplayRecorder();
-    const position = original.getState().playerPosition;
+    const position = original.playerPosition;
     recorder.startRun(original.getRunConfig());
     recorder.recordFrame(0, position, original.getState(), []);
     const frame = recorder.exportData().frames[0];
@@ -676,7 +780,7 @@ describe('createSimulationEngineFromRunConfig', () => {
     const first = createSimulationEngineFromRunConfig(runConfig, null);
     const second = createSimulationEngineFromRunConfig(runConfig, null);
     for (const engine of [first, second]) {
-      for (let tick = 0; tick < 25; tick++) engine?.advanceTick(engine.getState().playerPosition);
+      for (let tick = 0; tick < 25; tick++) engine?.advanceTick(engine.playerPosition);
     }
 
     // Then: identical, which is what makes replaying a recorded prefix sound.
@@ -693,8 +797,8 @@ describe('createSimulationEngineFromRunConfig', () => {
     // detonation tick and diverge only on the impact one, so compare every tick, not just the last.
     let sawFlareHit = false;
     for (let tick = 0; tick < 95; tick++) {
-      original.advanceTick(original.getState().playerPosition);
-      rebuilt.advanceTick(rebuilt.getState().playerPosition);
+      original.advanceTick(original.playerPosition);
+      rebuilt.advanceTick(rebuilt.playerPosition);
       expect(diffResumableState(original.getState(), rebuilt.getState())).toEqual([]);
       sawFlareHit ||= original.getState().damageHistory.some((hit) => hit.source === 'VoidFlare');
     }
@@ -726,7 +830,7 @@ describe('createSimulationEngineFromRunConfig', () => {
     expect(config.bootstrap?.version).toBe(ENGINE_RUN_BOOTSTRAP_VERSION);
     expect(config.bootstrap?.prepotApplied).toBe(true);
     const recorder = new ReplayRecorder();
-    const position = original.getState().playerPosition;
+    const position = original.playerPosition;
     recorder.startRun(config);
     recorder.recordFrame(0, position, original.getState(), []);
     const inputs = new Map<number, EngineAction>([
@@ -775,7 +879,7 @@ describe('createSimulationEngineFromRunConfig', () => {
     const config = original.getRunConfig();
     expect(config.bootstrap?.version).toBe(ENGINE_RUN_BOOTSTRAP_VERSION);
     const recorder = new ReplayRecorder();
-    const position = original.getState().playerPosition;
+    const position = original.playerPosition;
     recorder.startRun(config);
     recorder.recordFrame(0, position, original.getState(), []);
     const rapidHeal: EngineAction = { type: 'independentPrayer', prayer: PrayerType.RapidHeal };
@@ -816,7 +920,7 @@ describe('createSimulationEngineFromRunConfig', () => {
     const original = newRun();
     const config = original.getRunConfig();
     const recorder = new ReplayRecorder();
-    const position = original.getState().playerPosition;
+    const position = original.playerPosition;
     recorder.startRun(config);
     recorder.recordFrame(0, position, original.getState(), []);
     const boost = (prayer: PrayerType): EngineAction => ({ type: 'offensivePrayer', prayer });

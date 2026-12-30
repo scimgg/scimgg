@@ -1,7 +1,7 @@
 import type React from 'react';
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { EncounterCommand } from '../../core/encounters/commands';
-import type { DebugActionInfo, EncounterSnapshot } from '../../core/encounters/types';
+import type { ApplyBossHpPreset, DebugActionInfo, EncounterSnapshot } from '../../core/encounters/types';
 import type { SimulationEngine } from '../../core/SimulationEngine';
 import {
   encounterSetupControlsForKind,
@@ -50,7 +50,7 @@ export interface PracticePaneProps {
   /** Whether these options can be reset to their defaults, and the reset (`SetupContextControls`). */
   readonly setupContext?: SetupContextControls;
   readonly onSetBossHp: (hp: number) => void;
-  readonly onApplyBossHpPreset?: (hp: number) => void;
+  readonly onApplyBossHpPreset?: ApplyBossHpPreset;
   /**
    * The encounter's own command route. Setup uses it for the controls an encounter draws itself,
    * which can apply a choice to the run instead of only saving it for the next one.
@@ -368,6 +368,7 @@ const SetupBody: React.FC<
             bossHpPresets={practice.bossHpPresets}
             setupControls={encounterSetupControlsForKind(encounterKind)}
             setupRun={setupRun}
+            raidScale={practice.raidScale}
             encounterSnapshot={runSnapshot}
             optionsExpanded={practice.optionsExpanded}
             onOptionsExpandedChange={practice.setOptionsExpanded}

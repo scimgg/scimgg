@@ -92,10 +92,7 @@ export const ModifiersModal: React.FC<ModifiersModalProps> = ({
         <header className="modifiers-modal-header" {...sheet.head}>
           <div className="modifiers-modal-heading">
             <h2 id="modifiers-modal-title">Modifiers</h2>
-            <p>
-              Shows this fight's modifiers. Restart fight starts {encounterName} with your changes, or with your saved
-              setup if you make none. Your loadout and settings stay the same.
-            </p>
+            <p>Restart fight starts {encounterName} with your saved setup and any modifier changes you make here.</p>
           </div>
           <CloseButton className="modifiers-modal-close" {...sheet.close} onClick={onClose} aria-label="Close" />
         </header>

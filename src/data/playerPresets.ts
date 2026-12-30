@@ -1,7 +1,7 @@
 import type { CombatSupplies } from '../types/encounterLoadout';
 import { createEmptyInventory, parseInventoryFromSetup } from '../types/inventory';
 import type { EncounterPreset } from '../types/player';
-import { ARDER_MUSCA_POISON_ITEM_ID, HALIBUT_ITEM_ID } from './itemIds';
+import { ARDER_MUSCA_POISON_ITEM_ID, BLACKSTONE_FRAGMENT_ITEM_ID, HALIBUT_ITEM_ID } from './itemIds';
 import { computeSetRequirements } from './itemRequirements';
 import { COMBINATION_RUNE, RUNE } from './spellRunes';
 
@@ -143,8 +143,8 @@ const SPEEDRUN_ANCIENTS_RUNE_POUCH = {
  *
  * 1. SWAP HEADROOM. Equipping a two-handed weapon from a one-handed weapon and shield unequips
  *    BOTH into the inventory, a net +1 item. The crossbow sets carry two-handers (the atlatl and
- *    the toxic blowpipe), so each keeps exactly one slot free, at the next zig-zag stop after its
- *    switches, where the Crystal shield drops. Sets that start on a two-hander run a full 28.
+ *    the toxic blowpipe), so each keeps exactly one slot free, directly under the first two-hander
+ *    that drops the Crystal shield. Sets that start on a two-hander run a full 28.
  *
  * 2. AMMO SLOTS. Dizana's quiver is a second ammo slot, so a set wearing one can hold two ammo
  *    types at once (worn + stored). A set on Ava's assembler has ONE ammo slot, so its second
@@ -245,7 +245,7 @@ const INFERNO_PRESETS: Record<string, EncounterPreset> = {
     // and its darts are the paired weapon+ammo swap. The atlatl's special attack is not
     // simulated (its one verification gap); the set never relies on it.
     //
-    // The inventory follows the wiki Bowfa inventory: the same magic switch, blowpipe and
+    // The inventory follows the wiki Bowfa inventory: the same magic switch slots, blowpipe and
     // supplies, with a Super combat potion in place of one Bastion potion, and one brew and one
     // restore dropped for the atlatl, its darts and the free slot.
     name: 'Atlatl / RCB (Eclipse)',
@@ -262,16 +262,17 @@ const INFERNO_PRESETS: Record<string, EncounterPreset> = {
       ring: 26764, // Ring of the gods (i)
     },
     inventory: parseInventoryFromSetup([
-      // Rows 1-2: the magic switch (slots 1, 5, 2, 6), then the atlatl and its darts (3, 7). Slot 4,
-      // the next zig-zag stop, is the one free slot: the Crystal shield drops there when the atlatl
-      // or the blowpipe is wielded, so swapping back ends on it.
+      // Rows 1-2: the magic switch (slots 1, 5, 2, 6), then the atlatl (3) with the one free slot
+      // directly under it (7) and its darts at the next stop (4). The one-handed wand keeps the
+      // shield on; the atlatl drops it into slot 7, so swapping back is the crossbow in slot 3, then
+      // the shield below it, then the bolts. The blowpipe in column 4 drops the shield there too.
       { id: 6914 }, // Master wand
       { id: 4712 }, // Ahrim's robetop
       { id: 29000 }, // Eclipse atlatl (two-handed)
-      null, // Free: the Crystal shield lands here when a two-hander is wielded
+      { id: 28991 }, // Atlatl dart — paired ammo swap, no quiver worn
       { id: 12002 }, // Occult necklace
       { id: 4714 }, // Ahrim's robeskirt
-      { id: 28991 }, // Atlatl dart — paired ammo swap, no quiver worn
+      null, // Free: the Crystal shield lands here, under the atlatl, when a two-hander is wielded
       { id: 12926 }, // Toxic blowpipe (loaded, two-handed; off-weapon, outside the zig-zag)
       // Super combat, NOT a plain Strength potion: this set's max hit scales off melee
       // Strength (see the header), and Super combat is the only Strength boost itemEffects
@@ -337,17 +338,17 @@ const INFERNO_PRESETS: Record<string, EncounterPreset> = {
       ring: 26764, // Ring of the gods (i)
     },
     inventory: parseInventoryFromSetup([
-      // Rows 1-2: the magic switch (slots 1, 5, 2, 6). Slot 3, the next zig-zag stop, is the one
-      // free slot: the Crystal shield drops there when the two-handed blowpipe is wielded. The
-      // blowpipe and the bolt swap sit in column 4.
+      // Rows 1-2: the magic switch (slots 1, 5, 2, 6), then the bolt swap at the next stop (3). The
+      // one-handed wand keeps the shield on; only the two-handed blowpipe, the off-weapon in column 4,
+      // drops it, so the one free slot is directly under the blowpipe (8).
       { id: 6914 }, // Master wand
       { id: 25404 }, // Bloodbark body
-      null, // Free: the Crystal shield lands here when the blowpipe is wielded
+      { id: 9243 }, // Diamond bolts (e) — manual ammo swap, no quiver worn
       { id: 12926 }, // Toxic blowpipe (loaded, two-handed; off-weapon, outside the zig-zag)
       { id: 12002 }, // Occult necklace
       { id: 25416 }, // Bloodbark legs
       { id: 22461 }, // Bastion potion(4)
-      { id: 9243 }, // Diamond bolts (e) — manual ammo swap, no quiver worn
+      null, // Free: the Crystal shield lands here, under the blowpipe, when the blowpipe is wielded
       { id: 30125 }, // Prayer regeneration potion(4)
       { id: 30125 }, // Prayer regeneration potion(4)
       { id: 12625 }, // Stamina potion(4)
@@ -710,11 +711,13 @@ const INFERNO_PRESETS: Record<string, EncounterPreset> = {
 
 /**
  * Zulrah. Every set is one of the wiki's own loadouts (https://oldschool.runescape.wiki/w/Zulrah/Strategies,
- * Inventory Setups, read 2026-11-27), kept slot for slot in its published order, like a community
- * replica, except the Twisted bow set, which is the Ranged Only loadout with the Ranged equipment
- * tab's top row. Substitutions, because the catalog lacks the item:
+ * Inventory Setups, read 2026-11-27): its worn gear and every inventory item, laid out by the
+ * preset guide's inventory rules (docs/design/loadout-presets.md). The Twisted bow set is the Ranged
+ * Only loadout with the Ranged equipment tab's top row. Substitutions, because the catalog lacks the item:
  * - "Cheap food" and sharks: Anglerfish (the wiki's "rest Shark or better");
- * - Zul-andra teleport and Teleport to house tablets: left empty (no teleports in the simulator);
+ * - Zul-andra teleport and Teleport to house tablets (no teleports in the simulator): one more
+ *   Anglerfish each. The Zul-andra teleport is read on the way in, so in the two sets whose switch
+ *   drops the worn ward its slot is instead the one free slot, directly under the two-handed weapon;
  * - Crystal halberd (not yet verified in the simulator): the Melee tab's next special, Dragon halberd;
  * - Twinflame staff (not yet supported): Staff of the Dead, which the Magic tab lists in the same row
  *   (weapon3, "[fire]"), on the same fire spells.
@@ -725,21 +728,26 @@ const ANGLERFISH = { id: 13441 };
 const KARAMBWAN = { id: 3144 };
 const PRAYER_POTION = { id: 2434 }; // The wiki's "Cheap prayer"
 const EXTENDED_ANTI_VENOM = { id: 29824 };
+// No switch: boosts first, the blowpipe off-weapon in column 4, prayer potions in columns 3-4, food
+// below with each karambwan under an Anglerfish, utilities bottom-right.
 const ZULRAH_RANGED_ONLY_INVENTORY = parseInventoryFromSetup([
-  { id: 12926 }, // Toxic blowpipe
-  PRAYER_POTION,
-  EXTENDED_ANTI_VENOM,
   { id: 23733 }, // Divine ranging potion(4)
+  EXTENDED_ANTI_VENOM,
+  PRAYER_POTION,
+  { id: 12926 }, // Toxic blowpipe
+  ANGLERFISH,
+  ANGLERFISH,
   PRAYER_POTION,
   PRAYER_POTION,
+  ...Array.from({ length: 12 }, () => ANGLERFISH), // Slots 9-20: "Cheap food"
   KARAMBWAN,
   KARAMBWAN,
-  ...Array.from({ length: 15 }, () => ANGLERFISH), // Slots 9-23: "Cheap food"
+  ANGLERFISH,
+  ANGLERFISH, // In place of the Zul-andra teleport
   { id: 2552 }, // Ring of dueling(8)
-  null, // Zul-andra teleport
-  { id: 27281 }, // Divine rune pouch
-  { id: 25818 }, // Book of the Dead
   { id: RUNE.death }, // Death rune
+  { id: 25818 }, // Book of the Dead
+  { id: 27281 }, // Divine rune pouch
 ]);
 const ZULRAH_RANGED_ONLY_SUPPLIES = {
   equippedAmmo: { id: 22947 }, // Rada's blessing 4
@@ -769,20 +777,29 @@ const ZULRAH_PRESETS: Record<string, EncounterPreset> = {
       boots: 31097, // Avernic treads (max)
       ring: 20657, // Ring of suffering (ri)
     },
+    // No switch: the special and the ring swap beside it, boosts, prayer potions in columns 3-4 (the
+    // odd one a row early), food with each karambwan under an Anglerfish, utilities bottom-right.
     inventory: parseInventoryFromSetup([
       { id: 3204 }, // Dragon halberd (the loadout's Crystal halberd is not yet verified here)
-      PRAYER_POTION,
-      EXTENDED_ANTI_VENOM,
-      { id: 23685 }, // Divine super combat potion(4)
-      PRAYER_POTION,
-      PRAYER_POTION,
-      KARAMBWAN,
-      KARAMBWAN,
-      ...Array.from({ length: 15 }, () => ANGLERFISH), // Slots 9-23: "Cheap food"
-      null, // Teleport to house
-      null, // Zul-andra teleport
-      { id: 25818 }, // Book of the Dead
       { id: 28316 }, // Bellator ring (swapped with the worn Ring of suffering)
+      { id: 23685 }, // Divine super combat potion(4)
+      EXTENDED_ANTI_VENOM,
+      ANGLERFISH,
+      ANGLERFISH,
+      ANGLERFISH,
+      PRAYER_POTION,
+      ANGLERFISH,
+      ANGLERFISH,
+      PRAYER_POTION,
+      PRAYER_POTION,
+      ...Array.from({ length: 8 }, () => ANGLERFISH), // Slots 13-20: "Cheap food"
+      KARAMBWAN,
+      KARAMBWAN,
+      ANGLERFISH,
+      ANGLERFISH,
+      ANGLERFISH, // In place of the Teleport to house tablet
+      ANGLERFISH, // In place of the Zul-andra teleport
+      { id: 25818 }, // Book of the Dead
       { id: 27281 }, // Divine rune pouch
     ]),
     supplies: {
@@ -809,34 +826,33 @@ const ZULRAH_PRESETS: Record<string, EncounterPreset> = {
       boots: 31097, // Avernic treads (max)
       ring: 20657, // Ring of suffering (ri)
     },
+    // The two-handed Twisted bow drops the worn ward, so the bow takes slot 1 with the one free slot
+    // directly under it (5), which the Zul-andra teleport, read on the way in, leaves. The rest of the
+    // switch zig-zags on from slot 2 (2, 6, 3, 7, 4, 8) in the loadout's order. Row 3: boosts, the
+    // prayer potion and the blowpipe off-weapon in column 4. Food below, each karambwan under an
+    // Anglerfish; utilities bottom-right.
     inventory: parseInventoryFromSetup([
       { id: 20997 }, // Twisted bow
       { id: 27238 }, // Masori body (f)
-      { id: 27241 }, // Masori chaps (f)
       { id: 33639 }, // Necklace of rupture
-      { id: 28951 }, // Dizana's quiver
       { id: 27235 }, // Masori mask (f)
+      null, // Free: the ward lands here, under the bow (the Zul-andra teleport's slot)
+      { id: 27241 }, // Masori chaps (f)
+      { id: 28951 }, // Dizana's quiver
       { id: 26235 }, // Zaryte vambraces
-      ANGLERFISH,
-      { id: 12926 }, // Toxic blowpipe
-      KARAMBWAN,
-      ANGLERFISH,
       { id: 23733 }, // Divine ranging potion(4)
-      ANGLERFISH,
-      KARAMBWAN,
-      ANGLERFISH,
       EXTENDED_ANTI_VENOM,
-      ANGLERFISH,
-      KARAMBWAN,
-      ANGLERFISH,
       PRAYER_POTION,
-      ANGLERFISH,
+      { id: 12926 }, // Toxic blowpipe
+      ...Array.from({ length: 7 }, () => ANGLERFISH),
+      KARAMBWAN,
+      KARAMBWAN,
+      KARAMBWAN,
       KARAMBWAN,
       { id: 2552 }, // Ring of dueling(8)
-      { id: 25818 }, // Book of the Dead
-      null, // Zul-andra teleport
-      { id: 27641 }, // Saturated heart
       { id: 13136 }, // Desert amulet 4
+      { id: 27641 }, // Saturated heart
+      { id: 25818 }, // Book of the Dead
       { id: 27281 }, // Divine rune pouch
     ]),
     supplies: {
@@ -866,25 +882,34 @@ const ZULRAH_PRESETS: Record<string, EncounterPreset> = {
       boots: 6920, // Infinity boots
       ring: 20657, // Ring of suffering (ri)
     },
+    // The two-handed blowpipe drops the worn ward, so the blowpipe takes slot 1 with the one free slot
+    // directly under it (5), which the Zul-andra teleport, read on the way in, leaves. The rest of the
+    // switch zig-zags on through slots 2, 6 and 3: the Void ranger helm (the set's ranged bonus),
+    // anguish and the assembler. Boosts fill the rest of rows 1-2; prayer potions in column 4 from
+    // row 3, then columns 3-4; food with each karambwan under an Anglerfish; utilities bottom-right.
     inventory: parseInventoryFromSetup([
-      { id: 11664 }, // Void ranger helm
       { id: 12926 }, // Toxic blowpipe
-      { id: 23733 }, // Divine ranging potion(4)
-      { id: 27629 }, // Forgotten brew(4)
+      { id: 11664 }, // Void ranger helm
       { id: 22109 }, // Ava's assembler
+      { id: 23733 }, // Divine ranging potion(4)
+      null, // Free: the ward lands here, under the blowpipe (the Zul-andra teleport's slot)
       { id: 19547 }, // Necklace of anguish
+      { id: 27629 }, // Forgotten brew(4)
       EXTENDED_ANTI_VENOM,
+      ANGLERFISH,
+      ANGLERFISH,
+      ANGLERFISH,
       PRAYER_POTION,
       ANGLERFISH,
-      KARAMBWAN,
+      ANGLERFISH,
       PRAYER_POTION,
       PRAYER_POTION,
+      ...Array.from({ length: 7 }, () => ANGLERFISH), // Slots 17-23: sharks
       KARAMBWAN,
       KARAMBWAN,
-      ...Array.from({ length: 11 }, () => ANGLERFISH), // Slots 15-25: sharks
-      null, // Zul-andra teleport
-      { id: 12791 }, // Rune pouch
+      KARAMBWAN,
       { id: 2552 }, // Ring of dueling(8)
+      { id: 12791 }, // Rune pouch
     ]),
     supplies: {
       equippedAmmo: { id: 22947 }, // Rada's blessing 4
@@ -911,21 +936,21 @@ const ZULRAH_PRESETS: Record<string, EncounterPreset> = {
       boots: 6920, // Infinity boots
       ring: 20657, // Ring of suffering (ri)
     },
+    // No switch: the anti-venom first, prayer potions in columns 3-4, then rows of Anglerfish with a row
+    // of karambwans under each, utilities bottom-right.
     inventory: parseInventoryFromSetup([
-      ...Array.from({ length: 7 }, () => [ANGLERFISH, KARAMBWAN]).flat(), // Slots 1-14: shark, karambwan
-      ANGLERFISH,
       EXTENDED_ANTI_VENOM,
-      ANGLERFISH,
       KARAMBWAN,
-      ANGLERFISH,
       PRAYER_POTION,
-      ANGLERFISH,
-      KARAMBWAN,
-      ANGLERFISH,
       PRAYER_POTION,
-      null, // Zul-andra teleport
-      { id: 27641 }, // Saturated heart
+      ...Array.from({ length: 4 }, () => ANGLERFISH), // Row 2: sharks
+      ...Array.from({ length: 4 }, () => KARAMBWAN),
+      ...Array.from({ length: 4 }, () => ANGLERFISH),
+      ...Array.from({ length: 4 }, () => KARAMBWAN),
+      ...Array.from({ length: 4 }, () => ANGLERFISH),
+      ANGLERFISH, // In place of the Zul-andra teleport
       { id: 2552 }, // Ring of dueling(8)
+      { id: 27641 }, // Saturated heart
       { id: 12791 }, // Rune pouch
     ]),
     supplies: {
@@ -1019,18 +1044,19 @@ export const EQUIPMENT_PRESETS: Record<string, Record<string, EncounterPreset>> 
       },
       inventory: parseInventoryFromSetup([
         // Rows 1-2: the ranged switch in zig-zag click order (slot 1, 5, 2, 6, 3, 7): bow first, then the
-        // biggest-gain pieces. Column 4 holds the off-style weapons. Row 3: specials. Rune pouch bottom-right.
+        // biggest-gain pieces. Column 4: the one-way magic switch (slot 4) and the ranged off-weapon (slot
+        // 8). Row 3: specials, the Defence-reduction one first as in every Sol set, then the blood fury swap.
         { id: 20997 }, // Twisted bow
         { id: 27238 }, // Masori body (f)
         { id: 28951 }, // Dizana's quiver
-        { id: 27610 }, // Venator bow (off-weapon, outside the zig-zag)
+        { id: 31113 }, // Eye of Ayak (one-way magic switch)
         { id: 33639 }, // Necklace of rupture
         { id: 27241 }, // Masori chaps (f)
         { id: 26235 }, // Zaryte vambraces
-        { id: 31113 }, // Eye of Ayak (one-way magic switch)
+        { id: 27610 }, // Venator bow (off-weapon, outside the zig-zag)
+        { id: 21003 }, // Elder maul (Defence-reduction special)
         { id: 13652 }, // Dragon claws
         { id: 11806 }, // Saradomin godsword
-        { id: 21003 }, // Elder maul
         { id: 24780 }, // Amulet of blood fury (melee healing swap)
         { id: 23685 }, // Divine super combat potion(4)
         { id: 22461 }, // Bastion potion(4); Divine bastion potion(4) is absent from the simulator catalog
@@ -1076,16 +1102,17 @@ export const EQUIPMENT_PRESETS: Record<string, Record<string, EncounterPreset>> 
         ring: 28307, // Ultor ring (wiki ring1)
       },
       inventory: parseInventoryFromSetup([
-        // Rows 1-2: the ranged switch in zig-zag click order (slot 1, 5, 2, 6, 3, 7): bow first, then the
-        // biggest-gain pieces. Column 4 holds the off-style weapons. Row 3: specials. Rune pouch bottom-right.
+        // Rows 1-2: the ranged switch in zig-zag click order (slot 1, 5, 2, 6, 3): bow first, then the
+        // biggest-gain pieces. Column 4: the one-way magic switch (slot 4) and the ranged off-weapon (slot
+        // 8). The specials start in slot 7, the one slot the five-piece switch leaves, and run into row 3.
         { id: 25865 }, // Bow of Faerdhinen
         { id: 23979 }, // Crystal legs
         { id: 23971 }, // Crystal helm
         { id: 31113 }, // Eye of Ayak (one-way magic switch)
         { id: 23975 }, // Crystal body
         { id: 19547 }, // Necklace of anguish
-        { id: 12926 }, // Toxic blowpipe (off-weapon, after the zig-zag)
         { id: 13576 }, // Dragon warhammer (Sol opening special)
+        { id: 12926 }, // Toxic blowpipe (off-weapon, outside the zig-zag)
         { id: 13652 }, // Dragon claws
         { id: 11806 }, // Saradomin godsword
         { id: 23685 }, // Divine super combat potion(4)
@@ -1135,18 +1162,19 @@ export const EQUIPMENT_PRESETS: Record<string, Record<string, EncounterPreset>> 
         ring: 11773, // Berserker ring (i)
       },
       inventory: parseInventoryFromSetup([
-        // Rows 1-2: the ranged switch in zig-zag click order (slot 1, 5, 2, 6, 3): the bow first, then the
-        // biggest-gain pieces. Slot 7, the next zig-zag stop, is the one free slot: the Dragon defender
-        // drops there when the two-handed bow is equipped, so swapping back ends the zig-zag on it.
+        // Rows 1-2: the ranged switch. The two-handed bow drops the Dragon defender, so the bow takes slot 1
+        // with the one free slot directly under it (5), and the biggest-gain pieces zig-zag on from slot 2
+        // (2, 6, 3, 7). Swapping back is the tentacle in slot 1, the defender below it, then the armour.
+        // Column 4: the one-way magic switch (slot 4) and the ranged off-weapon (slot 8). Row 3: specials.
         { id: 25865 }, // Bow of Faerdhinen
-        { id: 23979 }, // Crystal legs
-        { id: 23971 }, // Crystal helm
-        { id: 12899 }, // Trident of the Swamp (one-handed magic switch)
         { id: 23975 }, // Crystal body
         { id: 19547 }, // Necklace of anguish
-        null, // Free: the Dragon defender lands here (first free slot) when the Bow of Faerdhinen is equipped
-        { id: 12926 }, // Toxic blowpipe (off-weapon, after the zig-zag)
-        { id: 13576 }, // Dragon warhammer (Sol Heredit special)
+        { id: 12899 }, // Trident of the Swamp (one-handed, one-way magic switch)
+        null, // Free: the Dragon defender lands here, under the bow, when the Bow of Faerdhinen is equipped
+        { id: 23979 }, // Crystal legs
+        { id: 23971 }, // Crystal helm
+        { id: 12926 }, // Toxic blowpipe (off-weapon, outside the zig-zag)
+        { id: 13576 }, // Dragon warhammer (Sol opening special)
         { id: 26219 }, // Osmumten's fang
         { id: 13652 }, // Dragon claws
         { id: 11806 }, // Saradomin godsword
@@ -1199,24 +1227,24 @@ export const EQUIPMENT_PRESETS: Record<string, Record<string, EncounterPreset>> 
         ring: 11773, // Berserker ring (i)
       },
       inventory: parseInventoryFromSetup([
-        // Rows 1-2: the ranged switch in zig-zag click order (slot 1, 5, 2, 6): the bow first, then the
-        // biggest-gain pieces. The worn Amulet of glory stays on for every style (no zenyte anguish at
-        // this tier). Slot 3, the next zig-zag stop, is the one free slot: the Dragon defender drops there
-        // when the two-handed bow is equipped, so swapping back ends the zig-zag on it. Off-weapons fill
-        // the rest of the two rows, and the specials follow straight after.
+        // Rows 1-2: the ranged switch. The two-handed bow drops the Dragon defender, so the bow takes slot 1
+        // with the one free slot directly under it (5), and the biggest-gain pieces zig-zag on from slot 2
+        // (2, 6, 3). The worn Amulet of glory stays on for every style (no zenyte anguish at this tier).
+        // Column 4: the one-way magic switch (slot 4) and the ranged off-weapon (slot 8). The specials
+        // start in slot 7, the one slot left in rows 1-2, and run into row 3; the boosts follow.
         { id: 25865 }, // Bow of Faerdhinen
-        { id: 23979 }, // Crystal legs
-        null, // Free: the Dragon defender lands here (first free slot) when the Bow of Faerdhinen is equipped
-        { id: 12899 }, // Trident of the Swamp (one-handed magic switch)
         { id: 23975 }, // Crystal body
         { id: 23971 }, // Crystal helm
-        { id: 12926 }, // Toxic blowpipe (off-weapon, after the zig-zag)
-        { id: 13576 }, // Dragon warhammer (Sol Heredit special)
+        { id: 12899 }, // Trident of the Swamp (one-handed, one-way magic switch)
+        null, // Free: the Dragon defender lands here, under the bow, when the Bow of Faerdhinen is equipped
+        { id: 23979 }, // Crystal legs
+        { id: 13576 }, // Dragon warhammer (Sol opening special)
+        { id: 12926 }, // Toxic blowpipe (off-weapon, outside the zig-zag)
         { id: 29577 }, // Burning claws
         { id: 11806 }, // Saradomin godsword
         { id: 23685 }, // Divine super combat potion(4)
         { id: 12695 }, // Super combat potion(4)
-        { id: 12695 }, // Super combat potion(4), in the slot the anguish freed
+        { id: 12695 }, // Super combat potion(4)
         // Supplies: brews in columns 1-2 (from slot 14), restores in columns 3-4.
         { id: 6685 }, // Saradomin brew(4)
         { id: 3024 }, // Super restore(4)
@@ -1323,8 +1351,9 @@ export const EQUIPMENT_PRESETS: Record<string, Record<string, EncounterPreset>> 
         ring: 28313, // Magus ring
       },
       inventory: parseInventoryFromSetup([
-        // Slot 1: the two-handed Tumeken's shadow switch. Slot 5, the next zig-zag stop, is the one free
-        // slot: the Elidinis' ward drops there. The special follows; restores in columns 3-4.
+        // Slot 1: the two-handed Tumeken's shadow switch, with the one free slot directly under it (5),
+        // where the Elidinis' ward drops for it or the special. The special takes the next stop, slot 2.
+        // Restores in columns 3-4, anglerfish in columns 1-2 and every slot left over.
         { id: 27275 }, // Tumeken's shadow
         { id: 11806 }, // Saradomin godsword
         { id: 10925 }, // Sanfew serum(4)
@@ -1371,17 +1400,20 @@ export const EQUIPMENT_PRESETS: Record<string, Record<string, EncounterPreset>> 
         ring: 28307, // Ultor ring
       },
       inventory: parseInventoryFromSetup([
-        // Slots 1, 5, 2: the magic switch in zig-zag order. Slot 6, the next stop, is the one free slot:
-        // the Avernic defender drops there when a two-handed special is equipped. Specials follow.
+        // Slots 1, 5, 2: the magic switch in zig-zag order; the one-handed staff keeps the defender on.
+        // The two-handed specials continue the zig-zag, the Defence-reducing Elder maul first. Its turn
+        // falls on slot 6, a lower-row slot, so it takes the top of the next column (3) with the one free
+        // slot directly under it (7), where the Avernic defender drops for any of them. The claws fill
+        // the skipped slot 6, the godsword takes slot 4 and the boost slot 8. Supplies fill rows 3-7:
+        // restores in columns 3-4, anglerfish in columns 1-2 and every slot left over.
         { id: 29594 }, // Purging staff
         { id: 31106 }, // Confliction gauntlets
         { id: 21003 }, // Elder maul
-        { id: 29577 }, // Burning claws
-        { id: 12002 }, // Occult necklace
-        null, // Free: the Avernic defender lands here when a two-handed weapon is equipped
         { id: 11806 }, // Saradomin godsword
+        { id: 12002 }, // Occult necklace
+        { id: 29577 }, // Burning claws
+        null, // Free: the Avernic defender lands here, under the Elder maul, when a two-handed weapon is equipped
         { id: 23685 }, // Divine super combat potion(4)
-        // Supplies: restores in columns 3-4, anglerfish in columns 1-2 and every slot left over.
         { id: 13441 }, // Anglerfish
         { id: 13441 }, // Anglerfish
         { id: 10925 }, // Sanfew serum(4)
@@ -1420,9 +1452,11 @@ export const EQUIPMENT_PRESETS: Record<string, Record<string, EncounterPreset>> 
         ring: 28307, // Ultor ring
       },
       inventory: parseInventoryFromSetup([
-        // Rows 1-2: the eight-piece magic switch in zig-zag order (1, 5, 2, 6, 3, 7, 4, 8). Slot 9, the
-        // next stop, is the one free slot: the Avernic defender drops there when a two-handed weapon is
-        // equipped. Row 3: specials, then the Tumeken's shadow off-weapon in column 4.
+        // Rows 1-2: the eight-piece magic switch in zig-zag order (1, 5, 2, 6, 3, 7, 4, 8); the one-handed
+        // staff keeps the defender on. The two-handed specials continue the zig-zag in row 3, the
+        // Defence-reducing Elder maul first at slot 9 with the one free slot directly under it (13), where
+        // the Avernic defender drops for any two-handed weapon; the godsword takes the next stop (10). The
+        // Tumeken's shadow off-weapon is in column 4. Supplies fill the rest: the boost first.
         { id: 29594 }, // Purging staff
         { id: 31106 }, // Confliction gauntlets
         { id: 21024 }, // Ancestral robe bottom
@@ -1431,14 +1465,73 @@ export const EQUIPMENT_PRESETS: Record<string, Record<string, EncounterPreset>> 
         { id: 21021 }, // Ancestral robe top
         { id: 21791 }, // Imbued saradomin cape
         { id: 21018 }, // Ancestral hat
-        null, // Free: the Avernic defender lands here when a two-handed weapon is equipped
         { id: 21003 }, // Elder maul
         { id: 11806 }, // Saradomin godsword
-        { id: 27275 }, // Tumeken's shadow (off-weapon, outside the zig-zag)
         { id: 23685 }, // Divine super combat potion(4)
+        { id: 27275 }, // Tumeken's shadow (off-weapon, outside the zig-zag)
+        null, // Free: the Avernic defender lands here, under the Elder maul, when a two-handed weapon is equipped
         { id: 13441 }, // Anglerfish
         { id: 10925 }, // Sanfew serum(4)
         { id: 3024 }, // Super restore(4)
+        { id: 13441 }, // Anglerfish
+        { id: 13441 }, // Anglerfish
+        { id: 3024 }, // Super restore(4)
+        { id: 13441 }, // Anglerfish
+        { id: 13441 }, // Anglerfish
+        { id: 13441 }, // Anglerfish
+        { id: 13441 }, // Anglerfish
+        { id: 13441 }, // Anglerfish
+        { id: 13441 }, // Anglerfish
+        { id: 27641 }, // Saturated heart
+        { id: 25818 }, // Book of the dead
+        { id: 27281 }, // Divine rune pouch
+      ]),
+      supplies: YAMA_SUPPLIES,
+    },
+    // Not a sourced community setup: a maintainer-approved adaptation of `hybrid` (Melee and Mage)
+    // above for the Robospear method (/w/Yama/Strategies, RoboSpear tab). Break Shackles un-sticks
+    // phase-3 Yama, who then follows the player and is kited; it needs the full Blue Moon set worn and
+    // the spear on a melee style (jeremiah855's video description), so the set and the spear are worn,
+    // with the hybrid's melee cape, amulet, gloves, boots and ring. The hybrid's melee weapon, defender
+    // and armour are the melee swap; its magic switch keeps the staff and jewellery, and its Ancestral
+    // pieces are gone, the worn Blue Moon set taking their place. One anglerfish makes room.
+    robospear: {
+      name: 'Robospear',
+      equipment: {
+        head: 29019, // Blue moon helm
+        cape: 21295, // Infernal cape
+        amulet: 29804, // Amulet of rancour
+        weapon: 28988, // Blue Moon spear
+        body: 29013, // Blue moon chestplate
+        legs: 29016, // Blue moon tassets
+        hands: 22981, // Ferocious gloves
+        boots: 31097, // Avernic treads (max)
+        ring: 28307, // Ultor ring
+      },
+      inventory: parseInventoryFromSetup([
+        // Rows 1-2: the melee swap in zig-zag order (slots 1, 5, 2, 6, 3), weapon first and the defender
+        // last. The spear is two-handed, so nothing is worn in the shield slot and no slot is kept free:
+        // equipping the defender empties its own slot 3, and with the inventory otherwise full, that is
+        // where it drops again when the spear or a two-handed special goes back on. Rows 3-4: the magic
+        // switch in zig-zag order (9, 13, 10, 14, 11), with the Tumeken's shadow off-weapon beside it in
+        // column 4. The specials continue the zig-zag past it (15, 16), the Defence-reducing Elder maul
+        // first. Supplies fill every other slot: the boost first, restores in columns 3-4.
+        { id: 29589 }, // Emberlight
+        { id: 30781 }, // Radiant oathplate legs
+        { id: 22322 }, // Avernic defender
+        { id: 23685 }, // Divine super combat potion(4)
+        { id: 30779 }, // Radiant oathplate chest
+        { id: 28254 }, // Sanguine torva full helm
+        { id: 10925 }, // Sanfew serum(4)
+        { id: 3024 }, // Super restore(4)
+        { id: 29594 }, // Purging staff
+        { id: 31106 }, // Confliction gauntlets
+        { id: 28313 }, // Magus ring
+        { id: 27275 }, // Tumeken's shadow (off-weapon, outside the zig-zag)
+        { id: 12002 }, // Occult necklace
+        { id: 21791 }, // Imbued saradomin cape
+        { id: 21003 }, // Elder maul
+        { id: 11806 }, // Saradomin godsword
         { id: 13441 }, // Anglerfish
         { id: 13441 }, // Anglerfish
         { id: 3024 }, // Super restore(4)
@@ -1469,33 +1562,19 @@ export const EQUIPMENT_PRESETS: Record<string, Record<string, EncounterPreset>> 
         ring: 11770, // Seers ring (i)
       },
       inventory: parseInventoryFromSetup([
-        // No switches. Brews and anglerfish in columns 1-2, restores and karambwans (the combo-eat
-        // partner) in columns 3-4. The Antidote++ sits with the utilities, used once if at all.
+        // No switches. Brews in columns 1-2 and restores in columns 3-4 of row 1. Each karambwan, the
+        // combo-eat partner, sits directly below an anglerfish (rows 2-3 and 4-5), so a double eat is
+        // one click and then the slot below it. The Antidote++ sits with the utilities, used once if at
+        // all.
         { id: 6685 }, // Saradomin brew(4)
         { id: 6685 }, // Saradomin brew(4)
         { id: 3024 }, // Super restore(4)
         { id: 3024 }, // Super restore(4)
-        { id: 13441 }, // Anglerfish
-        { id: 13441 }, // Anglerfish
-        { id: 3144 }, // Cooked karambwan
-        { id: 3144 }, // Cooked karambwan
-        { id: 13441 }, // Anglerfish
-        { id: 13441 }, // Anglerfish
-        { id: 3144 }, // Cooked karambwan
-        { id: 3144 }, // Cooked karambwan
-        { id: 13441 }, // Anglerfish
-        { id: 13441 }, // Anglerfish
-        { id: 3144 }, // Cooked karambwan
-        { id: 3144 }, // Cooked karambwan
-        { id: 13441 }, // Anglerfish
-        { id: 13441 }, // Anglerfish
-        { id: 3144 }, // Cooked karambwan
-        { id: 3144 }, // Cooked karambwan
-        { id: 13441 }, // Anglerfish
-        { id: 13441 }, // Anglerfish
-        { id: 13441 }, // Anglerfish
-        { id: 13441 }, // Anglerfish
-        { id: 13441 }, // Anglerfish
+        ...Array.from({ length: 4 }, () => ({ id: 13441 })), // Anglerfish
+        ...Array.from({ length: 4 }, () => ({ id: 3144 })), // Cooked karambwan
+        ...Array.from({ length: 4 }, () => ({ id: 13441 })), // Anglerfish
+        ...Array.from({ length: 4 }, () => ({ id: 3144 })), // Cooked karambwan
+        ...Array.from({ length: 5 }, () => ({ id: 13441 })), // Anglerfish
         { id: 5952 }, // Antidote++(4)
         { id: 25818 }, // Book of the dead
         { id: 27281 }, // Divine rune pouch
@@ -1506,7 +1585,7 @@ export const EQUIPMENT_PRESETS: Record<string, Record<string, EncounterPreset>> 
   },
   // Contract sets: /w/Yama/Strategies#Contracts. A contract is used up when the fight starts, so no
   // set keeps a slot for it. Each set's one free slot is where the worn off-hand drops when a
-  // two-handed weapon is equipped.
+  // two-handed weapon is equipped, directly under the first two-handed special.
   yama_p3_forfeit_breath: {
     mage: {
       name: 'Mage',
@@ -1577,13 +1656,15 @@ export const EQUIPMENT_PRESETS: Record<string, Record<string, EncounterPreset>> 
         ring: 13202, // Ring of the gods (i)
       },
       inventory: parseInventoryFromSetup([
-        // No style switch: the specials lead (the crush Elder maul first), the Avernic defender drops
-        // into the free slot below them, and the one-way Purging staff magic switch sits in column 4.
+        // No style switch: the specials lead, the Defence-reducing Elder maul in slot 1 with the free slot
+        // the Avernic defender drops into directly under it (5), and the godsword at the next zig-zag
+        // stop (2). The one-way Purging staff magic switch sits in column 4; the boosts fill the rest of
+        // rows 1-2.
         { id: 21003 }, // Elder maul
         { id: 11806 }, // Saradomin godsword
         { id: 12695 }, // Super combat potion(4)
         { id: 29594 }, // Purging staff (one-way magic switch)
-        null, // Free: the Avernic defender lands here when a two-handed weapon is equipped
+        null, // Free: the Avernic defender lands here, under the Elder maul, when a two-handed weapon is equipped
         { id: 12695 }, // Super combat potion(4)
         { id: 10925 }, // Sanfew serum(4)
         { id: 10925 }, // Sanfew serum(4)
@@ -1628,16 +1709,21 @@ export const EQUIPMENT_PRESETS: Record<string, Record<string, EncounterPreset>> 
         ring: 25975, // Lightbearer
       },
       inventory: parseInventoryFromSetup([
-        // No style switch: the specials lead, the Elidinis' ward drops into the free slot below them,
-        // and the Scorching bow, a one-way switch for its demon-binding special, sits in column 4.
-        { id: 11806 }, // Saradomin godsword
+        // No style switch: the specials lead, the Accursed sceptre's Defence-reducing Condemn first in
+        // slot 1. The one-handed sceptre keeps the Elidinis' ward on; the two-handed godsword drops it.
+        // The godsword's turn falls on slot 5, a lower-row slot, so it takes the top of the next column
+        // (2) with the one free slot directly under it (6). The Scorching bow, a one-way switch for its
+        // demon-binding special, is the next gear and fills the skipped slot 5; equipping it drops the
+        // ward into slot 6 too, the first free slot. The boosts fill the rest of row 1; sanfews in
+        // columns 3-4 and brews in columns 1-2 below.
         // Kept although weapon verification lists a gap: its ordinary casts all splashed in the captures,
         // but it is carried for its Condemn special, which is verified.
         { id: 27665 }, // Accursed sceptre
+        { id: 11806 }, // Saradomin godsword
         { id: 27629 }, // Forgotten brew(4)
-        { id: 29591 }, // Scorching bow (one-way bind switch)
-        null, // Free: the Elidinis' ward lands here when a two-handed weapon is equipped
         { id: 30875 }, // Surge potion(4)
+        { id: 29591 }, // Scorching bow (one-way bind switch)
+        null, // Free: the Elidinis' ward lands here, under the godsword, when a two-handed weapon is equipped
         { id: 10925 }, // Sanfew serum(4)
         { id: 10925 }, // Sanfew serum(4)
         { id: 6685 }, // Saradomin brew(4)
@@ -1681,33 +1767,37 @@ export const EQUIPMENT_PRESETS: Record<string, Record<string, EncounterPreset>> 
         ring: 28313, // Magus ring
       },
       inventory: parseInventoryFromSetup([
-        // No style switch: the specials lead and the Elidinis' ward drops into the free slot below them.
-        // Restores in columns 3-4; antelope, the main food, in columns 1-2.
-        { id: 11806 }, // Saradomin godsword
+        // No style switch: the specials lead, the Accursed sceptre's Defence-reducing Condemn first in
+        // slot 1. The one-handed sceptre keeps the Elidinis' ward on; the two-handed godsword drops it.
+        // The godsword's turn falls on slot 5, a lower-row slot, so it takes the top of the next column
+        // (2) with the one free slot directly under it (6). No gear is left for the skipped slot 5, so
+        // an antelope fills it. Restores in columns 3-4; antelope, the main food, in columns 1-2. Each
+        // karambwan sits directly below an anglerfish for a combo eat.
         // Kept although weapon verification lists a gap: its ordinary casts all splashed in the captures,
         // but it is carried for its Condemn special, which is verified.
         { id: 27665 }, // Accursed sceptre
-        { id: 10925 }, // Sanfew serum(4)
-        { id: 10925 }, // Sanfew serum(4)
-        null, // Free: the Elidinis' ward lands here when a two-handed weapon is equipped
-        { id: 29143 }, // Cooked moonlight antelope
+        { id: 11806 }, // Saradomin godsword
         { id: 10925 }, // Sanfew serum(4)
         { id: 10925 }, // Sanfew serum(4)
         { id: 29143 }, // Cooked moonlight antelope
-        { id: 29143 }, // Cooked moonlight antelope
-        { id: 29143 }, // Cooked moonlight antelope
-        { id: 13441 }, // Anglerfish
+        null, // Free: the Elidinis' ward lands here, under the godsword, when a two-handed weapon is equipped
+        { id: 10925 }, // Sanfew serum(4)
+        { id: 10925 }, // Sanfew serum(4)
         { id: 29143 }, // Cooked moonlight antelope
         { id: 29143 }, // Cooked moonlight antelope
         { id: 13441 }, // Anglerfish
         { id: 13441 }, // Anglerfish
-        { id: 29143 }, // Cooked moonlight antelope
-        { id: 29143 }, // Cooked moonlight antelope
-        { id: 13441 }, // Anglerfish
-        { id: 3144 }, // Cooked karambwan
         { id: 29143 }, // Cooked moonlight antelope
         { id: 29143 }, // Cooked moonlight antelope
         { id: 3144 }, // Cooked karambwan
+        { id: 3144 }, // Cooked karambwan
+        { id: 29143 }, // Cooked moonlight antelope
+        { id: 29143 }, // Cooked moonlight antelope
+        { id: 13441 }, // Anglerfish
+        { id: 13441 }, // Anglerfish
+        { id: 29143 }, // Cooked moonlight antelope
+        { id: 29143 }, // Cooked moonlight antelope
+        { id: 29143 }, // Cooked moonlight antelope
         { id: 3144 }, // Cooked karambwan
         { id: 561 }, // Nature rune
         { id: 27641 }, // Saturated heart
@@ -1772,64 +1862,75 @@ export const EQUIPMENT_PRESETS: Record<string, Record<string, EncounterPreset>> 
   },
   great_olm: {
     // Solo Great Olm sets from the OSRS Wiki's Chambers of Xeric strategy guide,
-    // https://oldschool.runescape.wiki/w/Chambers_of_Xeric/Strategies?oldid=15410559 (CoX
+    // https://oldschool.runescape.wiki/w/Chambers_of_Xeric/Strategies?oldid=15435086 (CoX
     // Strategies below). The guide's "Setups" table is for a whole raid, so each set keeps the
     // column's switches and supplies the Olm room uses and leaves out the items it gives other rooms
     // (pickaxe for Guardians, salve amulet for Mystics, stab weapon for Vasa, blowpipe for low-Defence
-    // monsters, lockpick). Every set wears magic: solo players take the mage hand down first
-    // ("Great Olm" section), and the default set plays the beginner 3:0 mage hand and 4:1 melee hand
-    // methods that section recommends.
+    // monsters, lockpick). Every set opens in its melee armor holding its Defence-reducing special
+    // weapon, the Elder maul or the BGS (Equipment, Melee tab, special row 1), ready for the spec (a
+    // maintainer decision); magic and ranged are switches. Solo players take the mage hand down first
+    // ("Great Olm" section), so magic is the first switch, and the default set plays the beginner
+    // 3:0 mage hand and 4:1 melee hand methods that section recommends.
+    //
+    // Layout: the magic switch zig-zags from slot 1 and the ranged switch from slot 9. The main melee
+    // weapon, over its defender where it has one, is the melee switch, clicked down the next free
+    // column of rows 3-4: column 4 (slots 12 and 16), or column 3 (11 and 15) after the three-piece
+    // crossbow switch. No special is carried, as the opening special is worn. Supplies fill the rest:
+    // boosts first, then restores in columns 3-4 and brews in columns 1-2. No slot is left free: no
+    // off-hand is worn at load, as the special weapon is two-handed, and an off-hand's own slot
+    // empties when it is worn, so with the inventory otherwise full, a two-handed weapon drops it back
+    // into the one free slot.
     //
     // Supplies are the raid's own strong potions, which by Olm replace the column's outside ones: each
     // Saradomin brew is a Xeric's aid (+) and each super restore a Revitalisation (+), the same roles
-    // with larger effects, and one restore gives its slot to a Prayer enhance (+), which restores
-    // prayer over its duration ("Great Olm": "each player should have at least one overload, one prayer
-    // enhance, 2-3 restores and 6-7 brews"). The Prayer enhance follows the other boost potions; the
-    // Sanfew serum stays, as the column brings it.
+    // with larger effects, and a Prayer enhance (+) restores prayer over its duration ("Great Olm":
+    // "each player should have at least one overload, one prayer enhance, 2-3 restores and 6-7
+    // brews"). The column's Sanfew serum is another Revitalisation (+) (a maintainer decision). Every
+    // set carries a stamina potion, which that section highly recommends for a solo Olm.
     max_sang_tbow: {
       // CoX Strategies, "Setups" table, "Max" column, with the Sanguinesti staff (Equipment, Magic
       // tab, weapon row 3; "Great Olm Right Claw" table) for its Tumeken's shadow: a 4-tick staff for
       // the 3:0 mage hand method. The Dragon hunter lance replaces its Scythe for the 4:1 melee hand
       // method (both from the "Great Olm" section and its "Great Olm Left Claw" table), and the Elder
-      // maul its BGS (Melee tab, special row 1). The worn ward is dropped into slot 16 by the bow and
-      // the maul, and so is the Avernic defender when they replace the lance.
+      // maul its BGS (Melee tab, special row 1). Both Max sets leave the column's Masori mask (f) for
+      // another Xeric's aid (a maintainer decision; the Ranged tab's note on helmet switches: "an
+      // extra brew is almost always more useful").
       name: 'Max (Sanguinesti)',
       equipment: {
-        head: 21018, // Ancestral hat
-        cape: 21791, // Imbued saradomin cape
-        amulet: 12002, // Occult necklace
-        weapon: 22323, // Sanguinesti staff (one-handed, 4-tick, range 7 on Accurate)
-        shield: 27251, // Elidinis' ward (f)
-        body: 21021, // Ancestral robe top
-        legs: 21024, // Ancestral robe bottom
-        hands: 31106, // Confliction gauntlets
+        head: 26382, // Torva full helm
+        cape: 21295, // Infernal cape
+        amulet: 29801, // Amulet of rancour
+        weapon: 21003, // Elder maul (two-handed)
+        body: 26384, // Torva platebody
+        legs: 26386, // Torva platelegs
+        hands: 22981, // Ferocious gloves
         boots: 31097, // Avernic treads (max)
         ring: 25975, // Lightbearer
       },
       inventory: parseInventoryFromSetup([
-        { id: 22978 }, // Dragon hunter lance
-        { id: 26386 }, // Torva platelegs
-        { id: 29801 }, // Amulet of rancour
-        { id: 26382 }, // Torva full helm
-        { id: 26384 }, // Torva platebody
-        { id: 22981 }, // Ferocious gloves
-        { id: 21295 }, // Infernal cape
-        { id: 22322 }, // Avernic defender
+        { id: 22323 }, // Sanguinesti staff (one-handed, 4-tick, range 7 on Accurate)
+        { id: 12002 }, // Occult necklace
+        { id: 21024 }, // Ancestral robe bottom
+        { id: 21018 }, // Ancestral hat
+        { id: 31106 }, // Confliction gauntlets
+        { id: 21021 }, // Ancestral robe top
+        { id: 21791 }, // Imbued saradomin cape
+        { id: 27251 }, // Elidinis' ward (f)
         { id: 20997 }, // Twisted bow (two-handed)
         { id: 27238 }, // Masori body (f)
         { id: 28955 }, // Blessed Dizana's quiver
-        { id: 27235 }, // Masori mask (f)
+        { id: 22978 }, // Dragon hunter lance
         { id: 33639 }, // Necklace of rupture
         { id: 27241 }, // Masori chaps (f)
         { id: 26235 }, // Zaryte vambraces
-        null, // Free: the off-hand drops here when a two-handed weapon is equipped
-        { id: 21003 }, // Elder maul (two-handed)
+        { id: 22322 }, // Avernic defender
         { id: 20996 }, // Overload (+)(4)
         { id: 12625 }, // Stamina potion(4)
         { id: 20972 }, // Prayer enhance (+)(4)
+        { id: 20960 }, // Revitalisation (+)(4)
         { id: 20984 }, // Xeric's aid (+)(4)
         { id: 20984 }, // Xeric's aid (+)(4)
-        { id: 10925 }, // Sanfew serum(4)
+        { id: 20984 }, // Xeric's aid (+)(4): the fifth brew overflows the brew columns
         { id: 20960 }, // Revitalisation (+)(4)
         { id: 20984 }, // Xeric's aid (+)(4)
         { id: 20984 }, // Xeric's aid (+)(4)
@@ -1847,46 +1948,47 @@ export const EQUIPMENT_PRESETS: Record<string, Record<string, EncounterPreset>> 
     },
     max_shadow_tbow: {
       // CoX Strategies, "Setups" table, "Max" column: Tumeken's shadow, Twisted bow, Torva, Masori
-      // (f), Ancestral, Book of the dead, with the same lance and maul swaps as Max (Sanguinesti).
-      // No off-hand is worn, so no slot is left free: the defender's own slot (8) empties when it is
-      // worn, and a two-handed weapon drops it back there.
+      // (f) without the mask, Ancestral, Book of the dead, the Elder maul as in Max (Sanguinesti),
+      // and the column's Scythe of Vitur, first in the "Great Olm Left Claw" table; the "Great Olm"
+      // section notes it "usually outperforms the dragon hunter lance" despite its 3:1 cycle. The
+      // two-handed scythe needs no defender, so the set carries a seventh Xeric's aid in its place.
       name: 'Max (Shadow)',
       equipment: {
-        head: 21018, // Ancestral hat
-        cape: 21791, // Imbued saradomin cape
-        amulet: 12002, // Occult necklace
-        weapon: 27275, // Tumeken's shadow (two-handed)
-        body: 21021, // Ancestral robe top
-        legs: 21024, // Ancestral robe bottom
-        hands: 31106, // Confliction gauntlets
+        head: 26382, // Torva full helm
+        cape: 21295, // Infernal cape
+        amulet: 29801, // Amulet of rancour
+        weapon: 21003, // Elder maul (two-handed)
+        body: 26384, // Torva platebody
+        legs: 26386, // Torva platelegs
+        hands: 22981, // Ferocious gloves
         boots: 31097, // Avernic treads (max)
         ring: 25975, // Lightbearer
       },
       inventory: parseInventoryFromSetup([
-        { id: 22978 }, // Dragon hunter lance
-        { id: 26386 }, // Torva platelegs
-        { id: 29801 }, // Amulet of rancour
-        { id: 26382 }, // Torva full helm
-        { id: 26384 }, // Torva platebody
-        { id: 22981 }, // Ferocious gloves
-        { id: 21295 }, // Infernal cape
-        { id: 22322 }, // Avernic defender
+        { id: 27275 }, // Tumeken's shadow (two-handed)
+        { id: 12002 }, // Occult necklace
+        { id: 21024 }, // Ancestral robe bottom
+        { id: 21018 }, // Ancestral hat
+        { id: 31106 }, // Confliction gauntlets
+        { id: 21021 }, // Ancestral robe top
+        { id: 21791 }, // Imbued saradomin cape
+        { id: 20996 }, // Overload (+)(4)
         { id: 20997 }, // Twisted bow (two-handed)
         { id: 27238 }, // Masori body (f)
         { id: 28955 }, // Blessed Dizana's quiver
-        { id: 27235 }, // Masori mask (f)
+        { id: 22325 }, // Scythe of Vitur (charged, two-handed)
         { id: 33639 }, // Necklace of rupture
         { id: 27241 }, // Masori chaps (f)
         { id: 26235 }, // Zaryte vambraces
-        { id: 20996 }, // Overload (+)(4)
-        { id: 21003 }, // Elder maul (two-handed)
         { id: 12625 }, // Stamina potion(4)
         { id: 20972 }, // Prayer enhance (+)(4)
-        { id: 10925 }, // Sanfew serum(4)
-        { id: 20984 }, // Xeric's aid (+)(4)
         { id: 20984 }, // Xeric's aid (+)(4)
         { id: 20960 }, // Revitalisation (+)(4)
         { id: 20960 }, // Revitalisation (+)(4)
+        { id: 20984 }, // Xeric's aid (+)(4)
+        { id: 20984 }, // Xeric's aid (+)(4)
+        { id: 20984 }, // Xeric's aid (+)(4): the sixth and seventh brews overflow the brew columns
+        { id: 20984 }, // Xeric's aid (+)(4)
         { id: 20984 }, // Xeric's aid (+)(4)
         { id: 20984 }, // Xeric's aid (+)(4)
         { id: 25818 }, // Book of the dead
@@ -1902,47 +2004,46 @@ export const EQUIPMENT_PRESETS: Record<string, Record<string, EncounterPreset>> 
       },
     },
     bowfa_ayak: {
-      // CoX Strategies, "Setups" table, "Bowfa" column: Eye of Ayak, Ahrim's, Tormented bracelet and
-      // Elidinis' ward for magic; the lance with Bandos chestplate and Crystal legs for melee; the Bow
-      // of Faerdhinen with crystal armor for the head; the BGS special. The worn ward, or the
-      // defender, drops into slot 15 when the bow or the BGS is equipped.
+      // CoX Strategies, "Setups" table, "Bowfa" column: the lance with Serpentine helm, Bandos
+      // chestplate and Crystal legs for melee, worn here with the column's BGS; Eye of Ayak, Ahrim's,
+      // Tormented bracelet and Elidinis' ward for magic; the Bow of Faerdhinen with crystal armor for
+      // the head, its Crystal legs already worn.
       name: 'Bowfa (Eye of Ayak)',
       equipment: {
         head: 12931, // Serpentine helm
-        cape: 21791, // Imbued saradomin cape
-        amulet: 12002, // Occult necklace
-        weapon: 31113, // Eye of Ayak (one-handed)
-        shield: 25985, // Elidinis' ward
-        body: 4712, // Ahrim's robetop
-        legs: 4714, // Ahrim's robeskirt
-        hands: 19544, // Tormented bracelet
+        cape: 6570, // Fire cape
+        amulet: 19553, // Amulet of torture
+        weapon: 11804, // Bandos godsword (two-handed)
+        body: 11832, // Bandos chestplate
+        legs: 23979, // Crystal legs
+        hands: 22981, // Ferocious gloves
         boots: 11840, // Dragon boots
         ring: 25975, // Lightbearer
       },
       inventory: parseInventoryFromSetup([
-        { id: 22978 }, // Dragon hunter lance
-        { id: 23979 }, // Crystal legs
-        { id: 19553 }, // Amulet of torture
-        { id: 12954 }, // Dragon defender
-        { id: 11832 }, // Bandos chestplate
-        { id: 22981 }, // Ferocious gloves
-        { id: 6570 }, // Fire cape
+        { id: 31113 }, // Eye of Ayak (one-handed)
+        { id: 12002 }, // Occult necklace
+        { id: 4714 }, // Ahrim's robeskirt
+        { id: 25985 }, // Elidinis' ward
+        { id: 19544 }, // Tormented bracelet
+        { id: 4712 }, // Ahrim's robetop
+        { id: 21791 }, // Imbued saradomin cape
         { id: 20996 }, // Overload (+)(4)
         { id: 25865 }, // Bow of Faerdhinen (two-handed)
         { id: 19547 }, // Necklace of anguish
         { id: 22109 }, // Ava's assembler
-        { id: 12625 }, // Stamina potion(4)
+        { id: 22978 }, // Dragon hunter lance
         { id: 23975 }, // Crystal body
         { id: 23971 }, // Crystal helm
-        null, // Free: the off-hand drops here when a two-handed weapon is equipped
+        { id: 12625 }, // Stamina potion(4)
+        { id: 12954 }, // Dragon defender
         { id: 20972 }, // Prayer enhance (+)(4)
-        { id: 11804 }, // Bandos godsword (two-handed)
         { id: 20984 }, // Xeric's aid (+)(4)
-        { id: 10925 }, // Sanfew serum(4)
+        { id: 20960 }, // Revitalisation (+)(4)
         { id: 20960 }, // Revitalisation (+)(4)
         { id: 20984 }, // Xeric's aid (+)(4)
         { id: 20984 }, // Xeric's aid (+)(4)
-        { id: 20960 }, // Revitalisation (+)(4)
+        { id: 20984 }, // Xeric's aid (+)(4): the last two brews overflow the brew columns
         { id: 20960 }, // Revitalisation (+)(4)
         { id: 20984 }, // Xeric's aid (+)(4)
         { id: 20984 }, // Xeric's aid (+)(4)
@@ -1959,45 +2060,41 @@ export const EQUIPMENT_PRESETS: Record<string, Record<string, EncounterPreset>> 
       },
     },
     minimum_trident: {
-      // CoX Strategies, "Setups" table, "Minimum" column: Trident of the Swamp with mystic robes, the
-      // Abyssal tentacle with Fighter torso and Black d'hide chaps, and the BGS special. Its Dragon
-      // crossbow is not verified in the simulator, so the head switch uses the guide's next listed
-      // crossbow, the Rune crossbow (Equipment, Ranged tab, weapon row 5; "Great Olm Head" table),
-      // with Ruby bolts (e) (ammo row 2). The worn dragon defender serves every style and drops into
-      // slot 7 when the BGS is equipped.
+      // CoX Strategies, "Setups" table, "Minimum" column: the Abyssal tentacle with Helm of
+      // neitiznot, Fighter torso and Black d'hide chaps, worn here with the column's BGS; Trident of
+      // the Swamp with mystic robes; and the head switch. Its Dragon crossbow is not verified in the
+      // simulator, so the head switch uses the guide's next listed crossbow, the Rune crossbow
+      // (Equipment, Ranged tab, weapon row 5; "Great Olm Head" table), with Ruby bolts (e) (ammo row
+      // 2). The dragon defender, once worn with the tentacle, stays on for the one-handed trident and
+      // crossbow.
       name: 'Minimum (Trident)',
       equipment: {
         head: 10828, // Helm of neitiznot
-        cape: 21791, // Imbued saradomin cape
-        amulet: 12002, // Occult necklace
-        weapon: 12899, // Trident of the swamp
-        shield: 12954, // Dragon defender
-        body: 4091, // Mystic robe top
-        legs: 4093, // Mystic robe bottom
+        cape: 6570, // Fire cape
+        amulet: 6585, // Amulet of fury
+        weapon: 11804, // Bandos godsword (two-handed)
+        body: 10551, // Fighter torso
+        legs: 2497, // Black d'hide chaps
         hands: 7462, // Barrows gloves
         boots: 11840, // Dragon boots
         ring: 25975, // Lightbearer
       },
       inventory: parseInventoryFromSetup([
-        { id: 12006 }, // Abyssal tentacle
-        { id: 2497 }, // Black d'hide chaps
-        { id: 6570 }, // Fire cape
+        { id: 12899 }, // Trident of the swamp
+        { id: 21791 }, // Imbued saradomin cape
+        { id: 4093 }, // Mystic robe bottom
         { id: 20996 }, // Overload (+)(4)
-        { id: 10551 }, // Fighter torso
-        { id: 6585 }, // Amulet of fury
-        null, // Free: the defender drops here when the BGS is equipped
+        { id: 12002 }, // Occult necklace
+        { id: 4091 }, // Mystic robe top
         { id: 12625 }, // Stamina potion(4)
+        { id: 20972 }, // Prayer enhance (+)(4)
         { id: 9185 }, // Rune crossbow
         { id: 10499 }, // Ava's accumulator
-        { id: 20972 }, // Prayer enhance (+)(4)
-        { id: 10925 }, // Sanfew serum(4)
+        { id: 12006 }, // Abyssal tentacle
+        { id: 20960 }, // Revitalisation (+)(4)
         { id: 2503 }, // Black d'hide body
         { id: 20984 }, // Xeric's aid (+)(4)
-        { id: 20960 }, // Revitalisation (+)(4)
-        { id: 20960 }, // Revitalisation (+)(4)
-        { id: 11804 }, // Bandos godsword (two-handed)
-        { id: 20984 }, // Xeric's aid (+)(4)
-        { id: 20960 }, // Revitalisation (+)(4)
+        { id: 12954 }, // Dragon defender
         { id: 20960 }, // Revitalisation (+)(4)
         { id: 20984 }, // Xeric's aid (+)(4)
         { id: 20984 }, // Xeric's aid (+)(4)
@@ -2005,7 +2102,11 @@ export const EQUIPMENT_PRESETS: Record<string, Record<string, EncounterPreset>> 
         { id: 20960 }, // Revitalisation (+)(4)
         { id: 20984 }, // Xeric's aid (+)(4)
         { id: 20984 }, // Xeric's aid (+)(4)
+        { id: 20960 }, // Revitalisation (+)(4)
+        { id: 20960 }, // Revitalisation (+)(4)
         { id: 20984 }, // Xeric's aid (+)(4)
+        { id: 20984 }, // Xeric's aid (+)(4)
+        { id: 20984 }, // Xeric's aid (+)(4): the eighth brew overflows the brew columns
         { id: 12791 }, // Rune pouch
       ]),
       supplies: {
@@ -2039,7 +2140,11 @@ const dukeEquipment = {
   boots: 31097, // Avernic treads (max)
   ring: 28307, // Ultor ring, recommended for Emberlight when it adds a max hit
 };
-// Supplies for one simulated Awakened attempt.
+// Supplies for one simulated Awakened attempt. Emberlight and its defender zig-zag through slots 1
+// and 5 (the defender's slot empties when it is worn, so a later Scythe or claws click drops it back
+// there); the Scythe is the off-weapon in column 4. The combat potions fill row 1, brews take
+// columns 1-2 and restores columns 3-4 from row 2, Anglerfish fill rows 5-6 and the slot after the
+// restores, each Halibut sits under an Anglerfish for a combo eat, and the poison is bottom-right.
 const dukeInventory = parseInventoryFromSetup([
   { id: 29589 }, // Emberlight
   { id: 12695 }, // Super combat potion(4)
@@ -2056,7 +2161,8 @@ const dukeInventory = parseInventoryFromSetup([
   { id: 6685 }, // Saradomin brew(4)
   { id: 6685 }, // Saradomin brew(4)
   { id: 3024 }, // Super restore(4)
-  ...Array.from({ length: 3 }, () => [{ id: HALIBUT_ITEM_ID }, { id: 13441 }, { id: 13441 }, { id: 13441 }]).flat(),
+  ...Array.from({ length: 9 }, () => ({ id: 13441 })), // Anglerfish
+  ...Array.from({ length: 3 }, () => ({ id: HALIBUT_ITEM_ID })), // Halibut, under the last row of Anglerfish
   { id: ARDER_MUSCA_POISON_ITEM_ID }, // Arder-musca poison
 ]);
 
@@ -2068,7 +2174,132 @@ EQUIPMENT_PRESETS.duke = {
   naked: { ...NO_EQUIPMENT_FALLBACK, inventory: unarmedDukeInventory },
 };
 
-// Awakened Vardorvis, a chosen single-style melee practice setup, cited against https://oldschool.runescape.wiki/w/Vardorvis/Strategies?oldid=15404623. Worn, from the melee equipment table: Infernal cape (Back), Amulet of rancour (Neck; the Equipment section strongly recommends it in Awakened), Ferocious gloves (Hands), Avernic treads (max) (Feet), Bellator ring (Ring) and the Soulreaper axe (Weapon; the Equipment section calls it the best weapon). The helm, chest and legs are the Radiant oathplate shared with the Duke preset, where the table lists the plain Oathplate pieces. Inventory, from the Inventory section's Awakened list: Dragon claws (its special attack weapon), 2 Super combat potions and 1 Divine super combat potion (the list has 1 Super combat), 3 Super restores (2-3 listed), 4 Saradomin brews, 9 Anglerfish (7-9 listed) and 4 Halibut as the combo food in place of the listed Cooked karambwan, the Ring of shadows to teleport out, the Book of the dead and the Divine rune pouch, whose thralls come from YAMA_SUPPLIES. Rows of four: the special weapon and combat potions; the restores and an Anglerfish; four Anglerfish; the brews; four Anglerfish with four Halibut directly below them, so a double eat clicks an Anglerfish and then the Halibut under it; and the utilities bottom-right, beside the free slot the listed Awakener's orb takes. There is no switch cluster.
+// Awakened Leviathan, from https://oldschool.runescape.wiki/w/The_Leviathan/Strategies?oldid=15429719.
+// The page has no Awakened gear table; its Awakened mode section prefers the Twisted bow ("the boss's
+// magic level is significantly increased"), and recommends bringing Masori and elite Void and swapping
+// to Void before the enrage. Worn: the Normal mode "Range" tab's first choice for each slot (Masori (f),
+// Necklace of rupture, Dizana's quiver, Zaryte vambraces, Avernic treads (max), Venator ring), with the
+// tab's arrows, Seeking dragon arrows. Inventory: the Awakened mode inventory with four Anglerfish
+// replaced by the elite Void switch, as its note says for the Masori/Void setup, and its rune pouch.
+// Two substitutions: a second Bastion potion(4) for the Divine bastion potion(4), and one more Anglerfish
+// for the Awakener's orb; the catalog has neither. Every switch is two-handed, as is the worn bow, so no
+// off-hand drops and no slot is kept free.
+const leviathanWikiEquipment = {
+  head: 27235, // Masori mask (f)
+  cape: 28951, // Dizana's quiver
+  amulet: 33639, // Necklace of rupture
+  weapon: 20997, // Twisted bow
+  body: 27238, // Masori body (f)
+  legs: 27241, // Masori chaps (f)
+  hands: 26235, // Zaryte vambraces
+  boots: 31097, // Avernic treads (max)
+  ring: 28310, // Venator ring
+};
+// The enrage switch is the Webweaver bow worn in elite Void, one cluster: the bow in slot 1, then the
+// Void pieces in worn-slot order through 5, 2, 6 and 3 (the set bonus needs all four), so one run of
+// clicks equips it and the same run swaps back. The boosts fill the rest of rows 1-2, restores take
+// columns 3-4 from row 3, each Cooked karambwan sits under an Anglerfish for a combo eat, and the
+// utilities are bottom-right.
+const leviathanWikiInventory = parseInventoryFromSetup([
+  { id: 27655 }, // Webweaver bow: two Swarm specials to open the enrage
+  { id: 13072 }, // Elite void top
+  { id: 8842 }, // Void knight gloves
+  { id: 22461 }, // Bastion potion(4)
+  { id: 11664 }, // Void ranger helm
+  { id: 13073 }, // Elite void robe
+  { id: 22461 }, // Bastion potion(4), for the listed Divine bastion potion(4)
+  { id: 31638 }, // Extended stamina potion(4)
+  { id: 13441 }, // Anglerfish
+  { id: 13441 }, // Anglerfish
+  { id: 3024 }, // Super restore(4)
+  { id: 3024 }, // Super restore(4)
+  { id: 13441 }, // Anglerfish
+  { id: 13441 }, // Anglerfish
+  { id: 3024 }, // Super restore(4)
+  ...Array.from({ length: 5 }, () => ({ id: 13441 })), // Anglerfish
+  ...Array.from({ length: 4 }, () => ({ id: 3144 })), // Cooked karambwan, under the Anglerfish above
+  { id: 13441 }, // Anglerfish
+  { id: 13441 }, // Anglerfish, in place of the Awakener's orb
+  { id: 28327 }, // Ring of shadows
+  { id: 27281 }, // Divine rune pouch
+]);
+
+// A contributor's Awakened setup, shared 2026-11-30, kept as given like a maintainer setup
+// (docs/design/loadout-presets.md), so it is exempt from the inventory layout rules: worn gear and
+// rune pouch from a RuneLite Inventory Setups export, inventory as listed, later carrying the
+// Ascension crossbows for the enrage. The original export string was not kept, so
+// `leviathanPlayerPresets.test.ts` pins the set to its own export. The original's locked divine rune
+// pouch (27509) is not in the catalog; the plain one stands in. Twisted bow worn with Seeking dragon
+// arrows in the max cape's quiver.
+const leviathanAscensionEquipment = {
+  head: 27235, // Masori mask (f)
+  cape: 28906, // Dizana's max cape (l)
+  amulet: 33639, // Necklace of rupture
+  weapon: 20997, // Twisted bow
+  body: 27238, // Masori body (f)
+  legs: 27241, // Masori chaps (f)
+  hands: 26235, // Zaryte vambraces
+  boots: 31097, // Avernic treads (max)
+  ring: 28310, // Venator ring
+};
+const leviathanAscensionInventory = parseInventoryFromSetup([
+  { id: 3024 }, // Super restore(4)
+  { id: 3024 }, // Super restore(4)
+  { id: 3024 }, // Super restore(4)
+  { id: 12625 }, // Stamina potion(4)
+  { id: 23733 }, // Divine ranging potion(4)
+  { id: 27655 }, // Webweaver bow: two specs to open the enrage
+  { id: 34681 }, // Ascension crossbows
+  ...Array.from({ length: 5 }, () => ({ id: 13441 })), // Anglerfish
+  ...Array.from({ length: 4 }, () => ({ id: HALIBUT_ITEM_ID })),
+  ...Array.from({ length: 4 }, () => ({ id: 13441 })), // Anglerfish
+  ...Array.from({ length: 4 }, () => ({ id: HALIBUT_ITEM_ID })),
+  null, // Awakener's orb, left empty
+  { id: 28327 }, // Ring of shadows
+  { id: 13441 }, // Anglerfish
+  { id: 27281 }, // Divine rune pouch
+]);
+
+// Both sets stun with Shadow Rush (chaos, death, soul and air), which the Wiki says stuns as well as
+// Shadow Barrage at a third of the cost. It is cast by hand beside a bow, so no autocast is selected,
+// which also keeps each set exactly what an Inventory Setups export carries.
+EQUIPMENT_PRESETS.leviathan = {
+  max_tbow: {
+    name: 'Max (Twisted bow)',
+    equipment: leviathanWikiEquipment,
+    inventory: leviathanWikiInventory,
+    supplies: {
+      equippedAmmo: { id: 33595 }, // Seeking dragon arrow
+      quiverAmmo: null,
+      runePouch: {
+        kind: 'divine',
+        slots: [{ id: RUNE.death }, { id: RUNE.chaos }, { id: RUNE.soul }, { id: RUNE.air }],
+      },
+      blowpipe: null,
+      selectedSpell: null,
+      spellbook: 'ancient',
+    },
+  },
+  max_tbow_ascension: {
+    name: 'Max (Twisted bow / Ascension crossbows)',
+    equipment: leviathanAscensionEquipment,
+    inventory: leviathanAscensionInventory,
+    supplies: {
+      equippedAmmo: { id: 34696 }, // Diamond ascension bolts (e), for the crossbows
+      quiverAmmo: { id: 33595 }, // Seeking dragon arrow, for the twisted bow
+      runePouch: {
+        kind: 'divine',
+        slots: [{ id: RUNE.chaos }, { id: RUNE.death }, { id: RUNE.soul }, { id: RUNE.air }],
+      },
+      blowpipe: null,
+      selectedSpell: null,
+      spellbook: 'ancient',
+    },
+  },
+  naked: NO_EQUIPMENT_FALLBACK,
+};
+
+// Awakened Vardorvis, a chosen single-style melee practice setup, cited against https://oldschool.runescape.wiki/w/Vardorvis/Strategies?oldid=15404623. Worn, from the melee equipment table: Infernal cape (Back), Amulet of rancour (Neck; the Equipment section strongly recommends it in Awakened), Ferocious gloves (Hands), Avernic treads (max) (Feet), Bellator ring (Ring) and the Soulreaper axe (Weapon; the Equipment section calls it the best weapon). The helm, chest and legs are the Radiant oathplate shared with the Duke preset, where the table lists the plain Oathplate pieces. Inventory, from the Inventory section's Awakened list: Dragon claws (its special attack weapon), 2 Super combat potions and 1 Divine super combat potion (the list has 1 Super combat), 3 Super restores (2-3 listed), 4 Saradomin brews, 9 Anglerfish (7-9 listed) and 4 Halibut as the combo food in place of the listed Cooked karambwan, the Ring of shadows to teleport out, the Book of the dead and the Divine rune pouch, whose thralls come from YAMA_SUPPLIES. The listed Awakener's orb is not in the catalog, so a tenth Anglerfish takes its slot. There is no switch cluster, so the special leads row 1 with the combat potions beside it; the worn axe and the claws are both two-handed, so no off-hand drops and no slot is kept free. Brews take columns 1-2 and restores columns 3-4 of rows 2-3 (the third restore beside the last brews), Anglerfish fill the rest of row 3 and rows 4-5, the four Halibut sit directly below the row 5 Anglerfish, so a double eat clicks an Anglerfish and then the Halibut under it, and the utilities are bottom-right, beside the Anglerfish in the orb's slot.
 const vardorvisEquipment = {
   ...dukeEquipment,
   weapon: 28338, // Soulreaper axe (two-handed, so no shield)
@@ -2079,13 +2310,17 @@ const vardorvisInventory = parseInventoryFromSetup([
   { id: 12695 }, // Super combat potion(4)
   { id: 12695 }, // Super combat potion(4)
   { id: 23685 }, // Divine super combat potion(4)
-  ...Array.from({ length: 3 }, () => ({ id: 3024 })), // Super restore(4)
+  { id: 6685 }, // Saradomin brew(4)
+  { id: 6685 }, // Saradomin brew(4)
+  { id: 3024 }, // Super restore(4)
+  { id: 3024 }, // Super restore(4)
+  { id: 6685 }, // Saradomin brew(4)
+  { id: 6685 }, // Saradomin brew(4)
+  { id: 3024 }, // Super restore(4)
   { id: 13441 }, // Anglerfish
-  ...Array.from({ length: 4 }, () => ({ id: 13441 })), // Anglerfish
-  ...Array.from({ length: 4 }, () => ({ id: 6685 })), // Saradomin brew(4)
-  ...Array.from({ length: 4 }, () => ({ id: 13441 })), // Anglerfish
+  ...Array.from({ length: 8 }, () => ({ id: 13441 })), // Anglerfish
   ...Array.from({ length: 4 }, () => ({ id: HALIBUT_ITEM_ID })), // Halibut, below the Anglerfish for combo eats
-  null, // free, where the Awakener's orb goes
+  { id: 13441 }, // Anglerfish, in place of the Awakener's orb
   { id: 28327 }, // Ring of shadows (teleport out)
   { id: 25818 }, // Book of the dead
   { id: 27281 }, // Divine rune pouch
@@ -2097,6 +2332,730 @@ EQUIPMENT_PRESETS.vardorvis = {
     equipment: vardorvisEquipment,
     inventory: vardorvisInventory,
     supplies: YAMA_SUPPLIES,
+  },
+  naked: NO_EQUIPMENT_FALLBACK,
+};
+
+// Awakened Whisperer, from https://oldschool.runescape.wiki/w/The_Whisperer/Strategies (read 2026-12-13). Worn: the Magic table's first choice for each slot, with the Ancestral hat over the Slayer helmet, whose bonus the Awakened fight ignores. Inventory, the maintainer's choice: at Soul Siphon only the four Sanitas souls are killed before leaving the Shadow Realm, so one Webweaver bow replaces the page's Venator bow. Ancient Magicks with Ice Barrage runes replace the thralls and their Book of the dead, and 5 Super restores leave the rest to food. Zorya's tome is left out, as the catalog has none.
+EQUIPMENT_PRESETS.whisperer = {
+  max_shadow: {
+    name: 'Max (Shadow)',
+    equipment: {
+      head: 21018, // Ancestral hat
+      cape: 21791, // Imbued saradomin cape
+      amulet: 12002, // Occult necklace
+      weapon: 27275, // Tumeken's shadow (two-handed)
+      body: 21021, // Ancestral robe top
+      legs: 21024, // Ancestral robe bottom
+      hands: 31106, // Confliction gauntlets
+      boots: 31097, // Avernic treads (max)
+      ring: 28313, // Magus ring
+    },
+    // The bow, the only switch, is top-left; the restores start columns 3-4, food fills the rest, and the utilities take the bottom row.
+    inventory: parseInventoryFromSetup([
+      { id: 27655 }, // Webweaver bow (two-handed, as is the Shadow: no off-hand drops, so no free slot)
+      ANGLERFISH,
+      ANGLERFISH,
+      { id: 3024 }, // Super restore(4)
+      ...[0, 1].flatMap(() => [ANGLERFISH, ANGLERFISH, { id: 3024 }, { id: 3024 }]), // Anglerfish x2, Super restore(4) x2
+      ...Array.from({ length: 12 }, () => ANGLERFISH),
+      { id: 27641 }, // Saturated heart
+      { id: BLACKSTONE_FRAGMENT_ITEM_ID }, // Blackstone fragment
+      { id: 28327 }, // Ring of shadows
+      { id: 27281 }, // Divine rune pouch
+    ]),
+    supplies: {
+      equippedAmmo: null, // The Webweaver bow makes its own arrows
+      quiverAmmo: null,
+      runePouch: INFERNO_DIVINE_RUNE_POUCH, // Ice Barrage, with soul runes in the fourth slot for Blood Barrage
+      blowpipe: null,
+      selectedSpell: null, // The Shadow uses its own spell; the barrages are cast by hand
+      spellbook: 'ancient',
+    },
+  },
+  naked: NO_EQUIPMENT_FALLBACK,
+};
+
+// General Graardor: the three solo setups of https://oldschool.runescape.wiki/w/General_Graardor/Strategies?oldid=15402176
+// (retrieved 2026-12-14), the Solo tabs of its Equipment section and the inventory under each. The
+// simulator runs the solo fight, so the Team tabs (tanks and attackers, built around another player
+// holding Graardor's attention) have no preset. Each set wears its tab's first choice in every row,
+// off task (no Slayer helmet). Across all three, the inventories' Teleport to house tablets and
+// Bones to peaches tablets are not in the item catalog, and the Explorer's ring 4's run energy and
+// alchemy are not simulated, so their slots go to what the tab's notes say fills the rest. Bones to
+// Peaches heals between kills, which the simulator's single kill does not reach either.
+
+// Solo Ranged, the default: the bow of Faerdhinen in full crystal armour (the table's footnote) on
+// Rapid suits every kiting method, the altar-door one included. Worn: Crystal helm, Dizana's quiver,
+// Necklace of rupture, Bow of Faerdhinen, Crystal body and legs, Zaryte vambraces, Avernic treads
+// (max), Ring of suffering (i) and a War blessing. Inventory, from the tab's inventory image: the
+// Kodai wand and Occult necklace for Blood Barrage, the Toxic blowpipe (the table's special, "for
+// mage minion"), 2 Divine ranging potions for the 2 Divine bastion potions (not in the catalog; the
+// notes allow either), a Stamina potion, 4 Saradomin brews, 10 Super restores and the Divine rune
+// pouch with its blood, death and soul runes. The image's 4 Cooked karambwan become 7, taking the
+// three slots above ("4-8 Saradomin brews or Cooked karambwan"). Layout: the magic switch zig-zags
+// through slots 1 and 5, the blowpipe off-weapon sits in column 4, the boosts follow, restores take
+// columns 3-4 from row 2, brews and then karambwan columns 1-2 (the last karambwan finishing row 7),
+// and the pouch is bottom-right. No slot is kept free: no off-hand is worn, so no switch drops one.
+const bandosRangedInventory = parseInventoryFromSetup([
+  { id: 21006 }, // Kodai wand
+  { id: 23733 }, // Divine ranging potion(4)
+  { id: 23733 }, // Divine ranging potion(4)
+  { id: 12926 }, // Toxic blowpipe (off-weapon, outside the zig-zag)
+  { id: 12002 }, // Occult necklace
+  { id: 12625 }, // Stamina potion(4)
+  { id: 3024 }, // Super restore(4)
+  { id: 3024 }, // Super restore(4)
+  ...[0, 1].flatMap(() => [{ id: 6685 }, { id: 6685 }, { id: 3024 }, { id: 3024 }]), // Saradomin brew(4) x2, Super restore(4) x2
+  ...[0, 1].flatMap(() => [KARAMBWAN, KARAMBWAN, { id: 3024 }, { id: 3024 }]), // Cooked karambwan x2, Super restore(4) x2
+  KARAMBWAN,
+  KARAMBWAN,
+  KARAMBWAN,
+  { id: 27281 }, // Divine rune pouch
+]);
+
+// Solo Melee: Osmumten's fang ("strongly recommended") with an Elysian spirit shield, which shares
+// the shield row's first choice with the Rondache (not in the catalog). Worn: Torva full helm,
+// Amulet of blood fury, Infernal cape, Masori body (f) (the body row's choice "if not flicking", the
+// Torva platebody being "only if flicking"), Torva platelegs, Barrows gloves, Avernic treads (max),
+// Lightbearer and an Unholy blessing. Inventory, from the tab's inventory image: a Kodai wand for the
+// Blood ancient sceptre (which the simulator cannot attack with yet; the notes list the Kodai wand
+// next) and the Virtus robe top for Blood Barrage, the Saradomin godsword special, 3 Super combat
+// potions, 5 Super restores, 8 Saradomin brews and the Rune pouch with blood, death and soul runes.
+// The image's 6 Anglerfish become 7 ("Rest high-healing food"), and one slot is kept free. Layout:
+// the magic switch zig-zags through slots 1 and 5 (the one-handed wand keeps the shield on); the
+// godsword follows at slot 2, its next stop, with the one free slot directly under it (6), where the
+// shield drops when the two-handed godsword is equipped; the combat potions fill the rest of rows
+// 1-2. Brews take columns 1-2 from row 3 and restores columns 3-4 (the odd one starting in row 2),
+// the Anglerfish fill what is left, and the pouch is bottom-right.
+const bandosMeleeInventory = parseInventoryFromSetup([
+  { id: 21006 }, // Kodai wand
+  { id: 11806 }, // Saradomin godsword (special attack)
+  { id: 12695 }, // Super combat potion(4)
+  { id: 12695 }, // Super combat potion(4)
+  { id: 26243 }, // Virtus robe top
+  null, // Free: the Elysian spirit shield lands here, under the godsword, when the godsword is equipped
+  { id: 12695 }, // Super combat potion(4)
+  { id: 3024 }, // Super restore(4)
+  ...[0, 1].flatMap(() => [{ id: 6685 }, { id: 6685 }, { id: 3024 }, { id: 3024 }]), // Saradomin brew(4) x2, Super restore(4) x2
+  ...[0, 1].flatMap(() => [{ id: 6685 }, { id: 6685 }, ANGLERFISH, ANGLERFISH]), // Saradomin brew(4) x2, Anglerfish x2
+  ANGLERFISH,
+  ANGLERFISH,
+  ANGLERFISH,
+  { id: 12791 }, // Rune pouch
+]);
+
+// Solo Magic: Tumeken's shadow in full Ancestral. Worn: Ancestral hat, Occult necklace, Imbued
+// Zamorak cape, Tumeken's shadow (two-handed, so no shield), Ancestral robe top and bottom,
+// Confliction gauntlets, Avernic treads (max), Magus ring and a War blessing. Inventory, from the
+// tab's inventory image: the Kodai wand, which autocasts Ice Barrage to freeze Graardor and Blood
+// Barrage, a Stamina potion, 2 Saradomin brews, 8 Anglerfish, the Saturated heart and the Divine rune
+// pouch with soul, blood, death and water runes. The image's 11 Super restores become 14 ("Rest
+// Super restores"). Layout: the Kodai wand, the only switch, is top-left with the Stamina potion
+// beside it; restores take columns 3-4 from row 1, the brews and then the Anglerfish columns 1-2 from
+// row 2, the two spare restores start row 7, and the heart and pouch fill the bottom-right corner.
+const bandosMagicInventory = parseInventoryFromSetup([
+  { id: 21006 }, // Kodai wand
+  { id: 12625 }, // Stamina potion(4)
+  { id: 3024 }, // Super restore(4)
+  { id: 3024 }, // Super restore(4)
+  { id: 6685 }, // Saradomin brew(4)
+  { id: 6685 }, // Saradomin brew(4)
+  { id: 3024 }, // Super restore(4)
+  { id: 3024 }, // Super restore(4)
+  ...[0, 1, 2, 3].flatMap(() => [ANGLERFISH, ANGLERFISH, { id: 3024 }, { id: 3024 }]), // Anglerfish x2, Super restore(4) x2
+  { id: 3024 }, // Super restore(4)
+  { id: 3024 }, // Super restore(4)
+  { id: 27641 }, // Saturated heart
+  { id: 27281 }, // Divine rune pouch
+]);
+
+/** Blood Barrage: blood, death and soul runes (https://oldschool.runescape.wiki/w/Blood_Barrage). */
+const BANDOS_BLOOD_BARRAGE_RUNES = [{ id: RUNE.blood }, { id: RUNE.death }, { id: RUNE.soul }] as const;
+
+EQUIPMENT_PRESETS.bandos = {
+  bowfa: {
+    name: 'Max (Bow of Faerdhinen)',
+    equipment: {
+      head: 23971, // Crystal helm
+      cape: 28951, // Dizana's quiver
+      amulet: 33639, // Necklace of rupture
+      weapon: 25865, // Bow of Faerdhinen (two-handed, so no shield)
+      body: 23975, // Crystal body
+      legs: 23979, // Crystal legs
+      hands: 26235, // Zaryte vambraces
+      boots: 31097, // Avernic treads (max)
+      ring: 19710, // Ring of suffering (i)
+    },
+    inventory: bandosRangedInventory,
+    supplies: {
+      equippedAmmo: { id: 20232 }, // War blessing: the bow of Faerdhinen uses no ammunition
+      quiverAmmo: null,
+      runePouch: { kind: 'divine', slots: [...BANDOS_BLOOD_BARRAGE_RUNES, null] }, // As the tab's pouch shows
+      blowpipe: { id: 11230 }, // Dragon dart (assumed; the page does not name the darts)
+      selectedSpell: 'Blood Barrage', // Kodai wand autocast
+      spellbook: 'ancient',
+    },
+  },
+  fang: {
+    name: "Max (Osmumten's fang)",
+    equipment: {
+      head: 26382, // Torva full helm
+      cape: 21295, // Infernal cape
+      amulet: 24780, // Amulet of blood fury
+      weapon: 26219, // Osmumten's fang
+      shield: 12817, // Elysian spirit shield
+      body: 27238, // Masori body (f)
+      legs: 26386, // Torva platelegs
+      hands: 7462, // Barrows gloves
+      boots: 31097, // Avernic treads (max)
+      ring: 25975, // Lightbearer
+    },
+    inventory: bandosMeleeInventory,
+    supplies: {
+      equippedAmmo: { id: 20223 }, // Unholy blessing
+      quiverAmmo: null,
+      runePouch: { kind: 'standard', slots: [...BANDOS_BLOOD_BARRAGE_RUNES] },
+      blowpipe: null,
+      selectedSpell: 'Blood Barrage', // Kodai wand autocast
+      spellbook: 'ancient',
+    },
+  },
+  shadow: {
+    name: "Max (Tumeken's shadow)",
+    equipment: {
+      head: 21018, // Ancestral hat
+      cape: 21795, // Imbued Zamorak cape
+      amulet: 12002, // Occult necklace
+      weapon: 27275, // Tumeken's shadow (two-handed, so no shield)
+      body: 21021, // Ancestral robe top
+      legs: 21024, // Ancestral robe bottom
+      hands: 31106, // Confliction gauntlets
+      boots: 31097, // Avernic treads (max)
+      ring: 28313, // Magus ring
+    },
+    inventory: bandosMagicInventory,
+    supplies: {
+      equippedAmmo: { id: 20232 }, // War blessing
+      quiverAmmo: null,
+      runePouch: {
+        kind: 'divine',
+        slots: [{ id: RUNE.soul }, { id: RUNE.blood }, { id: RUNE.death }, { id: RUNE.water }],
+      },
+      blowpipe: null,
+      selectedSpell: 'Ice Barrage', // Kodai wand autocast; the Shadow casts its own spell
+      spellbook: 'ancient',
+    },
+  },
+  naked: NO_EQUIPMENT_FALLBACK,
+};
+
+EQUIPMENT_PRESETS.verzik = {
+  // Theatre of Blood Strategies, "Recommended equipment for Melee" and "Verzik Vitur - phase 2".
+  // https://oldschool.runescape.wiki/w/Theatre_of_Blood/Strategies#Equipment
+  // Phase 2–3 only: the poisoned dagger handles Athanatos.
+  // The Melee table (oldid=15434605) lists Amulet of rancour first, and notes that a Torva helm with
+  // Oathplate chest and legs is the most accurate best-in-slot set that keeps the Scythe's max hit of 50.
+  // The helm is the Sanguine recolor; the chest and legs are the Radiant one.
+  // Pack raid supplies for one attempt, with supported Anglerfish in place of the supply chest's
+  // Sharks and a Book of the Dead for thralls.
+  max_scythe: {
+    name: 'Max (Scythe)',
+    equipment: {
+      head: 28254, // Sanguine torva full helm
+      cape: 24224, // Infernal cape (l)
+      amulet: 29801, // Amulet of rancour
+      weapon: 22325, // Scythe of Vitur
+      body: 30779, // Radiant oathplate chest
+      legs: 30781, // Radiant oathplate legs
+      hands: 22981, // Ferocious gloves
+      boots: 31097, // Avernic treads (max)
+      ring: 28307, // Ultor ring
+    },
+    // The specials zig-zag down column 1 (dagger, then claws). The worn Scythe is two-handed and no
+    // switch carries an off-hand, so nothing drops and there is no free slot: the boosts fill row 1,
+    // then brews in columns 1-2 and restores in 3-4, the utilities bottom-right.
+    inventory: parseInventoryFromSetup([
+      { id: 5698 }, // Dragon dagger(p++)
+      { id: 23685 }, // Divine super combat potion(4)
+      { id: 12695 }, // Super combat potion(4)
+      { id: 12625 }, // Stamina potion(4)
+      { id: 13652 }, // Dragon claws
+      { id: 6685 }, // Saradomin brew(4)
+      { id: 3024 }, // Super restore(4)
+      { id: 3024 },
+      ...Array.from({ length: 2 }, () => [{ id: 6685 }, { id: 6685 }, { id: 3024 }, { id: 3024 }]).flat(),
+      ...Array.from({ length: 2 }, () => [{ id: 6685 }, { id: 6685 }, { id: 13441 }, { id: 13441 }]).flat(),
+      { id: 13441 }, // Anglerfish
+      { id: 22081 }, // Locator orb for Green ball Redemption (Verzik Vitur - phase 3).
+      { id: 25818 }, // Book of the Dead
+      { id: 27281 }, // Divine rune pouch
+    ]),
+    supplies: {
+      equippedAmmo: { id: 22947 }, // Rada's blessing 4
+      quiverAmmo: null,
+      runePouch: ARCEUUS_DIVINE_RUNE_POUCH,
+      blowpipe: null,
+      selectedSpell: null,
+      spellbook: 'arceuus',
+    },
+  },
+  naked: NO_EQUIPMENT_FALLBACK,
+};
+
+// Tumeken's Warden from the enrage to the last row, from
+// https://oldschool.runescape.wiki/w/Tombs_of_Amascut/Strategies?oldid=15434007: weapons from its "Wardens
+// (Phase 3/4)" and "Wardens (Phase 3/4 specials)" tables, armour from the "Example setups" column named at
+// each set. The columns pack for the whole raid; these sets leave out what only the earlier rooms or the
+// Warden's core use. The Warden stands against the last row, so every style reaches him. Every set wears
+// the Lightbearer, which the Example setups' notes encourage over a damage ring, for the special energy,
+// and carries its column's Book of the dead and thrall runes (he is not immune to thralls:
+// /w/Tumeken%27s_Warden?oldid=15430751).
+//
+// Healing and restoring come from the raid's own supplies: ambrosia, which the page's Enrage phase section
+// advises, nectar (the raid's brew) beside it, and Tears of Elidinis (its restore) in place of the columns'
+// Sanfew serums and super restores. The page does not recommend brewing here, for the stats it drains; the
+// boost, smelling salts, puts them back every 25 ticks. The raid hands these out in small bundles (its
+// Nexus section: Life has 5 nectars, 5 Tears and 1-2 ambrosias, Power 2 salts and 1 liquid adrenaline), so
+// the larger counts below are for practice repetitions, not one raid's supplies. Ambrosia is column 1 and
+// nectar column 2, Tears columns 3-4, and the book and rune pouch are bottom-right.
+
+/** Rows of an ambrosia and a nectar in columns 1-2 beside two Tears of Elidinis in columns 3-4. */
+const wardensSupplyRows = (rows: number) =>
+  Array.from({ length: rows }, () => [
+    { id: AMBROSIA },
+    { id: NECTAR },
+    { id: TEARS_OF_ELIDINIS },
+    { id: TEARS_OF_ELIDINIS },
+  ]).flat();
+
+const AMBROSIA = 27347; // Ambrosia (2)
+const NECTAR = 27315; // Nectar (4)
+const TEARS_OF_ELIDINIS = 27327; // Tears of Elidinis (4)
+const SMELLING_SALTS = { id: 27343 }; // Smelling salts (2)
+const LIQUID_ADRENALINE = { id: 27339 }; // Liquid adrenaline (2)
+const KERIS_PARTISAN_OF_THE_SUN = { id: 27291 };
+
+const BOOK_OF_THE_DEAD = { id: 25818 };
+const DIVINE_RUNE_POUCH = { id: 27281 };
+
+const wardensShadowEquipment = {
+  head: 21018, // Ancestral hat
+  cape: 21791, // Imbued Saradomin cape
+  amulet: 12002, // Occult necklace
+  weapon: 27275, // Tumeken's shadow (two-handed, so no shield)
+  body: 21021, // Ancestral robe top
+  legs: 21024, // Ancestral robe bottom
+  hands: 31106, // Confliction gauntlets
+  boots: 31097, // Avernic treads (max)
+  ring: 25975, // Lightbearer
+};
+
+/** The columns' divine pouch: fire, blood, aether and death. */
+const WARDENS_SUPPLIES: CombatSupplies = {
+  equippedAmmo: null,
+  quiverAmmo: null,
+  runePouch: ARCEUUS_DIVINE_RUNE_POUCH,
+  blowpipe: null,
+  selectedSpell: null,
+  spellbook: 'arceuus',
+};
+
+EQUIPMENT_PRESETS.wardens = {
+  max: {
+    // "Max/Expert+" column with its magic gear worn: Tumeken's shadow is the Phase 3/4 table's first
+    // weapon, the Twisted bow its second and the Zaryte crossbow its first special.
+    name: 'Max (Shadow)',
+    equipment: wardensShadowEquipment,
+    // The Zaryte crossbow special and its ranged armour zig-zag through slots 1, 5, 2, 6 and 3, the Sun
+    // Keris follows at slot 7, and the Twisted bow for the same armour is the off-weapon in column 4. The
+    // worn Shadow is two-handed, so no off-hand drops and no slot is free.
+    inventory: parseInventoryFromSetup([
+      { id: 26374 }, // Zaryte crossbow
+      { id: 27238 }, // Masori body (f)
+      { id: 28951 }, // Dizana's quiver
+      { id: 20997 }, // Twisted bow (off-weapon, outside the zig-zag)
+      { id: 33639 }, // Necklace of rupture
+      { id: 27241 }, // Masori chaps (f)
+      KERIS_PARTISAN_OF_THE_SUN,
+      SMELLING_SALTS,
+      LIQUID_ADRENALINE,
+      { id: AMBROSIA },
+      { id: TEARS_OF_ELIDINIS },
+      { id: TEARS_OF_ELIDINIS },
+      ...wardensSupplyRows(3),
+      { id: AMBROSIA },
+      { id: NECTAR },
+      BOOK_OF_THE_DEAD,
+      DIVINE_RUNE_POUCH,
+    ]),
+    supplies: {
+      ...WARDENS_SUPPLIES,
+      equippedAmmo: { id: 21944 }, // Ruby dragon bolts (e), for the crossbow
+      quiverAmmo: { id: 33595 }, // Seeking dragon arrow, for the bow
+    },
+  },
+  mid: {
+    // "Bowfa+Ayak/Expert+" column with its ranged gear worn; the Phase 3/4 table ranks its Bow of
+    // Faerdhinen and Eye of Ayak together. The column's boots are its melee pair.
+    name: 'Mid (Bow of Faerdhinen)',
+    equipment: {
+      head: 23971, // Crystal helm
+      cape: 28951, // Dizana's quiver
+      amulet: 33639, // Necklace of rupture
+      weapon: 25865, // Bow of Faerdhinen (two-handed, so no shield)
+      body: 23975, // Crystal body
+      legs: 23979, // Crystal legs
+      hands: 7462, // Barrows gloves
+      boots: 13239, // Primordial boots
+      ring: 25975, // Lightbearer
+    },
+    // Rows 1-2: the magic switch in zig-zag order, with the Mage's book last. The bow then drops the book
+    // back into slot 8, which it left empty, so no slot is kept free. The specials zig-zag on through
+    // slots 9, 13 and 10, the Defence-reducing godsword first.
+    inventory: parseInventoryFromSetup([
+      { id: 31113 }, // Eye of Ayak
+      { id: 12002 }, // Occult necklace
+      { id: 26245 }, // Virtus robe bottom
+      { id: 26241 }, // Virtus mask
+      { id: 31106 }, // Confliction gauntlets
+      { id: 26243 }, // Virtus robe top
+      { id: 21791 }, // Imbued Saradomin cape
+      { id: 6889 }, // Mage's book
+      { id: 11804 }, // Bandos godsword (Defence-reduction special)
+      KERIS_PARTISAN_OF_THE_SUN,
+      SMELLING_SALTS,
+      LIQUID_ADRENALINE,
+      { id: 27690 }, // Voidwaker
+      { id: AMBROSIA },
+      { id: TEARS_OF_ELIDINIS },
+      { id: TEARS_OF_ELIDINIS },
+      ...wardensSupplyRows(2),
+      { id: AMBROSIA },
+      { id: NECTAR },
+      BOOK_OF_THE_DEAD,
+      DIVINE_RUNE_POUCH,
+    ]),
+    supplies: { ...WARDENS_SUPPLIES, equippedAmmo: { id: 22947 } }, // Rada's blessing 4
+  },
+  budget: {
+    // "Hybrid/Normal" column with its ranged gear worn. The simulator cannot attack with its Dragon
+    // crossbow, so this uses the Phase 3/4 table's next row, the Rune crossbow, which the "Minimum" column
+    // carries. That fires no dragon bolts, so its bolts are the Minimum column's Ruby bolts (e). Neither
+    // column has a Sun Keris.
+    name: 'Budget (Rune Crossbow)',
+    equipment: {
+      head: 12931, // Serpentine helm
+      cape: 22109, // Ava's assembler
+      amulet: 19547, // Necklace of anguish
+      weapon: 9185, // Rune crossbow
+      body: 29031, // Eclipse moon chestplate
+      shield: 21000, // Twisted buckler
+      legs: 29033, // Eclipse moon tassets
+      hands: 7462, // Barrows gloves
+      boots: 11840, // Dragon boots
+      ring: 25975, // Lightbearer
+    },
+    // The godsword is the only switch, so it takes slot 1 with the one free slot under it.
+    inventory: parseInventoryFromSetup([
+      { id: 11804 }, // Bandos godsword (Defence-reduction special, two-handed)
+      SMELLING_SALTS,
+      LIQUID_ADRENALINE,
+      { id: TEARS_OF_ELIDINIS },
+      null, // Free: the Twisted buckler lands here, under the godsword, when the godsword is equipped
+      { id: AMBROSIA },
+      { id: TEARS_OF_ELIDINIS },
+      { id: TEARS_OF_ELIDINIS },
+      ...wardensSupplyRows(4),
+      { id: AMBROSIA },
+      { id: NECTAR },
+      BOOK_OF_THE_DEAD,
+      { id: 12791 }, // Rune pouch
+    ]),
+    supplies: {
+      ...WARDENS_SUPPLIES,
+      equippedAmmo: { id: 9242 }, // Ruby bolts (e)
+      // The column's standard pouch: a greater thrall's fire, blood and cosmic runes.
+      runePouch: { kind: 'standard', slots: [{ id: RUNE.fire }, { id: RUNE.blood }, { id: RUNE.cosmic }] },
+    },
+  },
+  melee: {
+    // "Max/Expert+" column with its melee gear worn. The Phase 3/4 table lists no melee weapon, so the
+    // specials are the Melee tab's: the Elder maul, which its note calls more consistent than the
+    // godsword against the enraged Warden, and the Voidwaker.
+    name: "Max Melee (Osmumten's Fang)",
+    equipment: {
+      head: 26382, // Torva full helm
+      cape: 21295, // Infernal cape
+      amulet: 29801, // Amulet of rancour
+      weapon: 26219, // Osmumten's fang
+      body: 26384, // Torva platebody
+      shield: 22322, // Avernic defender
+      legs: 26386, // Torva platelegs
+      hands: 22981, // Ferocious gloves
+      boots: 31097, // Avernic treads (max)
+      ring: 25975, // Lightbearer
+    },
+    // The two-handed maul takes slot 1 with the one free slot under it; the one-handed specials follow
+    // in slots 2 and 6 and keep the defender on.
+    inventory: parseInventoryFromSetup([
+      { id: 21003 }, // Elder maul (Defence-reduction special, two-handed)
+      { id: 27690 }, // Voidwaker
+      SMELLING_SALTS,
+      LIQUID_ADRENALINE,
+      null, // Free: the Avernic defender lands here, under the maul, when the maul is equipped
+      KERIS_PARTISAN_OF_THE_SUN,
+      { id: TEARS_OF_ELIDINIS },
+      { id: TEARS_OF_ELIDINIS },
+      ...wardensSupplyRows(4),
+      { id: AMBROSIA },
+      { id: NECTAR },
+      BOOK_OF_THE_DEAD,
+      DIVINE_RUNE_POUCH,
+    ]),
+    supplies: WARDENS_SUPPLIES,
+  },
+  dehydration: {
+    // Dehydration blocks ambrosia, nectar and brews, so Tumeken's Light, the Sun Keris special, is the
+    // heal: 75% energy, or 37.5% under liquid adrenaline, and 50 prayer. The page's Nexus section calls
+    // the adrenaline "crucial" for it, and its notes give the "Max/Expert+" column for these runs. That
+    // column's magic gear is worn, without the Zaryte crossbow switch: the energy goes to healing.
+    name: 'Dehydration (Sun Keris)',
+    equipment: wardensShadowEquipment,
+    // The Keris is the only switch, in slot 1; the worn Shadow is two-handed, so no slot is free. The
+    // prayer it costs comes back from the raid's own Blessed crystal scarabs and Tears of Elidinis. The
+    // four adrenalines, like the eighteen Tears (a Life bundle has five), are for practice repetitions.
+    inventory: parseInventoryFromSetup([
+      KERIS_PARTISAN_OF_THE_SUN,
+      SMELLING_SALTS,
+      LIQUID_ADRENALINE,
+      LIQUID_ADRENALINE,
+      LIQUID_ADRENALINE,
+      LIQUID_ADRENALINE,
+      { id: 27335 }, // Blessed crystal scarab (2)
+      { id: 27335 }, // Blessed crystal scarab (2)
+      ...Array.from({ length: 18 }, () => ({ id: TEARS_OF_ELIDINIS })),
+      BOOK_OF_THE_DEAD,
+      DIVINE_RUNE_POUCH,
+    ]),
+    supplies: WARDENS_SUPPLIES,
+  },
+  naked: NO_EQUIPMENT_FALLBACK,
+};
+
+// Doom of Mokhaiotl, delve 8. The two sets are the Inventory setups tabs of
+// https://oldschool.runescape.wiki/w/Doom_of_Mokhaiotl/Strategies?oldid=15434940, Max Ranged first as
+// the page has them, each carrying the tab's whole inventory. Where the page pictures an item the
+// simulator cannot use, the page's own alternative stands in:
+//   - Darklight attacks as if unarmed. The Larvae tab lists "Darklight, Arclight or Emberlight";
+//     Arclight is unsupported too, so both sets carry Emberlight.
+//   - Slayer's staff (e) attacks as if unarmed. The tab asks for "any staff that can auto-cast
+//     demonbane spells", Superior Demonbane rather than Dark: both sets carry the Purging staff.
+//   - Rosewood blowpipe (Budget) attacks as if unarmed. The notes ask for the "best available
+//     blowpipe" and the Summary's budget route names "a toxic blowpipe".
+//   - The Teleport to house tablet and the Mokhaiotl waystone are teleports the simulator does not
+//     have: each is one more Anglerfish.
+// Holy water, the page's one-hit answer to ranged larvae, cannot be thrown in the simulator; neither
+// tab carries it, and the Scorching bow answers ranged larvae instead.
+//
+// Layout, the same in both: the worn bow is two-handed and no switch brings an off-hand, so every
+// switch swaps in place and no slot is kept free. Each switch is one weapon, zig-zagging from slot 1
+// (1, 5, 2, 6, 3, 7): the demonbane weapons for the shield and its larvae first, then the melee
+// punish, then the special, then the off-weapon. Boosts fill the rest of rows 1-2 and run on into
+// row 3, restores take columns 3-4 and brews columns 1-2, the Anglerfish follow the restores, and the
+// utilities are bottom-right.
+
+// Max Ranged tab. The page pictures the Zaryte crossbow and Book of the Dead worn, for the crossbow
+// special that opens delves 1 to 4, and the Twisted bow in the inventory. Its Summary has delves 5 to
+// 8+ open without it, so delve 8 loads with the Twisted bow worn and the crossbow carried as the
+// special. The Book of the Dead takes the house tablet's place among the utilities. The pictured
+// Noxious halberd works with the limitations listed in the equipment panel.
+const doomMaxRangedInventory = parseInventoryFromSetup([
+  { id: 29591 }, // 1 Scorching bow (demonbane; the shield and ranged larvae)
+  { id: 29594 }, // 2 Purging staff (the tab's Slayer's staff (e); autocasts Superior Demonbane at magic larvae)
+  { id: 26374 }, // 3 Zaryte crossbow (special attack, ruby bolts (e) from the quiver)
+  { id: 23733 }, // 4 Divine ranging potion(4)
+  { id: 29589 }, // 5 Emberlight (the tab's Darklight; demonbane melee for melee larvae)
+  { id: 22325 }, // 6 Scythe of Vitur (melee punish; the notes' choice below delve 13)
+  { id: 29796 }, // 7 Noxious halberd (off-weapon: the melee punish from two tiles)
+  { id: 2444 }, // 8 Ranging potion(4)
+  { id: 2444 }, // 9 Ranging potion(4)
+  { id: 29824 }, // 10 Extended anti-venom+(4)
+  { id: 3024 }, // 11 Super restore(4)
+  { id: 3024 }, // 12 Super restore(4)
+  { id: 6685 }, // 13 Saradomin brew(4)
+  { id: 6685 }, // 14 Saradomin brew(4)
+  { id: 3024 }, // 15 Super restore(4)
+  { id: 3024 }, // 16 Super restore(4)
+  { id: 6685 }, // 17 Saradomin brew(4)
+  { id: 6685 }, // 18 Saradomin brew(4)
+  { id: 3024 }, // 19 Super restore(4)
+  ANGLERFISH, // 20
+  { id: 6685 }, // 21 Saradomin brew(4)
+  { id: 6685 }, // 22 Saradomin brew(4)
+  ANGLERFISH, // 23
+  ANGLERFISH, // 24
+  { id: 6685 }, // 25 Saradomin brew(4)
+  ANGLERFISH, // 26 in place of the Mokhaiotl waystone
+  { id: 25818 }, // 27 Book of the Dead
+  { id: 27281 }, // 28 Divine rune pouch
+]);
+
+// Budget tab, as pictured: the Scorching bow worn with Amethyst arrows, so the demonbane switches are
+// the Emberlight and the Purging staff alone.
+const doomBudgetInventory = parseInventoryFromSetup([
+  { id: 29589 }, // 1 Emberlight (the tab's Darklight; demonbane melee for melee larvae)
+  { id: 23987 }, // 2 Crystal halberd (melee punish, with its special attack)
+  { id: 23733 }, // 3 Divine ranging potion(4)
+  { id: 2444 }, // 4 Ranging potion(4)
+  { id: 29594 }, // 5 Purging staff (the tab's Slayer's staff (e); autocasts Superior Demonbane at magic larvae)
+  { id: 12926 }, // 6 Toxic blowpipe (off-weapon; the tab's Rosewood blowpipe)
+  { id: 2444 }, // 7 Ranging potion(4)
+  { id: 29824 }, // 8 Extended anti-venom+(4)
+  { id: 6685 }, // 9 Saradomin brew(4)
+  { id: 6685 }, // 10 Saradomin brew(4)
+  { id: 3024 }, // 11 Super restore(4)
+  { id: 3024 }, // 12 Super restore(4)
+  { id: 6685 }, // 13 Saradomin brew(4)
+  { id: 6685 }, // 14 Saradomin brew(4)
+  { id: 3024 }, // 15 Super restore(4)
+  { id: 3024 }, // 16 Super restore(4)
+  { id: 6685 }, // 17 Saradomin brew(4)
+  { id: 6685 }, // 18 Saradomin brew(4)
+  { id: 3024 }, // 19 Super restore(4)
+  ANGLERFISH, // 20
+  { id: 6685 }, // 21 Saradomin brew(4)
+  ANGLERFISH, // 22
+  ANGLERFISH, // 23
+  ANGLERFISH, // 24
+  ANGLERFISH, // 25 in place of the Teleport to house tablet
+  { id: 29893 }, // 26 Pendant of Ates
+  { id: 25818 }, // 27 Book of the Dead
+  { id: 27281 }, // 28 Divine rune pouch
+]);
+
+EQUIPMENT_PRESETS.doom = {
+  max_tbow: {
+    name: 'Max (Twisted bow)',
+    equipment: {
+      head: 27235, // Masori mask (f)
+      cape: 28951, // Dizana's quiver
+      amulet: 33639, // Necklace of rupture
+      weapon: 20997, // Twisted bow (two-handed, so no shield)
+      body: 27238, // Masori body (f)
+      legs: 27241, // Masori chaps (f)
+      hands: 26235, // Zaryte vambraces
+      boots: 31097, // Avernic treads (max)
+      ring: 25975, // Lightbearer
+    },
+    inventory: doomMaxRangedInventory,
+    supplies: {
+      equippedAmmo: { id: 33595 }, // Seeking dragon arrow
+      quiverAmmo: { id: 9242 }, // Ruby bolts (e), in Dizana's quiver for the Zaryte crossbow
+      runePouch: ARCEUUS_DIVINE_RUNE_POUCH, // The tab's pouch: Death, Aether, Blood and Fire runes
+      blowpipe: null,
+      selectedSpell: 'Superior Demonbane', // Purging staff autocast
+      spellbook: 'arceuus',
+    },
+  },
+  budget_scorching_bow: {
+    name: 'Budget (Scorching bow)',
+    equipment: {
+      head: 11664, // Void ranger helm
+      cape: 22109, // Ava's assembler
+      amulet: 19547, // Necklace of anguish
+      weapon: 29591, // Scorching bow (two-handed, so no shield)
+      body: 13072, // Elite void top
+      legs: 13073, // Elite void robe
+      hands: 8842, // Void knight gloves
+      boots: 29806, // Aranea boots
+      ring: 25975, // Lightbearer
+    },
+    inventory: doomBudgetInventory,
+    supplies: {
+      equippedAmmo: { id: 21326 }, // Amethyst arrow
+      quiverAmmo: null,
+      runePouch: ARCEUUS_DIVINE_RUNE_POUCH, // The tab's pouch: Death, Aether, Blood and Fire runes
+      blowpipe: { id: 25849 }, // Amethyst dart (assumed; the page does not name the darts)
+      selectedSpell: 'Superior Demonbane', // Purging staff autocast
+      spellbook: 'arceuus',
+    },
+  },
+  naked: NO_EQUIPMENT_FALLBACK,
+};
+
+EQUIPMENT_PRESETS.xarpus = {
+  // Theatre of Blood Strategies, "Recommended equipment for Melee" and "Xarpus":
+  // https://oldschool.runescape.wiki/w/Theatre_of_Blood/Strategies?oldid=15434605
+  // The Verzik set's worn gear. The blowpipe is for ranging the poison phase from the walls.
+  max_scythe: {
+    name: 'Max (Scythe)',
+    equipment: { ...EQUIPMENT_PRESETS.verzik.max_scythe.equipment },
+    // The Defence specials zig-zag down column 1 (maul, godsword), then the claws; the blowpipe is
+    // the off-weapon in column 4. Brews fill columns 1-2 and restores 3-4, the utilities bottom-right.
+    inventory: parseInventoryFromSetup([
+      { id: 21003 }, // Elder maul
+      { id: 13652 }, // Dragon claws
+      { id: 23685 }, // Divine super combat potion(4)
+      { id: 12926 }, // Toxic blowpipe
+      { id: 11804 }, // Bandos godsword
+      { id: 12625 }, // Stamina potion(4)
+      { id: 3024 }, // Super restore(4)
+      { id: 3024 }, // Super restore(4)
+      ...Array.from({ length: 3 }, () => [{ id: 6685 }, { id: 6685 }, { id: 3024 }, { id: 3024 }]).flat(),
+      ...Array.from({ length: 6 }, () => ({ id: 13441 })), // Anglerfish
+      { id: 25818 }, // Book of the Dead
+      { id: 27281 }, // Divine rune pouch
+    ]),
+    supplies: {
+      equippedAmmo: { id: 22947 }, // Rada's blessing 4
+      quiverAmmo: null,
+      runePouch: ARCEUUS_DIVINE_RUNE_POUCH,
+      blowpipe: { id: 11230 }, // Dragon dart
+      selectedSpell: null,
+      spellbook: 'arceuus',
+    },
+  },
+  // The Range tab and the Range role's inventory of the same page: "A Twisted bow is powerful for [...] Xarpus", with the
+  // Ascension crossbows beside it for once his Defence is gone. Masori (f), which the tab lists for the body and legs, is
+  // worn whole instead of the tab's Elite Void: he keeps +160 ranged defence, and the bow does more in it. The tab names
+  // no ring; the Venator is the ranged one.
+  max_tbow: {
+    name: 'Max (Twisted bow)',
+    equipment: {
+      head: 27235, // Masori mask (f)
+      cape: 28955, // Blessed Dizana's quiver
+      amulet: 33639, // Necklace of rupture
+      weapon: 20997, // Twisted bow
+      body: 27238, // Masori body (f)
+      legs: 27241, // Masori chaps (f)
+      hands: 26235, // Zaryte vambraces
+      boots: 31097, // Avernic treads (max)
+      ring: 28310, // Venator ring
+    },
+    // Laid out as the Scythe set, with the crossbows as the off-weapon in column 4.
+    inventory: parseInventoryFromSetup([
+      { id: 21003 }, // Elder maul
+      { id: 13652 }, // Dragon claws
+      { id: 23733 }, // Divine ranging potion(4)
+      { id: 34681 }, // Ascension crossbows
+      { id: 11804 }, // Bandos godsword
+      { id: 12625 }, // Stamina potion(4)
+      { id: 3024 }, // Super restore(4)
+      { id: 3024 }, // Super restore(4)
+      ...Array.from({ length: 3 }, () => [{ id: 6685 }, { id: 6685 }, { id: 3024 }, { id: 3024 }]).flat(),
+      ...Array.from({ length: 6 }, () => ({ id: 13441 })), // Anglerfish
+      { id: 25818 }, // Book of the Dead
+      { id: 27281 }, // Divine rune pouch
+    ]),
+    supplies: {
+      equippedAmmo: { id: 34696 }, // Diamond ascension bolts (e), for the crossbows
+      quiverAmmo: { id: 33595 }, // Seeking dragon arrow, for the bow
+      runePouch: ARCEUUS_DIVINE_RUNE_POUCH,
+      blowpipe: null,
+      selectedSpell: null,
+      spellbook: 'arceuus',
+    },
   },
   naked: NO_EQUIPMENT_FALLBACK,
 };

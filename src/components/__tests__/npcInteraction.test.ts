@@ -3,7 +3,7 @@ import type { PickedNpc } from '../../render/scene/npcPick';
 import type { CacheInfo } from '../../rs/cache/CacheInfo';
 import { NpcType } from '../../rs/config/npctype/NpcType';
 import type { NpcTypeLoader } from '../../rs/config/npctype/NpcTypeLoader';
-import { hasNpcClickAction, resolveInteractiveNpcPick } from '../npcInteraction';
+import { hasNpcClickAction, ordinaryNpcClickAction, resolveInteractiveNpcPick } from '../npcInteraction';
 
 describe('hasNpcClickAction', () => {
   it('rejects an NPC with no options besides the implicit Examine entry', () => {
@@ -33,6 +33,22 @@ describe('hasNpcClickAction', () => {
     actions[1] = 'Attack';
 
     expect(hasNpcClickAction({ actions })).toBe(true);
+  });
+
+  it('accepts an NPC exposing Feed or Douse encounter actions', () => {
+    expect(hasNpcClickAction({ actions: ['Feed'] })).toBe(true);
+    expect(hasNpcClickAction({ actions: ['Douse'] })).toBe(true);
+  });
+});
+
+describe('ordinaryNpcClickAction', () => {
+  it.each(['Douse', 'Disturb'])('binds a left click to %s when it is the only click action', (action) => {
+    expect(ordinaryNpcClickAction({ actions: sparseActions({ 0: action }) })).toBe(action);
+    expect(ordinaryNpcClickAction({ actions: sparseActions({ 0: action, 1: 'Attack' }) })).toBeUndefined();
+  });
+
+  it.each(['Feed', 'Attack'])('leaves %s to the usual resolution', (action) => {
+    expect(ordinaryNpcClickAction({ actions: sparseActions({ 0: action }) })).toBeUndefined();
   });
 });
 
@@ -119,6 +135,19 @@ describe('resolveInteractiveNpcPick', () => {
 
     expect(resolved?.picked.actorId).toBe('broken-1');
     expect(resolved?.npcType).toBeUndefined();
+  });
+
+  it('takes an NPC with its own option wherever it stands, op-less, unreadable or with no loader at all', () => {
+    const ownOption = { action: 'Configure', target: 'Zulrah' };
+    const own = (actorId: string) => (actorId === 'statue' ? ownOption : undefined);
+    for (const npcTypeId of [7707, 9999, 7706]) {
+      const statue = makePick('statue', npcTypeId, 100);
+      for (const loader of [LOADER, undefined])
+        expect(resolveInteractiveNpcPick([statue, HEALER], loader, own)).toEqual({ picked: statue, ownOption });
+    }
+    // Only for that NPC: nearer and ordinary ones resolve as ever.
+    expect(resolveInteractiveNpcPick([HEALER, makePick('statue', 7707, 900)], LOADER, own)?.picked).toBe(HEALER);
+    expect(resolveInteractiveNpcPick([GLYPH], LOADER, own)).toBeNull();
   });
 
   it('resolves nothing without a type loader', () => {

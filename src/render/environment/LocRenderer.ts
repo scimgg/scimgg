@@ -9,11 +9,16 @@ import { log } from '../../util/Logger';
 import { profiler } from '../../util/Profiler';
 import { LocAnimated } from '../backends/picogl/LocAnimated';
 import type { AnimationFrames } from '../core/animation';
+import { frameStepLoopFrame, resolveFrameTween } from '../core/animationSmoothing';
+import type { Camera3D } from '../core/camera';
 import type { NpcMesh3DCommand, RenderQueue } from '../core/commands';
-import { ImmutableMeshSource, type MeshUploadData } from '../core/meshSource';
+import { ImmutableMeshSource, type MeshBounds, type MeshUploadData } from '../core/meshSource';
+import { isBoundsOutsideView, writeViewProjection } from '../core/viewRejection';
 import {
   bakeLocFrameGeometry,
   type LocFrameGeometry,
+  LocFrameTweens,
+  locFrameGeometryBounds,
   locFrameGeometryKey,
   placeLocFrameGeometry,
 } from './locMeshBaker';
@@ -52,8 +57,18 @@ const STATIC_LOC_SOURCE_ID = 'merged-static-locs';
 /** One animated LOC bake in model space, shared by every un-contoured placement of it. */
 interface SharedAnimatedLoc {
   readonly frames: LocFrameGeometry;
+  /** Every frame's bounds together, in model space; null when nothing may be judged from them. */
+  readonly bounds: MeshBounds | null;
+  readonly tweens?: LocFrameTweens;
   readonly frameCount: number;
   readonly seqType: SeqType;
+}
+
+/** Where an animated placement's frames are drawn, what all of them cover there, and their tweens. */
+interface AnimatedLocViewBounds {
+  readonly modelMatrix: Float32Array;
+  readonly bounds: MeshBounds | null;
+  readonly tweens?: LocFrameTweens;
 }
 
 /** A staged static model and the (drawn) LOC id it belongs to. */
@@ -73,6 +88,9 @@ export interface StaticLocFootprint {
 const NO_LOC_IDS: ReadonlySet<number> = new Set();
 
 export class LocRenderer {
+  /** `idPrefix` sets this scenery's meshes apart from another renderer's in the same scene. */
+  constructor(private readonly idPrefix = '') {}
+
   private cachedLocMeshes: StaticLocMesh3DCommand[] = [];
   private locsLoading = false;
   /** The last load's inputs, for a rebuild when the hidden LOCs change; null until loaded. */
@@ -88,10 +106,15 @@ export class LocRenderer {
   private animatedLocFrameMeshes: Map<string, NpcMesh3DCommand[][]> = new Map();
   /** The LOC id of each animated placement, by loc key. */
   private animatedLocIds = new Map<string, number>();
+  /** Each animated placement's model matrix and all-frame bounds, by loc key, for view rejection. */
+  private animatedLocViewBounds = new Map<string, AnimatedLocViewBounds>();
+  /** The camera `renderLocs` was given, as `projection × view`; scratch, read only within that call. */
+  private readonly viewProjection = new Float64Array(16);
   private seqFrameLoader: SeqFrameLoader | null = null;
 
   private terrainHeights: Int32Array[] | null = null;
   private speedMultiplier = 1;
+  private animationSmoothing = false;
 
   dispose(): void {
     this.cachedLocMeshes.length = 0;
@@ -104,6 +127,7 @@ export class LocRenderer {
     this.animatedLocs.clear();
     this.animatedLocFrameMeshes.clear();
     this.animatedLocIds.clear();
+    this.animatedLocViewBounds.clear();
     this.seqFrameLoader = null;
     this.terrainHeights = null;
   }
@@ -114,6 +138,13 @@ export class LocRenderer {
 
   setSpeedMultiplier(multiplier: number): void {
     this.speedMultiplier = multiplier;
+  }
+
+  setAnimationSmoothing(enabled: boolean): void {
+    if (this.animationSmoothing && !enabled) {
+      for (const { tweens } of this.animatedLocViewBounds.values()) tweens?.clear();
+    }
+    this.animationSmoothing = enabled;
   }
 
   isLoaded(): boolean {
@@ -132,6 +163,7 @@ export class LocRenderer {
     try {
       const animatedFallbacks = new Map<string, number>();
       const recipe: StaticLocRecipe = {
+        sourceId: `${this.idPrefix}${STATIC_LOC_SOURCE_ID}`,
         loader: locModelLoader,
         locs: [...locsWithTypes],
         options,
@@ -223,22 +255,25 @@ export class LocRenderer {
           locType.seqId,
         );
         if (animData && animData.frames.length > 0) {
+          const bake = {
+            locKey: `${this.idPrefix}${geometryKey ? `${SHARED_ANIMATED_LOC_PREFIX}${geometryKey}` : locKey}`,
+            ...(contoured
+              ? {
+                  contour: {
+                    terrainHeights,
+                    terrainLocalX,
+                    terrainLocalY,
+                    footprint: placement.terrainFootprint,
+                    contouredGround: locType.contouredGround,
+                  },
+                }
+              : {}),
+          };
+          const frames = bakeLocFrameGeometry({ ...bake, frames: animData.frames });
           animated = {
-            frames: bakeLocFrameGeometry({
-              frames: animData.frames,
-              locKey: geometryKey ? `${SHARED_ANIMATED_LOC_PREFIX}${geometryKey}` : locKey,
-              ...(contoured
-                ? {
-                    contour: {
-                      terrainHeights,
-                      terrainLocalX,
-                      terrainLocalY,
-                      footprint: placement.terrainFootprint,
-                      contouredGround: locType.contouredGround,
-                    },
-                  }
-                : {}),
-            }),
+            frames,
+            bounds: locFrameGeometryBounds(frames),
+            ...(animData.tween ? { tweens: new LocFrameTweens(bake, animData.tween) } : {}),
             frameCount: animData.frames.length,
             seqType: animData.seqType,
           };
@@ -246,20 +281,19 @@ export class LocRenderer {
         }
       }
       if (animated) {
-        const frameMeshes = placeLocFrameGeometry(animated.frames, {
-          modelMatrix: buildLocModelMatrix({
-            placement,
-            localX: location.localX,
-            localY: location.localY,
-            terrainLocalX,
-            terrainLocalY,
-            terrainHeights,
-            animationHeightOffset: animated.seqType.heightOffset,
-          }),
-          zIndex: Z_LOC,
+        const modelMatrix = buildLocModelMatrix({
+          placement,
+          localX: location.localX,
+          localY: location.localY,
+          terrainLocalX,
+          terrainLocalY,
+          terrainHeights,
+          animationHeightOffset: animated.seqType.heightOffset,
         });
+        const frameMeshes = placeLocFrameGeometry(animated.frames, { modelMatrix, zIndex: Z_LOC });
         this.animatedLocFrameMeshes.set(locKey, frameMeshes);
         this.animatedLocIds.set(locKey, location.id);
+        this.animatedLocViewBounds.set(locKey, { modelMatrix, bounds: animated.bounds, tweens: animated.tweens });
         const dummyDrawRanges: AnimationFrames = {
           frames: Array.from({ length: animated.frameCount }, (_, i) => [i, 0, 0] as [number, number, number]),
         };
@@ -273,19 +307,29 @@ export class LocRenderer {
     };
   }
 
-  renderLocs(queue: RenderQueue): void {
+  /**
+   * Queues the static scenery and each animated placement's current frame. Given the camera the
+   * queue is then drawn with, unchanged until that draw, an animated placement whose every frame
+   * lies wholly past one side of the view is left out; its clock still advances. `null` keeps all.
+   */
+  renderLocs(queue: RenderQueue, camera: Pick<Camera3D, 'viewMatrix' | 'projectionMatrix'> | null = null): void {
     for (const locMesh of this.cachedLocMeshes) {
       queue.commands.push(locMesh);
     }
 
-    this.renderAnimatedLocs(queue);
+    this.renderAnimatedLocs(queue, camera);
   }
 
-  private renderAnimatedLocs(queue: RenderQueue): void {
+  private renderAnimatedLocs(
+    queue: RenderQueue,
+    camera: Pick<Camera3D, 'viewMatrix' | 'projectionMatrix'> | null,
+  ): void {
     if (this.animatedLocs.size === 0) {
       return;
     }
     const hidden = this.requestedHiddenLocIds;
+    const viewProjection = this.viewProjection;
+    const rejectOutsideView = camera !== null && writeViewProjection(camera, viewProjection);
 
     const cycle = performance.now() / (20 / this.speedMultiplier);
 
@@ -301,8 +345,21 @@ export class LocRenderer {
         locAnimated.update(this.seqFrameLoader, cycle);
       }
 
+      const view = this.animatedLocViewBounds.get(locKey);
+      const { frame, cycleStart, seqType } = locAnimated;
+      const tween =
+        this.animationSmoothing && view?.tweens && seqType
+          ? resolveFrameTween(seqType, frame, cycle - cycleStart, frameStepLoopFrame(seqType))
+          : null;
+
+      if (rejectOutsideView && view) {
+        const bounds = tween ? growBoundsForTweens(view.bounds) : view.bounds;
+        if (isBoundsOutsideView(viewProjection, view.modelMatrix, bounds)) continue;
+      }
+
       const frameIndex = Math.floor(locAnimated.frame) % frameMeshes.length;
-      const meshCommands = frameMeshes[frameIndex];
+      const baked = frameMeshes[frameIndex];
+      const meshCommands = tween && view?.tweens ? view.tweens.place(baked, frameIndex, tween) : baked;
 
       if (meshCommands) {
         for (const cmd of meshCommands) {
@@ -311,6 +368,24 @@ export class LocRenderer {
       }
     }
   }
+}
+
+/**
+ * Room for tweened poses around the bounds of the baked frames: a turning part can reach past both of
+ * its frames. No animated LOC in the cache does by more than 0.71 of the bounds' diagonal.
+ */
+function growBoundsForTweens(bounds: MeshBounds | null): MeshBounds | null {
+  if (!bounds) return null;
+  const { minX, minY, minZ, maxX, maxY, maxZ } = bounds;
+  const room = Math.hypot(maxX - minX, maxY - minY, maxZ - minZ);
+  return {
+    minX: minX - room,
+    minY: minY - room,
+    minZ: minZ - room,
+    maxX: maxX + room,
+    maxY: maxY + room,
+    maxZ: maxZ + room,
+  };
 }
 
 /** A placement of an animated LOC type, as {@link stageStaticLocModels} hands it out. */
@@ -333,6 +408,7 @@ type PlaceAnimatedLoc = (placement: AnimatedLocPlacement) => number | null;
  * the cache: the loader, the map's placements and terrain, and the load's animated-loc outcome.
  */
 interface StaticLocRecipe {
+  readonly sourceId: string;
   readonly loader: LocModelLoader;
   readonly locs: readonly LocWithType[];
   readonly options: LocRenderOptions | undefined;
@@ -351,7 +427,7 @@ function createStaticLocSource(
   excluded: ReadonlySet<number>,
   firstBuild: readonly MeshUploadData[],
 ): ImmutableMeshSource {
-  return new ImmutableMeshSource(STATIC_LOC_SOURCE_ID, firstBuild, () => {
+  return new ImmutableMeshSource(recipe.sourceId, firstBuild, () => {
     const staged = stageStaticLocModels(recipe, ({ locKey }) => recipe.animatedFallbacks.get(locKey) ?? null);
     return finalizeStaticLocModels(excluded.size === 0 ? staged : staged.filter((model) => !excluded.has(model.locId)));
   });

@@ -18,6 +18,8 @@ function formatShortcutKey(key: string): string {
 export function getShortcutCategories(): ShortcutCategory[] {
   const { gamePanel, camera, ui } = loadUnifiedKeybindStore();
   const closeKey = formatShortcutKey(ui.closeOverlay);
+  const layoutKey = formatKeyName(ui.adjustLayout);
+  const dragCameraKey = formatKeyName(camera.dragCamera);
   return [
     {
       title: 'General',
@@ -70,10 +72,16 @@ export function getShortcutCategories(): ShortcutCategory[] {
       shortcuts: [
         { keys: 'Ctrl+Click', description: 'Invert walk/run' },
         { keys: 'Shift+Right-click', description: 'Extended context menu' },
-        { keys: 'Alt+Drag', description: 'Move UI panels' },
-        { keys: 'Alt+Scroll', description: 'Resize UI panels' },
-        { keys: 'Alt+Right-click', description: 'Reset panel position' },
-        { keys: 'Alt+Middle-click', description: 'Reset panel scale' },
+        // Gestures with an unbound key cannot be made, so they are left out.
+        ...(dragCameraKey ? [{ keys: `${dragCameraKey}+Drag`, description: 'Rotate the camera' }] : []),
+        ...(layoutKey
+          ? [
+              { keys: `${layoutKey}+Drag`, description: 'Move UI panels' },
+              { keys: `${layoutKey}+Scroll`, description: 'Resize UI panels' },
+              { keys: `${layoutKey}+Right-click`, description: 'Reset panel position' },
+              { keys: `${layoutKey}+Middle-click`, description: 'Reset panel scale' },
+            ]
+          : []),
       ],
     },
   ];

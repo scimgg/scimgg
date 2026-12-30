@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { type GameEvent, PLAYER_OVERHEAD_TEXT_CYCLES } from '../../../core/events/types';
 import { SimulationEngine } from '../../../core/SimulationEngine';
 import { LobbyEncounter } from '../../../encounters/lobby/LobbyEncounter';
 import { PrayerType, type SimulationState } from '../../../types/simulation';
@@ -102,5 +103,54 @@ describe('the local player’s speech (training’s demonstrator)', () => {
     scene.build(ctx, projection, viewport);
     expect({ ...ctx.simulationState, eventLog: [] }).toEqual(before);
     expect(ctx.events).toEqual([]);
+  });
+});
+
+describe('the local player’s own overhead chat (a say from the simulation)', () => {
+  const burn: GameEvent = {
+    type: 'overhead_text',
+    eventId: 1,
+    tick: 10,
+    anchor: { kind: 'actor', actorId: 'player' },
+    overheadText: 'Burn with me!',
+    durationCycles: PLAYER_OVERHEAD_TEXT_CYCLES,
+  };
+  const chat = (queue: RenderQueue) =>
+    (queue.overheadTexts ?? []).filter((text) => text.key === 'player-overhead-text').map((text) => text.text);
+
+  it('says it over the player’s head for a player’s 150 cycles, in 3D and 2D', () => {
+    for (const renderMode of ['3d', '2d'] as const) {
+      const scene = new SceneCompositor();
+      const shown = [10, 11, 12, 13, 14, 15].map((tick) => {
+        const ctx = context(tick, tick === 10 ? { events: [burn] } : {});
+        ctx.options = { ...ctx.options, renderMode };
+        return chat(scene.build(ctx, projection, viewport));
+      });
+      // Through tick 14, the fifth tick from 10; gone by 15.
+      expect(shown, renderMode).toEqual([...Array(5).fill([burn.overheadText]), []]);
+    }
+  });
+
+  it('stands where training’s speech does, which takes the spot while it shows', () => {
+    const scene = new SceneCompositor();
+    const queue = scene.build(context(10, { events: [burn] }), projection, viewport);
+    // Once: not also as an NPC's overhead text.
+    expect((queue.overheadTexts ?? []).map((text) => text.key)).toEqual(['player-overhead-text']);
+    const own = (queue.overheadTexts ?? []).find((text) => text.key === 'player-overhead-text');
+    const training = new SceneCompositor().build(
+      context(10, { playerSpeech: { lines: [{ tick: 10, ticks: 1, text: 'x' }], tickOffset: 0 } }),
+      projection,
+      viewport,
+    );
+    const speech = (training.overheadTexts ?? []).find((text) => text.key === 'player-speech');
+    expect(own && [own.screenX, own.screenY]).toEqual(speech && [speech.screenX, speech.screenY]);
+
+    const both = new SceneCompositor().build(
+      context(10, { events: [burn], playerSpeech: { lines: [{ tick: 10, ticks: 1, text: 'x' }], tickOffset: 0 } }),
+      projection,
+      viewport,
+    );
+    expect(said(both)).toEqual(['x']);
+    expect(chat(both)).toEqual([]);
   });
 });

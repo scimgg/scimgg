@@ -87,6 +87,18 @@ describe('buildNpcTooltip', () => {
   it('paints the target in the highlight color when NPC Highlights supplies one', () => {
     expect(buildNpcTooltip(YAMA, '#6fb0ae')?.lines[0]?.spans[1]?.color).toBe('#6fb0ae');
   });
+
+  it('parses cache <col=xxxxxx> tags on NPC names such as Olm Fire (7558)', () => {
+    const fire = new NpcType(7558, CACHE_INFO);
+    fire.name = '<col=00ffff>Fire</col>';
+    fire.combatLevel = 0;
+    fire.actions = ['Douse'];
+
+    expect(buildNpcTooltip(fire)?.lines[0]?.spans).toEqual([
+      { text: 'Douse ', color: TOOLTIP_COLORS.action },
+      { text: 'Fire', color: '#00ffff' },
+    ]);
+  });
 });
 
 describe('buildMenuEntryTooltip', () => {

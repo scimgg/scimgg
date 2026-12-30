@@ -1,0 +1,41 @@
+.visual-ticks {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  user-select: none;
+}
+
+.visual-ticks__tick {
+  position: absolute;
+  display: grid;
+  place-items: center;
+}
+
+/* Negative spacing overlaps ticks. */
+.visual-ticks__tick.is-current {
+  z-index: 1;
+}
+
+/* Shape and number share the cell's one grid area, so both center on it. */
+.visual-ticks__tick > * {
+  grid-area: 1 / 1;
+}
+
+.visual-ticks__shape--circle {
+  border-radius: 50%;
+}
+
+/* The plugin's default corner: a 10px arc on a 32px shape. */
+.visual-ticks__shape--roundedSquare {
+  border-radius: 16%;
+}
+
+.visual-ticks__number {
+  font-family: "RuneScape Small", sans-serif;
+  line-height: 1;
+}
+
+/* Straight over the scene, with no shape behind it. */
+.visual-ticks__number.has-shadow {
+  text-shadow: 1px 1px 0 #000;
+}

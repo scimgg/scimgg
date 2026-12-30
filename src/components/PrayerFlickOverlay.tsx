@@ -150,7 +150,7 @@ export const PrayerFlickOverlay: React.FC<PrayerFlickOverlayProps> = ({
       width={PANEL_WIDTH}
       height={PANEL_HEIGHT}
       scale={overlayScale}
-      // Sized by Auto alone: Alt+scroll over it is taken and does nothing, so it never
+      // Sized by Auto alone: the wheel resize over it is taken and does nothing, so it never
       // reaches the camera or a panel underneath.
       scaleLocked
       onPositionChange={onPositionChange}
@@ -160,7 +160,7 @@ export const PrayerFlickOverlay: React.FC<PrayerFlickOverlayProps> = ({
       viewportHeight={viewportHeight}
       exclusionRects={exclusionRects}
       pointerPassthrough
-      altHintLabel="Prayer Flick Helper"
+      layoutHintLabel="Prayer Flick Helper"
       dataTutorial="prayer-flick-overlay"
     >
       <div className="prayer-flick" role="img" aria-label={label}>

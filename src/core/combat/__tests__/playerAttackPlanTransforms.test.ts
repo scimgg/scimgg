@@ -145,6 +145,94 @@ describe('transformPlayerAttackPlan with a branch selection', () => {
 });
 
 describe('transformPlayerAttackPlan', () => {
+  it("starts a plain uniform roll at a damage roll's minimum, where a minimum hit lifts the low rolls to it", () => {
+    const attack = plan([
+      hit({ accuracy: { kind: 'guaranteed' }, damage: { kind: 'uniform', minimumInclusive: 0, maximumInclusive: 40 } }),
+      // Magic's floor of 1 stays around the raised roll.
+      hit({
+        accuracy: { kind: 'guaranteed' },
+        damage: {
+          kind: 'minimum',
+          base: { kind: 'uniform', minimumInclusive: 0, maximumInclusive: 40 },
+          minimumDamage: 1,
+        },
+      }),
+    ]);
+    const minimum = (maximum: number) => Math.floor((maximum * 65) / 100);
+    const rolled = transformPlayerAttackPlan(attack, {
+      guaranteedAccuracy: false,
+      guaranteedMaximum: false,
+      damageRoll: { minimumPercent: 65, rolls: 1 },
+    });
+    const lifted = transformPlayerAttackPlan(attack, {
+      guaranteedAccuracy: false,
+      guaranteedMaximum: false,
+      minimumDamage: minimum,
+    });
+
+    expect(rolled.hits[0].damage).toEqual({ kind: 'uniform', minimumInclusive: 26, maximumInclusive: 40 });
+    expect(rolled.hits[1].damage).toEqual({
+      kind: 'minimum',
+      base: { kind: 'uniform', minimumInclusive: 26, maximumInclusive: 40 },
+      minimumDamage: 1,
+    });
+    // Halfway up the roll: 26 + 7 from the minimum, where the lifted roll gives max(26, 20).
+    expect(resolvePlayerAttack(rolled, () => 0.5).hits[0].rolledDamage).toBe(33);
+    expect(resolvePlayerAttack(lifted, () => 0.5).hits[0].rolledDamage).toBe(26);
+    expect(projectPlayerAttack(rolled).hits[0].expectedRolledDamage).toBeCloseTo(33, 10);
+    expect(projectPlayerAttack(lifted).hits[0].expectedRolledDamage).toBeCloseTo((26 * 27 + (27 + 40) * 7) / 41, 10);
+  });
+
+  it("keeps the highest of a damage roll's rolls, each from its minimum to the max", () => {
+    const attack = plan([
+      hit({ accuracy: { kind: 'guaranteed' }, damage: { kind: 'uniform', minimumInclusive: 0, maximumInclusive: 40 } }),
+      hit({
+        accuracy: { kind: 'guaranteed' },
+        damage: {
+          kind: 'minimum',
+          base: { kind: 'uniform', minimumInclusive: 0, maximumInclusive: 40 },
+          minimumDamage: 1,
+        },
+      }),
+    ]);
+    const rolled = transformPlayerAttackPlan(attack, {
+      guaranteedAccuracy: false,
+      guaranteedMaximum: false,
+      damageRoll: { minimumPercent: 65, rolls: 2 },
+    });
+    // 26 to 40, 15 values: the highest of two is the i-th (from 0) with weight (i + 1)² − i².
+    const outcomes = Array.from({ length: 15 }, (_, i) => ({ damage: 26 + i, weight: 2 * i + 1 }));
+    expect(rolled.hits[0].damage).toEqual({ kind: 'weighted', outcomes });
+    expect(rolled.hits[1].damage).toEqual({ kind: 'minimum', base: { kind: 'weighted', outcomes }, minimumDamage: 1 });
+    // Halfway through the draw: the highest of two is at most 36 with chance 11² / 15² > 0.5, where one roll gives 33.
+    expect(resolvePlayerAttack(rolled, () => 0.5).hits[0].rolledDamage).toBe(36);
+    expect(resolvePlayerAttack(rolled, () => 0).hits[0].rolledDamage).toBe(26);
+    expect(resolvePlayerAttack(rolled, () => 0.999_999).hits[0].rolledDamage).toBe(40);
+    // 26 + Σ i (2i + 1) / 225 for i 0 to 14.
+    expect(projectPlayerAttack(rolled).hits[0].expectedRolledDamage).toBeCloseTo(26 + 2135 / 225, 10);
+  });
+
+  it('takes a damage roll as a minimum hit on any roll it cannot start', () => {
+    const attack = plan([
+      hit({
+        accuracy: { kind: 'guaranteed' },
+        damage: {
+          kind: 'floorScale',
+          ratio: { numerator: 7, denominator: 6 },
+          base: { kind: 'uniform', minimumInclusive: 0, maximumInclusive: 41 },
+        },
+      }),
+    ]);
+    const transformed = transformPlayerAttackPlan(attack, {
+      guaranteedAccuracy: false,
+      guaranteedMaximum: false,
+      // floor(41 × 7 / 6) = 47, so 96% is 45, with one roll however many it names.
+      damageRoll: { minimumPercent: 96, rolls: 2 },
+    });
+
+    expect(resolvePlayerAttack(transformed, () => 0).hits[0].rolledDamage).toBe(45);
+  });
+
   it('applies each per-hit minimum outside the existing floored damage stages for resolve and project', () => {
     const attack = plan([
       hit({
@@ -326,7 +414,7 @@ describe('transformPlayerAttackPlan minimum damage with hit effects', () => {
       hit({
         accuracy: { kind: 'guaranteed' },
         damage: { kind: 'uniform', minimumInclusive: 0, maximumInclusive: 33 },
-        accurateHitBonus: { chance: 0.2, damage: 8 },
+        hitBonus: { chance: 0.2, damage: 8 },
       }),
     );
 
@@ -349,7 +437,7 @@ describe('transformPlayerAttackPlan minimum damage with hit effects', () => {
         hit({
           accuracy: { kind: 'guaranteed' },
           damage: { kind: 'uniform', minimumInclusive: 0, maximumInclusive: 33 },
-          accurateHitBonus: { chance: 0.2, damage: 8 },
+          hitBonus: { chance: 0.2, damage: 8 },
         }),
       ]),
       { guaranteedAccuracy: false, guaranteedMaximum: false, minimumDamage: (maximum) => Math.floor(maximum / 2) },
@@ -364,6 +452,42 @@ describe('transformPlayerAttackPlan minimum damage with hit effects', () => {
     const rolls = Array.from({ length: 34 }, (_, roll) => roll);
     const expected = rolls.reduce((total, roll) => total + 0.8 * Math.max(16, roll) + 0.2 * Math.max(20, roll + 8), 0);
     expect(projectPlayerAttack(leech).hits[0].expectedRolledDamage).toBeCloseTo(expected / 34, 10);
+  });
+
+  it("lifts an opal bolt's accurate rolls to the minimum, never the bonus a miss deals alone", () => {
+    const opal = withMinimum(
+      hit({
+        accuracy: { kind: 'roll', chance: 0.5 },
+        damage: { kind: 'uniform', minimumInclusive: 0, maximumInclusive: 33 },
+        hitBonus: { chance: 0.05, damage: 9, rolledBeforeAccuracy: true },
+      }),
+    );
+
+    // The effect roll, accuracy, then the damage roll: 98% of 33, and of 42 with the bonus.
+    expect(resolvePlayerAttack(opal, sequence(0.5, 0.1, 0)).hits[0].rolledDamage).toBe(32);
+    expect(resolvePlayerAttack(opal, sequence(0, 0.1, 0)).hits[0].rolledDamage).toBe(41);
+    expect(resolvePlayerAttack(opal, sequence(0, 0.9)).hits[0].rolledDamage).toBe(9);
+    expect(resolvePlayerAttack(opal, sequence(0.5, 0.9)).hits[0].rolledDamage).toBe(0);
+  });
+
+  it("rolls from the minimum where the bonus adds no damage, as an emerald bolt's does not", () => {
+    const withRoll = (damage: number) =>
+      transformPlayerAttackPlan(
+        plan([
+          hit({
+            accuracy: { kind: 'guaranteed' },
+            damage: { kind: 'uniform', minimumInclusive: 0, maximumInclusive: 32 },
+            hitBonus: { chance: 0.55, damage },
+          }),
+        ]),
+        { guaranteedAccuracy: false, guaranteedMaximum: false, damageRoll: { minimumPercent: 50, rolls: 2 } },
+      ).hits[0];
+
+    expect(withRoll(0)).toMatchObject({ hitBonus: { chance: 0.55, damage: 0 } });
+    expect(withRoll(0).damage).not.toEqual({ kind: 'uniform', minimumInclusive: 0, maximumInclusive: 32 });
+    expect(withRoll(0).hitBonus).not.toHaveProperty('minimumDamage');
+    expect(withRoll(8).damage).toEqual({ kind: 'uniform', minimumInclusive: 0, maximumInclusive: 32 });
+    expect(withRoll(8).hitBonus).toMatchObject({ minimumDamage: { plain: 16, boosted: 20 } });
   });
 
   it("floors a bolt effect's damage from its own max and leaves the plain roll under its own", () => {

@@ -1,14 +1,18 @@
+import type { ActorId } from '../../core/actors/types';
 import { isActorPresentationsRemovedEvent } from '../../core/events/encounterVisual';
+import { PLAYER_ACTOR_ID } from '../../core/players/playerIds';
 import type { ReplayDisplayFrame } from '../../core/ReplayRecorder';
 import type { NpcSnapshot } from '../../types/simulation';
 import {
   describePlayerEffects,
   type PlayerEffectDescriptor,
+  type PlayerGraphicDescriptor,
   type PlayerTravelDescriptor,
   projectileEndCycle,
 } from '../effects/playerEffectDescriptors';
 import { CLIENT_TICK_MS } from '../npc/animationTypes';
 import { EncounterCueIndex } from './encounterCueIndex';
+import { PartnerTimeline } from './partnerTimeline';
 import { ReplayActorHistory } from './replayActorHistory';
 import type { ReplayEffectContextFrame } from './replayEffectContext';
 import { describePlayerPrimaries, type PlayerPrimaryClip, type PlayerPrimaryCue } from './replayPrimaryCues';
@@ -62,10 +66,12 @@ export class ReplayEffectIndex {
   readonly actors = new ReplayActorHistory();
   /** Every encounter visual batch: the scene's cue player restores clips, flights and graphics from it. */
   readonly cues = new EncounterCueIndex();
+  readonly partners = new PartnerTimeline();
   readonly playerPrimaries: PrimaryCue<PlayerPrimaryCue>[] = [];
   readonly playerPrimaryTimeline = new ReplayPrimaryIndex<PlayerPrimaryCue, PlayerPrimaryClip>(this.playerPrimaries);
   private indexedLength = 0;
-  private readonly graphics: Entry<PlayerEffectDescriptor>[] = [];
+  /** Each player's graphics, the user's first; a player shows only its latest. */
+  private readonly graphics = new Map<ActorId, Entry<PlayerGraphicDescriptor>[]>([[PLAYER_ACTOR_ID, []]]);
   private readonly travel = new Map<number, TravelStream>();
   private readonly actorLives = new Map<string, ActorLife>();
   private presentActorIds = new Set<string>();
@@ -97,6 +103,7 @@ export class ReplayEffectIndex {
       const frame = { state: source.state, events: source.events };
       this.cues.append(frame, this.indexedLength);
       this.actors.append(frame, this.indexedLength, 'throughTick' in source ? source.throughTick : undefined);
+      this.partners.append(frame, this.indexedLength);
       this.encounter?.append(source, this.indexedLength);
       const presentActorIds = new Set<string>();
       for (const npc of frame.state.npcs) {
@@ -129,11 +136,15 @@ export class ReplayEffectIndex {
       for (const cue of describePlayerPrimaries(frame))
         this.playerPrimaries.push({ frameIndex: this.indexedLength, tick: cue.tick, value: cue });
       for (const [ordinal, effect] of describePlayerEffects(frame).entries()) {
-        const entry = { frameIndex: this.indexedLength, tick: effect.tick, ordinal, value: effect };
+        const entry = { frameIndex: this.indexedLength, tick: effect.tick, ordinal };
         switch (effect.kind) {
-          case 'graphic':
-            this.graphics.push(entry);
+          case 'graphic': {
+            const actorId = effect.actorId ?? PLAYER_ACTOR_ID;
+            const graphics = this.graphics.get(actorId);
+            if (graphics) graphics.push({ ...entry, value: effect });
+            else this.graphics.set(actorId, [{ ...entry, value: effect }]);
             break;
+          }
           case 'projectile':
           case 'impact': {
             const spotAnimId = effect.kind === 'projectile' ? effect.visuals.hitSpotanim : effect.spotAnimId;
@@ -181,8 +192,9 @@ export class ReplayEffectIndex {
   ): readonly PlayerEffectDescriptor[] {
     const result: PlayerEffectDescriptor[] = [];
     const travel: Entry<PlayerTravelDescriptor>[] = [];
-    const graphic = this.graphics[upperBound(this.graphics, destination) - 1]?.value;
-    if (graphic?.kind === 'graphic') {
+    for (const graphics of this.graphics.values()) {
+      const graphic = graphics[upperBound(graphics, destination) - 1]?.value;
+      if (!graphic) continue;
       const lifetime = duration(graphic.spotAnimId);
       // Starts where PlayerGraphicController starts it: `delayCycles` after its tick.
       const start = graphic.tick * 30 + (graphic.delayCycles ?? 0);

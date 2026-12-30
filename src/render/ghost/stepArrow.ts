@@ -97,6 +97,8 @@ export function stepArrowPixels(): readonly StepArrowPixel[] {
 /** How high the tip rests over the ground, and how much higher a bounce takes it, in tiles. */
 export const STEP_ARROW_LOW = 0.44;
 export const STEP_ARROW_BOUNCE = 0.24;
+/** World Z above the floor for a scenery target. Aim at the main body, not tall decorative trim. */
+export const OBJECT_ARROW_LIFT = 2;
 /** One bounce, ground to ground. */
 export const STEP_ARROW_BOUNCE_MS = 900;
 

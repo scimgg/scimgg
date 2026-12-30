@@ -155,7 +155,7 @@ credits: {
 },
 ```
 
-`authors` appear under "By", and `thanks` under "With thanks to". Up to four names appear in full.
+`authors` appear under "Built by", and `thanks` under "With thanks to". Up to four names appear in full.
 For larger teams, the byline shows the first name and a link to the full roster.
 Either list may be left out. Each list is shown in the order
 written, so add new names to the end. `name` is the display name the person chose; `github` (their

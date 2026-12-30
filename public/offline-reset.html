@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" href="data:," />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <meta name="color-scheme" content="dark" />
+    <title>Turn off offline play | Scim.GG</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 48px 16px;
+        background: #221c14;
+        color: #d3c2a3;
+        font: 16px/1.5 sans-serif;
+      }
+      main {
+        max-width: 480px;
+        margin: 0 auto;
+      }
+      h1 {
+        margin: 0 0 16px;
+        color: #e2cea3;
+        font-size: 24px;
+        line-height: 1.25;
+      }
+      button {
+        min-height: 44px;
+        padding: 8px 24px;
+        border: 1px solid #6a5e4e;
+        border-radius: 2px;
+        background: #3e3428;
+        color: #e2cea3;
+        font: inherit;
+        font-weight: bold;
+        cursor: pointer;
+      }
+      button:disabled {
+        cursor: default;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Turn off offline play</h1>
+      <p>Use this if Scim.GG does not open or stays on an old version.</p>
+      <p>
+        It removes the downloaded copy of the game from this browser and opens the current version from the internet.
+        Your settings and other saved data are kept. You can turn offline play on again in Settings.
+      </p>
+      <button type="button">Turn off offline play</button>
+      <p role="status"></p>
+      <noscript>This page needs JavaScript.</noscript>
+    </main>
+    <script>
+      const button = document.querySelector('button');
+      const status = document.querySelector('[role="status"]');
+      button.addEventListener('click', async () => {
+        button.disabled = true;
+        status.textContent = 'Turning it off...';
+        try {
+          if ('serviceWorker' in navigator) {
+            const registration = await navigator.serviceWorker.getRegistration('/');
+            if (registration && !(await registration.unregister())) throw new Error('the browser refused');
+          }
+          if ('caches' in window) await caches.delete('scimgg-offline');
+          location.replace('/');
+        } catch (error) {
+          button.disabled = false;
+          status.textContent = `Offline play could not be turned off (${error.message}). Close every other Scim.GG window and try again.`;
+        }
+      });
+    </script>
+  </body>
+</html>

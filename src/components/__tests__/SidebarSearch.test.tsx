@@ -19,6 +19,11 @@ import {
 import { REVEAL_NO_GAME_PANEL_REASON, revealSetting, useGamePanelRevealDestination } from '../settingsReveal';
 
 vi.mock('../../hooks/useIsTouchOnly', () => ({ useIsTouchOnly: vi.fn(() => false) }));
+// Verzik stays unlisted here whatever the catalog says today, so the listing rule stays covered.
+vi.mock('../../encounters/catalog', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../encounters/catalog')>();
+  return { ...actual, isEncounterListed: (kind: string) => kind !== 'verzik' && actual.isEncounterListed(kind) };
+});
 
 /** A stand-in game panel: the keybind editor's destination, as GamePanel registers it. */
 function GamePanelDestination() {
@@ -84,14 +89,16 @@ const PLUGIN_ANCHORS = [
 function renderDrawers({
   layout = 'resizable',
   settingsAnchors = SETTINGS_ANCHORS,
+  pluginAnchors = PLUGIN_ANCHORS,
 }: {
   layout?: SearchLayout;
   settingsAnchors?: string[];
+  pluginAnchors?: string[];
 } = {}) {
   render(
     <>
       <Drawer panel="settings" anchors={settingsAnchors} layout={layout} />
-      <Drawer panel="plugins" anchors={PLUGIN_ANCHORS} layout={layout} />
+      <Drawer panel="plugins" anchors={pluginAnchors} layout={layout} />
     </>,
   );
   const settings = screen.getByTestId('settings');
@@ -331,6 +338,26 @@ describe('SidebarSearch: matches that cannot be shown now', () => {
       'Requires a Resizable layout.',
     );
     expect(within(clickThrough).getByRole('button', { name: /Open Layout settings/ })).toBeDefined();
+  });
+
+  it('leaves out the rows of a plugin whose encounters are all unlisted, except inside one of them', () => {
+    // Outside Verzik the Plugins drawer has no row for the tracker (data/encounterPlugins.ts).
+    // Only the tracker answers "cabbages", so what is left out shows in the heading and empty state too.
+    const { settings } = renderDrawers();
+    searchFor(settings, 'cabbages');
+    expect(resultTitles(settings)).toEqual([]);
+    expect(within(settings).queryByText('Available at Verzik Vitur.')).toBeNull();
+    expect(within(settings).queryByText('Available elsewhere')).toBeNull();
+    expect(within(settings).getByRole('heading').textContent).toBe('No settings found for “cabbages”.');
+    expect(within(settings).getByText(/Try a feature or effect/)).toBeDefined();
+    cleanup();
+
+    // Inside it, the row is there to open.
+    const inside = renderDrawers({ pluginAnchors: [...PLUGIN_ANCHORS, pluginSearchId('tobMistakes')] });
+    searchFor(inside.settings, 'cabbages');
+    expect(within(inside.settings).getByRole('heading').textContent).toBe('1 match in Settings and Plugins');
+    expect(resultTitles(inside.settings)).toEqual(['ToB Mistake Tracker']);
+    expect(row(inside.settings, 'ToB Mistake Tracker').classList.contains('is-unavailable')).toBe(false);
   });
 
   it('says when an option belongs to another layout', () => {

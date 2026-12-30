@@ -49,6 +49,7 @@ const PERMITTED_LICENSES: ReadonlySet<string> = new Set([
   'ISC',
   'MIT',
   'NCSA',
+  'UNICODE-3.0',
   'UNLICENSE',
   'ZLIB',
 ]);

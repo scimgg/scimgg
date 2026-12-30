@@ -58,7 +58,7 @@ describe('SceneCompositor timeline-discontinuity reset registry', () => {
     (compositor as any)._introAnimStarted = true;
     (compositor as any)._introAnimComplete = true;
     (compositor as any).pendingIntroSeqId = 99;
-    (compositor as any).pendingPlayerAttack = { kind: 'weapon', weaponId: 1 };
+    (compositor as any).playerEventClips.attack = { kind: 'weapon', weaponId: 1 };
     (compositor as any).projectileTargetId = 'yama';
     const npcReset = vi.spyOn((compositor as any).npcInstanceManager, 'resetTransientState');
 
@@ -72,7 +72,7 @@ describe('SceneCompositor timeline-discontinuity reset registry', () => {
     expect((compositor as any)._introAnimStarted).toBe(false);
     expect((compositor as any)._introAnimComplete).toBe(false);
     expect((compositor as any).pendingIntroSeqId).toBeNull();
-    expect((compositor as any).pendingPlayerAttack).toBeNull();
+    expect((compositor as any).playerEventClips.attack).toBeNull();
     expect((compositor as any).projectileTargetId).toBeNull();
     expect(npcReset).toHaveBeenCalledTimes(1);
   });
@@ -132,13 +132,13 @@ describe('SceneCompositor timeline-discontinuity reset registry', () => {
     const compositor = new SceneCompositor();
     (compositor as any).lastProcessedEventId = 7;
     (compositor as any).lastPlayedAudioEventId = 7;
-    (compositor as any).pendingPlayerAttack = { kind: 'weapon', weaponId: 1 };
+    (compositor as any).playerEventClips.attack = { kind: 'weapon', weaponId: 1 };
 
     compositor.resetIntroState();
 
     expect((compositor as any).lastProcessedEventId).toBe(-1);
     expect((compositor as any).lastPlayedAudioEventId).toBe(-1);
-    expect((compositor as any).pendingPlayerAttack).toBeNull();
+    expect((compositor as any).playerEventClips.attack).toBeNull();
   });
 });
 
@@ -553,6 +553,18 @@ describe('SceneCompositor bounded tile geometry', () => {
     );
     expect(mesh.perVertexAlphas).toEqual(new Float32Array(72).fill(0.5));
     expect(mesh.zIndex).toBe(7);
+  });
+
+  it('runs straight between the corners of a larger area, over whatever lies between', () => {
+    const heights = scene['terrainHeights'] as Int32Array[];
+    // A pit along x 1, and the east side one tile higher than the west.
+    heights[1].fill(512);
+    heights[2].fill(-256);
+    const { positions } = scene['createOutlineMesh3D'](0, 0, 1, 1, 123, 0.04);
+
+    for (let vertex = 0; vertex < positions.length; vertex += 3) {
+      expect(positions[vertex + 2]).toBeCloseTo(1.01 + Math.round(positions[vertex]) / 2);
+    }
   });
 
   it('clips vertical original edges without inventing horizontal borders', () => {
@@ -1086,7 +1098,7 @@ describe('SceneCompositor replay delayed cues', () => {
     // fractional position, not that checkpoint, when its sampler hands off to live motion.
     expect(projectilePosition()).toEqual(renderedPosition);
     expect(scene['playerGraphicController']['activeGraphic']).toBe(graphic);
-    expect(audio).toHaveBeenCalledExactlyOnceWith(newEvents, state.playerPosition);
+    expect(audio).toHaveBeenCalledExactlyOnceWith(newEvents, state.playerPosition, undefined);
     expect(engine.play).toHaveBeenCalledExactlyOnceWith(
       10313,
       { channel: 'sfx', volume: 1, delayMs: 420 },
@@ -1212,6 +1224,59 @@ describe('SceneCompositor replay delayed cues', () => {
           : 1234;
     expect(controller.getFrameState()).toEqual({ seqId, currentFrameIndex: 1 });
     expect(controller.getConsumeAnimSnapshot() !== null).toBe(kind === 'consume');
+  });
+
+  it("plays a forced move's sequence over the same tick's flinch, live and restored from history", () => {
+    const shove: GameEvent[] = [
+      { type: 'player_forced_move', eventId: 2, tick: 11, from: [0, 0], to: [1, 0], sequenceId: 1114 },
+      { type: 'hit_applied', eventId: 3, tick: 11, targetId: 'player' },
+    ];
+    const restored = installPlayer();
+    const frames = [{ state: { ...context.simulationState, currentTick: 11 }, events: shove }];
+    draw(6610, { events: [], replayHistory: { frames, throughFrameIndex: 0 } });
+    expect(restored.controller.getFrameState()).toEqual(expect.objectContaining({ seqId: 1114 }));
+
+    scene.dispose();
+    scene = new SceneCompositor();
+    const live = installPlayer();
+    // A flinch of equal priority, which would take the slot if it came after the knockback.
+    const block = live.system.createSequenceFromSeqType(live.type(424));
+    live.controller['animationSet'] = { ...live.controller['animationSet'], block: block ?? null };
+    draw(6610, { events: shove, replayHistory: undefined, timeline: { timelineKey: 'live', paused: false } });
+    expect(live.controller.getFrameState()).toEqual(expect.objectContaining({ seqId: 1114 }));
+  });
+
+  it("plays an overload shock's sequence and graphic, live and restored, but not over a playing attack", () => {
+    const shock: GameEvent = {
+      type: 'player_graphic_applied',
+      eventId: 2,
+      tick: 11,
+      spotAnimId: 560,
+      sequenceId: 3170,
+    };
+    const restored = installPlayer();
+    const frames = [{ state: { ...context.simulationState, currentTick: 11 }, events: [shock] }];
+    draw(6610, { events: [], replayHistory: { frames, throughFrameIndex: 0 } });
+    expect(restored.controller.getFrameState()).toEqual(expect.objectContaining({ seqId: 3170 }));
+    expect(scene['playerGraphicController']['activeGraphic']).toMatchObject({ spotAnimId: 560, startTime: 11 });
+
+    scene.dispose();
+    scene = new SceneCompositor();
+    const live = installPlayer();
+    draw(6610, { events: [shock], replayHistory: undefined, timeline: { timelineKey: 'live', paused: false } });
+    expect(live.controller.getFrameState()).toEqual(expect.objectContaining({ seqId: 3170 }));
+    expect(scene['playerGraphicController']['activeGraphic']).toMatchObject({ spotAnimId: 560, startTime: 11 });
+
+    // An attack (the fixture's 440, forced priority 6) still playing keeps the slot from the shock (5).
+    scene.dispose();
+    scene = new SceneCompositor();
+    const attacking = installPlayer();
+    const attack = attacking.system.createSequenceFromSeqType(attacking.type(440));
+    if (!attack) expect.fail('Missing attack fixture');
+    attacking.controller.triggerAttackWithSequence(attack);
+    draw(6600, { events: [], replayHistory: undefined, timeline: { timelineKey: 'live', paused: false } });
+    draw(6610, { events: [shock], replayHistory: undefined, timeline: { timelineKey: 'live', paused: false } });
+    expect(attacking.controller.getFrameState()).toEqual(expect.objectContaining({ seqId: 440 }));
   });
 
   it('retries held player metadata silently at the original fractional phase and invalidates a cache identity', () => {
@@ -1524,6 +1589,47 @@ describe('SceneCompositor replay delayed cues', () => {
       expect(at(DEATH_CYCLE + 88)?.seqId).toBe(12134);
       expect(at(DEATH_CYCLE + 90)).toBeUndefined();
     });
+
+    // A boss that is not the encounter's authored primary NPC (General Graardor, Zulrah, Zuk), dead
+    // while the fight goes on: no outcome times its clip, so its own death tick has to.
+    const bossFrames = () => [
+      flareState(10, { role: 'boss' }),
+      flareState(DEATH_TICK, { role: 'boss', alive: false, despawnTick: DEATH_TICK }),
+    ];
+
+    it('puts an ordinary boss dead while the outcome is active on its death age after a replay seek', () => {
+      const { flareType, at, plays } = flareReplayScene(animations, bossFrames());
+      flareType.bossDeathAnimationEnabled = true;
+      for (let cycle = 320; cycle < DEATH_CYCLE; cycle++) at(cycle);
+
+      // Forward past the clip's sound frame and back into it: each lands on the corpse's age, silently.
+      expect(at(DEATH_CYCLE + 65)).toMatchObject({ seqId: 12134, currentFrameIndex: 2 });
+      expect(at(DEATH_CYCLE + 45)).toMatchObject({ seqId: 12134, currentFrameIndex: 1 });
+      expect(plays(10239)).toBe(0);
+    });
+
+    it('reconciles an ordinary boss corpse by its own death tick on a jump with no replay history', () => {
+      const frames = bossFrames();
+      const { manager, flareType } = flareReplayScene(animations, frames);
+      flareType.bossDeathAnimationEnabled = true;
+      const live = (tick: number, frame: ReplayDisplayFrame) =>
+        draw(tick * 600, {
+          events: [],
+          simulationState: { ...frame.state, currentTick: tick },
+          replayHistory: undefined,
+          timeline: { timelineKey: 'live', paused: false },
+        });
+      live(10, frames[0]);
+      const reconstruct = vi.spyOn(manager, 'reconstructDyingInstance');
+
+      // Two ticks on in one frame: a jump, so the corpse is put back at its age rather than started.
+      live(DEATH_TICK + 2, frames[1]);
+
+      const ages = reconstruct.mock.calls.filter(([npc]) => npc.id === 'flare').map(([, elapsedMs]) => elapsedMs);
+      expect(ages.length).toBeGreaterThan(0);
+      expect(ages.every((elapsedMs) => elapsedMs >= 2 * 600)).toBe(true);
+      expect(manager['dyingInstances'].get('flare')?.deathTimerMs).toBeGreaterThanOrEqual(2 * 600);
+    });
   });
 
   it('restores an earlier player graphic when first displaying a replay destination', () => {
@@ -1713,7 +1819,7 @@ describe('SceneCompositor replay delayed cues', () => {
       { width: 800, height: 600, dpr: 1 },
     );
 
-    expect(yama['attackController']['activePlayerImpactEffect']).toMatchObject({ startCycle: 300 });
+    expect(yama['attackController']['impacts'].get('player')).toMatchObject({ startCycle: 300 });
     // The charging flare is drawn straight from the destination snapshot: its bar background and fill.
     expect(queue.commands.filter((command) => command.kind === 'poly2d' && command.zIndex === 36)).toHaveLength(2);
   });

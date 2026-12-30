@@ -1,5 +1,6 @@
 import { isYamaSnapshot } from '../../core/encounters/snapshot';
 import type { GameEvent } from '../../core/events/types';
+import { PLAYER_ACTOR_ID } from '../../core/players/playerIds';
 import { getFireballDangerTiles } from '../../encounters/yamaP3/fireball';
 import { YAMA_ENCOUNTER_RENDER_CONFIG } from '../../encounters/yamaP3/renderConfig';
 import { VOID_FLARE_PRELOAD_IDS } from '../../encounters/yamaP3/spotAnims';
@@ -10,12 +11,12 @@ import type { Projection2D, Viewport } from '../core/camera';
 import type { FillStyle, RenderQueue } from '../core/commands';
 import type { ReplayEffectDestination, ReplayFrameReader } from '../core/replayEffectIndex';
 import { rgba, rgbaFromHex, vec2 } from '../core/types';
-import { FireballController } from '../effects/controllers/FireballController';
+import { FireballController, visibleCrashSets } from '../effects/controllers/FireballController';
 import { VoidFlareController } from '../effects/controllers/VoidFlareController';
 import { WaveController } from '../effects/controllers/WaveController';
 import { YamaAttackController } from '../effects/controllers/YamaAttackController';
 import { type NpcAnimationTrigger, PRIMARY_NPC_ACTOR_ID } from '../npc/NpcInstanceManager';
-import { getLocCenterHeight } from '../shared/renderUtils';
+import { npcGroundZ } from '../shared/renderUtils';
 import type { NpcRenderConfig } from './encounterRenderConfig';
 import { SceneCompositor, Z_LAYERS } from './SceneCompositor';
 import type { RenderContext, SceneOptions } from './types';
@@ -125,7 +126,7 @@ export class YamaSceneCompositor extends SceneCompositor {
         impactDuration === undefined || destination.cycle < attack.playerImpact.startCycle + impactDuration
           ? attack.playerImpact
           : null;
-      this.attackController.consumeDescriptor({ npcCast, playerImpact });
+      this.attackController.consumeDescriptor({ ...attack, npcCast, playerImpact });
       if (npcCast) this.prepareReplaySpotAnim(npcCast.spotAnimId);
       if (playerImpact) this.prepareReplaySpotAnim(playerImpact.spotAnimId);
     }
@@ -269,6 +270,7 @@ export class YamaSceneCompositor extends SceneCompositor {
         this.resolvePrimaryNpcCenter(npcPosition),
         npcFacingAngle,
         playerFacingAngle,
+        (actorId) => this.partners.attachment(actorId),
       );
     } else {
       this.attackController.clearActive(this.spotAnimRenderer);
@@ -282,7 +284,8 @@ export class YamaSceneCompositor extends SceneCompositor {
    * to his simulation tile detaches from the model — the tile only updates on a tick boundary,
    * while the model slides between tiles every frame. `NpcInstanceManager`'s matrix is the same
    * interpolated position the model itself is drawn at, which is why the death spotanim already
-   * reads it; the simulation tile is the fallback for the frames before the instance exists.
+   * reads it; the simulation tile is the fallback for the frames before the instance exists, at the ground height under
+   * its centre, where `NpcInstanceManager` stands the model.
    */
   private resolvePrimaryNpcCenter(npcPosition: Coordinate): [number, number, number] {
     const size = this.latestSimulationState?.primaryNpcSize ?? this.getPrimaryNpcRenderConfig()?.size ?? 5;
@@ -293,7 +296,7 @@ export class YamaSceneCompositor extends SceneCompositor {
     return [
       npcPosition[0] + size / 2,
       npcPosition[1] + size / 2,
-      getLocCenterHeight(this.terrainHeights, npcPosition[0], npcPosition[1], size, size),
+      npcGroundZ(this.terrainHeights, npcPosition[0], npcPosition[1], size),
     ];
   }
 
@@ -384,6 +387,7 @@ export class YamaSceneCompositor extends SceneCompositor {
     }
   }
 
+  /** Where Shadow Crash hit the user lately; a simulated partner's hits are its own. */
   private buildDamageTileOverlays(
     queue: RenderQueue,
     projection: Projection2D,
@@ -411,7 +415,7 @@ export class YamaSceneCompositor extends SceneCompositor {
         this._fadedDamageEntries.add(entry);
         continue;
       }
-      if (entry.effectiveDamage <= 0) continue;
+      if (entry.targetId !== PLAYER_ACTOR_ID || entry.effectiveDamage <= 0) continue;
       if (!FIREBALL_SOURCES.has(entry.source)) continue;
       const age = interpolatedTick - entry.tick;
       if (age < 0 || age > FADE_TICKS) continue;
@@ -445,6 +449,7 @@ export class YamaSceneCompositor extends SceneCompositor {
     }
   }
 
+  /** The tiles that hurt the user this tick. */
   private buildFireballDangerTileOverlays(
     queue: RenderQueue,
     projection: Projection2D,
@@ -452,14 +457,13 @@ export class YamaSceneCompositor extends SceneCompositor {
     is2D: boolean,
   ): void {
     const { currentTick } = simulationState;
-    const snapshot = simulationState.encounter;
-    const fireballStates = isYamaSnapshot(snapshot) ? snapshot.visuals.fireballStates : [];
-    if (fireballStates.length === 0) return;
+    const crashSets = visibleCrashSets(simulationState);
+    if (crashSets.length === 0) return;
 
     const ALPHA = 0.35;
     const dangerTileSet = new Set<string>();
 
-    for (const fb of fireballStates) {
+    for (const fb of crashSets) {
       if (!fb.active || !fb.centerPosition || !fb.angle) continue;
       const startTick = currentTick - fb.ticksIntoPhase;
       const tiles = getFireballDangerTiles(

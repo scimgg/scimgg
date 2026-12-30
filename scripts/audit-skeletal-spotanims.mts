@@ -6,18 +6,17 @@
  * posing path: npx tsx scripts/audit-skeletal-spotanims.mts
  */
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import JSZip from 'jszip';
 import { SPELL_VISUALS } from '../src/data/spellVisuals';
 import { WEAPON_COMBAT_VISUALS } from '../src/data/weaponCombatVisuals.generated';
 import type { CacheInfo } from '../src/rs/cache/CacheInfo';
 import { CacheSystem } from '../src/rs/cache/CacheSystem';
-import { Bzip2 } from '../src/rs/compression/Bzip2';
+import { PackedCacheStore } from '../src/rs/cache/store/PackedCacheStore';
+import { Brotli } from '../src/rs/compression/Brotli';
 import { ArchiveSeqTypeLoader } from '../src/rs/config/seqtype/SeqTypeLoader';
 import { SpotAnimID } from '../src/rs/config/spotanimtype/SpotAnimID';
 import { ArchiveSpotAnimTypeLoader } from '../src/rs/config/spotanimtype/SpotAnimTypeLoader';
 import { discoverCacheUsage } from './discoverCacheUsage';
-import { PINNED_CACHE } from './pinnedCache';
+import { MIRROR_PACK_PATH, PINNED_CACHE } from './pinnedCache';
 
 const CONFIG_INDEX = 2;
 const SEQ_ARCHIVE = 12;
@@ -58,17 +57,9 @@ async function collectSpotAnimIds(): Promise<Map<number, string>> {
 }
 
 async function main(): Promise<void> {
-  await Bzip2.initWasm();
-  const zip = await JSZip.loadAsync(readFileSync(join(process.cwd(), 'public', 'osrs-cache', 'disk.zip')));
-  const files = new Map<string, ArrayBuffer>();
-  for (const [path, entry] of Object.entries(zip.files)) {
-    if (entry.dir) continue;
-    const name = path.split('/').pop() ?? path;
-    if (name === 'main_file_cache.dat2' || name.startsWith('main_file_cache.idx')) {
-      files.set(name, await entry.async('arraybuffer'));
-    }
-  }
-  const config = CacheSystem.fromMap('dat2', files, [CONFIG_INDEX]).getIndex(CONFIG_INDEX);
+  await Brotli.init();
+  const store = new PackedCacheStore(new Uint8Array(readFileSync(MIRROR_PACK_PATH)).buffer);
+  const config = CacheSystem.fromStore(store, [CONFIG_INDEX]).getIndex(CONFIG_INDEX);
   const spotAnims = new ArchiveSpotAnimTypeLoader(CACHE_INFO, config.getArchive(SPOTANIM_ARCHIVE));
   const seqs = new ArchiveSeqTypeLoader(CACHE_INFO, config.getArchive(SEQ_ARCHIVE));
 

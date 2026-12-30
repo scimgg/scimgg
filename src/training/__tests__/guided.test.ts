@@ -10,17 +10,29 @@ import {
   applicableBeat,
   type Beat,
   beatAt,
+  NOT_ASKED,
   NOTHING_ANSWERS,
   ONLY_WITH_CTRL,
   promptOf,
+  resolveTell,
   respond,
   tellBeat,
 } from '../guided';
 import type { LearnerInputGate } from '../host';
-import type { GroundClickAim, Guidance, OffsetInput, Outcome, ProjectedMove, TakeInput, Tech, Tile } from '../model';
+import type {
+  GroundClickAim,
+  Guidance,
+  OffsetInput,
+  Outcome,
+  ProjectedMove,
+  Sample,
+  TakeInput,
+  Tech,
+  Tile,
+} from '../model';
 import { loadTechProgress } from '../progress';
 import { NOTE_TICKS, REARM_DELAY_MS } from '../session';
-import { beforeOffset, clickSpawned, decision, onTile, protect, tech, walkTo } from '../tech';
+import { beforeOffset, clickObject, clickSpawned, decision, onTile, protect, tech, walkTo } from '../tech';
 import columnDodge, { COLUMN_INSTRUCTION, ON_THE_COLUMN } from './fixtures/lobby/column-dodge.tech';
 import lineDodge from './fixtures/lobby/line-dodge.tech';
 import {
@@ -162,9 +174,10 @@ describe('Guided answers', () => {
     const { host, view } = await guidedOn();
     host.tick();
     host.learner(protect('magic'));
-    expect(view().guided!.hold!.wrong).toBe(`Not that prayer. ${RANGED_PROMPT}`);
+    // The strip shows the refusal under the hold's prompt, which stays: it says only what was wrong.
+    expect(view().guided!.hold).toMatchObject({ prompt: RANGED_PROMPT, wrong: 'Not that prayer.' });
     host.learner(walkTo([31, 36]));
-    expect(view().guided!.hold!.wrong).toBe(`That is not part of this beat. ${RANGED_PROMPT}`);
+    expect(view().guided!.hold).toMatchObject({ prompt: RANGED_PROMPT, wrong: NOT_ASKED });
     host.learner({ kind: 'other', type: 'ctrlClick' });
     expect(view()).toMatchObject({ phase: 'holding', lastVerdict: null, stats: { attempts: 0 } });
     expect(host.dropped).toEqual([protect('magic'), walkTo([31, 36]), { kind: 'other', type: 'ctrlClick' }]);
@@ -798,7 +811,7 @@ describe('Guided on a ground click judged by its aim', () => {
     expect(host.engine.getState().playerPosition).toEqual(SPOT);
     // Not a walk: not an answer to a ground click, whatever it targets.
     host.learner({ kind: 'action', action: { type: 'attackTarget', targetId: 'boss' } });
-    expect(view().guided!.hold!.wrong).toBe(`That is not part of this beat. ${INSTRUCTION}`);
+    expect(view().guided!.hold!.wrong).toBe(NOT_ASKED);
     // Judged by where it goes, however clicked: Ctrl-clicked along the line, it is refused for that.
     host.learner({ kind: 'walk', to: [31, 22], ctrl: true });
     expect(view().guided!.hold!.wrong).toBe(ON_THE_LINE);
@@ -1650,7 +1663,7 @@ describe('Guided matching', () => {
     host.tick();
     host.learner(walkTo(AWAY));
     expect(host.decisions.at(-1)?.decision).toBe('drop');
-    expect(view().guided!.hold!.wrong).toBe('With Ctrl: the example held Ctrl for this click. Step across.');
+    expect(view().guided!.hold!.wrong).toBe('Hold Ctrl for this click, as the example did.');
     host.learner({ kind: 'walk', to: AWAY, ctrl: true });
     expect(host.decisions.at(-1)?.decision).toBe('accept');
     expect(host.clock).toBe('running');
@@ -1663,9 +1676,7 @@ describe('Guided matching', () => {
     host.tickUntil(() => view().phase === 'holding');
     host.learner({ kind: 'walk', to: [30, 38], ctrl: true });
     expect(host.decisions.at(-1)?.decision).toBe('drop');
-    expect(view().guided!.hold!.wrong).toBe(
-      'Without Ctrl: the example clicked with no key held. Wave four tiles ahead: run to the first marker.',
-    );
+    expect(view().guided!.hold!.wrong).toBe('Click without Ctrl, as the example did.');
     host.learner(walkTo([30, 38]));
     expect(host.decisions.at(-1)?.decision).toBe('accept');
     host.tick();
@@ -1697,7 +1708,7 @@ describe('Guided on NPCs the cycle produced', () => {
     });
     // Another cycle's marker is not this beat's.
     host.learner(attack('marker-0-a'));
-    expect(view().guided!.hold!.wrong).toBe('Not that target. Click the first marker.');
+    expect(view().guided!.hold!.wrong).toBe('Not that target.');
     host.learner(attack('marker-6-a'));
     expect(view().phase).toBe('live');
     // The next cycle's beat names that cycle's own markers.
@@ -1736,7 +1747,7 @@ describe('Guided on NPCs the cycle produced', () => {
       expect(view().guided!.hold).toMatchObject({ tick: 8, steps: [{ text: 'Click the first marker.', done: false }] });
       // The one already clicked is not this beat's any more.
       host.learner(attack('marker-6-b'));
-      expect(view().guided!.hold!.wrong).toBe('Not that target. Click the first marker.');
+      expect(view().guided!.hold!.wrong).toBe('Not that target.');
       host.learner(attack('marker-6-a'));
       expect(view().phase).toBe('live');
       // The next cycle starts from the example's order again, and the example itself is unchanged.
@@ -1757,7 +1768,7 @@ describe('Guided on NPCs the cycle produced', () => {
       const first = await guidedOn(otherAction);
       first.host.tickUntil(() => first.view().phase === 'holding');
       first.host.learner(attack('marker-6-b'));
-      expect(first.view().guided!.hold!.wrong).toBe('Not that target. Click the first marker.');
+      expect(first.view().guided!.hold!.wrong).toBe('Not that target.');
 
       const fixed = apart(
         beforeOffset(3, { kind: 'action', action: { type: 'attackTarget', targetId: 'marker-6-b' } }),
@@ -1765,7 +1776,7 @@ describe('Guided on NPCs the cycle produced', () => {
       const second = await guidedOn(fixed);
       second.host.tickUntil(() => second.view().phase === 'holding');
       second.host.learner(attack('marker-6-b'));
-      expect(second.view().guided!.hold!.wrong).toBe('Not that target. Click the first marker.');
+      expect(second.view().guided!.hold!.wrong).toBe('Not that target.');
     });
   });
 
@@ -1847,5 +1858,113 @@ describe('Guided on NPCs the cycle produced', () => {
     expect(again.view().note?.text).toBe(
       'The example clicks marker 1 in Loop 1 here, but your fight has produced 0, so Guided does not hold it.',
     );
+  });
+});
+
+describe('Guided on a click on a scenery object', () => {
+  const PROMPT = 'Click the altar.';
+  const example = [decision(PROMPT, beforeOffset(1, clickObject('altar')))];
+  const where = { sectionId: 'pray', cycle: 1, offset: 1, tick: 10 };
+  const tellWith = (usable: readonly string[]): Sample =>
+    ({
+      tick: 10,
+      events: [],
+      walkHeld: false,
+      walkTarget: null,
+      pendingLocInteraction: null,
+      usableLocInteractions: usable,
+      attacking: false,
+      state: { currentTick: 10, playerPosition: [31, 25], npcs: [] },
+    }) as unknown as Sample;
+  const tellOn = (usable: readonly string[]) =>
+    resolveTell({ example, where, sample: tellWith(usable), waiting: null, guidance: undefined });
+
+  it('holds until that object is clicked, refusing a walk beside it and another object, each with its reason', () => {
+    const tell = tellOn(['altar', 'door']);
+    expect(tell).toMatchObject({ prompt: PROMPT, unclickable: null, decided: true });
+    const answer = { beat: tell.held!, staged: [] as TakeInput[], next: 0 };
+    expect(respond(answer, walkTo([31, 33]))).toEqual({
+      kind: 'wrong',
+      explanation: 'You clicked the ground.',
+    });
+    expect(respond(answer, clickObject('door'))).toEqual({
+      kind: 'wrong',
+      explanation: 'You clicked a different object.',
+    });
+    expect(answer.staged).toEqual([]);
+    expect(respond(answer, clickObject('altar'))).toEqual({ kind: 'stage', complete: true });
+    expect(answer.staged).toEqual([clickObject('altar')]);
+  });
+
+  it('does not hold an object the fight does not let the learner click on the tell, and says so', () => {
+    for (const usable of [[], ['door']]) {
+      expect(tellOn(usable)).toMatchObject({
+        held: null,
+        prompt: null,
+        decided: true,
+        unclickable: { input: { input: clickObject('altar') }, why: 'never' },
+      });
+    }
+  });
+});
+
+describe('Guided on a Take of a pile on the ground', () => {
+  const PROMPT = 'Take the anglerfish.';
+  const take = (groundItemId: string): TakeInput => ({
+    kind: 'action',
+    action: { type: 'pickupGroundItem', groundItemId },
+  });
+  const example = [decision(PROMPT, beforeOffset(1, take('gi-1')))];
+  const where = { sectionId: 'take', cycle: 1, offset: 1, tick: 10 };
+  const ANGLERFISH = 13441;
+  const pile = (id: string, itemId = ANGLERFISH) => ({ id, itemId, quantity: 1, position: [33, 27], droppedTick: 1 });
+  const tellWith = (groundItems: readonly unknown[]): Sample =>
+    ({
+      tick: 10,
+      events: [],
+      walkHeld: false,
+      walkTarget: null,
+      pendingLocInteraction: null,
+      usableLocInteractions: [],
+      pendingItemPickup: null,
+      attacking: false,
+      state: { currentTick: 10, playerPosition: [31, 25], npcs: [], groundItems },
+    }) as unknown as Sample;
+  const tellOn = (groundItems: readonly unknown[]) =>
+    resolveTell({ example, where, sample: tellWith(groundItems), waiting: null, guidance: undefined });
+
+  it('holds until that pile is taken, refusing a walk onto it by naming the item, and another pile', () => {
+    const tell = tellOn([pile('gi-1'), pile('gi-2')]);
+    expect(tell).toMatchObject({ prompt: PROMPT, unclickable: null, decided: true });
+    // The pile as it lies on the tell, for the hold's marker and its words.
+    expect(tell.held!.required[0].pile).toEqual({ tile: [33, 27], itemId: ANGLERFISH });
+    const answer = { beat: tell.held!, staged: [] as TakeInput[], next: 0 };
+    expect(respond(answer, walkTo([33, 27]))).toEqual({
+      kind: 'wrong',
+      explanation: 'You clicked the ground, not the anglerfish.',
+    });
+    expect(respond(answer, take('gi-2'))).toEqual({
+      kind: 'wrong',
+      explanation: 'You clicked a different item on the ground.',
+    });
+    expect(answer.staged).toEqual([]);
+    expect(respond(answer, take('gi-1'))).toEqual({ kind: 'stage', complete: true });
+  });
+
+  it('says "the item" for a pile of an item it cannot name', () => {
+    const tell = tellOn([pile('gi-1', -1)]);
+    const answer = { beat: tell.held!, staged: [] as TakeInput[], next: 0 };
+    expect(respond(answer, walkTo([33, 27]))).toMatchObject({
+      explanation: 'You clicked the ground, not the item.',
+    });
+  });
+
+  it('does not hold a Take of a pile that is not on the ground on the tell, and says so', () => {
+    expect(tellOn([pile('gi-2')])).toMatchObject({
+      held: null,
+      prompt: null,
+      decided: true,
+      unclickable: { input: { input: take('gi-1') }, why: 'off-ground' },
+    });
   });
 });

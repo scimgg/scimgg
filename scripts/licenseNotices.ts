@@ -37,7 +37,7 @@ const NON_LICENSE_EXTENSION = /\.(js|cjs|mjs|ts|tsx|json|map|lock|ya?ml|toml|h|c
  * an unrecorded election leaves the GPL branch of a dual license arguably live
  * against this MIT-licensed bundle.
  */
-const LICENSE_ELECTIONS: Readonly<Record<string, string>> = { jszip: 'MIT' };
+const LICENSE_ELECTIONS: Readonly<Record<string, string>> = { jszip: 'MIT', 'brotli-dec-wasm': 'MIT' };
 
 /**
  * Extra in-package files carrying a license the root file leaves out.

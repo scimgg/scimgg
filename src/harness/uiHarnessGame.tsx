@@ -17,6 +17,7 @@ import { log } from '../util/Logger';
 import { seedHarnessColosseumStartWave } from './ui/harnessColosseumFixture';
 import { installHarnessEnvironment } from './ui/harnessEnvironment';
 import { parseHarnessOptions } from './ui/harnessOptions';
+import { seedHarnessVerzikStart } from './ui/harnessVerzikFixture';
 import { UiHarnessApp } from './ui/UiHarnessApp';
 
 document.addEventListener('dragstart', (e) => e.preventDefault());
@@ -27,6 +28,7 @@ const options = parseHarnessOptions(window.location.search);
 
 installHarnessEnvironment(options.open);
 seedHarnessColosseumStartWave(options);
+seedHarnessVerzikStart(options);
 
 log.init();
 

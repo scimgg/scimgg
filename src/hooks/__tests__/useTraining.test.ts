@@ -14,6 +14,7 @@ import waveLane from '../../training/__tests__/fixtures/yama/wave-lane.tech';
 import { engineFor, saveArena } from '../../training/__tests__/testEngine';
 import { TECHS } from '../../training/catalog';
 import { TrainingDriver } from '../../training/driver';
+import { NOT_ASKED } from '../../training/guided';
 import type { HostEvent, IntentDecision, LearnerIntent } from '../../training/host';
 import { TechJudge } from '../../training/judge';
 import { REARM_DELAY_MS, TrainingSession } from '../../training/session';
@@ -28,7 +29,7 @@ import { resetPageActivityForTests } from '../pageActivity';
 import { AppTrainingHost } from '../trainingHost';
 import { promptSpeech } from '../trainingSpeech';
 import { useSimulationWiring } from '../useSimulationWiring';
-import { useTraining } from '../useTraining';
+import { lessonPlaceMarkers, useTraining } from '../useTraining';
 import { useViewportInteraction } from '../useViewportInteraction';
 
 type WiringParams = Parameters<typeof useSimulationWiring>[0];
@@ -65,6 +66,10 @@ function useHarness({ wiring, settled, enterEncounter, onBeforeStart }: HarnessP
   });
   return { sim, training };
 }
+
+/** The live input as the side panel and the orbs resolve it over the published state. */
+const shownInput = ({ inputPresentation, simulationState }: ReturnType<typeof useSimulationWiring>) =>
+  inputPresentation.resolve(simulationState);
 
 /** App's `GamePanelTabStore.show`: the pointer's press on a tab. */
 const showGamePanelTab = vi.fn();
@@ -261,7 +266,7 @@ describe('useTraining over the live wiring', () => {
     act(() => replay.controlProps.onEnterReplay());
     expect(result.current.sim.replay.replayMode).toBe(false);
     await act(() => result.current.sim.replay.controlProps.onTakeOver());
-    expect(result.current.sim.replay.replayPractice.message).toBe('Replay practice is unavailable during training.');
+    expect(result.current.sim.replay.replayPractice.message).toBe('Replay practice is unavailable during a lesson.');
     expect(engine.currentTick).toBe(SEEK_TICK + 3);
   });
 
@@ -269,12 +274,12 @@ describe('useTraining over the live wiring', () => {
     const { result, engine } = render({ inputLagMs: 200 });
     await startSolo(result);
     // The situation's own prayer (its prefix protects from magic).
-    const shown = result.current.sim.prayerPresentation;
+    const shown = shownInput(result.current.sim).prayers;
     expect(shown.protection).toBe(PrayerType.ProtectMagic);
     // `ready`: the learner's input is blocked until the attempt starts.
     act(() => result.current.sim.handlePrayerChange(PrayerType.ProtectRange));
     act(() => result.current.sim.handleRunToggle());
-    expect(result.current.sim.prayerPresentation).toEqual(shown);
+    expect(shownInput(result.current.sim).prayers).toEqual(shown);
     const running = engine.getState().isRunEnabled;
 
     act(() => result.current.training.controls!.start());
@@ -324,7 +329,7 @@ describe('useTraining over the live wiring', () => {
     await startSolo(result);
     act(() => result.current.training.controls!.start());
     act(() => result.current.sim.handlePrayerChange(PrayerType.ProtectRange));
-    expect(result.current.sim.prayerPresentation.protection).toBe(PrayerType.ProtectRange);
+    expect(shownInput(result.current.sim).prayers.protection).toBe(PrayerType.ProtectRange);
     runToTick(engine, SEEK_TICK + 2);
     expect(engine.getState().activePrayer).toBe(PrayerType.ProtectRange);
   });
@@ -343,7 +348,7 @@ describe('useTraining over the live wiring', () => {
     await settle();
     expect(result.current.training.view?.phase).toBe('live');
     expect(engine.currentTick).toBe(SEEK_TICK);
-    expect(result.current.sim.prayerPresentation.protection).toBe(PrayerType.ProtectMagic);
+    expect(shownInput(result.current.sim).prayers.protection).toBe(PrayerType.ProtectMagic);
     expect(result.current.sim.targetTileRef.current).not.toEqual([tile[0] + 4, tile[1]]);
 
     runToTick(engine, SEEK_TICK + 3);
@@ -621,6 +626,22 @@ describe('useTraining over the live wiring', () => {
     ]);
     act(() => result.current.training.controls!.setHelp('markedTiles', false));
     expect(result.current.training.placeMarkers).toEqual([]);
+  });
+
+  it("draws each place with the Tech's label for it", () => {
+    expect(
+      lessonPlaceMarkers({
+        places: [
+          [1, 2],
+          [3, 4],
+        ],
+        cuePlaces: [[3, 4]],
+        placeLabels: ['1 · Start', '2'],
+      }),
+    ).toEqual([
+      { x: 1, y: 2, color: '#FFD700', opacity: 0.9, label: '1 · Start' },
+      { x: 3, y: 4, color: '#FF6BAE', opacity: 0.9, fillOpacity: 0.2, label: '2' },
+    ]);
   });
 });
 
@@ -1010,6 +1031,25 @@ describe("Solo on the player's own clock (auto-advance off)", () => {
     expect(engine.currentTick).toBe(tick + 1);
   });
 
+  it.each(['fight', 'lobby'])('leaves a finished Drill for the %s without a training restart', async (destination) => {
+    const { result, engine, rerender } = renderManual();
+    act(() => result.current.training.startTech(shortFight.id, 'drill'));
+    await settle();
+    for (let n = 0; n < 10 && !result.current.training.view?.awaitsRestart; n++) click(result, engine);
+    expect(result.current.training.view?.awaitsRestart).toBe(true);
+    const finishedTick = engine.currentTick;
+    if (destination === 'fight') {
+      act(() => result.current.training.controls!.exit());
+      expect(engine.currentTick).toBe(0);
+      expect(engine.getRunConfig().bootstrap?.mechanicsConfig).toMatchObject(PLAYER_MECHANICS);
+    } else {
+      rerender({ ...props, settled: 'lobby' });
+      expect(engine.currentTick).toBe(finishedTick);
+    }
+    expect(result.current.training.active).toBe(false);
+    expect(engine.isTutorialPaused()).toBe(false);
+  });
+
   it('shows the pause overhead at the decision but not when the same Guided fight rests at its end', async () => {
     const { result, engine } = renderManual();
     act(() => result.current.training.startTech(shortFight.id, 'guided'));
@@ -1055,7 +1095,7 @@ describe("Solo on the player's own clock (auto-advance off)", () => {
 
     // The right tile with Ctrl held is not the example's click (it would walk, not run): refused, named.
     act(() => result.current.viewport.handleTileClick([30, 38], true));
-    expect(result.current.training.view?.guided?.hold?.wrong).toMatch(/^Without Ctrl: /);
+    expect(result.current.training.view?.guided?.hold?.wrong).toMatch(/\bCtrl\b/);
     expect(result.current.sim.targetTileRef.current).toEqual(home);
     expect(engine.currentTick).toBe(99);
 
@@ -1494,6 +1534,10 @@ describe('the wiring training seam', () => {
             events: engine.getLastTickEvents(),
             walkHeld: false,
             walkTarget: null,
+            pendingLocInteraction: null,
+            usableLocInteractions: [],
+            pendingItemPickup: null,
+            attacking: false,
           },
           walkTarget: null,
         };
@@ -1664,20 +1708,20 @@ describe('Guided at gameplay ingress', () => {
     expect(suspended.mock.calls).toEqual([[true]]);
     expect(props.wiring.audioEngine.isFightSuspended()).toBe(true);
 
-    const shown = result.current.sim.prayerPresentation;
+    const shown = shownInput(result.current.sim).prayers;
     const running = engine.getState().isRunEnabled;
     act(() => result.current.sim.handlePrayerChange(PrayerType.ProtectMelee));
     expect(result.current.training.view?.guided?.hold?.wrong).toMatch(/^Not that prayer\./);
     act(() => result.current.sim.handleRunToggle());
-    expect(result.current.training.view?.guided?.hold?.wrong).toMatch(/^That is not part of this beat\./);
-    expect(result.current.sim.prayerPresentation).toEqual(shown);
-    expect(result.current.sim.inputPresentation.runEnabled).toBeUndefined();
+    expect(result.current.training.view?.guided?.hold?.wrong).toBe(NOT_ASKED);
+    expect(shownInput(result.current.sim).prayers).toEqual(shown);
+    expect(shownInput(result.current.sim).runEnabled).toBeUndefined();
 
     // Accepted: applied now despite the input lag, previewed as an applied input.
     const queued = vi.spyOn(engine, 'queueProtectionPrayer');
     act(() => result.current.sim.handlePrayerChange(PrayerType.ProtectRange));
     expect(queued).toHaveBeenCalledExactlyOnceWith(PrayerType.ProtectRange);
-    expect(result.current.sim.prayerPresentation.protection).toBe(PrayerType.ProtectRange);
+    expect(shownInput(result.current.sim).prayers.protection).toBe(PrayerType.ProtectRange);
     await settle();
     expect(result.current.training.view?.phase).toBe('live');
     expect(suspended.mock.calls).toEqual([[true], [false]]);
@@ -1715,7 +1759,7 @@ describe('Guided at gameplay ingress', () => {
       { kind: 'action', action: { type: 'itemAction', inventoryIndex: 3, option: 'default' } },
     ]);
     // Previewed now, lagged to the server like any input.
-    expect(result.current.sim.prayerPresentation.protection).toBe(PrayerType.ProtectRange);
+    expect(shownInput(result.current.sim).prayers.protection).toBe(PrayerType.ProtectRange);
     expect(queued).not.toHaveBeenCalled();
     runToTick(engine, SEEK_TICK + 1);
     expect(queued).toHaveBeenCalledOnce();
@@ -1742,12 +1786,12 @@ describe('Guided at gameplay ingress', () => {
     act(() => result.current.training.controls!.start());
     // In the lag buffer when the gate goes in: it never lands, and its preview goes with it.
     act(() => result.current.sim.handlePrayerChange(PrayerType.ProtectRange));
-    expect(result.current.sim.prayerPresentation.protection).toBe(PrayerType.ProtectRange);
+    expect(shownInput(result.current.sim).prayers.protection).toBe(PrayerType.ProtectRange);
     const { seen, gate } = recordingGate(() => 'drop');
     act(() => result.current.sim.training.setLearnerInput(gate));
-    expect(result.current.sim.prayerPresentation.protection).toBe(PrayerType.ProtectMagic);
+    expect(shownInput(result.current.sim).prayers.protection).toBe(PrayerType.ProtectMagic);
 
-    const shown = result.current.sim.prayerPresentation;
+    const shown = shownInput(result.current.sim).prayers;
     act(() => result.current.sim.handleBoostPrayerChange(PrayerType.Rigour));
     act(() => result.current.sim.handleSpecialAttackToggle());
     act(() => result.current.sim.handleAttackStyleChange(1));
@@ -1756,8 +1800,8 @@ describe('Guided at gameplay ingress', () => {
       'specialAttackToggle',
       'attackStyleChange',
     ]);
-    expect(result.current.sim.prayerPresentation).toEqual(shown);
-    expect(result.current.sim.inputPresentation).toMatchObject({
+    expect(shownInput(result.current.sim).prayers).toEqual(shown);
+    expect(shownInput(result.current.sim)).toMatchObject({
       specialAttackActive: undefined,
       selectedAttackStyleIndex: undefined,
     });

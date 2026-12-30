@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { baseEncounterKind, REGISTERED_CATALOG_KINDS } from '../../encounters/catalog';
+import { isDoomFloor } from '../../encounters/doom/arena';
+import { XARPUS_OPEN_TILES } from '../../encounters/xarpus/arena';
 import { type RuneLiteGroundMarkerPoint, tileMarkerKey } from '../../types/tileMarkers';
 import { exportRuneLiteMarkers, importRuneLiteMarkers } from '../../util/tilePackIO';
 import { getAllPresets, getPresetById, getPresetsForEncounter } from '../tilePackPresets';
@@ -90,6 +92,124 @@ describe('Duke tile-marker preset', () => {
       { regionId: 12132, regionX: 27, regionY: 49, z: 0, color: '#B51DD362', label: 'WAIT' },
     ]);
     expect(points).toContainEqual({ regionId: 12132, regionX: 30, regionY: 50, z: 0, color: '#C700F1FF', label: '1' });
+  });
+});
+
+describe('Leviathan tile pack', () => {
+  it("round-trips the supplied export in the Leviathan's own region", () => {
+    const preset = getPresetsForEncounter('leviathan').find(({ id }) => id === 'leviathan_tiles');
+    expect(preset).toBeDefined();
+    expect(preset?.defaultActive).toBe(true);
+    const points: RuneLiteGroundMarkerPoint[] = JSON.parse(
+      exportRuneLiteMarkers(preset?.markers ?? [], 'leviathan') ?? '[]',
+    );
+    expect(points).toHaveLength(95);
+    expect(points.every(({ regionId, z }) => regionId === 8291 && z === 0)).toBe(true);
+    expect(points).toContainEqual({
+      regionId: 8291,
+      regionX: 21,
+      regionY: 39,
+      z: 0,
+      color: '#FF0CA596',
+      label: 'Lightning',
+    });
+    // A transparent border keeps its label and gets the stated fill.
+    expect(preset?.markers).toContainEqual({
+      x: 27,
+      y: 39,
+      color: '#0BEDAD',
+      opacity: 0,
+      fillOpacity: 0.2,
+      label: 'ww',
+    });
+  });
+});
+
+describe('Doom of Mokhaiotl tile packs', () => {
+  const packs = getPresetsForEncounter('doom');
+
+  it('offers Deep Delve, on by default, then Double Park, each whole and in the delve 8 region', () => {
+    expect(packs.map(({ id, defaultActive }) => [id, defaultActive])).toEqual([
+      ['doom_deep_delve', true],
+      ['doom_double_park', undefined],
+    ]);
+    const exported = packs.map(
+      ({ markers }) => JSON.parse(exportRuneLiteMarkers(markers, 'doom') ?? '[]') as RuneLiteGroundMarkerPoint[],
+    );
+    expect(exported.map((points) => points.length)).toEqual([108, 37]);
+    expect(exported.flat().every(({ regionId, z }) => regionId === 14180 && z === 0)).toBe(true);
+    expect(exported[1]).toContainEqual({
+      regionId: 14180,
+      regionX: 41,
+      regionY: 37,
+      z: 0,
+      color: '#FFED1A1A',
+      label: 'x',
+    });
+  });
+
+  it("marks only tiles of the arena's floor", () => {
+    const off = packs.flatMap(({ id, markers }) =>
+      markers.filter(({ x, y }) => !isDoomFloor(x, y)).map(({ x, y }) => `${id} ${x},${y}`),
+    );
+    expect(off).toEqual([]);
+  });
+
+  it('gives every Deep Delve tile a fill, since most of its borders are all but transparent', () => {
+    expect(packs[0]?.markers.every(({ fillOpacity }) => fillOpacity === 0.2)).toBe(true);
+  });
+});
+
+describe('Awakened Whisperer tile pack', () => {
+  it("keeps RuneLite's Shadow Realm tiles in a pack and region of their own", () => {
+    const preset = getPresetsForEncounter('whisperer').find(({ id }) => id === 'whisperer_runelite_shadow_realm');
+    expect(preset?.defaultActive).toBe(true);
+    const points: RuneLiteGroundMarkerPoint[] = JSON.parse(
+      exportRuneLiteMarkers(preset?.markers ?? [], 'whisperer') ?? '[]',
+    );
+    expect(points).toHaveLength(16);
+    expect(points.every(({ regionId }) => regionId === 9571)).toBe(true);
+  });
+
+  it("exports RuneLite's arena tiles in her own region", () => {
+    const preset = getPresetsForEncounter('whisperer').find(({ id }) => id === 'whisperer_runelite_awakened');
+    expect(preset?.defaultActive).toBe(true);
+    const points: RuneLiteGroundMarkerPoint[] = JSON.parse(
+      exportRuneLiteMarkers(preset?.markers ?? [], 'whisperer') ?? '[]',
+    );
+    expect(points).toHaveLength(176);
+    expect(points.every(({ regionId, z }) => regionId === 10595 && z === 0)).toBe(true);
+    expect(points).toContainEqual(expect.objectContaining({ regionX: 32, regionY: 30, label: 'P' }));
+  });
+});
+
+describe('Verzik tile-marker preset', () => {
+  it('preserves the original region and alpha byte when exporting the supplied pack', () => {
+    const preset = getPresetsForEncounter('verzik').find(({ id }) => id === 'verzik_tiles');
+    expect(preset).toBeDefined();
+    expect(preset?.defaultActive).toBeFalsy();
+
+    const exported = exportRuneLiteMarkers(preset?.markers ?? [], 'verzik');
+    expect(exported).not.toBeNull();
+    const points: RuneLiteGroundMarkerPoint[] = JSON.parse(exported ?? '[]');
+    expect(points).toHaveLength(38);
+    for (const point of points) expect(point).toMatchObject({ regionId: 12611, z: 0, color: '#83686868' });
+  });
+});
+
+describe('Xarpus tile-marker preset', () => {
+  it('is on by default, and exports the supplied pack in his region, every tile once and on his floor', () => {
+    const preset = getPresetsForEncounter('xarpus').find(({ id }) => id === 'xarpus_tiles');
+    expect(preset?.defaultActive).toBe(true);
+    const markers = preset?.markers ?? [];
+    expect(new Set(markers.map(({ x, y }) => tileMarkerKey(x, y))).size).toBe(48);
+
+    const open = new Set(XARPUS_OPEN_TILES.map(([x, y]) => tileMarkerKey(x, y)));
+    for (const { x, y } of markers) expect(open.has(tileMarkerKey(x, y))).toBe(true);
+
+    const points: RuneLiteGroundMarkerPoint[] = JSON.parse(exportRuneLiteMarkers(markers, 'xarpus') ?? '[]');
+    expect(points).toHaveLength(48);
+    for (const point of points) expect(point).toMatchObject({ regionId: 12612, color: '#83686868' });
   });
 });
 
@@ -209,5 +329,37 @@ describe('Godfly tile pack', () => {
     expect(preset.markers.every((m) => m.fillOpacity === 0.2)).toBe(true);
     expect(preset.markers.filter((m) => m.opacity === 0)).toHaveLength(24);
     expect(preset.markers.filter((m) => m.opacity === 0.1)).toHaveLength(6);
+  });
+});
+
+describe('RoboSpear tile pack', () => {
+  // Module:Tile_markers/Yama_RoboSpear.json, revision 15109750: 37 tiles in region 6045.
+  it("carries the wiki module's tiles, labels and colors", () => {
+    const preset = getPresetById('yama_p3_robospear');
+    expect(preset).toBeDefined();
+    if (!preset) return;
+
+    expect(preset.encounterKind).toBe('yama_p3');
+    expect(preset.markers).toHaveLength(37);
+    expect(preset.markers.every((m) => m.fillOpacity === 0.2)).toBe(true);
+    expect(preset.markers.find((m) => m.label === 'P')).toMatchObject({ x: 29, y: 34, color: '#000AFF' });
+    const cycle = preset.markers
+      .filter((m) => m.color === '#FFFFFF' && m.label !== undefined && /^\d/.test(m.label))
+      .map(({ x, y, label }) => [label, x, y]);
+    expect(cycle).toEqual(
+      expect.arrayContaining([
+        ['1', 27, 34],
+        ['2', 30, 28],
+        ['3', 28, 25],
+        ['4', 30, 24],
+        ['5', 24, 26],
+        ['6', 26, 21],
+        ['7 SKIP', 30, 22],
+        ['8', 35, 23],
+        ['9', 33, 28],
+      ]),
+    );
+    expect(cycle).toHaveLength(9);
+    expect(preset.markers.filter((m) => m.color === '#37D0D3')).toHaveLength(17);
   });
 });

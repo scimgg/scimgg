@@ -12,10 +12,10 @@ import {
   type TrainingEngine,
   tipPerformer,
 } from '../driver';
-import type { Sample, Take, Tech, Verdict } from '../model';
-import { retainSample } from '../sample';
+import type { Take, Tech, Verdict } from '../model';
 import { attemptTickBound, variationName, variationsOf } from '../tech';
 import { FIXTURE_CONTROL_FILES, FIXTURE_TECHS } from './fixtures';
+import { expectSameTicks, tickBytes } from './runBytes';
 import {
   engineFor,
   itemStatsAvailable,
@@ -58,28 +58,20 @@ afterEach(() => {
 
 interface Run {
   readonly attempt: Attempt;
-  readonly samples: Sample[];
+  readonly ticks: Buffer[];
 }
 
-function run(engine: TrainingEngine, tech: Tech, performer: Performer): Run {
-  const samples: Sample[] = [];
-  const attempt = runAttempt(engine, tech, performer, ({ sample }) => samples.push(retainSample(sample)));
-  return { attempt, samples };
+/** An attempt with every tick kept as bytes: only for comparing whole runs, since keeping each tick is costly. */
+function runWithTicks(engine: TrainingEngine, tech: Tech, performer: Performer): Run {
+  const ticks: Buffer[] = [];
+  const attempt = runAttempt(engine, tech, performer, ({ sample }) => ticks.push(tickBytes(sample)));
+  return { attempt, ticks };
 }
 
 function describeVerdict(verdict: Verdict): string {
   return verdict.passed
     ? `passed on tick ${verdict.tick}`
     : `${verdict.sectionId} cycle ${verdict.cycle}, tick ${verdict.tick}: ${verdict.kind} '${verdict.evidence}': ${verdict.reason}`;
-}
-
-function withoutIds(sample: Sample): unknown {
-  return {
-    state: sample.state,
-    events: sample.events.map((event) =>
-      Object.fromEntries(Object.entries(event).filter(([key]) => key !== 'eventId')),
-    ),
-  };
 }
 
 const DECLARATION = 'situation.baseline.reliesOnItemStats: true';
@@ -135,7 +127,7 @@ function certify(withStats: boolean): void {
     const onItemStats =
       itemStats === null
         ? null
-        : () => gets(run(engineFor(tech, itemStats), tech, scriptedPerformer(take, tech)).attempt);
+        : () => gets(runAttempt(engineFor(tech, itemStats), tech, scriptedPerformer(take, tech)));
     return withoutItemStatsMiss(tech.id, miss, onItemStats);
   };
 
@@ -151,7 +143,7 @@ function certify(withStats: boolean): void {
         const random = vi.spyOn(Math, 'random');
         const take = exampleTake(tech);
         // Each decision's click must be on what the player could click on its tell sample, as Guided holds there.
-        const { attempt } = run(engine, tech, scriptedPerformer(take, tech, { clickableDecisions: true }));
+        const attempt = runAttempt(engine, tech, scriptedPerformer(take, tech, { clickableDecisions: true }));
         expect(random, 'an attempt read Math.random, so the situation does not pin it').not.toHaveBeenCalled();
         if (!attempt.verdict.passed) {
           random.mockRestore();
@@ -169,7 +161,7 @@ function certify(withStats: boolean): void {
       // certified where its lesson is: on the game's item stats only.
       for (const tip of tech.tips ?? []) {
         it.skipIf(declared)(`its tip holds when followed alone: "${tip.text}"`, () => {
-          const { attempt } = run(engineFor(tech, stats()), tech, tipPerformer(tech, tip));
+          const attempt = runAttempt(engineFor(tech, stats()), tech, tipPerformer(tech, tip));
           const told = [...remindedOf(attempt)];
           const failed = attempt.cycles.filter((cycle) => cycle.verdict?.passed === false);
           if (attempt.verdict.passed && failed.length === 0 && told.length === 0) return;
@@ -189,13 +181,13 @@ function certify(withStats: boolean): void {
 
       it.skipIf(declared)('plays tick for tick the same from a dirty engine, twice, as from a plain one', () => {
         const take = exampleTake(tech);
-        const plain = run(plainEngineFor(tech, stats()), tech, scriptedPerformer(take, tech));
+        const plain = runWithTicks(plainEngineFor(tech, stats()), tech, scriptedPerformer(take, tech));
         const engine = engineFor(tech, stats());
-        const dirty = run(engine, tech, scriptedPerformer(take, tech));
-        const again = run(engine, tech, scriptedPerformer(take, tech));
+        const dirty = runWithTicks(engine, tech, scriptedPerformer(take, tech));
+        const again = runWithTicks(engine, tech, scriptedPerformer(take, tech));
         for (const other of [dirty, again]) {
           expect(other.attempt.verdict).toEqual(plain.attempt.verdict);
-          expect(other.samples.map(withoutIds)).toEqual(plain.samples.map(withoutIds));
+          expectSameTicks(other.ticks, plain.ticks);
         }
       });
     });
@@ -230,7 +222,7 @@ function certify(withStats: boolean): void {
         if (miss !== null) expect.fail(miss);
         return;
       }
-      const { attempt } = run(engineFor(world, stats()), world, scriptedPerformer(control.take, world));
+      const attempt = runAttempt(engineFor(world, stats()), world, scriptedPerformer(control.take, world));
       const miss = controlMiss(control, attempt);
       if (miss !== null) {
         expect.fail(explain(world, miss, control.take, (played) => controlMiss(control, played) === null));

@@ -111,6 +111,18 @@ export const SPELL_VISUALS = {
   'Water Surge': standardSpell(7855, [1458, 1459, 1460]),
   'Earth Surge': standardSpell(7855, [1461, 1462, 1463]),
   'Fire Surge': standardSpell(7855, [1464, 1465, 1466]),
+  // Measured on three landed player casts at 1, 3 and 10 tiles (Scim recorder, 2026-12-26). The projectile
+  // leaves at 75, so within 2 tiles it arrives before it would start and is not drawn.
+  Entangle: {
+    ...standardSpell(1161, [177, 178, 179]),
+    castSpotanimHeight: 120,
+    hitSpotanimHeight: 100,
+    hitSpotanimHeightMode: 'actor',
+    impactTiming: PROJ_ANIM_TIMINGS.magic_spell,
+    projectileStartHeight: 180,
+    projectileEndHeight: 0,
+    projectileStartDelay: 75,
+  },
   'Smoke Rush': ancientSpell(10091, [384, 385], { height: 124 }),
   'Shadow Rush': ancientSpell(10091, [378, 379]),
   'Blood Rush': ancientSpell(10091, [-1, 373]),

@@ -1,8 +1,15 @@
+import type { BandosPublicState, BandosVisuals } from '../../encounters/bandos/snapshot';
+import type { DoomPublicState, DoomVisuals } from '../../encounters/doom/snapshot';
 import type { DukeState, DukeVisuals } from '../../encounters/duke/snapshot';
 import type { GreatOlmPublicState, GreatOlmVisuals } from '../../encounters/greatOlm/snapshot';
 import type { InfernoPublicState, InfernoVisuals } from '../../encounters/inferno/snapshot';
+import type { LeviathanState, LeviathanVisuals } from '../../encounters/leviathan/snapshot';
 import type { SolHereditPublicState, SolHereditVisuals } from '../../encounters/solHeredit/snapshot';
 import type { VardorvisState, VardorvisVisuals } from '../../encounters/vardorvis/snapshot';
+import type { VerzikPublicState, VerzikVisuals } from '../../encounters/verzik/snapshot';
+import type { WardensPublicState, WardensVisuals } from '../../encounters/wardens/snapshot';
+import type { WhispererState, WhispererVisuals } from '../../encounters/whisperer/snapshot';
+import type { XarpusPublicState, XarpusVisuals } from '../../encounters/xarpus/snapshot';
 import type { YamaEncounterKind } from '../../encounters/yamaP3/contracts';
 import type { YamaPublicState, YamaVisuals } from '../../encounters/yamaP3/snapshot';
 import type { ZukPublicState, ZukVisuals } from '../../encounters/zuk/snapshot';
@@ -47,6 +54,7 @@ export type EncounterSnapshot =
       readonly visuals: DukeVisuals;
     }
   | { readonly kind: 'zulrah'; readonly state: ZulrahPublicState; readonly visuals: ZulrahVisuals }
+  | { readonly kind: 'leviathan'; readonly state: LeviathanState; readonly visuals: LeviathanVisuals }
   | {
       readonly kind: 'vardorvis';
       readonly state: VardorvisState;
@@ -56,7 +64,13 @@ export type EncounterSnapshot =
       readonly kind: 'great_olm';
       readonly state: GreatOlmPublicState;
       readonly visuals: GreatOlmVisuals;
-    };
+    }
+  | { readonly kind: 'whisperer'; readonly state: WhispererState; readonly visuals: WhispererVisuals }
+  | { readonly kind: 'bandos'; readonly state: BandosPublicState; readonly visuals: BandosVisuals }
+  | { readonly kind: 'verzik'; readonly state: VerzikPublicState; readonly visuals: VerzikVisuals }
+  | { readonly kind: 'wardens'; readonly state: WardensPublicState; readonly visuals: WardensVisuals }
+  | { readonly kind: 'doom'; readonly state: DoomPublicState; readonly visuals: DoomVisuals }
+  | { readonly kind: 'xarpus'; readonly state: XarpusPublicState; readonly visuals: XarpusVisuals };
 
 /** The lobby is a walkable scene with no fight state. */
 export type LobbyPublicState = Record<string, never>;
@@ -68,6 +82,13 @@ export type SolHereditSnapshot = Extract<EncounterSnapshot, { kind: 'sol_heredit
 export type InfernoSnapshot = Extract<EncounterSnapshot, { kind: 'inferno' }>;
 export type ZulrahSnapshot = Extract<EncounterSnapshot, { kind: 'zulrah' }>;
 export type GreatOlmSnapshot = Extract<EncounterSnapshot, { kind: 'great_olm' }>;
+export type BandosSnapshot = Extract<EncounterSnapshot, { kind: 'bandos' }>;
+export type WardensSnapshot = Extract<EncounterSnapshot, { kind: 'wardens' }>;
+export type DoomSnapshot = Extract<EncounterSnapshot, { kind: 'doom' }>;
+
+export function isDoomSnapshot(snapshot: EncounterSnapshot): snapshot is DoomSnapshot {
+  return snapshot.kind === 'doom';
+}
 
 const YAMA_KINDS: ReadonlySet<string> = new Set<YamaEncounterKind>([
   'yama_p3',

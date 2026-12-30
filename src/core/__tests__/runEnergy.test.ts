@@ -3,6 +3,7 @@ import { YamaEncounter } from '../../encounters/yamaP3/YamaEncounter';
 import { ObjType } from '../../rs/config/objtype/ObjType';
 import type { ObjTypeLoader } from '../../rs/config/objtype/ObjTypeLoader';
 import { computeTotalWeight } from '../../types/equipmentStats';
+import type { Coordinate } from '../../types/simulation';
 import { SimulationEngine } from '../SimulationEngine';
 import { calculateRunEnergyDrain, calculateRunEnergyRegen, tickRunEnergy } from '../timers';
 import type { WorldState } from '../WorldState';
@@ -224,5 +225,77 @@ describe('live run-energy inputs', () => {
     const player = (Reflect.get(engine, 'worldState') as WorldState).getPlayer()!;
     expect(player.equipment.ring).toBeUndefined();
     expect(player.activeEffects.find((effect) => effect.type === 'stamina')?.ticksRemaining).toBe(199);
+  });
+});
+
+describe('Infinite Run Energy', () => {
+  const FAR_TARGET: Coordinate = [31, 29];
+  const playerOf = (engine: SimulationEngine) => (Reflect.get(engine, 'worldState') as WorldState).getPlayer()!;
+  const setInfiniteRunEnergy = (engine: SimulationEngine, infiniteStamina: boolean) =>
+    engine.setMechanicsConfig({ ...engine.getMechanicsConfig(), infiniteStamina });
+
+  it('keeps the energy full while running', () => {
+    const engine = engineWithNoAttacks();
+    setInfiniteRunEnergy(engine, true);
+    for (const position of [
+      [31, 35],
+      [31, 33],
+      [31, 31],
+    ]) {
+      engine.advanceTick(FAR_TARGET);
+      expect(engine.getState().playerPosition).toEqual(position);
+      expect(engine.runEnergy.energy).toBe(10000);
+    }
+  });
+
+  it.each([
+    [true, [31, 35], 10000],
+    // Refused at 0: one tile, and the walk's regeneration.
+    [false, [31, 36], 24],
+  ])('switched %s mid-fight at 0 energy with run on, moves to %j that tick', (on, position, energy) => {
+    const engine = engineWithNoAttacks();
+    engine.advanceTick([31, 37]);
+    engine.runEnergy.energy = 0;
+    setInfiniteRunEnergy(engine, on);
+    engine.advanceTick(FAR_TARGET);
+    expect(engine.getState().playerPosition).toEqual(position);
+    expect(engine.runEnergy.energy).toBe(energy);
+  });
+
+  it('leaves run off after it ran out, until the player switches it back on', () => {
+    const engine = engineWithNoAttacks();
+    engine.runEnergy.energy = 1;
+    engine.advanceTick(FAR_TARGET);
+    expect(engine.runEnergy.energy).toBe(0);
+    expect(engine.getState().isRunEnabled).toBe(false);
+
+    setInfiniteRunEnergy(engine, true);
+    engine.advanceTick(FAR_TARGET);
+    expect(engine.getState()).toMatchObject({ playerPosition: [31, 34], isRunEnabled: false });
+    expect(engine.runEnergy.energy).toBe(10000);
+
+    engine.applyAction({ type: 'runToggle' });
+    engine.advanceTick(FAR_TARGET);
+    expect(engine.getState()).toMatchObject({ playerPosition: [31, 32], isRunEnabled: true });
+  });
+
+  it('drains again from full once switched off', () => {
+    const engine = engineWithNoAttacks();
+    setInfiniteRunEnergy(engine, true);
+    engine.advanceTick(FAR_TARGET);
+    setInfiniteRunEnergy(engine, false);
+    engine.advanceTick(FAR_TARGET);
+    engine.advanceTick(FAR_TARGET);
+    expect(engine.runEnergy.energy).toBe(10000 - 2 * 40);
+  });
+
+  it('counts a stamina effect down as usual', () => {
+    const engine = engineWithNoAttacks();
+    setInfiniteRunEnergy(engine, true);
+    engine.setInventory([{ id: 12625 }]);
+    engine.queueItemAction(0);
+    engine.advanceTick(FAR_TARGET);
+    engine.advanceTick(FAR_TARGET);
+    expect(playerOf(engine).activeEffects.find((effect) => effect.type === 'stamina')?.ticksRemaining).toBe(199);
   });
 });

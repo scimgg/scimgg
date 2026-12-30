@@ -1,5 +1,5 @@
 import type { Coordinate } from '../types/simulation';
-import { findPath, findPathToNpc } from './pathfinder';
+import { canMoveInDirection, findPath, findPathToAnyTile, findPathToNpc, isObstacleBlockingStep } from './pathfinder';
 
 export interface MovementResult {
   position: Coordinate;
@@ -58,8 +58,41 @@ export function playerMoveAutopath(
   currentPos: Coordinate,
   targetTile: Coordinate,
   isRunning: boolean = true,
+  obstacle?: NpcBounds,
 ): MovementResult {
-  return walkBfsPath(currentPos, findPath(currentPos, targetTile), isRunning);
+  return walkBfsPath(currentPos, findPath(currentPos, targetTile, obstacle), isRunning);
+}
+
+/**
+ * Whether {@link playerMoveAutopath} ends on `to`, another tile: whether its route, always a shortest one, is no longer
+ * than a tick's steps. Read off the steps themselves, for asking about many tiles without a search for each.
+ */
+export function reachesInOneTick(from: Coordinate, to: Coordinate, isRunning: boolean, obstacle?: NpcBounds): boolean {
+  const steps = ([x, y]: Coordinate, [toX, toY]: Coordinate): boolean =>
+    Math.max(Math.abs(toX - x), Math.abs(toY - y)) === 1 &&
+    canMoveInDirection(x, y, toX, toY) &&
+    !(obstacle && isObstacleBlockingStep(x, y, toX, toY, obstacle));
+  if (steps(from, to)) return true;
+  if (!isRunning) return false;
+  for (let x = Math.max(from[0], to[0]) - 1; x <= Math.min(from[0], to[0]) + 1; x++) {
+    for (let y = Math.max(from[1], to[1]) - 1; y <= Math.min(from[1], to[1]) + 1; y++) {
+      if (steps(from, [x, y]) && steps([x, y], to)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * One tick of walk/run movement toward an object: the route ends on the first of its approach tiles
+ * the search reaches (`findPathToAnyTile`), recomputed from the player's tile each tick as a walk is.
+ */
+export function playerMoveToApproachTiles(
+  currentPos: Coordinate,
+  approachTiles: readonly Coordinate[],
+  isRunning: boolean = true,
+  obstacle?: NpcBounds,
+): MovementResult {
+  return walkBfsPath(currentPos, findPathToAnyTile(currentPos, approachTiles, obstacle), isRunning);
 }
 
 export function playerMoveToNpc(
@@ -67,10 +100,11 @@ export function playerMoveToNpc(
   npcPos: Coordinate,
   npcSize: number,
   isRunning: boolean = true,
+  obstacle?: NpcBounds,
 ): MovementResult {
   // Path to NPC-adjacent (range 1) to get a full-length path.
   // This ensures we move tilesPerTick steps each tick (OSRS behavior)
   // rather than stopping at the first tile within weapon attack range.
-  const bfsPath = findPathToNpc(currentPos, npcPos, npcSize, 1, true);
+  const bfsPath = findPathToNpc(currentPos, npcPos, npcSize, 1, true, obstacle);
   return walkBfsPath(currentPos, bfsPath, isRunning);
 }

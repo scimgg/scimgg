@@ -1,6 +1,6 @@
 import type { ReplayFrame } from '../core/ReplayRecorder';
 import type { SimulationEngine } from '../core/SimulationEngine';
-import { type SeekBoundary, TrainingDriver, type TrainingEngine } from '../training/driver';
+import { type SeekBoundary, sampleOf, TrainingDriver, type TrainingEngine } from '../training/driver';
 import type { ClockPace, HostEvent, LearnerInputPolicy, LearnerIntent, TrainingHost } from '../training/host';
 import type { TakeInput, Tech } from '../training/model';
 import { type Performance, PerformanceCache } from '../training/performance';
@@ -159,14 +159,7 @@ export class AppTrainingHost implements TrainingHost<ReplayFrame> {
       if (this.retired || !this.seam.ownsRun()) return;
       const engine = this.seam.currentEngine();
       if (engine.currentTick !== tick) return;
-      const walk = this.seam.walkTarget();
-      const sample = {
-        tick,
-        state: engine.getState(),
-        events,
-        walkHeld: engine.isWalkHeldNextTick(),
-        walkTarget: walk === null ? null : ([walk[0], walk[1]] as const),
-      };
+      const sample = sampleOf(engine, events, this.seam.walkTarget());
       listener(engine.canAdvance() ? { type: 'tick', sample } : { type: 'tick', sample, fightEnded: true });
     });
   }

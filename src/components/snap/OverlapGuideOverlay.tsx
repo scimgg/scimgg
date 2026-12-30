@@ -1,12 +1,12 @@
 /**
- * While Alt is held, outlines each movable panel that another panel covers, so a panel
+ * While the Adjust layout key is held, outlines each movable panel that another panel covers, so a panel
  * hidden under an overlay can be found and the overlay dragged aside. Drawn in the same
  * frame-local space as the panels, above all of them, and never hit-testable, so it
- * cannot take the Alt drag or Alt wheel from the panel under the pointer.
+ * cannot take the drag or wheel from the panel under the pointer.
  */
 import type React from 'react';
 import { useEffect, useState } from 'react';
-import { useModifiers } from '../../input/keyState';
+import { useLayoutKeyHeld } from '../../input/holdKeys';
 import { framePaintScale } from '../../util/viewportBounds';
 import { type StackedPanel, usePanelSnapRegistry } from './PanelSnapRegistry';
 import { findCoveredPanels, type OverlapRect, paintedOnTop } from './panelOverlap';
@@ -48,13 +48,13 @@ function boxStyle(rect: OverlapRect): React.CSSProperties {
 
 export const OverlapGuideOverlay: React.FC<{ disabled?: boolean }> = ({ disabled = false }) => {
   const registry = usePanelSnapRegistry();
-  const { alt } = useModifiers();
-  const active = alt && !disabled && registry !== null;
+  const layoutHeld = useLayoutKeyHeld();
+  const active = layoutHeld && !disabled && registry !== null;
   const [guides, setGuides] = useState<Guide[]>([]);
 
   useEffect(() => {
     if (!active || !registry) return;
-    // Polled while Alt is held: a panel can be dragged, resized or appear mid-hold, and
+    // Polled while the key is held: a panel can be dragged, resized or appear mid-hold, and
     // five or so rects a frame is cheaper than wiring every one of those into a signal.
     let frame = 0;
     let lastKey = '';
@@ -71,12 +71,12 @@ export const OverlapGuideOverlay: React.FC<{ disabled?: boolean }> = ({ disabled
     return () => cancelAnimationFrame(frame);
   }, [active, registry]);
 
-  // The last guides stay mounted after Alt is released so they can fade out.
+  // The last guides stay mounted after the key is released so they can fade out.
   if (guides.length === 0) return null;
 
   return (
     // Inline, not in the stylesheet: never being hit-testable is the contract that keeps the
-    // Alt drag and Alt wheel on the panel under the pointer.
+    // layout drag and wheel on the panel under the pointer.
     <div
       className="overlap-guide-overlay"
       data-visible={active || undefined}

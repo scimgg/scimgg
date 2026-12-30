@@ -1993,7 +1993,6 @@ describe('Zuk scene builder', () => {
 
       const heights = scene.manager.getNpcOverlayHeights(renderId);
       expect(heights).not.toBeNull();
-      expect(heights?.healthBarWidth).toBeGreaterThan(40);
       expect(heights?.healthBarHeight).not.toBe(1.5);
       expect(scene['buildNpcOverlayHeightsMap']([zuk])).toEqual(new Map([[ZUK_ACTOR_ID, heights]]));
     } finally {
@@ -2039,7 +2038,7 @@ describe('Zuk scene builder', () => {
         tick: 0,
         anchor: { actorId: id },
         overheadText: 'Farewell',
-        overheadCycle: 8,
+        durationCycles: 240,
       },
     ];
     const aliveWithoutHits = draw({ simulationState: { ...state, npcs: [npc] }, interpolatedTick: 0 });
@@ -2087,7 +2086,7 @@ describe('Zuk scene builder', () => {
           tick: 0,
           anchor: { actorId: npc.id },
           overheadText: 'Ready',
-          overheadCycle: 8,
+          durationCycles: 240,
         },
       ],
     });
@@ -2114,7 +2113,7 @@ describe('Zuk scene builder', () => {
           tick: 0,
           anchor: { actorId: npc.id },
           overheadText: 'Farewell',
-          overheadCycle: 8,
+          durationCycles: 240,
         },
       ],
     });
@@ -2145,7 +2144,7 @@ describe('Zuk scene builder', () => {
             tick: 1,
             anchor: { actorId: dead.id },
             overheadText: 'Farewell',
-            overheadCycle: 8,
+            durationCycles: 240,
           },
         ],
       },

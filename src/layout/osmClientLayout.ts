@@ -432,9 +432,9 @@ export const OSM_SYSTEM_STONE_ORIGIN = { x: 0, y: 4 } as const;
 /**
  * The simulator's system stones stacked down from Logout's slot, each frame abutting the one
  * above as the hotkeys column abuts the pop-out: full screen (when the browser offers it), then
- * Restart. The HUD keeps clear of every slot, shown or not.
+ * Restart, then Training where available. The HUD keeps clear of every slot, shown or not.
  */
-export const OSM_SYSTEM_STONE_SLOTS = 2;
+export const OSM_SYSTEM_STONE_SLOTS = 3;
 export function osmSystemStoneRect(slot: number): Rect {
   return {
     x: OSM_SYSTEM_STONE_ORIGIN.x,

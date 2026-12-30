@@ -3,12 +3,13 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { createElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import type { BossHpPreset } from '../../core/encounters/types';
 import { SimulationEngine } from '../../core/SimulationEngine';
 import { buildZukControls } from '../../encounters/zuk/controls';
 import { createZukWaveEncounter } from '../../test/helpers/zukWave';
 import { BossHealthControl } from '../BossHealthControl';
 
-function setup(hp = 1200, phases = true) {
+function setup(hp = 1200, phases: boolean | readonly BossHpPreset[] = true) {
   const engine = new SimulationEngine({ encounter: createZukWaveEncounter(1) });
   engine.setBossHp(hp);
   const targetNpc = engine.getState().npcs.find((npc) => npc.role === 'boss');
@@ -20,7 +21,7 @@ function setup(hp = 1200, phases = true) {
       targetNpc,
       onSetBossHp,
       onApplyPreset,
-      presets: phases ? buildZukControls().bossHpPresets : [],
+      presets: phases === true ? buildZukControls().bossHpPresets : phases === false ? [] : phases,
     }),
   );
   return { ...result, onSetBossHp, onApplyPreset };
@@ -46,7 +47,7 @@ describe('BossHealthControl', () => {
     fireEvent.focus(preJad);
 
     const card = screen.getByRole('tooltip');
-    expect(card.textContent).toBe('No minions. Damage Zuk to spawn Jad. Heals the shield in place.');
+    expect(card.textContent).toBe('Damage Zuk to spawn Jad.');
     expect(preJad.getAttribute('aria-describedby')).toBe(card.id);
   });
 
@@ -73,6 +74,25 @@ describe('BossHealthControl', () => {
 
     expect(container.querySelector('.boss-health-preset.is-active')).toBeNull();
     expect(screen.getAllByRole('button').every((button) => !button.hasAttribute('aria-pressed'))).toBe(true);
+  });
+
+  it('tells apart presets that share an HP by their phase, showing no HP on them', () => {
+    const { onApplyPreset } = setup(1200, [
+      { label: 'First', hp: 1200, phase: 'first' },
+      { label: 'Second', hp: 1200, phase: 'second' },
+      { label: 'Half', hp: 600 },
+    ]);
+    const phases = screen.getByRole('group', { name: 'Jump to phase' });
+
+    const second = within(phases).getByRole('button', { name: 'Set TzKal-Zuk to Second' });
+    expect(within(phases).getByRole('button', { name: 'Set TzKal-Zuk to First' })).not.toBe(second);
+    expect(second.querySelector('.boss-health-preset-hp')).toBeNull();
+    expect(within(phases).getByRole('button', { name: 'Set TzKal-Zuk to Half (600 HP)' }).textContent).toContain('600');
+
+    fireEvent.click(second);
+    fireEvent.click(within(phases).getByRole('button', { name: 'Set TzKal-Zuk to Half (600 HP)' }));
+    // A preset without a phase is applied exactly as before: its HP alone.
+    expect(onApplyPreset.mock.calls).toEqual([[1200, 'second'], [600]]);
   });
 
   it('omits the phase group when no presets are supplied', () => {

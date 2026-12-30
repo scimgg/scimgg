@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { carriesBlowpipe, DEFAULT_BLOWPIPE_DART_ID, isBlowpipeDart } from '../data/blowpipeDarts';
-import { getSpellCastInfo } from '../data/spellCatalog';
+import { getSpellCastInfo, isAutocastableSpell } from '../data/spellCatalog';
 import type { PlayerEquipment } from '../rs/model/PlayerModelLoader';
 import type { Inventory } from './inventory';
 import { DEFAULT_SPELLBOOK, isSpellbookType, type SpellbookType } from './spellbook';
@@ -102,10 +102,14 @@ export function normalizeCombatSupplies(raw: unknown): CombatSupplies {
 
   const parsedSpell = z.string().min(1).safeParse(parsed.data.selectedSpell);
   const spellbook = isSpellbookType(parsed.data.spellbook) ? parsed.data.spellbook : DEFAULT_SPELLBOOK;
-  // A mismatched selected spell would autocast a spell outside the chosen spellbook.
-  // Clear the spell rather than silently switching the player's book.
+  // A mismatched selected spell would autocast a spell outside the chosen spellbook, and a manual-only one
+  // (Entangle) cannot autocast at all. Clear the spell rather than silently switching the player's book.
   const selectedSpell =
-    parsedSpell.success && getSpellCastInfo(parsedSpell.data)?.spellbook === spellbook ? parsedSpell.data : null;
+    parsedSpell.success &&
+    isAutocastableSpell(parsedSpell.data) &&
+    getSpellCastInfo(parsedSpell.data)?.spellbook === spellbook
+      ? parsedSpell.data
+      : null;
   return {
     equippedAmmo: normalizeItem(parsed.data.equippedAmmo),
     quiverAmmo: normalizeItem(parsed.data.quiverAmmo),

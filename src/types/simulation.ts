@@ -10,8 +10,16 @@ import type { CombatSupplies } from './encounterLoadout';
 import type { EquipmentStats } from './equipmentStats';
 import type { GroundItem } from './groundItems';
 import type { Inventory } from './inventory';
-import type { CombatTimers, CooldownTrackState, PlayerStats, RunEnergyState, SpecialAttackState } from './playerState';
+import type {
+  CombatTimers,
+  CooldownTrackState,
+  PlayerStats,
+  RaidSupplyTicks,
+  RunEnergyState,
+  SpecialAttackState,
+} from './playerState';
 import { VARDORVIS_AXE_TRUE_TILES_KEY } from './vardorvis';
+import { WHISPERER_COLUMN_OUTLINES_KEY } from './whisperer';
 
 export interface MechanicsConfig {
   infiniteHealth: boolean;
@@ -33,16 +41,16 @@ export interface MechanicsConfig {
   voidFlares?: boolean;
   /** Presentation only: the renderer reads it, the engine never does. */
   yamaStartGlyphs?: boolean;
+  /** Infinite Run Energy: full every tick, and a run-energy loss (Yama's Forfeit Breath) cannot happen. */
   infiniteStamina?: boolean;
   zukAttacks?: boolean;
   zukSets?: boolean;
-  zukJad?: boolean;
-  zukHealers?: boolean;
   zukSetTimer?: boolean;
   zukShieldSafeTiles?: boolean;
   solHereditAttacks?: boolean;
   zulrahAttacks?: boolean;
   zulrahClouds?: boolean;
+  xarpusBounces?: boolean;
   zulrahSnakelings?: boolean;
   zulrahVenom?: boolean;
   solHereditSand?: boolean;
@@ -63,9 +71,55 @@ export interface MechanicsConfig {
   olmStartPhase?: string;
   /** Great Olm: opening wall ('east' | 'west' | 'random'). */
   olmSide?: string;
+  /** Great Olm: the elemental phases' element ('random' | 'acid' | 'flame' | 'crystal'; a fixed choice applies to P1 and P2). */
+  olmElement?: string;
   olmAttacks?: boolean;
+  olmSpecials?: boolean;
   olmMageHandDead?: boolean;
   olmShowFov?: boolean;
+  /** General Graardor: his attacks. Off leaves him chasing without swinging. */
+  bandosBossAttacks?: boolean;
+  /** General Graardor: whether the three sergeants appear. A run-start setup choice. */
+  bandosSergeants?: boolean;
+  /** General Graardor: the tile he appears on ('spawn' | 'south_east' | 'north_west' | 'mixed'). */
+  bandosGraardorAppearance?: string;
+  /** Tumeken's Warden: where the run opens ('last-row' | '2'..'8' rows left | 'enrage'). */
+  wardensStart?: string;
+  /** Tumeken's Warden: the raid level, a multiple of 25 from '0' to '600'. */
+  wardensRaidLevel?: string;
+  /** Tumeken's Warden: the levels of the paths Zebak's and Ba-Ba's phantoms belong to, '0' to '6'. */
+  wardensZebakPathLevel?: string;
+  wardensBabaPathLevel?: string;
+  wardensInsanity?: boolean;
+  wardensDehydration?: boolean;
+  /** Tumeken's Warden: each phantom's attacks and the lightning. Off drops what is under way. */
+  wardensZebakAttacks?: boolean;
+  wardensBabaAttacks?: boolean;
+  wardensLightning?: boolean;
+  /** Tumeken's Warden: whether rows fall. Off, the run keeps those it opens with. Read as the run opens. */
+  wardensFallingFloor?: boolean;
+  /** Doom of Mokhaiotl: his attacks. Off, he stands idle. */
+  doomAttacks?: boolean;
+  /** Doom of Mokhaiotl: demonic larvae. Off, none drop. */
+  doomLarvae?: boolean;
+  /** Awakened Vardorvis: axe waves, head volleys and the Strangle. Off, no new one starts. */
+  vardorvisAxes?: boolean;
+  vardorvisHeads?: boolean;
+  vardorvisStrangle?: boolean;
+  /** Awakened Whisperer: tentacles, shots, and the bind with its chase. Off, no new one starts. */
+  whispererTentacles?: boolean;
+  whispererVolleys?: boolean;
+  whispererBind?: boolean;
+  /** Verzik: Phase 3's special rotation. Off, each special's turn is a basic attack. */
+  verzikP3Specials?: boolean;
+  /** Verzik: with partners, Phase 3 always targets the user. Off, she picks and changes her tank as recorded. */
+  verzikTargetsUser?: boolean;
+  /** Verzik: Phase 2's purple Nylocas. Off, she never casts one. */
+  verzikPurpleNylocas?: boolean;
+  /** Awakened Leviathan: the tornado from half health. Off, it leaves and none comes. */
+  leviathanTornado?: boolean;
+  /** Awakened Leviathan: the wound special ('alternate' | 'lightning' | 'smoke'). A run-start choice. */
+  leviathanSpecials?: string;
   /**
    * Death Charge pays out on two kills per cast instead of one. In OSRS this is the **rite of
    * vile transference**, a permanent account unlock rather than anything carried into the fight,
@@ -104,13 +158,12 @@ export const BOOLEAN_MECHANICS_KEYS = [
   'zealPrayer',
   'zukAttacks',
   'zukSets',
-  'zukJad',
-  'zukHealers',
   'zukSetTimer',
   'zukShieldSafeTiles',
   'solHereditAttacks',
   'zulrahAttacks',
   'zulrahClouds',
+  'xarpusBounces',
   'zulrahSnakelings',
   'zulrahVenom',
   'solHereditSand',
@@ -122,9 +175,32 @@ export const BOOLEAN_MECHANICS_KEYS = [
   'yamaStartGlyphs',
   DUKE_ALWAYS_BILE_KEY,
   VARDORVIS_AXE_TRUE_TILES_KEY,
+  WHISPERER_COLUMN_OUTLINES_KEY,
   'olmAttacks',
+  'olmSpecials',
   'olmMageHandDead',
   'olmShowFov',
+  'bandosBossAttacks',
+  'bandosSergeants',
+  'wardensInsanity',
+  'wardensDehydration',
+  'wardensZebakAttacks',
+  'wardensBabaAttacks',
+  'wardensLightning',
+  'wardensFallingFloor',
+  'doomAttacks',
+  'doomLarvae',
+  'doomShieldTrueTile',
+  'vardorvisAxes',
+  'vardorvisHeads',
+  'vardorvisStrangle',
+  'whispererTentacles',
+  'whispererVolleys',
+  'whispererBind',
+  'verzikP3Specials',
+  'verzikPurpleNylocas',
+  'verzikTargetsUser',
+  'leviathanTornado',
 ] as const;
 
 export const BOOLEAN_MECHANICS_KEY_SET: ReadonlySet<string> = new Set(BOOLEAN_MECHANICS_KEYS);
@@ -133,6 +209,7 @@ export const DEFAULT_MECHANICS_CONFIG: MechanicsConfig = {
   infiniteHealth: false,
   infiniteSpecialAttack: false,
   infinitePrayer: false,
+  infiniteStamina: false,
   autoPrepot: true,
   // On by default for the same reason the prayer book treats its unlock scrolls as earned: this
   // simulator has no account-unlock state to model, so an unlock a player would have by the time
@@ -309,8 +386,18 @@ export interface NpcSnapshot {
   hidden?: true;
   /** The despawn timer bar completes this many ticks before `despawnTick`. */
   despawnTimerLeadTicks?: number;
+  /** A bar filling, or with `countsDown` draining, from `startTick` to `endTick` (see `NpcActor.chargeBar`). */
+  chargeBar?: { readonly startTick: TickNumber; readonly endTick: TickNumber; readonly countsDown?: true };
+  /** The overhead prayer icon's frame of sprite 440 (see `NpcActor.headIcon`). */
+  headIcon?: number;
+  /** The boss health overlay's name for it (see `NpcActor.hudName`). */
+  hudName?: string;
+  /** The boss health overlay's bar in the shield colour (see `NpcActor.hudShieldBar`). */
+  hudShieldBar?: true;
   /** Health bar stays up while the NPC is targetable, not only after a hit. */
   alwaysShowHealthBar?: boolean;
+  /** The recolor its model is drawn in (see `NpcActor.modelVariant`). */
+  modelVariant?: string;
   /** Values shown by health bars when they represent encounter progress. */
   healthBarVitals?: { readonly hp: number; readonly maxHp: number };
   /** Hits show its health bar even while it is untargetable (see `NpcActor`). */
@@ -333,11 +420,59 @@ export interface NpcState extends NpcSnapshot {
   history: Map<TickNumber, Coordinate>;
 }
 
+/**
+ * The player shoved from `from` onto `to` this tick by a forced move (the game's `exactmove`,
+ * `EncounterContext.forceMovePlayer`): the true tile is already `to`, and the renderer glides the
+ * player there over the following tick, on the standing pose rather than a walk.
+ */
+export interface PlayerForcedMove {
+  readonly from: Readonly<Coordinate>;
+  readonly to: Readonly<Coordinate>;
+  /**
+   * Slides in the walk pose for its direction against the kept facing, and its sequence gives way to an
+   * attack playing (forced priority 6 over 5). Recorded at the Leviathan's rubble: a push away from the
+   * boss walks backwards (823) throughout, and a push mid-shot shows no stumble (1114).
+   */
+  readonly stumble?: true;
+}
+
+/**
+ * A simulated partner after a committed tick: what others can see of it, and nothing of how it decides. Its
+ * inventory, timers and plans stay out, so recording every frame stays cheap. The flat `player*` fields
+ * of {@link SimulationState} always mean the character the user controls.
+ */
+export interface PartnerState {
+  /** `partner:1` and up: the slot's actor id for the whole run, whatever role plays it. */
+  readonly id: ActorId;
+  readonly roleId: string;
+  /** The role's name, as the setup shows it. */
+  readonly label: string;
+  readonly alive: boolean;
+  /** The tick it died on; absent while alive. */
+  readonly diedTick?: TickNumber;
+  readonly hp: number;
+  readonly maxHp: number;
+  readonly position: Coordinate;
+  readonly previousPosition: Coordinate;
+  readonly movementPath: readonly Coordinate[];
+  /** Present only on the tick it was force-moved; see {@link PlayerForcedMove}. */
+  readonly forcedMove?: PlayerForcedMove;
+  readonly facingAngle: number;
+  readonly isMoving: boolean;
+  readonly isRunning: boolean;
+  readonly equipment: PlayerEquipment;
+  /** The protection prayer drawn over its head, or null. */
+  readonly activePrayer: PrayerType | null;
+  readonly attackTarget: ActorId | null;
+}
+
 export interface SimulationState {
   currentTick: TickNumber;
   playerPosition: Coordinate;
   playerPreviousPosition: Coordinate;
   playerMovementPath: Coordinate[];
+  /** Present only on the tick the player was force-moved; see {@link PlayerForcedMove}. */
+  playerForcedMove?: PlayerForcedMove;
   playerFacingAngle: number;
   playerIsMoving: boolean;
   playerIsRunning: boolean;
@@ -347,6 +482,8 @@ export interface SimulationState {
   primaryNpcSize: number;
   playerOutline?: ActorOutline;
   npcs: NpcState[];
+  /** The simulated partners, in slot order. Absent in a solo run, so solo recordings keep their shape. */
+  partners?: readonly PartnerState[];
   encounter: EncounterSnapshot;
   encounterOutcome: EncounterOutcome;
   isAlive: boolean;
@@ -376,6 +513,8 @@ export interface SimulationState {
   overloadTicksRemaining?: number;
   /** Remaining ticks on an active Prayer enhance (+) timer; absent when inactive. */
   prayerEnhanceTicksRemaining?: number;
+  /** Remaining ticks on each running Tombs of Amascut supply; absent when none is. */
+  raidSupplyTicksRemaining?: RaidSupplyTicks;
   combatTimers: CombatTimers;
   inventory: Inventory;
   groundItems: readonly GroundItem[];
@@ -431,6 +570,8 @@ export interface DamageHistoryEntry {
   tick: TickNumber;
   source: FailCondition;
   readonly sourceNpcTypeId?: number;
+  /** The simulated partner that dealt the hit (`source: 'PartnerAttack'`); absent on every other hit. */
+  readonly sourceId?: ActorId;
   targetId: string;
   baseDamage: number;
   attackType: DamageType;

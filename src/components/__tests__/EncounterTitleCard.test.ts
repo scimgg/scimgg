@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { act, cleanup, render } from '@testing-library/react';
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { EncounterTitleCard, resolveTitleParts } from '../EncounterTitleCard';
+import { arrivalSubtitle, countdownEncounterName, EncounterTitleCard, resolveTitleParts } from '../EncounterTitleCard';
 
 beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] }));
 afterEach(() => {
@@ -35,16 +35,16 @@ describe('resolveTitleParts', () => {
   });
 
   it('splits a single " · " suffix into the subtitle', () => {
-    expect(resolveTitleParts('Yama · Tutorial Mode', null)).toEqual({
+    expect(resolveTitleParts('Yama · Lesson setup', null)).toEqual({
       heroName: 'Yama',
-      subtitle: 'Tutorial Mode',
+      subtitle: 'Lesson setup',
     });
   });
 
   it('rejoins multiple " · " suffix segments into one subtitle', () => {
-    expect(resolveTitleParts('Yama · Forfeit Breath · Tutorial Mode', null)).toEqual({
+    expect(resolveTitleParts('Yama · Forfeit Breath · Lesson setup', null)).toEqual({
       heroName: 'Yama',
-      subtitle: 'Forfeit Breath · Tutorial Mode',
+      subtitle: 'Forfeit Breath · Lesson setup',
     });
   });
 
@@ -56,9 +56,9 @@ describe('resolveTitleParts', () => {
   });
 
   it('lets an explicit subtitle win over a parsed suffix while keeping the qualifier', () => {
-    expect(resolveTitleParts('Yama - Phase 3 · Divine Severance', 'Tutorial Mode')).toEqual({
+    expect(resolveTitleParts('Yama - Phase 3 · Divine Severance', 'Lesson setup')).toEqual({
       heroName: 'Yama',
-      subtitle: 'Phase 3 · Tutorial Mode',
+      subtitle: 'Phase 3 · Lesson setup',
     });
   });
 
@@ -70,10 +70,36 @@ describe('resolveTitleParts', () => {
   });
 
   it('drops an empty-string explicit subtitle instead of rendering a blank line', () => {
-    expect(resolveTitleParts('Yama · Tutorial Mode', '')).toEqual({
+    expect(resolveTitleParts('Yama · Lesson setup', '')).toEqual({
       heroName: 'Yama',
       subtitle: null,
     });
+  });
+});
+
+describe('the opening a run leads into', () => {
+  it('follows the name on a restart or jump countdown, and leaves the name alone without one', () => {
+    expect(countdownEncounterName('Verzik Vitur', 'Phase 3 · Webs')).toBe('Verzik Vitur · Phase 3 · Webs');
+    expect(countdownEncounterName('Yama', null)).toBe('Yama');
+    // The countdown names the hero, as before, whatever qualifies the display name.
+    expect(countdownEncounterName('Yama - Phase 3', null)).toBe('Yama');
+  });
+
+  it('joins the arrival subtitle from the variant, the opening and a lesson setup, whichever apply', () => {
+    expect(arrivalSubtitle({ opening: 'Phase 3' })).toBe('Phase 3');
+    expect(arrivalSubtitle({ variant: 'Forfeit Breath', opening: null, lessonSetup: true })).toBe(
+      'Forfeit Breath · Lesson setup',
+    );
+    expect(arrivalSubtitle({ variant: 'Forfeit Breath', opening: 'Phase 3' })).toBe('Forfeit Breath · Phase 3');
+    expect(arrivalSubtitle({})).toBeNull();
+  });
+
+  it('shows the opening under the hero name on the entry card', () => {
+    const { container } = render(
+      createElement(EncounterTitleCard, { encounterName: 'Verzik Vitur', subtitle: 'Phase 3', countdownActive: false }),
+    );
+    expect(container.querySelector('.encounter-title-card-text-fill')?.textContent).toBe('Verzik Vitur');
+    expect(container.querySelector('.encounter-title-card-sub')?.textContent).toBe('Phase 3');
   });
 });
 

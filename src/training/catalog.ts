@@ -84,6 +84,64 @@ export function validateCatalog(files: readonly TechFile[], context: CatalogCont
       }
     }
   }
+  problems.push(...methodProblems(files));
+  return problems;
+}
+
+/**
+ * The `method` Techs of one encounter kind and topic are one method, listed step by step: exactly one
+ * first step (building on no step of the method, though it may build on another lesson) and each
+ * later step building on the one before it, never two on one. Unknown ids and cycles are
+ * `buildsOnProblems`'.
+ */
+function methodProblems(files: readonly TechFile[]): string[] {
+  const methods = new Map<string, Tech[]>();
+  for (const { exported } of files) {
+    if (!isValidatedTech(exported) || exported.purpose !== 'method') continue;
+    const key = `${exported.situation.encounter}:${exported.topic}`;
+    if (!methods.has(key)) methods.set(key, []);
+    methods.get(key)!.push(exported);
+  }
+  const problems: string[] = [];
+  for (const steps of methods.values()) {
+    const { encounter } = steps[0].situation;
+    const topic = steps[0].topic;
+    const method = `method '${topic}' (${encounter})`;
+    const ids = new Set(steps.map((step) => step.id));
+    const list = (techs: readonly Tech[]) => techs.map((step) => step.id).join(', ');
+    const firsts = steps.filter((step) => step.buildsOn === undefined || !ids.has(step.buildsOn));
+    if (firsts.length > 1) {
+      problems.push(
+        trainingMessage(
+          method,
+          'buildsOn',
+          `expected one first step, but ${list(firsts)} each build on no step of the method`,
+          `their buildsOn: each step after the first builds on the step of '${topic}' before it, and a separate method takes its own topic`,
+        ),
+      );
+    } else if (firsts.length === 0) {
+      problems.push(
+        trainingMessage(
+          method,
+          'buildsOn',
+          `expected a first step, but ${list(steps)} all build on steps of the method`,
+          `their buildsOn: the first step builds on no step of '${topic}'`,
+        ),
+      );
+    }
+    for (const step of steps) {
+      const next = steps.filter((other) => other.buildsOn === step.id);
+      if (next.length < 2) continue;
+      problems.push(
+        trainingMessage(
+          method,
+          'buildsOn',
+          `expected one step after each, but ${list(next)} all build on ${step.id}`,
+          'their buildsOn: chain them one after another, or give a branch its own topic',
+        ),
+      );
+    }
+  }
   return problems;
 }
 

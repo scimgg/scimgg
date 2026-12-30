@@ -128,7 +128,7 @@ describe('Vardorvis tendril wall', () => {
   it('lets the player walk onto a ring tile before the first hit', () => {
     const engine = createRun();
     walk(engine, RING_TILE, 8);
-    expect(engine.getState().playerPosition).toEqual(RING_TILE);
+    expect(engine.playerPosition).toEqual(RING_TILE);
     expect(standing(engine)).toEqual([]);
     expect(snapshot(engine).state.exitRockLocId).toBe(EXIT_ROCK.idle);
   });
@@ -185,7 +185,7 @@ describe('Vardorvis tendril wall', () => {
       expect(RING.has(key(tile)), key(tile)).toBe(false);
       expect(inside(tile), key(tile)).toBe(true);
     }
-    expect(engine.getState().playerPosition).not.toEqual(OUTSIDE_TILE);
+    expect(engine.playerPosition).not.toEqual(OUTSIDE_TILE);
   });
 
   describe('his chase', () => {
@@ -243,7 +243,7 @@ describe('Vardorvis tendril wall', () => {
     if (kill === null) throw new Error('Vardorvis never died');
     engine.setAttackTarget(null);
     const at = (tick: number) => {
-      while (engine.currentTick < tick) engine.advanceTick(engine.getState().playerPosition);
+      while (engine.currentTick < tick) engine.advanceTick(engine.playerPosition);
     };
     at(kill + EXIT_ROCK.restoredAfterKillTicks - 1);
     expect(standing(engine)).toHaveLength(48);
@@ -282,7 +282,7 @@ describe('Vardorvis tendril wall', () => {
     expect(snapshot(engine).state.exitRockLocId).toBe(EXIT_ROCK.idle);
     expect(isArenaFootprintWalkable(RING_TILE, 1)).toBe(true);
     walk(engine, RING_TILE, 8);
-    expect(engine.getState().playerPosition).toEqual(RING_TILE);
+    expect(engine.playerPosition).toEqual(RING_TILE);
   });
 
   it('preloads the rise and fall graphics', () => {

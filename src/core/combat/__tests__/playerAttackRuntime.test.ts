@@ -190,8 +190,8 @@ describe('planPlayerAttackFromRuntime', () => {
   });
 
   it.each([
-    { equippedId: 33595, quiverId: 11212, expectedRoll: 9240, expectedSource: 'equipped', expectedMinimum: 3 },
-    { equippedId: 11212, quiverId: 33595, expectedRoll: 7040, expectedSource: 'equipped', expectedMinimum: 0 },
+    { equippedId: 33595, quiverId: 11212, expectedRoll: 10340, expectedSource: 'equipped', expectedMinimum: 3 },
+    { equippedId: 11212, quiverId: 33595, expectedRoll: 8140, expectedSource: 'equipped', expectedMinimum: 0 },
     { equippedId: 22947, quiverId: 33595, expectedRoll: 10340, expectedSource: 'quiver', expectedMinimum: 3 },
   ])('uses only fired ammo bonuses with equipped $equippedId and quiver $quiverId', ({
     equippedId,
@@ -269,6 +269,66 @@ describe('planPlayerAttackFromRuntime', () => {
 
     expect(plan).toEqual(planPlayerAttackFromRuntime({ ...input, resources: baselineResources }));
     expect(lookupItemStats).not.toHaveBeenCalledWith(33595);
+  });
+
+  // /w/Tumeken's_shadow, rev 15411592. Base max hit 34 at 99 Magic; the attack roll is effective level 110
+  // times the multiplied bonus + 64.
+  it.each([
+    { where: 'x3 outside', raid: undefined, attackMagic: 100, magicDamage: 20, factor: 3, maxHit: 54 },
+    { where: 'x4 in the Tombs', raid: 'tombs_of_amascut', attackMagic: 100, magicDamage: 20, factor: 4, maxHit: 61 },
+    { where: 'capped outside', raid: undefined, attackMagic: 0, magicDamage: 34, factor: 3, maxHit: 68 },
+    { where: 'x3 below the cap', raid: undefined, attackMagic: 0, magicDamage: 25, factor: 3, maxHit: 59 },
+    { where: 'at the cap', raid: 'tombs_of_amascut', attackMagic: 0, magicDamage: 25, factor: 4, maxHit: 68 },
+    { where: 'past the cap', raid: 'tombs_of_amascut', attackMagic: 0, magicDamage: 31, factor: 4, maxHit: 68 },
+    { where: 'negative x3', raid: undefined, attackMagic: -10, magicDamage: -5, factor: 3, maxHit: 28 },
+    { where: 'negative x4', raid: 'tombs_of_amascut', attackMagic: -10, magicDamage: -5, factor: 4, maxHit: 27 },
+  ] as const)("multiplies Tumeken's shadow's worn magic bonuses: $where", (row) => {
+    const plan = (weapon: number, attackMagic: number) =>
+      ready(
+        planPlayerAttackFromRuntime(
+          runtimeInput({
+            player: {
+              ...runtimeInput().player,
+              equipment: { weapon },
+              equipmentStats: equipment({ attackMagic, magicDamage: row.magicDamage }),
+            },
+            formulaStyle: 'magic',
+            resources: { kind: 'none', source: 'none' },
+            raid: row.raid,
+          }),
+        ),
+      );
+    const shadow = plan(27275, row.attackMagic);
+    expect(shadow.diagnostics?.baseMaxHit).toBe(row.maxHit);
+    // The same roll as another powered staff with the multiplied bonus, which the raid leaves alone.
+    const trident = plan(11907, row.attackMagic * row.factor);
+    expect(shadow.diagnostics?.baseAttackRoll).toBe(trident.diagnostics?.baseAttackRoll);
+  });
+
+  it.each([
+    undefined,
+    'tombs_of_amascut',
+  ] as const)("leaves a spell cast with Tumeken's shadow in hand on the worn bonuses (raid: %s)", (raid) => {
+    const cast = (weapon: number) =>
+      ready(
+        planPlayerAttackFromRuntime(
+          runtimeInput({
+            player: {
+              ...runtimeInput().player,
+              equipment: { weapon },
+              equipmentStats: equipment({ attackMagic: 162, magicDamage: 25 }),
+            },
+            formulaStyle: 'magic',
+            resources: { kind: 'spell', source: 'none', spellId: 'Ice Barrage' },
+            manualCast: true,
+            raid,
+          }),
+        ),
+      ).diagnostics;
+    const shadow = cast(27275);
+    // Ice Barrage's 30, with 25% magic damage.
+    expect(shadow?.baseMaxHit).toBe(37);
+    expect(shadow?.baseAttackRoll).toBe(cast(21006)?.baseAttackRoll);
   });
 
   it('compiles the required semantic profile instead of an internal ordinary default', () => {
@@ -821,61 +881,76 @@ describe('planPlayerAttackFromRuntime', () => {
     expect(plan.hits[0].damage).toEqual({ kind: 'uniform', minimumInclusive: 0, maximumInclusive: 33 });
   });
 
-  it('adds charged Dizana quiver stats only to arrows and bolts', () => {
-    const base = equipment({ attackRanged: 100, rangedStrength: 100 });
-    const arrowInput = runtimeInput({
+  // A charged quiver (cape 28951) against the uncharged one (28947). Ranged Strength 101 sits one
+  // below a max-hit step, so Sunfire's +1 shows in the max hit as well as in the accuracy roll.
+  function sunfireInput(
+    cape: number | undefined,
+    weapon: number,
+    resources: PlayerAttackRuntimeInput['resources'],
+    bonus: Partial<EquipmentStats> = {},
+  ): PlayerAttackRuntimeInput {
+    return runtimeInput({
       player: {
         ...runtimeInput().player,
-        equipment: { weapon: 20997, cape: 28951 },
-        equipmentStats: base,
+        equipment: { weapon, ...(cape === undefined ? {} : { cape }) },
+        equipmentStats: equipment({ attackRanged: 100, rangedStrength: 101, ...bonus }),
       },
       formulaStyle: 'ranged',
-      resources: { kind: 'ammo', source: 'quiver', ammoId: 11212 },
+      resources,
       lookupItemStats: () => createEmptyStats(),
       delivery: { style: 'range', attackKind: 'range_arrow', impactDelayTicks: 2 },
+      application: { outgoingDamageMultiplier: 1, specialAttackDamageMultiplier: 1 },
     });
-    const dartInput: PlayerAttackRuntimeInput = {
-      ...arrowInput,
-      player: { ...arrowInput.player, equipment: { weapon: 12926, cape: 28951 } },
-      resources: { kind: 'ammo', source: 'equipped', ammoId: 28991 },
-    };
-    const equippedArrowInput: PlayerAttackRuntimeInput = {
-      ...arrowInput,
-      resources: { kind: 'ammo', source: 'equipped', ammoId: 11212 },
-    };
+  }
 
-    const arrow = ready(planPlayerAttackFromRuntime(arrowInput));
-    const dart = ready(planPlayerAttackFromRuntime(dartInput));
-    const equippedArrow = ready(planPlayerAttackFromRuntime(equippedArrowInput));
+  it.each([
+    { ammo: 'arrows', weapon: 20997, source: 'equipped', ammoId: 11212 },
+    { ammo: 'bolts', weapon: 9185, source: 'equipped', ammoId: 9144 },
+    { ammo: 'enchanted bolts', weapon: 11785, source: 'equipped', ammoId: 21944 },
+    { ammo: 'arrows', weapon: 20997, source: 'quiver', ammoId: 11212 },
+    { ammo: 'bolts', weapon: 9185, source: 'quiver', ammoId: 9144 },
+  ] as const)("adds Dizana's Sunfire to $ammo fired from the $source slot", ({ weapon, source, ammoId }) => {
+    const resources = { kind: 'ammo', source, ammoId } as const;
 
-    expect(arrow.hits[0].damage).toEqual({ kind: 'uniform', minimumInclusive: 0, maximumInclusive: 28 });
-    expect(dart.hits[0].damage).toEqual({ kind: 'uniform', minimumInclusive: 0, maximumInclusive: 28 });
-    expect(equippedArrow.hits[0].damage).toEqual({ kind: 'uniform', minimumInclusive: 0, maximumInclusive: 28 });
-    expect(arrow.hits[0].accuracy).not.toEqual(dart.hits[0].accuracy);
-    expect(equippedArrow.hits[0].accuracy).toEqual(dart.hits[0].accuracy);
+    const charged = ready(planPlayerAttackFromRuntime(sunfireInput(28951, weapon, resources)));
+    const uncharged = ready(planPlayerAttackFromRuntime(sunfireInput(28947, weapon, resources)));
+    const boosted = planPlayerAttackFromRuntime(
+      sunfireInput(28947, weapon, resources, { attackRanged: 110, rangedStrength: 102 }),
+    );
+
+    expect(charged).toEqual(boosted);
+    expect(charged.hits[0].damage).toEqual({ kind: 'uniform', minimumInclusive: 0, maximumInclusive: 29 });
+    expect(uncharged.hits[0].damage).toEqual({ kind: 'uniform', minimumInclusive: 0, maximumInclusive: 28 });
+    expect(charged.diagnostics?.baseAttackRoll).toBe(110 * (110 + 64));
+    expect(uncharged.diagnostics?.baseAttackRoll).toBe(110 * (100 + 64));
   });
 
-  it.each([28951, 28953, 28955, 28957, 28902, 28906])('gives cape %i the charged quiver bonus', (cape) => {
-    const withCape = (id: number | undefined): PlayerAttackRuntimeInput =>
-      runtimeInput({
-        player: {
-          ...runtimeInput().player,
-          equipment: { weapon: 20997, ...(id === undefined ? {} : { cape: id }) },
-          equipmentStats: equipment({ attackRanged: 100, rangedStrength: 100 }),
-        },
-        formulaStyle: 'ranged',
-        resources: { kind: 'ammo', source: 'quiver', ammoId: 11212 },
-        lookupItemStats: () => createEmptyStats(),
-        delivery: { style: 'range', attackKind: 'range_arrow', impactDelayTicks: 2 },
-      });
+  it.each([
+    { ammo: 'blowpipe darts', weapon: 12926, resources: { kind: 'ammo', source: 'blowpipe', ammoId: 11230 } },
+    { ammo: 'atlatl darts', weapon: 29000, resources: { kind: 'ammo', source: 'equipped', ammoId: 28991 } },
+    { ammo: 'javelins', weapon: 19481, resources: { kind: 'ammo', source: 'equipped', ammoId: 19484 } },
+    { ammo: 'a blessing', weapon: 20997, resources: { kind: 'ammo', source: 'equipped', ammoId: 22947 } },
+    { ammo: 'thrown knives', weapon: 22804, resources: { kind: 'none', source: 'none' } },
+    { ammo: 'chinchompas', weapon: 11959, resources: { kind: 'none', source: 'none' } },
+    { ammo: 'the bow of Faerdhinen', weapon: 25865, resources: { kind: 'none', source: 'none' } },
+  ] as const)("withholds Dizana's Sunfire from $ammo", ({ weapon, resources }) => {
+    const charged = planPlayerAttackFromRuntime(sunfireInput(28951, weapon, resources));
 
-    const charged = ready(planPlayerAttackFromRuntime(withCape(cape)));
-    const uncharged = ready(planPlayerAttackFromRuntime(withCape(28947)));
+    expect(charged).toEqual(planPlayerAttackFromRuntime(sunfireInput(undefined, weapon, resources)));
+  });
+
+  it.each(
+    [28951, 28953, 28955, 28957, 28902, 28906].flatMap((cape) =>
+      (['equipped', 'quiver'] as const).map((source) => ({ cape, source })),
+    ),
+  )('gives cape $cape the charged quiver bonus from the $source slot', ({ cape, source }) => {
+    const resources = { kind: 'ammo', source, ammoId: 11212 } as const;
+
+    const charged = ready(planPlayerAttackFromRuntime(sunfireInput(cape, 20997, resources)));
+    const uncharged = ready(planPlayerAttackFromRuntime(sunfireInput(28947, 20997, resources)));
 
     expect(charged.hits[0].accuracy).not.toEqual(uncharged.hits[0].accuracy);
-    expect(uncharged.hits[0].accuracy).toEqual(
-      ready(planPlayerAttackFromRuntime(withCape(undefined))).hits[0].accuracy,
-    );
+    expect(uncharged).toEqual(planPlayerAttackFromRuntime(sunfireInput(undefined, 20997, resources)));
   });
 
   it('requires a complete matching Void set', () => {

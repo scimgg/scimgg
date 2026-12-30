@@ -60,6 +60,33 @@ afterEach(() => {
 });
 
 describe('the cue dock', () => {
+  it('keeps the painted cue below Menu, then restores its full reading room on close', async () => {
+    chrome('chatbox', { left: 0, top: 375, right: 519, bottom: innerHeight });
+    const book = render(<Book />).getByTestId('book');
+    const before = slotOf(book);
+    const painted = { ...before, top: before.bottom - 123 };
+    vi.spyOn(book, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(painted.left, painted.top, painted.right - painted.left, painted.bottom - painted.top),
+    );
+    const menu = chrome('top-chrome__item launcher-pane', { left: 4, top: 36, right: 196, bottom: 171 });
+    await flush();
+    expect(book.hidden).toBe(false);
+    expect(slotOf(book)).toEqual({ ...before, top: 175 });
+    menu.remove();
+    await flush();
+    expect(slotOf(book)).toEqual(before);
+  });
+  it('yields while Menu leaves too little room for even the fixed controls', async () => {
+    const book = render(<Book />).getByTestId('book');
+    vi.spyOn(book, 'clientHeight', 'get').mockReturnValue(104);
+    vi.spyOn(book, 'scrollHeight', 'get').mockReturnValue(113);
+    const menu = chrome('top-chrome__item launcher-pane', { left: 8, top: 40, right: 160, bottom: 216 });
+    await flush();
+    expect(book.hidden).toBe(true);
+    menu.remove();
+    await flush();
+    expect(book.hidden).toBe(false);
+  });
   it('keeps its same bottom anchor when the full-window game menu catcher opens', async () => {
     const book = render(<Book />).getByTestId('book');
     const before = slotOf(book);

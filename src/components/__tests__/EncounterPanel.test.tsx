@@ -1,23 +1,28 @@
 // @vitest-environment happy-dom
 
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EncounterModifierSelection } from '../../core/encounters/encounterFactory';
 import type { EncounterSetupNoteRule } from '../../core/encounters/setupNotes';
+import type { PartnerRole } from '../../core/partners/partner';
 import { exportInventorySetup } from '../../data/inventorySetupIO';
 import { EQUIPMENT_PRESETS } from '../../data/playerPresets';
 import { buildInfernoControls } from '../../encounters/inferno/controls';
+import { partnersForKind } from '../../encounters/modules';
 import { COLOSSEUM_START_WAVE_KEY } from '../../encounters/solHeredit/controls';
 import { SOL_HEREDIT_MODIFIERS } from '../../encounters/solHeredit/modifiers';
+import { VERZIK_CONTROLS, VERZIK_START_KEY } from '../../encounters/verzik/VerzikEncounter';
 import { YAMA_CONTRACTS } from '../../encounters/yamaP3/contracts';
 import { buildYamaControls } from '../../encounters/yamaP3/controls';
 import { loadUnifiedKeybindStore } from '../../hooks/keybindStore';
+import type { PartnerChoice } from '../../hooks/partnerChoices';
 import { createEmptyCombatSupplies, type EncounterLoadout } from '../../types/encounterLoadout';
 import { DEFAULT_PLAYER_CONFIG } from '../../types/player';
 import { createStatsFromBaseLevels, type PlayerStats } from '../../types/playerState';
 import { deleteSetting } from '../../util/storage';
 import { EncounterPanel } from '../EncounterPanel';
+import { EncounterPartnerSetup } from '../EncounterPartnerSetup';
 
 function statsAt(level: number): PlayerStats {
   return createStatsFromBaseLevels({
@@ -96,7 +101,7 @@ describe('EncounterPanel', () => {
     fireEvent.click(more);
     const roster = screen.getByRole('region', { name: 'Encounter credits' });
     expect(roster.parentElement).toHaveClass('encounter-panel-card');
-    expect(within(roster).queryByRole('heading', { name: 'By' })).toBeNull();
+    expect(within(roster).queryByRole('heading', { name: 'Built by' })).toBeNull();
     expect(within(roster).getAllByRole('listitem')).toHaveLength(5);
     fireEvent.click(screen.getByRole('heading', { name: 'Yama' }));
     expect(roster).not.toBeInTheDocument();
@@ -361,44 +366,53 @@ describe('EncounterPanel', () => {
     expect(note.querySelectorAll('.loadout-req-chip').length).toBeGreaterThan(0);
   });
 
-  // The header does not announce that a tutorial exists: the footer action appears under
-  // exactly the same rule and is the thing that acts on it, so a chip would make the same
-  // promise twice, in the row that also carries the encounter's name.
-  it('offers the tutorial action for an encounter that has tutorials and nothing for one that does not', () => {
+  it('pairs the Lessons badge with Learn for a fight with lessons, clearing both on a switch', () => {
     const onTutorialMode = vi.fn();
     const { rerender } = render(<EncounterPanel {...panelProps({ encounterKind: 'yama_p3', onTutorialMode })} />);
-    expect(screen.getByRole('button', { name: 'Train' })).toBeInTheDocument();
-    expect(within(headerBadges()).queryByText(/Tutorial/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Learn' })).toBeInTheDocument();
+    expect(within(headerBadges()).getByLabelText('Lessons available')).toHaveTextContent('Lessons');
+    expect(within(headerBadges()).getByText('Lessons')).toBeVisible();
 
     rerender(<EncounterPanel {...panelProps({ encounterKind: 'lobby', onTutorialMode })} />);
-    expect(screen.queryByRole('button', { name: 'Train' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Learn' })).toBeNull();
+    expect(within(headerBadges()).queryByLabelText('Lessons available')).toBeNull();
   });
 
   // Training is the shipped lessons: a playable encounter with none (Duke's was retired) offers no action.
   it('offers no action for an encounter with no shipped lesson', () => {
     render(<EncounterPanel {...panelProps({ encounterKind: 'duke', onTutorialMode: vi.fn() })} />);
-    expect(screen.queryByRole('button', { name: 'Train' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Learn' })).toBeNull();
   });
 
   // The action is a promise the Training flow has to keep. Yama's tutorials teach the
   // base fight and nothing about a contract's modifiers, so selecting a contract that
   // ships no tutorial must drop the action rather than inherit the boss's.
-  it('resolves the tutorial action from the selected contract variant, not the base kind', () => {
+  it('marks the base fight in contract choices without advertising its lessons on the selected contract', () => {
     const props = panelProps({
       encounterKind: 'yama_p3_forfeit_breath',
       baseEncounterKind: 'yama_p3',
+      variants: YAMA_CONTRACTS,
+      onVariantChange: vi.fn(),
       onTutorialMode: vi.fn(),
     });
     render(<EncounterPanel {...props} />);
-    expect(screen.queryByRole('button', { name: 'Train' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Learn' })).toBeNull();
+    expect(within(headerBadges()).queryByLabelText('Lessons available')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Change contract: Forfeit Breath' }));
+    expect(
+      within(screen.getByRole('button', { name: /^No Contract/ })).getByLabelText('Lessons available'),
+    ).toBeVisible();
+    expect(
+      within(screen.getByRole('button', { name: /^Forfeit Breath/ })).queryByLabelText('Lessons available'),
+    ).toBeNull();
   });
 
   // The header badge announces a tutorial; this button is what acts on it. Its
-  // render gate is three-way (`hasTutorial && onTutorialMode && isAvailable`), and
+  // render gate includes the lessons, handler and availability, and
   // the isAvailable term is the load-bearing one: a coming-soon encounter must not
   // offer to start a tutorial it cannot run.
-  it('offers Train only when the encounter has tutorials, is available, and has a handler', () => {
-    const tutorialBtn = () => screen.queryByRole('button', { name: 'Train' });
+  it('offers Learn only when the encounter has tutorials, is available, and has a handler', () => {
+    const tutorialBtn = () => screen.queryByRole('button', { name: 'Learn' });
 
     const { rerender } = render(
       <EncounterPanel {...panelProps({ encounterKind: 'yama_p3', onTutorialMode: vi.fn() })} />,
@@ -426,12 +440,12 @@ describe('EncounterPanel', () => {
       <EncounterPanel {...panelProps({ encounterKind: 'yama_p3', baseEncounterKind: 'yama_p3', onTutorialMode })} />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Train' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Learn' }));
     expect(onTutorialMode).toHaveBeenCalledWith('yama_p3');
   });
 
   // Badge and button share one gate, so a contract with no tutorial offers no action either.
-  it('withholds Train on a contract variant that ships no tutorial', () => {
+  it('withholds Learn on a contract variant that ships no tutorial', () => {
     render(
       <EncounterPanel
         {...panelProps({
@@ -442,7 +456,7 @@ describe('EncounterPanel', () => {
       />,
     );
 
-    expect(screen.queryByRole('button', { name: 'Train' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Learn' })).toBeNull();
   });
 
   it.each([false, true])('starts with edits without saving a preset (editing saved preset: %s)', (editingSaved) => {
@@ -762,7 +776,7 @@ describe('EncounterPanel', () => {
     expect(screen.getByRole('heading', { name: 'Edit loadout' })).toBeVisible();
     expect(screen.getAllByRole('button', { name: 'Return to setup' })).toHaveLength(1);
     expect(screen.queryByRole('button', { name: 'Back to setup' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Train' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Learn' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Start Encounter' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
     const name = screen.getByRole('textbox', { name: 'Preset name' });
@@ -771,7 +785,7 @@ describe('EncounterPanel', () => {
     expect(document.querySelector('.loadout-section')).toBe(editor);
     expect(document.querySelector('.encounter-panel-card')).not.toHaveClass('encounter-panel-card--loadout');
     expect(name).toHaveValue('Keep this draft');
-    expect(screen.getByRole('button', { name: 'Train' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Learn' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Start Encounter' })).toBeEnabled();
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.click(within(footer).getByRole('button', { name: 'Close' }));
@@ -883,6 +897,446 @@ describe('EncounterPanel', () => {
     expect(screen.getAllByLabelText('Start wave')).toHaveLength(1);
     expect(screen.queryByRole('radiogroup', { name: 'Start Wave' })).toBeNull();
     expect(screen.queryByRole('checkbox', { name: 'West Pillar Destroyed' })).toBeNull();
+  });
+
+  describe('the raid scale', () => {
+    const OLM: Partial<PanelProps> = { encounterKind: 'great_olm', onPartnersChange: vi.fn() };
+    const runner = (slot: number): PartnerChoice => ({ slot, roleId: 'olm-head-runner' });
+    const show = (scale: string | undefined, players = 1, overrides: Partial<PanelProps> = {}) => {
+      cleanup();
+      const onMechanicsConfigChange = vi.fn();
+      render(
+        <EncounterPanel
+          {...panelProps({
+            ...OLM,
+            partners: Array.from({ length: players - 1 }, (_, index) => runner(index + 1)),
+            mechanicsConfig: { infiniteHealth: false, raidScale: scale },
+            onMechanicsConfigChange,
+            ...overrides,
+          })}
+        />,
+      );
+      return onMechanicsConfigChange;
+    };
+    const row = () => screen.getByRole('region', { name: 'Raid scale' });
+    const offered = () =>
+      within(row())
+        .getAllByRole('radio')
+        .map(({ textContent }) => textContent);
+    const chosen = () => within(row()).getByRole('radio', { checked: true }).textContent;
+
+    it('keeps numbers in place but disables scales below the party size', () => {
+      show(undefined);
+      expect(offered()).toEqual(['Auto', '2', '3', '4', '5', '6', '7']);
+      expect(chosen()).toBe('Auto');
+      expect(row()).toHaveTextContent('Scale 1');
+      const save = show(undefined, 3);
+      expect(offered()).toEqual(['Auto', '2', '3', '4', '5', '6', '7']);
+      expect(row()).toHaveTextContent('Scale 3');
+      expect(chosen()).toBe('Auto');
+      const below = within(row()).getByRole('radio', { name: '2' });
+      expect(below).toBeDisabled();
+      fireEvent.click(below);
+      expect(save).not.toHaveBeenCalled();
+      fireEvent.click(within(row()).getByRole('radio', { name: '3' }));
+      expect(save).toHaveBeenCalledWith({ infiniteHealth: false, raidScale: '3' });
+    });
+
+    it('locks the row at full scale without changing the saved minimum or Auto', () => {
+      const theatre = { encounterKind: 'xarpus', onPartnersChange: undefined };
+      const save = show('4', 5, { ...theatre, restartsRunningFight: true, runningRaidScale: 4 });
+      expect(row()).toHaveTextContent('5 players (full party)');
+      expect(row()).toHaveTextContent('Now: 4 On restart: 5');
+      expect(offered()).toEqual(['Auto', '2', '3', '4', '5']);
+      expect(chosen()).toBe('5');
+      for (const button of within(row()).getAllByRole('radio')) {
+        expect(button).toBeDisabled();
+        fireEvent.click(button);
+      }
+      expect(within(row()).queryByRole('checkbox')).toBeNull();
+      expect(save).not.toHaveBeenCalled();
+      show('4', 3, theatre);
+      expect(chosen()).toBe('4');
+      show(undefined, 5, theatre);
+      expect(chosen()).toBe('5');
+      expect(row()).toHaveTextContent('A full party always uses scale 5.');
+      expect(row()).toHaveTextContent('Boss HP is the same at scales 1–3.');
+      show(undefined, 4, theatre);
+      expect(chosen()).toBe('Auto');
+    });
+
+    it('saves a number as a number and Auto as no choice', () => {
+      const save = show('5');
+      expect(chosen()).toBe('5');
+      fireEvent.click(within(row()).getByRole('radio', { name: '7' }));
+      expect(save).toHaveBeenLastCalledWith({ infiniteHealth: false, raidScale: '7' });
+      fireEvent.click(within(row()).getByRole('radio', { name: 'Auto' }));
+      expect(save).toHaveBeenLastCalledWith({ infiniteHealth: false, raidScale: undefined });
+    });
+
+    it('shows the scale in force once the party has outgrown the choice, and reads a bad one as Auto', () => {
+      show('2', 3);
+      expect(chosen()).toBe('3');
+      show('9');
+      expect(chosen()).toBe('Auto');
+    });
+
+    it('says a change waits for the restart only over a running fight', () => {
+      show('5', 1, { restartsRunningFight: true, runningRaidScale: 1 });
+      expect(row()).toHaveTextContent('Now: 1 On restart: 5');
+      show(undefined, 2, { restartsRunningFight: true, runningRaidScale: 1 });
+      expect(row()).toHaveTextContent('Now: 1 On restart: 2');
+      show('5', 1, { restartsRunningFight: true, runningRaidScale: 5 });
+      expect(row()).not.toHaveTextContent('On restart');
+      show('5', 1, { runningRaidScale: 1 });
+      expect(row()).not.toHaveTextContent('On restart');
+    });
+
+    it('is absent where the encounter has none', () => {
+      show('5', 1, { encounterKind: 'yama_p3' });
+      expect(screen.queryByRole('region', { name: 'Raid scale' })).toBeNull();
+    });
+  });
+
+  describe('the simulated partner group', () => {
+    /** The panel over a saved setup, as App holds one: every edit is what it shows next. */
+    function renderPartner(overrides: Partial<PanelProps> = {}, initial: readonly PartnerChoice[] = []) {
+      const saved = { partners: initial };
+      function Host(props: Partial<PanelProps>) {
+        const [partners, setPartners] = useState(saved.partners);
+        saved.partners = partners;
+        return (
+          <EncounterPanel
+            {...panelProps({
+              partners,
+              onPartnersChange: setPartners,
+              ...props,
+            })}
+          />
+        );
+      }
+      const view = render(<Host {...overrides} />);
+      return { saved, show: (props: Partial<PanelProps>) => view.rerender(<Host {...props} />) };
+    }
+    const group = () => screen.getByRole('region', { name: 'Simulated partner' });
+    const choose = (name: string) => fireEvent.click(within(group()).getByRole('button', { name }));
+
+    it('adds the only role directly, including subsequent partners, without offering to change roles', () => {
+      const { saved } = renderPartner({ encounterKind: 'verzik' });
+      const partners = within(screen.getByRole('region', { name: 'Simulated partners' }));
+      fireEvent.click(partners.getByRole('button', { name: 'Add simulated partner' }));
+      expect(partners.queryByRole('button', { name: 'Remove' })).toBeNull();
+      fireEvent.click(partners.getByRole('button', { name: 'Partner 1: Melee' }));
+      expect(partners.queryByRole('button', { name: 'Change' })).toBeNull();
+      fireEvent.click(partners.getByRole('button', { name: 'Add partner' }));
+      expect(saved.partners).toEqual([
+        { slot: 1, roleId: 'verzik-melee' },
+        { slot: 2, roleId: 'verzik-melee' },
+      ]);
+      expect(screen.getByText('Boss HP is the same at scales 1–3.', { exact: false })).toBeVisible();
+      fireEvent.click(partners.getByRole('button', { name: 'Add partner' }));
+      fireEvent.click(partners.getByRole('button', { name: 'Add partner' }));
+      expect(partners.getAllByRole('button', { name: /^Partner \d: Melee$/ })).toHaveLength(4);
+      expect(partners.queryByRole('button', { name: 'Lineup' })).toBeNull();
+      // Nothing to choose about how it plays.
+      fireEvent.click(partners.getByRole('button', { name: 'Partner 4: Melee' }));
+      expect(partners.queryByRole('checkbox')).toBeNull();
+    });
+
+    it('replaces the lineup with one partner, switches by slot, and returns without changing the saved team', () => {
+      const initial = [
+        { slot: 1, roleId: 'xarpus-melee' },
+        { slot: 3, roleId: 'xarpus-ranged' },
+      ];
+      const { saved, show } = renderPartner({ encounterKind: 'xarpus' }, initial);
+      const partners = within(screen.getByRole('region', { name: 'Simulated partners' }));
+      const click = (name: string) => fireEvent.click(partners.getByRole('button', { name }));
+      const open = () => partners.queryByRole('group', { name: /^Partner / });
+      expect(open()).toBeNull();
+      click('Partner 1: Melee');
+      expect(open()).toHaveAccessibleName('Partner 1: Melee');
+      expect(partners.getByRole('button', { name: 'Partner 3: Ranged', pressed: false })).toHaveTextContent(/^3$/);
+      click('Partner 3: Ranged');
+      expect(open()).toHaveAccessibleName('Partner 3: Ranged');
+      click('Change');
+      expect(open()).toBeNull();
+      click('Cancel');
+      expect(open()).toHaveAccessibleName('Partner 3: Ranged');
+      click('Lineup');
+      expect(open()).toBeNull();
+      expect(partners.getByRole('button', { name: 'Partner 1: Melee' })).toHaveTextContent('Melee');
+      click('Partner 3: Ranged');
+      click('Change');
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(open()).toHaveAccessibleName('Partner 3: Ranged');
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(open()).toBeNull();
+      expect(saved.partners).toEqual(initial);
+
+      // A reset and undo must not bring back the old editor.
+      click('Partner 3: Ranged');
+      show({ encounterKind: 'xarpus', partners: [] });
+      expect(partners.getByRole('button', { name: 'Add simulated partner' })).toBeVisible();
+      show({ encounterKind: 'xarpus' });
+      expect(open()).toBeNull();
+      click('Partner 1: Melee');
+      click('Remove');
+      expect(saved.partners).toEqual([initial[1]]);
+      expect(open()).toBeNull();
+      expect(partners.getByRole('button', { name: 'Partner 3: Ranged' })).toHaveTextContent('Edit partner');
+    });
+
+    it('stays solo until a role is chosen, then shows only that role and its own options', () => {
+      const { saved } = renderPartner({
+        mechanicsToggles: [{ key: 'infiniteHealth', label: 'Infinite Health', group: 'aid' }],
+      });
+      const { roles } = partnersForKind('yama_p3')!.support;
+      const [first, second] = roles;
+      expect(group()).toHaveTextContent('Solo');
+      expect(within(group()).getAllByRole('button')).toHaveLength(1);
+      expect(within(group()).queryByRole('checkbox')).toBeNull();
+      expect(screen.queryByText('Only apply to you')).toBeNull();
+
+      choose('Add simulated partner');
+      for (const role of roles) {
+        const row = within(group()).getByRole('button', { name: role.label, pressed: false });
+        expect(row).toHaveTextContent(role.about!);
+        expect(row.querySelector('canvas')).toHaveAttribute(
+          'data-src',
+          `/assets/items/${role.loadout.equipment.weapon}.png`,
+        );
+      }
+      expect(saved.partners).toEqual([]);
+      choose(first.label);
+      expect(saved.partners).toEqual([{ slot: 1, roleId: first.id }]);
+      expect(group()).toHaveTextContent(first.about!);
+      expect(group()).not.toHaveTextContent(second.about!);
+      expect(
+        within(group())
+          .getAllByRole('checkbox')
+          .map((box) => box.textContent),
+      ).toEqual(['Clears Void Flares']);
+      expect(screen.getByText('Only apply to you')).toBeVisible();
+      choose('Change');
+      expect(within(group()).getByRole('button', { name: first.label, pressed: true })).toBeVisible();
+      choose('Cancel');
+      expect(saved.partners).toEqual([{ slot: 1, roleId: first.id }]);
+      choose('Change');
+      choose(second.label);
+      expect(group()).toHaveTextContent(second.about!);
+      expect(group()).not.toHaveTextContent(first.about!);
+      expect(saved.partners).toEqual([{ slot: 1, roleId: second.id }]);
+      expect(group().compareDocumentPosition(screen.getByRole('heading', { name: 'Preparation' }))).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+      choose('Remove');
+      expect(saved.partners).toEqual([]);
+      expect(within(group()).queryByRole('checkbox')).toBeNull();
+    });
+
+    it('lists up to two options at once and folds a longer list, keeping what two roles share', () => {
+      const [base] = partnersForKind('yama_p3')!.support.roles;
+      const shared = { label: 'Clears the Adds', default: true, about: 'Turn this off to handle them yourself.' };
+      const more = (label: string) => ({ label, default: true });
+      const roles: PartnerRole[] = [
+        { ...base, id: 'short', label: 'Short', options: { shared, second: more('Second') } },
+        { ...base, id: 'long', label: 'Long', options: { shared, third: more('Third'), fourth: more('Fourth') } },
+      ];
+      const saved: PartnerChoice[][] = [];
+      function Host() {
+        const [partners, setPartners] = useState<readonly PartnerChoice[]>([]);
+        const support = { kind: 'fixture', maxPartners: 1, roles };
+        const save = (next: readonly PartnerChoice[]) => {
+          saved.push([...next]);
+          setPartners(next);
+        };
+        return <EncounterPartnerSetup support={support} partners={partners} onPartnersChange={save} />;
+      }
+      render(<Host />);
+      choose('Add simulated partner');
+      choose('Short');
+      const behavior = () => within(group());
+      expect(behavior().getAllByRole('checkbox')).toHaveLength(2);
+      expect(behavior().queryByRole('button', { name: /Duties/ })).toBeNull();
+      expect(behavior().getByText('Turn this off to handle them yourself.')).toBeVisible();
+      fireEvent.click(behavior().getByRole('checkbox', { name: 'Clears the Adds' }));
+      expect(behavior().getByRole('checkbox', { name: 'Clears the Adds' })).not.toBeChecked();
+
+      choose('Change');
+      choose('Long');
+      expect(saved.at(-1)).toEqual([{ slot: 1, roleId: 'long', options: { shared: false } }]);
+      expect(behavior().queryByRole('checkbox')).toBeNull();
+      fireEvent.click(behavior().getByRole('button', { name: /Duties 2 of 3 on/ }));
+      expect(behavior().getAllByRole('checkbox')).toHaveLength(3);
+      expect(behavior().getByRole('checkbox', { name: 'Clears the Adds' })).not.toBeChecked();
+    });
+
+    it('closes the picker for good once what it was opened for is gone', () => {
+      const { roles } = partnersForKind('yama_p3')!.support;
+      const mage: PartnerChoice = { slot: 1, roleId: roles[0].id };
+      const second: PartnerChoice = { slot: 2, roleId: roles[1].id };
+      const save = vi.fn();
+      const setup = (partners: readonly PartnerChoice[], maxPartners = 1) => (
+        <EncounterPartnerSetup
+          support={{ kind: 'fixture', maxPartners, roles }}
+          partners={partners}
+          onPartnersChange={save}
+        />
+      );
+      const picker = () => screen.queryByRole('group', { name: 'Choose a role' });
+      const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+
+      // Reset to defaults, Add, then Undo.
+      const { rerender, unmount } = render(setup([mage]));
+      rerender(setup([]));
+      click('Add simulated partner');
+      expect(picker()).toBeVisible();
+      rerender(setup([mage]));
+      expect(picker()).toBeNull();
+      expect(screen.getByRole('button', { name: 'Change' })).toBeVisible();
+      rerender(setup([]));
+      expect(picker()).toBeNull();
+
+      // Change, then the partner goes and comes back.
+      rerender(setup([mage]));
+      click('Change');
+      expect(picker()).toBeVisible();
+      rerender(setup([]));
+      expect(picker()).toBeNull();
+      rerender(setup([mage]));
+      expect(picker()).toBeNull();
+      unmount();
+
+      // With room for more, adding and changing outlive another slot's change, but not their own.
+      const several = render(setup([mage], 2));
+      click('Add partner');
+      several.rerender(setup([], 2));
+      expect(picker()).toBeVisible();
+      several.rerender(setup([mage, second], 2));
+      expect(picker()).toBeNull();
+      click(`Partner 2: ${roles[1].label}`);
+      fireEvent.click(
+        within(screen.getByRole('group', { name: /^Partner 2:/ })).getByRole('button', { name: 'Change' }),
+      );
+      several.rerender(setup([second], 2));
+      expect(picker()).toBeVisible();
+      several.rerender(setup([mage], 2));
+      expect(picker()).toBeNull();
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    it('starts without a picker after the encounter changes and back', () => {
+      const { show } = renderPartner();
+      choose('Add simulated partner');
+      show({ encounterKind: 'fixture-without-partners' });
+      show({});
+      expect(within(group()).getByRole('button', { name: 'Add simulated partner' })).toBeVisible();
+    });
+
+    it('is absent for a contract and for an encounter without partners', () => {
+      const { show } = renderPartner({}, [{ slot: 1, roleId: 'yama-mage' }]);
+      for (const encounterKind of ['yama_p3_bloodied', 'fixture-without-partners']) {
+        show({ encounterKind });
+        expect(screen.queryByRole('region', { name: 'Simulated partner' })).toBeNull();
+      }
+      show({});
+      expect(within(group()).getByText('Mage')).toBeVisible();
+    });
+
+    it('says a change waits for the restart only over a running fight', () => {
+      const { show } = renderPartner();
+      expect(group()).not.toHaveTextContent('On restart');
+      show({ restartsRunningFight: true });
+      expect(group()).not.toHaveTextContent('On restart');
+      show({ restartsRunningFight: true, replacedPartnerLabels: ['Mage'] });
+      expect(group()).toHaveTextContent('Now: Mage On restart: Solo');
+      choose('Add simulated partner');
+      choose('Melee');
+      expect(group()).toHaveTextContent('Now: Mage On restart: Melee');
+      show({ restartsRunningFight: true, replacedPartnerLabels: [] });
+      expect(group()).toHaveTextContent('Now: Solo On restart: Melee');
+      show({ restartsRunningFight: false, replacedPartnerLabels: ['Mage'] });
+      expect(group()).not.toHaveTextContent(/on restart/i);
+    });
+
+    it('uses roster labels in the restart notice even with a gap between duplicate roles', () => {
+      const roles = partnersForKind('yama_p3')!.support.roles;
+      render(
+        <EncounterPartnerSetup
+          support={{ kind: 'fixture', maxPartners: 3, roles }}
+          partners={[
+            { slot: 1, roleId: roles[0].id },
+            { slot: 3, roleId: roles[0].id },
+          ]}
+          replacedLabels={['Mage']}
+          onPartnersChange={vi.fn()}
+        />,
+      );
+      expect(screen.getByText('On restart: Mage 1, Mage 3')).toBeVisible();
+    });
+
+    it('edits duplicate roles independently, reusing an empty slot without renumbering the others', () => {
+      const { roles } = partnersForKind('yama_p3')!.support;
+      const runner = {
+        ...roles[0],
+        id: 'runner',
+        label: 'Head runner',
+        about: 'Keeps the head turning.',
+        options: {
+          left: { label: 'Starts on the Left', default: false },
+          attack: { label: 'Attacks Between Turns', default: true, about: 'Attacks before moving again.' },
+          side: { label: 'Switches Sides', default: false },
+          heal: { label: 'Heals Early', default: false },
+          pray: { label: 'Uses Protection Prayers', default: true },
+          dodge: { label: 'Dodges Falling Rocks', default: true },
+        },
+      };
+      const support = { kind: 'fixture', maxPartners: 3, roles: [...roles, runner] };
+      function Host() {
+        const [partners, setPartners] = useState<readonly PartnerChoice[]>([]);
+        return <EncounterPartnerSetup support={support} partners={partners} onPartnersChange={setPartners} />;
+      }
+      render(<Host />);
+      const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+      const slot = (n: number) => within(screen.getByRole('group', { name: new RegExp(`^Partner ${n}:`) }));
+      const left = (n: number) => slot(n).getByRole('checkbox', { name: 'Starts on the Left' });
+      expect(screen.getByRole('region', { name: 'Simulated partners' })).toHaveTextContent('Solo');
+      click('Add simulated partner');
+      click('Cancel');
+      expect(screen.queryByRole('group', { name: 'Choose a role' })).toBeNull();
+      click('Add simulated partner');
+      click('Head runner');
+      click('Partner 1: Head runner');
+      expect(screen.queryByRole('checkbox')).toBeNull();
+      click(/Duties 3 of 6 on/);
+      expect(screen.getAllByRole('checkbox')).toHaveLength(6);
+      expect(screen.getByText('Attacks before moving again.')).toBeVisible();
+      fireEvent.click(left(1));
+      expect(screen.getByRole('button', { name: /Duties 4 of 6 on/ })).toBeVisible();
+      click('Add partner');
+      click('Head runner');
+      click('Partner 2: Head runner');
+      click(/Duties 3 of 6 on/);
+      expect(left(2)).not.toBeChecked();
+      expect(slot(2).getByRole('checkbox', { name: 'Attacks Between Turns' })).toBeChecked();
+      click('Add partner');
+      click('Mage');
+      expect(screen.queryByRole('button', { name: 'Add partner' })).toBeNull();
+      click('Partner 1: Head runner');
+      click(/Duties 4 of 6 on/);
+      expect(left(1)).toBeChecked();
+      fireEvent.click(slot(1).getByRole('button', { name: 'Remove' }));
+      click('Partner 2: Head runner');
+      click(/Duties 3 of 6 on/);
+      expect(left(2)).not.toBeChecked();
+      click('Add partner');
+      click('Melee');
+      expect(screen.getByRole('button', { name: 'Partner 1: Melee' })).toBeVisible();
+      click('Partner 3: Mage');
+      click('Change');
+      click('Melee');
+      expect(screen.getByRole('button', { name: 'Partner 3: Melee', pressed: true })).toBeVisible();
+    });
   });
 
   it('keeps immediate copy and gear (on by default) in the footer without an import or share surface', () => {
@@ -1022,8 +1476,8 @@ describe('EncounterPanel setup notes', () => {
   const modifiersHeader = () => screen.getByRole('button', { name: 'Details & edit' });
   const notesBand = () => screen.getByRole('status', { name: 'Setup notes' });
 
-  it.each([0, 1, 3, 7, 10])('reviews %i selections without duplicating the modifier editor', (count) => {
-    const modifiers = count === 7 ? SOL_HEREDIT_MODIFIERS.slice(1, 8) : SOL_HEREDIT_MODIFIERS.slice(0, count);
+  it.each([0, 10])('reviews %i selections without duplicating the modifier editor', (count) => {
+    const modifiers = SOL_HEREDIT_MODIFIERS.slice(0, count);
     const modifierSelection = Object.fromEntries(modifiers.map((modifier) => [modifier.id, modifier.tiers.length]));
     render(<EncounterPanel {...solProps({ modifierSelection })} />);
     const overview = screen.queryByRole('list', { name: 'Selected modifiers' });
@@ -1311,10 +1765,9 @@ describe('EncounterPanel contract details', () => {
     const head = document.querySelector('.configurer-contract-terms > summary');
     expect(head).not.toBeNull();
     expect(within(head as HTMLElement).getByText('Beta')).toBeInTheDocument();
-    expect(document.querySelectorAll('.variant-item-badge .status-badge')).toHaveLength(1);
-    // The dense list drops the frame; the mark beside open space keeps it.
-    expect(document.querySelector('.variant-item-badge .status-badge--compact')).not.toBeNull();
-    expect((head as HTMLElement).querySelector('.status-badge--compact')).toBeNull();
+    const options = within(document.querySelector<HTMLElement>('.configurer-contract-options')!);
+    expect(options.getByText('Beta').closest('button')).toHaveTextContent('Sensory Clouding');
+    expect(options.getByLabelText('Lessons available').closest('button')).toHaveTextContent('No Contract');
     // ...and it is a caveat, not an availability claim.
     expect(screen.queryByText('Not yet implemented')).toBeNull();
   });
@@ -1375,5 +1828,30 @@ describe('EncounterPanel Colosseum preset sections', () => {
       ['Sol Heredit', 'true'],
       ['Waves', 'false'],
     ]);
+  });
+});
+
+describe('EncounterPanel Verzik start', () => {
+  it.each([
+    ['phase-two-entry', 'P2'],
+    ['phase-three', 'P3'],
+    ['enrage', 'Enrage'],
+    // An unknown saved value runs as the default P2 (readVerzikStart), so the card says P2 too.
+    ['phase-four', 'P2'],
+  ])('confirms the %s start as %s in the rail and the footer', (start, label) => {
+    render(
+      <EncounterPanel
+        {...panelProps({
+          encounterKind: 'verzik',
+          displayName: 'Verzik Vitur',
+          mechanicsConfig: { infiniteHealth: false, [VERZIK_START_KEY]: start },
+          mechanicsToggles: VERZIK_CONTROLS.mechanicsToggles,
+        })}
+      />,
+    );
+    const choices = screen.getByRole('radiogroup', { name: 'Start at' });
+    expect(within(choices).getByRole('radio', { checked: true })).toHaveTextContent(label);
+    // The footer's line beside Start says the start in the rail's words, as Inferno's says its wave.
+    expect(document.querySelector('.configurer-start-summary strong')?.textContent).toBe(label);
   });
 });

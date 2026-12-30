@@ -4,7 +4,7 @@ import type { PoisonState } from '../../types/playerState';
 import { createDefaultPoisonState, createDefaultStats, POISON_TICK_INTERVAL } from '../../types/playerState';
 import { createDefaultPrayerState } from '../../types/simulation';
 import { applyEffectOp, applyEffects, type ItemActionState } from '../itemActions';
-import { applyPlayerPoison, VENOM_IMMUNITY_CUTOFF, VENOM_THRESHOLD } from '../poison';
+import { applyPlayerPoison, newlyPoisonedMessage, VENOM_IMMUNITY_CUTOFF, VENOM_THRESHOLD } from '../poison';
 import { tickPoisonState } from '../timers';
 
 function createPoisonState(overrides: Partial<PoisonState> = {}): PoisonState {
@@ -308,6 +308,30 @@ describe('Poison/Venom System', () => {
     it('lets poison and venom through an uncharged serpentine helm (12929)', () => {
       expect(applyPlayerPoison(at(0), VENOM_THRESHOLD, 12929, TICK).poisonVarp).toBe(VENOM_THRESHOLD);
       expect(applyPlayerPoison(at(0), 30, 12929, TICK).poisonVarp).toBe(30);
+    });
+  });
+
+  describe('newlyPoisonedMessage', () => {
+    const TICK = 40;
+    const at = (poisonVarp: number) => createPoisonState({ poisonVarp, poisonTickCounter: 7, startedTick: 3 });
+    const messageFor = (before: PoisonState, severity: number, head?: number) =>
+      newlyPoisonedMessage(before, applyPlayerPoison(before, severity, head, TICK));
+
+    it('says "You have been poisoned!" when poison takes a player at 0', () => {
+      expect(messageFor(at(0), 10)).toBe('You have been poisoned!');
+    });
+
+    it('stays silent when a hit refreshes or fails to raise a running poison', () => {
+      expect(messageFor(at(9), 10)).toBeUndefined();
+      expect(messageFor(at(30), 10)).toBeUndefined();
+    });
+
+    it('stays silent when poison is refused or the hit envenoms', () => {
+      expect(messageFor(at(-1), 10)).toBeUndefined();
+      expect(messageFor(at(0), 10, 12931)).toBeUndefined();
+      expect(messageFor(at(-37), VENOM_THRESHOLD)).toBeUndefined();
+      expect(messageFor(at(0), VENOM_THRESHOLD)).toBeUndefined();
+      expect(messageFor(at(30), VENOM_THRESHOLD)).toBeUndefined();
     });
   });
 

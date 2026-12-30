@@ -5,11 +5,12 @@ import { ReplayRecorder, type ReplayRecorderData } from '../../core/ReplayRecord
 import { isReplayTrackAvailable } from '../../core/replayCaptureCoverage';
 import { getReplayDurationMs } from '../../core/replayDuration';
 import { buildReplayMenuTimeline, replayMenuStateAt } from '../../core/replayMenu';
-import { presentationStateAt } from '../../core/replayPresentation';
+import { presentationStateAt, type ReplayOverlays } from '../../core/replayPresentation';
 import { interpolateReplayViewportState } from '../../render/projections/replayViewportMapper';
 import { recordCapacityFixture } from '../../test/helpers/replayCapacityFixture';
 import { freshReplayCapture, REPLAY_CAPTURE_TRACKS } from '../format/capture';
 import { clipReplayData, ReplayClipRangeError } from '../replayClip';
+import { normalizeReplayPluginSettings } from '../replayPluginSettings';
 
 afterEach(() => setArenaConfig({ bounds: null, walkableTiles: null, collisionMap: null }, true));
 
@@ -35,6 +36,34 @@ describe('clipReplayData', () => {
     expect(clip.frames.map((frame) => frame.startMs)).toEqual([0, 700, 1300]);
     expect(clip.frames[1]?.timing).toEqual(timing);
     expect(clip.clip?.durationMs).toBe(1300);
+  });
+
+  it('keeps the destination tile shown on each kept tick, and the plugin settings', () => {
+    const source = recordCapacityFixture(4).exportData();
+    const plugins = normalizeReplayPluginSettings({ settings: { tickCounterMax: 7 } });
+    const overlays: ReplayOverlays = {
+      tileMarkers: [],
+      showTileMarkers: true,
+      showTileMarkerLabels: true,
+      lineMarkers: [],
+      showLineMarkers: true,
+      showLineMarkerLabels: true,
+      lineMarkerWidth: 1,
+      ...(plugins ? { plugins } : {}),
+    };
+    const destinations: ([number, number] | null)[] = [null, [5, 6], [7, 8], null];
+    const frames = source.frames.map((frame, index) => ({
+      ...frame,
+      uiState: { ...frame.uiState, destinationTile: destinations[index] },
+    }));
+
+    const capture = { ...source.capture, overlays: source.capture.cursorSamples };
+
+    const clip = reloaded(clipReplayData({ ...source, frames, overlays, capture }, { startFrame: 1, endFrame: 3 }));
+
+    expect(clip.frames.map((frame) => frame.uiState.destinationTile)).toEqual([[5, 6], [7, 8], null]);
+    expect(clip.overlays).toEqual(overlays);
+    expect(clip.overlays?.plugins?.settings.tickCounterMax).toBe(7);
   });
 
   it("projects opening clicks before the clip's own, without a finger mark", () => {

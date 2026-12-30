@@ -63,7 +63,7 @@ export function findCoveredPanels<T extends { rect: OverlapRect }>(
  * Asks the browser which of two panels paints on top at a client point. Hit-testing is
  * the only answer that respects every stacking context between them (the Mobile tool
  * window's layer, a pinned strip) without re-deriving CSS stacking rules. It works
- * because Alt makes every panel's content layer hit-testable; if neither is found there,
+ * because the Adjust layout key makes every panel's content layer hit-testable; if neither is found there,
  * later in the document is the usual tiebreak for siblings at the same z-index.
  */
 export function paintedOnTop(a: HTMLElement, b: HTMLElement, clientX: number, clientY: number): HTMLElement {

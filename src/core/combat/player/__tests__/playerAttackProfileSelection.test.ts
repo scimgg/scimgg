@@ -1,19 +1,28 @@
 import { describe, expect, it } from 'vitest';
 import { getEquipmentCatalog } from '../../../../data/equipmentCatalog';
 import { EQUIPMENT_COMBAT_FAMILIES } from '../../../../data/equipmentCombatFamilies';
+import { createWhisperer } from '../../../../npcs/whisperer/whisperer';
 import { createEmptyCombatSupplies } from '../../../../types/encounterLoadout';
 import { createEmptyStats } from '../../../../types/equipmentStats';
 import { createEmptyInventory } from '../../../../types/inventory';
-import { createDefaultTimers } from '../../../../types/playerState';
-import { resolveAttackResources } from '../../attackResources';
+import { createDefaultStats, createDefaultTimers } from '../../../../types/playerState';
+import type { NpcFormulaStats } from '../../../actors/types';
+import { type ResolvedAttackResources, resolveAttackResources } from '../../attackResources';
 import { CALC_GAPS } from '../../combatGaps';
 import { hitChance, type NpcFormulaActor, type PlayerFormulaActor } from '../../formulas';
 import { type PlayerAttackProfile, planPlayerAttack } from '../../playerAttackPlanning';
 import type { FormulaRatio } from '../../playerAttackProfiles';
 import type { ReadyPlayerAttackPlan } from '../../playerAttackTypes';
-import { getEffectiveCombatParams, getFormulaStyle, getRangedDefenceType } from '../../weaponCombatData';
-import { planFirstPartyPlayerAttack } from '../firstPartyPlayerAttack';
+import {
+  formulaStyleToAttackKind,
+  formulaStyleToDamageType,
+  getEffectiveCombatParams,
+  getFormulaStyle,
+  getRangedDefenceType,
+} from '../../weaponCombatData';
+import { planFirstPartyPlayerAttack, projectFirstPartyPlayerAttack } from '../firstPartyPlayerAttack';
 import { selectPlayerAttackProfile } from '../playerAttackProfileSelection';
+import { getSpecialAttackDef } from '../specialAttacks/registry';
 
 describe.each(EQUIPMENT_COMBAT_FAMILIES)('profile family $baseId', ({ baseId, variantIds }) => {
   it.each(variantIds)('preserves ordinary and special capability when item %i is cosmetic', (variantId) => {
@@ -61,6 +70,95 @@ describe('state-specific equipment bonuses', () => {
       maxHit: { kind: 'staged', stages: [{ numerator: damage, denominator: 200 }] },
       hit: { accuracy: { attackRollStages: [{ numerator: accuracy, denominator: 100 }] } },
     });
+  });
+});
+
+describe('a target Slayer tasks do not count against', () => {
+  // /w/The_Whisperer/Strategies § Awakened mode (rev 15441663): "The black mask and Slayer helmet do not
+  // apply their usual on-task damage and accuracy bonuses while on a Whisperer boss slayer task."
+  const whisperer = createWhisperer([0, 0], 5, null);
+  const herStats = whisperer.formulaStats;
+  if (herStats === undefined) throw new TypeError('Expected Whisperer formula stats');
+  /** An ordinary target: hers in every other way. */
+  const { ineligibleForSlayerTaskBonus: _, ...ordinaryStats } = herStats;
+
+  const NO_RESOURCES = { kind: 'none', source: 'none' } as const;
+  const bolts = { kind: 'ammo', source: 'equipped', ammoId: 21905 } as const;
+  const arrows = { kind: 'ammo', source: 'equipped', ammoId: 11212 } as const;
+  const EQUIPMENT_STATS = {
+    ...createEmptyStats(),
+    attackStab: 100,
+    attackSlash: 100,
+    attackMagic: 100,
+    attackRanged: 100,
+    meleeStrength: 100,
+  };
+  type Attack = {
+    readonly weapon: number;
+    readonly resources?: ResolvedAttackResources;
+    readonly isSpecialAttack?: boolean;
+    readonly attributes?: readonly string[];
+  };
+  const project = (
+    { weapon, resources = NO_RESOURCES, isSpecialAttack = false, attributes = [] }: Attack,
+    targetStats: NpcFormulaStats,
+    head: number | undefined,
+    equipmentStats = EQUIPMENT_STATS,
+  ) => {
+    const formulaStyle = getFormulaStyle(weapon, 0);
+    const projection = projectFirstPartyPlayerAttack({
+      player: {
+        stats: createDefaultStats(),
+        equipment: { weapon, head },
+        equipmentStats,
+        activePrayer: null,
+        boostPrayers: [],
+        selectedAttackStyleIndex: 0,
+        combatTimers: createDefaultTimers(),
+      },
+      target: { ...whisperer, formulaStats: { ...targetStats, attributes } },
+      formulaStyle,
+      resources,
+      attackSpeedTicks: 5,
+      delivery: {
+        style: formulaStyleToDamageType(formulaStyle),
+        attackKind: formulaStyleToAttackKind(formulaStyle),
+        impactDelayTicks: 1,
+      },
+      application: { outgoingDamageMultiplier: 1, specialAttackDamageMultiplier: 1 },
+      manualCast: false,
+      isSpecialAttack,
+      standardAccuracyMode: 'single_roll',
+      lookupItemStats: () => ({ ...createEmptyStats(), rangedStrength: 100 }),
+    });
+    if (projection === null) throw new TypeError('Expected a projection');
+    return projection;
+  };
+
+  it.each<[string, Attack]>([
+    ['melee', { weapon: 4151 }],
+    ['a melee special', { weapon: 1215, isSpecialAttack: true }],
+    ['ranged', { weapon: 9185, resources: bolts }],
+    ['magic', { weapon: 27275 }],
+    // The two weapons whose own percentage the helmet's adds to, against the targets they are for.
+    ['the Scorching bow on a demon', { weapon: 29591, resources: arrows, attributes: ['demon'] }],
+    ['the Dragon hunter crossbow on a dragon', { weapon: 21012, resources: bolts, attributes: ['dragon'] }],
+    // The helmet follows the crystal armour bonus rather than leading.
+    ['the Bow of Faerdhinen', { weapon: 25865 }],
+  ])('takes neither damage nor accuracy from a Slayer helmet (i) with %s', (_what, attack) => {
+    const bare = project(attack, ordinaryStats, undefined);
+    const helmed = project(attack, ordinaryStats, 11865);
+    expect(helmed.maxHit).toBeGreaterThan(bare.maxHit);
+    expect(helmed.accuracy).toBeGreaterThan(bare.accuracy);
+
+    expect(project(attack, herStats, undefined)).toEqual(bare);
+    expect(project(attack, herStats, 11865)).toEqual(bare);
+  });
+
+  it("still counts the helmet's own equipment stats", () => {
+    const shadow = { weapon: 27275 };
+    const worn = { ...EQUIPMENT_STATS, attackMagic: EQUIPMENT_STATS.attackMagic + 3 };
+    expect(project(shadow, herStats, 11865, worn).accuracy).toBeGreaterThan(project(shadow, herStats, 11865).accuracy);
   });
 });
 
@@ -1935,9 +2033,178 @@ describe("the Fractured Archive's weapons", () => {
   });
 });
 
-describe('Twinflame staff profiles', () => {
-  const NO_PRAYER = { attack: 1, strength: 1, defence: 1, ranged: 1, rangedStrength: 1, magic: 1, magicDamage: 1 };
+const NO_PRAYER = { attack: 1, strength: 1, defence: 1, ranged: 1, rangedStrength: 1, magic: 1, magicDamage: 1 };
 
+describe('Webweaver bow profiles', () => {
+  it('plans Swarm as four doubled-accuracy hits up to 40% of the max hit, rounded up, three of them a tick later', () => {
+    const swarm = (encounterDamageRoll?: boolean) =>
+      selectPlayerAttackProfile({
+        weaponId: 27655,
+        formulaStyle: 'ranged',
+        targetSize: 1,
+        isSpecialAttack: true,
+        resources: { kind: 'none', source: 'none' },
+        ...(encounterDamageRoll === undefined ? {} : { encounterDamageRoll }),
+      });
+    const doubled = { kind: 'standard', attackRollStages: [{ numerator: 2, denominator: 1 }] };
+    // "each dealing up to 40%, rounded up, of the player's max hit" (/w/Webweaver_bow § Special attack).
+    const capped = {
+      kind: 'uniformMaxHitFractionBounds',
+      minimum: { ratio: { numerator: 0, denominator: 1 }, rounding: 'floor' },
+      maximum: { ratio: { numerator: 2, denominator: 5 }, rounding: 'ceiling' },
+    };
+    const hits = (damage: object) => [
+      { accuracy: doubled, damage },
+      { impactDelayOffsetTicks: 1, accuracy: doubled, damage },
+      { impactDelayOffsetTicks: 1, accuracy: doubled, damage },
+      { impactDelayOffsetTicks: 1, accuracy: doubled, damage },
+    ];
+    const profile = swarm();
+    expect(profile).toEqual({ kind: 'independentHits', maxHit: { kind: 'base' }, hits: hits(capped) });
+    expect(swarm(false)).toEqual(profile);
+    // An encounter's own damage roll replaces the cap: each hit rolls to the full max hit.
+    expect(swarm(true)).toEqual({
+      kind: 'independentHits',
+      maxHit: { kind: 'base' },
+      hits: hits({ kind: 'uniformToMaxHit' }),
+    });
+    if (profile === null) throw new TypeError('Expected a profile');
+    const plan = planPlayerAttack({
+      attacker: { ...ATTACKER, stance: 'Accurate' },
+      target: TARGET,
+      formulaStyle: 'ranged',
+      equipmentStats: { ...createEmptyStats(), attackRanged: 85, rangedStrength: 65 },
+      prayerMultipliers: NO_PRAYER,
+      attackSpeedTicks: 4,
+      delivery: { style: 'range', attackKind: 'range_arrow', impactDelayTicks: 2 },
+      application: { outgoingDamageMultiplier: 1, specialAttackDamageMultiplier: 1 },
+      profile,
+      rangedDefenceType: 'standard',
+    });
+    if (plan.kind !== 'ready') throw new TypeError('Expected a ready plan');
+    expect(plan.hits.map((hit) => hit.impactDelayTicks)).toEqual([2, 3, 3, 3]);
+    const maxHit = plan.diagnostics?.profileMaxHit ?? 0;
+    expect(maxHit).toBeGreaterThan(0);
+    for (const hit of plan.hits) {
+      expect(hit.damage).toEqual({
+        kind: 'uniform',
+        minimumInclusive: 0,
+        maximumInclusive: Math.ceil((maxHit * 2) / 5),
+      });
+    }
+  });
+});
+
+describe('Snapshot profile', () => {
+  // /w/Magic_shortbow § Special attack (rev 15183117): floor(0.5 + (level + 10) × (ammo strength + 64) / 640).
+  it.each([
+    { ranged: 112, ammoRangedStrength: 55, maxHit: 23 },
+    { ranged: 112, ammoRangedStrength: 49, maxHit: 22 },
+    { ranged: 50, ammoRangedStrength: 49, maxHit: 11 },
+  ])('hits twice up to $maxHit at $ranged Ranged with +$ammoRangedStrength arrows, whatever else is worn', ({
+    ranged,
+    ammoRangedStrength,
+    maxHit,
+  }) => {
+    const planWith = (headId: number | undefined, rangedStrength: number, prayer: number) => {
+      const profile = selectPlayerAttackProfile({
+        weaponId: 12788,
+        headId,
+        formulaStyle: 'ranged',
+        targetSize: 1,
+        isSpecialAttack: true,
+        resources: { kind: 'ammo', source: 'equipped', ammoId: 21326 },
+      });
+      if (profile === null) throw new TypeError('Expected a profile');
+      const plan = planPlayerAttack({
+        attacker: { ...ATTACKER, levels: { ...ATTACKER.levels, ranged }, stance: 'Accurate' },
+        target: TARGET,
+        formulaStyle: 'ranged',
+        equipmentStats: { ...createEmptyStats(), attackRanged: 75, rangedStrength },
+        ammoRangedStrength,
+        prayerMultipliers: { ...NO_PRAYER, rangedStrength: prayer },
+        attackSpeedTicks: 3,
+        delivery: { style: 'range', attackKind: 'range_arrow', impactDelayTicks: 3 },
+        application: { outgoingDamageMultiplier: 1, specialAttackDamageMultiplier: 1 },
+        profile,
+        rangedDefenceType: 'standard',
+      });
+      if (plan.kind !== 'ready') throw new TypeError('Expected a ready plan');
+      return { profile, plan };
+    };
+    // 11865 is the Slayer helmet (i): accuracy, not damage.
+    for (const [headId, strength, prayer] of [
+      [undefined, ammoRangedStrength, 1],
+      [11865, ammoRangedStrength + 40, 1.23],
+    ] as const) {
+      const { plan } = planWith(headId, strength, prayer);
+      expect(plan.hits.map((hit) => hit.damage)).toEqual(
+        Array(2).fill({ kind: 'uniform', minimumInclusive: 0, maximumInclusive: maxHit }),
+      );
+      expect(plan.hits.map((hit) => hit.impactDelayTicks)).toEqual([3, 3]);
+    }
+    const stages = (headId: number | undefined) => {
+      const { profile } = planWith(headId, 0, 1);
+      return profile.kind === 'independentHits' ? profile.hits.map((hit) => hit.accuracy) : [];
+    };
+    const snapshot = { numerator: 10, denominator: 7 };
+    expect(stages(undefined)).toEqual(Array(2).fill({ kind: 'standard', attackRollStages: [snapshot] }));
+    expect(stages(11865)).toEqual(
+      Array(2).fill({ kind: 'standard', attackRollStages: [{ numerator: 23, denominator: 20 }, snapshot] }),
+    );
+  });
+
+  // Void counts for Snapshot's accuracy and not its max hit (/w/Magic_shortbow § Special attack, rev 15183117).
+  it('takes accuracy but no damage from elite ranged void, which raises both on the ordinary shot', () => {
+    const shot = (isSpecialAttack: boolean, voidSet: 'none' | 'elite_ranged') => {
+      const profile = selectPlayerAttackProfile({
+        weaponId: 12788,
+        formulaStyle: 'ranged',
+        targetSize: 1,
+        isSpecialAttack,
+        resources: { kind: 'ammo', source: 'equipped', ammoId: 21326 },
+      });
+      if (profile === null) throw new TypeError('Expected a profile');
+      const plan = planPlayerAttack({
+        attacker: { ...ATTACKER, levels: { ...ATTACKER.levels, ranged: 112 }, stance: 'Accurate', voidSet },
+        target: TARGET,
+        formulaStyle: 'ranged',
+        equipmentStats: { ...createEmptyStats(), attackRanged: 75, rangedStrength: 55 },
+        ammoRangedStrength: 55,
+        prayerMultipliers: NO_PRAYER,
+        attackSpeedTicks: 3,
+        delivery: { style: 'range', attackKind: 'range_arrow', impactDelayTicks: 3 },
+        application: { outgoingDamageMultiplier: 1, specialAttackDamageMultiplier: 1 },
+        profile,
+        rangedDefenceType: 'standard',
+      });
+      if (plan.kind !== 'ready') throw new TypeError('Expected a ready plan');
+      return plan.hits.map(({ accuracy, damage }) => {
+        if (accuracy.kind !== 'roll' || damage.kind !== 'uniform') throw new TypeError('Expected a rolled hit');
+        return { chance: accuracy.chance, maxHit: damage.maximumInclusive };
+      });
+    };
+    const [plain, plainSecond] = shot(true, 'none');
+    const [elite, eliteSecond] = shot(true, 'elite_ranged');
+    if (!plain || !plainSecond || !elite || !eliteSecond) throw new TypeError('Expected two arrows');
+    expect(elite.chance).toBeGreaterThan(plain.chance);
+    expect(eliteSecond.chance).toBeGreaterThan(plainSecond.chance);
+    expect([plain, plainSecond, elite, eliteSecond].map(({ maxHit }) => maxHit)).toEqual([23, 23, 23, 23]);
+
+    const [ordinary] = shot(false, 'none');
+    const [eliteOrdinary] = shot(false, 'elite_ranged');
+    if (!ordinary || !eliteOrdinary) throw new TypeError('Expected an ordinary shot');
+    expect(eliteOrdinary.chance).toBeGreaterThan(ordinary.chance);
+    expect(eliteOrdinary.maxHit).toBeGreaterThan(ordinary.maxHit);
+  });
+
+  it('costs 55% energy, or 50% imbued', () => {
+    expect(getSpecialAttackDef(861)?.energyCost).toBe(55);
+    expect(getSpecialAttackDef(12788)?.energyCost).toBe(50);
+  });
+});
+
+describe('Twinflame staff profiles', () => {
   const cast = (weaponId: number, spellId: string) =>
     selectPlayerAttackProfile({
       weaponId,
@@ -2016,8 +2283,8 @@ describe('Twinflame staff profiles', () => {
       selectPlayerAttackProfile({ weaponId, formulaStyle: 'magic', targetSize: 1, isSpecialAttack: false });
     const leech = { chance: 0.2, damage: 8 };
     // 22323 and the holy staff (25731), its combat family.
-    expect(builtIn(22323)).toMatchObject({ kind: 'singleHit', hit: { accurateHitBonus: leech } });
-    expect(builtIn(25731)).toMatchObject({ kind: 'singleHit', hit: { accurateHitBonus: leech } });
+    expect(builtIn(22323)).toMatchObject({ kind: 'singleHit', hit: { hitBonus: leech } });
+    expect(builtIn(25731)).toMatchObject({ kind: 'singleHit', hit: { hitBonus: leech } });
     expect(cast(22323, 'Fire Wave')).toEqual(ORDINARY_ATTACK_PROFILE);
     expect(builtIn(11905)).toEqual(ORDINARY_ATTACK_PROFILE);
   });

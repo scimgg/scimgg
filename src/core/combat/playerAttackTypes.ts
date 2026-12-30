@@ -1,3 +1,4 @@
+import type { BoltEffectKind } from '../../data/enchantedBolts';
 import type { IncomingHitCap } from '../actors/NpcActor';
 import type { DamageType } from '../actors/types';
 import type { AttackKind } from '../events/types';
@@ -175,9 +176,10 @@ export type HitGate =
     };
 
 /**
- * Rolled before accuracy: an activated proc lands whatever the accuracy roll would have said. With
- * `guaranteedOnAccurateHit`, a proc that did not activate is still forced by an accurate roll, which
- * is the Zaryte crossbow's Evoke.
+ * An effect whose damage replaces the hit's own roll. Rolled before accuracy: an activated proc lands
+ * whatever the accuracy roll would have said. With `rolledAfterAccuracy` (onyx bolts) only an accurate
+ * hit rolls it. With `guaranteedOnAccurateHit`, a proc that did not activate is still forced by an
+ * accurate roll, which is the Zaryte crossbow's Evoke.
  */
 export type HitProcSpec = (
   | {
@@ -193,6 +195,7 @@ export type HitProcSpec = (
       readonly maximumInclusive: number;
     }
 ) & {
+  readonly rolledAfterAccuracy?: true;
   readonly guaranteedOnAccurateHit?: true;
   /** An encounter's minimum hit, from the effect's own maximum (`transformPlayerAttackPlan`). */
   readonly minimumDamage?: number;
@@ -207,7 +210,9 @@ export type PlannedHit = {
   readonly accuracy: AccuracySpec;
   readonly damage: DamageSpec;
   readonly proc?: HitProcSpec;
-  readonly accurateHitBonus?: AccurateHitBonus;
+  readonly hitBonus?: HitBonusSpec;
+  /** The enchanted bolt behind `proc` or `hitBonus`, for what its activation does beyond the damage. */
+  readonly boltEffect?: BoltEffect;
   /** `false` for a hit that grants no combat experience; see `PriorDamageFollowUpProfile`. */
   readonly grantsExperience?: false;
   /**
@@ -219,18 +224,36 @@ export type PlannedHit = {
 };
 
 /**
- * Rolled only once the hit is accurate, after its damage: `chance` to add `damage` to it. The
- * Sanguinesti staff's leech, whose activation the launch heals from.
+ * A `chance` to add `damage` to the hit's own roll. Rolled only once the hit is accurate, after its
+ * damage: the Sanguinesti staff's leech, whose activation the launch heals from, and dragonstone
+ * bolts. Emerald and sapphire bolts add 0: only the activation matters.
  */
-export type AccurateHitBonus = {
+export type HitBonusSpec = {
   readonly chance: number;
   readonly damage: number;
   /**
+   * Rolled before accuracy instead, without making the hit accurate: a miss still deals `damage` alone,
+   * which no minimum raises (opal and pearl bolts).
+   */
+  readonly rolledBeforeAccuracy?: true;
+  /** An accurate roll activates the bonus even when its chance did not (Evoke). */
+  readonly guaranteedOnAccurateHit?: true;
+  /**
    * An encounter's minimum hit for each outcome, from that outcome's own maximum
-   * (`transformPlayerAttackPlan`), applied once the bonus is decided (`accurateHitBonusDamage`).
+   * (`transformPlayerAttackPlan`), applied once the bonus is decided (`hitBonusDamage`).
    */
   readonly minimumDamage?: { readonly plain: number; readonly boosted: number };
 };
+
+/**
+ * What an enchanted bolt's effect does at launch besides its damage (`player/enchantedBolts.ts`), with
+ * every amount already worked out from the shot's gear and target.
+ */
+export type BoltEffect =
+  | { readonly kind: Exclude<BoltEffectKind, 'sapphire' | 'emerald' | 'onyx'> }
+  | { readonly kind: 'sapphire'; readonly prayerRestore: number }
+  | { readonly kind: 'emerald'; readonly poisonSeverity: number }
+  | { readonly kind: 'onyx'; readonly healPercent: number };
 
 export type PlayerDamageApplication = {
   readonly outgoingDamageMultiplier: number;
@@ -274,10 +297,12 @@ export type ResolvedHit = {
   readonly impactDelayTicks: number;
   readonly gatePassed: boolean;
   readonly accuracySucceeded: boolean;
-  /** Damage before application multiplier stages. */
+  /** Damage before application multiplier stages. On a miss, only what a `hitBonus` deals alone; otherwise 0. */
   readonly rolledDamage: number;
-  /** The hit's `proc` or `accurateHitBonus` activated. */
+  /** The hit's `proc` or `hitBonus` activated. */
   readonly procActivated?: true;
+  /** The planned `boltEffect`, on a hit where it activated. */
+  readonly boltEffect?: BoltEffect;
   readonly procSelfDamageRatio?: FloorRatio;
   readonly grantsExperience?: false;
   readonly appliedDamage?: true;
@@ -299,7 +324,7 @@ export type ProjectedHit = {
   readonly expectedAppliedDamage: number;
   readonly maximumRolledDamage: number;
   readonly maximumAppliedDamage: number;
-  /** The chance per attack that the hit's `proc` or `accurateHitBonus` activates. */
+  /** The chance per attack that the hit's `proc` or `hitBonus` activates. */
   readonly procProbability: number;
 };
 

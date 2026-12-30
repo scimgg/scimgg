@@ -71,11 +71,14 @@ export class ReplayCaptureBudget {
       this.stop(track, candidate.tMs, 'entry-limit');
       return false;
     }
-    const delta =
-      replayJsonBytes(candidate.value) -
-      (replacing ? replayJsonBytes(candidate.previous) : 0) +
-      (track === 'overlays' ? -4 : replacing || count === 0 ? 0 : 1);
+    // Besides the entry itself: a replacement frees the entry it replaces, the first overlay
+    // snapshot the accounted `null`, and every later entry of a list adds a comma.
+    const others = replacing ? -replayJsonBytes(candidate.previous) : track === 'overlays' ? -4 : count === 0 ? 0 : 1;
+    const delta = replayJsonBytes(candidate.value) + others;
     if (this.bytes + delta > this.limits.ancillaryBytes) {
+      // The overlays are one snapshot, not a track with an end: a replacement that does not fit
+      // leaves the accepted one in force, where stopping would hide it for the whole replay.
+      if (track === 'overlays' && replacing) return false;
       this.stop(track, candidate.tMs, 'byte-limit');
       return false;
     }
@@ -103,6 +106,16 @@ export class ReplayCaptureBudget {
       }
     }
     this.setCapture(capture);
+  }
+
+  /**
+   * Starts the overlay track over for a new owner: `previous` and its bytes are gone, and so is any
+   * cutoff it hit. Every other track keeps its history and status.
+   */
+  restartOverlays(previous: object | null, provenance: TrackCapture['provenance']): void {
+    if (previous !== null) this.bytes -= replayJsonBytes(previous) - 4;
+    this.counts.overlays = 0;
+    this.setCapture({ ...this.capture, overlays: { provenance, stoppedAtMs: null, reason: null } });
   }
 
   fork(data: ReplayAncillaryData, boundaryMs: number): void {

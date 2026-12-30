@@ -7,7 +7,7 @@ interface EncounterTitleCardProps {
   encounterName: string | null;
   /** Includes untimed pending states; only cancellation/finish returns to the fixed 3.6s lifetime. */
   countdownActive: boolean;
-  /** Optional secondary line (e.g. contract variant or "Tutorial Mode"). */
+  /** Optional secondary line (e.g. contract variant or "Lesson setup"). */
   subtitle?: string | null;
   /** Reserves the same title geometry after arrival fades and on a restart. */
   layoutName?: string | null;
@@ -22,11 +22,11 @@ export interface TitleParts {
 
 /**
  * Shape the raw encounter name into title-card roles: the hero line is ONE
- * focal word/name, everything qualifying it (phase, contract, tutorial mode)
+ * focal word/name, everything qualifying it (phase, contract, lesson setup)
  * belongs on the metadata line below.
  *
  * Two delimiters feed the metadata line: a trailing " · " suffix (composed
- * names like "Yama · Tutorial Mode") and a spaced " - " qualifier ("Yama -
+ * names like "Yama · Lesson setup") and a spaced " - " qualifier ("Yama -
  * Phase 3"). The spaced dash is deliberate — unspaced hyphens ("TzKal-Zuk")
  * are part of the name itself. An explicit `subtitle` prop wins over the
  * parsed " · " suffix; a parsed " - " qualifier is prepended to either.
@@ -42,6 +42,29 @@ export function resolveTitleParts(name: string, subtitle: string | null): TitleP
     heroName,
     subtitle: parts.length ? parts.join(' · ') : null,
   };
+}
+
+/**
+ * The countdown's name line on a restart or a practice jump: the hero name, then the opening the
+ * encounter says the run leads into ("Verzik Vitur · Phase 3 · Webs"), if any.
+ */
+export function countdownEncounterName(displayName: string, openingLabel: string | null): string {
+  const { heroName } = resolveTitleParts(displayName, null);
+  return openingLabel ? `${heroName} · ${openingLabel}` : heroName;
+}
+
+/** The arrival card's metadata line: the variant, the opening and a lesson setup, whichever apply. */
+export function arrivalSubtitle({
+  variant,
+  opening,
+  lessonSetup = false,
+}: {
+  readonly variant?: string | null;
+  readonly opening?: string | null;
+  readonly lessonSetup?: boolean;
+}): string | null {
+  const parts = [variant, opening, lessonSetup ? 'Lesson setup' : null].filter((part): part is string => !!part);
+  return parts.length ? parts.join(' · ') : null;
 }
 
 export const EncounterTitleCard: React.FC<EncounterTitleCardProps> = ({

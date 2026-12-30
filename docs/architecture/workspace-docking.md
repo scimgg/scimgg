@@ -13,8 +13,7 @@ in [DESIGN.md, Top Chrome](../../DESIGN.md#top-chrome-launchers-practice-and-act
 Keep combat controls one press away while covering as little of the fight as possible.
 
 - **Nothing sits in the middle of the scene by default.** There is no readout card. The fight's
-  stats live in Practice's Stats tab; nothing is open until the player opens it, except the first-run
-  lobby menu below.
+  stats live in Practice's Stats tab; nothing is open until the player opens it.
 - **Protect the play area.** `protectedPlayArea` (`layout/chromeBreakpoints.ts`) is the ground the
   player clicks to walk on: a band 0.2 of the scene's height either side of its center, from 0.3 of
   its height down to its bottom. Panes keep out of it except in the narrow-window tool window and
@@ -32,7 +31,7 @@ Keep combat controls one press away while covering as little of the fight as pos
 
 | Piece | Owner | Where |
 | --- | --- | --- |
-| Launcher row: Menu · Practice · Actions · Loadout · Modifiers · Replay | `components/launcher/TopChrome.tsx` | Top-left corner, past the open Settings drawer |
+| Launcher row: Menu · Practice · Actions · Loadout · Modifiers · Lessons · Replay | `components/launcher/TopChrome.tsx` | Top-left corner, past the open Settings drawer |
 | Menu, Practice and Actions panes, one at a time | `TopChrome.tsx`, `launcher/PracticePane.tsx` | Under the row, or the right-side column |
 | Plugins with the community links beside it, and the FPS readout | `TopChrome.tsx`, `CommunityLinks.tsx` | The window's top-right corner |
 | Boss bar default slot | `BossHealthBarOverlay.tsx` (`defaultSlot`) | Scene's top inset |
@@ -53,7 +52,7 @@ border (`launcherRowPosition`). Fixed 1× puts the row at 8,8; fitted 1024×640 
 room around it at the window's corner, in the margin.
 
 **The launcher row** is one row of 28px stone buttons, one gap apart, in the order Menu · Practice ·
-Actions · Loadout · Modifiers · Replay. Actions appears only where the encounter has commands; Modifiers only
+Actions · Loadout · Modifiers · Lessons · Replay. Actions appears only where the encounter has commands; Modifiers only
 where it offers run modifiers. Modifiers opens the modifier picker, which restarts the fight with
 the chosen set, and is disabled during playback. Loadout appears in every fight outside Tutorial
 Mode and a lesson, and opens the encounter configurer on the running fight's own kind, for its gear
@@ -64,6 +63,13 @@ playback it stays in the row, disabled, with the hover reason "Loadout is off wh
 replay." The two sit together because each opens a chooser that restarts the fight; neither opens a
 pane or closes one. Replay appears only once there is a recording.
 Unavailable items are omitted without reordering the rest; Replay joins and leaves the end.
+
+**Lessons** opens the current fight's lessons like Menu → Lessons. Browsing does not reset the
+run: the chooser asks before leaving the fight. A second press closes the docked chooser.
+Only the exact running kind qualifies (`hasTrainingForEncounter`), not a contract whose base
+fight has lessons. The shortcut is absent during playback, Tutorial Mode, tours and lessons.
+On Mobile it uses the next system slot below Restart, in the Tools button's style, with the
+mortarboard glyph instead of the label when the slot is narrower than 45px.
 
 **Encounter editing workbench.** An encounter may provide one editor through `EncounterTool` in
 `encounters/practiceChrome.tsx`. Its launcher sits before Replay; TopChrome does not branch on
@@ -103,18 +109,24 @@ the open workbench is the explanation.
 **The Menu launcher** is the row's first button: its label (56px at 1×), or its three-bar icon in the
 row's icon form. The menu's first row is
 Settings (32px, plain text, ruled off from the rest), which toggles the Settings drawer and closes the
-menu; then Encounters, Quick search and Training.
+menu; then Return to Lobby (in an encounter only), Encounters, Quick search and Lessons.
+Until the player has opened Lessons, its row in the menu carries a muted
+"Start here" note on the label's baseline, 8px after it.
 While the drawer is open the whole row moves right past it (`leftInset`, one gap from its edge) on
 the drawer's own slide, and stays usable; a pane open from it follows, placed again. A drawer that
 covers the whole window (narrow windows) hides the row instead.
 
-**First run.** A new player's first lobby visit opens the menu once, after the lobby has held for
-800ms (the scene starts as the lobby even on a route to an encounter). Never in an encounter or a
-tour; a persisted flag (`_firstRunMenuShown` in the tutorial progress map) keeps it from opening
-again. It closes like any menu. Until the player has opened Training, its row carries a muted
-"Start here" note on the label's baseline, 8px after it.
+**Lobby.** The menu stays closed on arrival. **Explore encounters** opens the
+[gallery](./encounters.md#lobby-and-encounter-library) from beside Practice. On desktop,
+the row accounts for the HUD and open drawers. The other launchers switch to icons first
+so Explore can keep its label. With chat collapsed, Fixed uses the compact row to keep
+Sol and Olm in view.
 
-**Labels or icons** follow the viewport alone (`launcherRowUsesIcons`, with the line in
+On Mobile, Explore stays beside the system stones. On narrow or short screens the
+label wraps to keep the button clear of the minimap and the bosses' heads. Where
+the safe area leaves too little room, the button drops the spyglass, not the name.
+
+**Labels or icons** outside the lobby follow the viewport alone (`launcherRowUsesIcons`, with the line in
 `layout/chromeBreakpoints.ts`, `LAUNCHER_ROW_MAX_SHARE`). The row has two forms: all labeled, or
 every launcher, Menu too, as its icon. It is labeled where the labeled row covers at most half
 the scene from where it starts to the scene's right inset, and icons otherwise. The measured
@@ -122,8 +134,9 @@ examples here use Menu, Practice, Actions and Replay: 282px labeled at 1×, 124p
 1× has 504px of room, so those icons start at 8, 40, 72 and 104 (8..132); with the drawer open 188px,
 at 324, 356, 388 and 420 (324..448). Modern keeps that row's labels at every desktop size with the
 drawers closed, and below 892px with the Settings drawer open turns to icons; Fixed fitted to the
-window stays labeled down to a fit of about 1.12×. A fight adds Loadout (75px labeled): Yama's five
-launchers stay labeled in Modern 765, while a row that also carries Modifiers or Edit layout (the
+window stays labeled down to a fit of about 1.12×. A fight adds Loadout (75px labeled): a Yama contract's
+five launchers stay labeled in Modern 765, while base Yama with Lessons (442px labeled) takes icons
+there. A row that also carries Modifiers or Edit layout (the
 Colosseum, 450px labeled; the Inferno, 458px) is past half of that scene and takes its icons below a
 window of about 910 to 925px. The form is decided on every launcher the encounter can
 show, with Replay counted wherever it can appear (not in Tutorial Mode, which hides it) and
@@ -251,7 +264,7 @@ strip lines up with, not a click concern. Free keeps rows of up to six too.
   The menu also closes on a click outside it and on choosing an item.
 - A tutorial pins the menu open while no other pane is, from before it filters its steps, so the
   entries its steps point at are found; a step that opened Practice closes it as the tour moves on.
-  The chrome rises above the tutorial overlay; the Training cluster (with its Exit) and the Menu
+  The chrome rises above the tutorial overlay; the Lessons cluster (with its Exit) and the Menu
   launcher, which brings that cluster back over Practice, stay pressable and undimmed.
 - No keyboard focus: no Tab stops, rings, focus moves or arrow navigation; a press keeps no focus.
   The gold outline on an open launcher is selection, not focus.
@@ -306,6 +319,10 @@ clicks, so the bar need not keep off the play area. The bar is opaque, as every 
 (DESIGN.md, the Opacity Rule).
 Draggable panels (side panel, minimap and orbs, free infoboxes, XP drops,
 boss bar) draw over it, so opening and collapsing the chat never moves them.
+
+Settings > Interface > Left-side chatbox scrollbar (`chatboxScrollbarLeft`, off by default) swaps the
+scrollbar to the left of the messages in every desktop layout. It is our own option, not the client's.
+The input row stays put, since the scrollbar ends above it.
 
 Known parity gap: the Mobile layout has no chatbox. The mobile client has one (601:49
 CHAT_CONTAINER) behind its own chat button, which the simulator does

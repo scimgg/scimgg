@@ -14,7 +14,9 @@ const IS_BROWSER_DEV =
 
 const warnedMissingArchives = new Set<string>();
 
-function warnMissingArchive(indexId: number, archiveId: number): void {
+/** Dev server only: says once, in the console, that something read an archive the trim dropped. */
+export function warnMissingArchive(indexId: number, archiveId: number): void {
+  if (!IS_BROWSER_DEV) return;
   const key = `${indexId}:${archiveId}`;
   if (warnedMissingArchives.has(key)) return;
   warnedMissingArchives.add(key);
@@ -24,7 +26,7 @@ function warnMissingArchive(indexId: number, archiveId: number): void {
       `so something at runtime is reading an id the static scanner did not discover. ` +
       `Declare it as a *_NPC_ID / *_SPOTANIM_ID / *_SPRITE_ID / *_SEQ_ID / *_ITEM_ID ` +
       `constant, or as an inline npcTypeId: / spotAnimId: / itemId: literal in src/, ` +
-      `then run \`npx tsx scripts/trim-cache.ts --force\`. ` +
+      `then run \`npm run setup\`. ` +
       `(See scripts/discoverCacheUsage.ts for the convention contract.)`,
   );
 }
@@ -93,7 +95,7 @@ export class MemoryStore implements CacheStore<ApiType.SYNC> {
     const sectorClusterBuf = new ByteBuffer(new Int8Array(indexFile, clusterPtr, SectorCluster.SIZE));
     const sectorCluster = SectorCluster.decode(sectorClusterBuf);
 
-    if (IS_BROWSER_DEV && sectorCluster.size === 0 && sectorCluster.sector === 0) {
+    if (sectorCluster.size === 0 && sectorCluster.sector === 0) {
       warnMissingArchive(indexId, archiveId);
     }
 

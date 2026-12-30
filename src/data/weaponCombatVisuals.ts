@@ -7,13 +7,22 @@ import { SEEKING_ARROWS } from './seekingArrows';
 import { getWeaponAnimationSetWithFallbacks } from './weaponAnimations';
 import { WEAPON_COMBAT_VISUALS, type WeaponCombatVisuals } from './weaponCombatVisuals.generated';
 
+export interface ResolvedWeaponCombatVisuals extends WeaponCombatVisuals {
+  /**
+   * What `hitSpotanimHeight` counts from, as in `SpellVisuals`: `actor` is the target's ground, and
+   * the default `sequence` its model center plus the sequence's own height offset. Set `actor` only
+   * with evidence that the graphic stands there; it says nothing about the projectile's end.
+   */
+  readonly hitSpotanimHeightMode?: 'sequence' | 'actor';
+}
+
 // The geheur/weapon-animation-replacer data reports startHeight=400 for Tumeken's shadow;
 // do not restore it. rsmod's handwritten server definitions (ISC, rev fa13b3f,
 // `ProjAnimBuilds`) define tumekens_shadow startHeight=250,
 // which places the projectile near the staff tip during the cast animation. The same
 // generated data's castSpotanimHeight=92 is also contradicted: all 69 captured casts of
 // tumekens_shadow_casting send no height field at all, i.e. 0.
-const VISUAL_OVERRIDES: Record<number, Partial<WeaponCombatVisuals>> = {
+const VISUAL_OVERRIDES: Record<number, Partial<ResolvedWeaponCombatVisuals>> = {
   // 72/72 bolt launches in capture inferno-waves-69-zuk-packet-data.txt (e.g. :2984) leave at 155 and
   // land at 146; the generic bolt row's 172/144 is not observed. The Zuk capture's crossbow is the
   // rune crossbow its preset in `playerPresets.ts` opens on.
@@ -30,7 +39,12 @@ const VISUAL_OVERRIDES: Record<number, Partial<WeaponCombatVisuals>> = {
   28688: { attackAnimation: 10656, projectileStartHeight: 142, projectileEndHeight: 146 },
   // RuneLite gameval SpotanimID.SANGUINESTI_STAFF_{CASTING,TRAVEL,IMPACT}_JUSTICIAR.
   25731: { castSpotanim: 1900, projectileId: 1899, hitSpotanim: 1901 },
-  27275: { projectileStartHeight: 250, castSpotanimHeight: 0 },
+  // Recorded: `tumekens_shadow_impact` (2127) is sent at height=124 on 84/84 hits in RSProx archive
+  // capture 3285 (revision 234, decoded with RSProx's MIT transcriber), whatever the target's size: 46 on
+  // one-tile Nylocas (e.g. tick 24661, NPC 8344), 8 on two-tile ones and 30 on the four-tile Nylocas
+  // Vasilias (e.g. tick 25225, NPC 8356). Inferred from that constant height, not recorded: it counts from
+  // the target's ground (`actor`), not from its model center.
+  27275: { projectileStartHeight: 250, castSpotanimHeight: 0, hitSpotanimHeightMode: 'actor' },
 
   // The generated ranged rows carry placeholder 172/144 projectile heights. Captures give
   // the real muzzle and impact heights, but only where the projectile id identifies the
@@ -229,6 +243,25 @@ const VENATOR_BOW_VISUALS: WeaponCombatVisuals = {
   sourceName: 'Venator bow',
 };
 
+/**
+ * The Webweaver bow's own arrow, which no recording shows, so assumed: RuneLite gameval (commit
+ * 31bc6440) SpotanimID.WILD_CAVE_BOW_ARROW_TRAVEL02/_LAUNCH02, flown as every launched arrow here
+ * (the Twisted bow's dragon arrow). Why that pair: docs/research/webweaver-bow.md#visuals-and-sounds.
+ */
+const WEBWEAVER_BOW_VISUALS: WeaponCombatVisuals = {
+  attackAnimation: 426,
+  castSpotanim: 2283,
+  castSpotanimHeight: 96,
+  projectileId: 2282,
+  projectileStartHeight: 163,
+  projectileEndHeight: 146,
+  projectileSlope: 15,
+  projectileStartDelay: 41,
+  hitSpotanim: -1,
+  hitSpotanimHeight: 0,
+  sourceName: 'Webweaver bow',
+};
+
 /** Looked up by exact id first, then by the family base, so a cosmetic variant can differ. */
 const PACKET_CAPTURED_VISUALS: Record<number, WeaponCombatVisuals> = {
   11905: TRIDENT_OF_THE_SEAS_VISUALS,
@@ -259,6 +292,7 @@ const PACKET_CAPTURED_VISUALS: Record<number, WeaponCombatVisuals> = {
   // 31bc6440). Everything else is the plain bow's shot, which no public source distinguishes.
   30434: { ...VENATOR_BOW_VISUALS, projectileId: 3201, sourceName: 'Echo venator bow' },
   22516: dawnbringerVisuals(1543, 1544, 1545),
+  27655: WEBWEAVER_BOW_VISUALS,
 };
 
 // capture blowpipe-spec-bowfa-attacks-packet-data.txt:65-75.
@@ -357,9 +391,29 @@ const SPECIAL_BOLT_PROJECTILE_IDS: Readonly<Record<number, number>> = {
   26374: 1995,
 };
 
+/**
+ * Snapshot's arrows, whatever is loaded: RuneLite gameval SpotanimID.SP_ATTACK_GLOW_ARROW_TRAVEL, the
+ * green glowing arrow of the wiki's Snapshot.gif, flown at the ordinary arrow's heights and slope.
+ * docs/research/magic-shortbow.md.
+ */
+const SNAPSHOT_VISUALS: WeaponCombatVisuals = {
+  attackAnimation: 1074,
+  castSpotanim: -1,
+  castSpotanimHeight: 0,
+  projectileId: 249,
+  projectileStartHeight: 163,
+  projectileEndHeight: 146,
+  projectileSlope: 15,
+  projectileStartDelay: 21,
+  hitSpotanim: -1,
+  hitSpotanimHeight: 0,
+};
+
 /** What a special attack draws in place of the weapon's ordinary shot. */
 const SPECIAL_ATTACK_VISUALS: Readonly<Record<number, WeaponCombatVisuals>> = {
   ...BLOWPIPE_SPECIAL_VISUALS,
+  861: SNAPSHOT_VISUALS,
+  12788: SNAPSHOT_VISUALS,
   [TONALZTICS_ID]: TONALZTICS_DIVISION_VISUALS,
   27665: CONDEMN_VISUALS,
   27679: CONDEMN_VISUALS,
@@ -379,6 +433,10 @@ const SPECIAL_ATTACK_VISUALS: Readonly<Record<number, WeaponCombatVisuals>> = {
     hitSpotanim: 2908,
     hitSpotanimHeight: 0,
   },
+  // Swarm fires no arrow and has no impact graphic, observed in game (community encounter
+  // recordings): its only graphic is the player's FX_WEBWEAVER01_LAUNCH_SPOTANIM (2354), from the
+  // registry. docs/research/webweaver-bow.md#visuals-and-sounds.
+  27655: { ...WEBWEAVER_BOW_VISUALS, attackAnimation: 9964, castSpotanim: -1, castSpotanimHeight: 0, projectileId: -1 },
 };
 
 function meleeMotionVisuals(attackAnimation: number, castSpotanim: number): WeaponCombatVisuals {
@@ -449,7 +507,41 @@ function ascensionCrossbowVisuals(
   };
 }
 
+/**
+ * Broad arrows have no generated row: RuneLite gameval SpotanimID.SLAYER_BROAD_ARROW_LAUNCH and _TRAVEL,
+ * flown as every other arrow.
+ */
+const BROAD_ARROWS_ID = 4160;
+/** Poisoned arrows, (p), (p+) and (p++), by the plain arrow they fly as: gameval names no graphics of their own. */
+const POISONED_ARROW_BASE_IDS: ReadonlyMap<number, number> = new Map(
+  (
+    [
+      [882, [883, 5616, 5622]],
+      [884, [885, 5617, 5623]],
+      [886, [887, 5618, 5624]],
+      [888, [889, 5619, 5625]],
+      [890, [891, 5620, 5626]],
+      [892, [893, 5621, 5627]],
+      [21326, [21332, 21334, 21336]],
+      [11212, [11227, 11228, 11229]],
+    ] as const
+  ).flatMap(([base, poisoned]) => poisoned.map((id) => [id, base] as const)),
+);
+const BROAD_ARROW_VISUALS: WeaponCombatVisuals = {
+  attackAnimation: 426,
+  castSpotanim: 325,
+  castSpotanimHeight: 96,
+  projectileId: 326,
+  projectileStartHeight: 163,
+  projectileEndHeight: 146,
+  projectileSlope: 15,
+  projectileStartDelay: 41,
+  hitSpotanim: -1,
+  hitSpotanimHeight: 146,
+};
+
 export const HANDWRITTEN_WEAPON_COMBAT_VISUALS: readonly Partial<WeaponCombatVisuals>[] = [
+  BROAD_ARROW_VISUALS,
   ...Object.values(OBLIGATOR_MOTION_VISUALS).flatMap((byMotion) => Object.values(byMotion)),
   ...[...new Set(ASCENSION_BOLT_PROJECTILES.values())].flatMap((projectileId) => [
     { ...ascensionCrossbowVisuals(undefined, 'right'), projectileId },
@@ -482,7 +574,7 @@ export function getWeaponCombatVisuals(
   ammoId?: number,
   usingSpecialAttack = false,
   weaponMotion?: WeaponMotion,
-): WeaponCombatVisuals | undefined {
+): ResolvedWeaponCombatVisuals | undefined {
   if (weaponId === undefined) return undefined;
   const combatBaseId = getEquipmentCombatBaseId(weaponId);
   const canonicalWeaponId = combatBaseId !== weaponId ? combatBaseId : getCanonicalEquipmentItemId(weaponId);
@@ -519,10 +611,13 @@ export function getWeaponCombatVisuals(
       (category === 'bow' || category === 'crossbow') && isAmmoCompatible(canonicalWeaponId, ammoId);
     if (usesDart || usesExternalAmmo) {
       const visualAmmoId =
-        SEEKING_ARROWS[ammoId]?.baseArrowId ?? (ENCHANTED_DRAGON_BOLT_IDS.has(ammoId) ? DRAGON_BOLTS_ID : ammoId);
+        SEEKING_ARROWS[ammoId]?.baseArrowId ??
+        POISONED_ARROW_BASE_IDS.get(ammoId) ??
+        (ENCHANTED_DRAGON_BOLT_IDS.has(ammoId) ? DRAGON_BOLTS_ID : ammoId);
       const ammoVisuals =
         WEAPON_COMBAT_VISUALS[ammoId] ??
         WEAPON_COMBAT_VISUALS[getCanonicalEquipmentItemId(visualAmmoId)] ??
+        (visualAmmoId === BROAD_ARROWS_ID ? BROAD_ARROW_VISUALS : undefined) ??
         (category === 'crossbow' ? WEAPON_COMBAT_VISUALS[9144] : undefined);
       if (!ammoVisuals) return undefined;
       const attackAnimation =

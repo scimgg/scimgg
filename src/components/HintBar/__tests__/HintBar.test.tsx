@@ -1,7 +1,10 @@
 // @vitest-environment happy-dom
 
-import { act, fireEvent, render } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { KEYBINDS_UPDATED_EVENT, saveKeybindingChanges, UNIFIED_KEYBINDS_KEY } from '../../../hooks/keybindStore';
+import { __resetKeyStateForTest } from '../../../input/keyState';
+import { deleteSetting } from '../../../util/storage';
 import { PANEL_DRAG_END_EVENT, PANEL_DRAG_START_EVENT } from '../../DraggablePanel';
 import { HintBar } from '../HintBar';
 
@@ -13,6 +16,20 @@ function renderHintBar(insets?: { left: number; right: number }) {
 }
 
 describe('HintBar', () => {
+  // keyState is module-global: an Alt left held would show the next test's bar. Unmount before
+  // the reset, which drops the store's subscribers.
+  afterEach(() => {
+    cleanup();
+    __resetKeyStateForTest();
+    deleteSetting(UNIFIED_KEYBINDS_KEY);
+    window.dispatchEvent(new Event(KEYBINDS_UPDATED_EVENT));
+  });
+
+  const bindLayout = (value: string) =>
+    saveKeybindingChanges([{ target: { domain: 'ui', action: 'adjustLayout' }, value }], true);
+  const chips = (container: HTMLElement) =>
+    [...container.querySelectorAll('.hint-bar__keys-full')].map((chip) => chip.textContent);
+
   it('centers in the part of the frame the sidebars leave visible', () => {
     expect(renderHintBar({ left: 320, right: 0 }).anchor.style).toMatchObject({ left: '320px', right: '0px' });
   });
@@ -33,6 +50,31 @@ describe('HintBar', () => {
     fireEvent.keyDown(window, { key: 'Alt' });
 
     expect(anchor.getAttribute('data-visible')).toBe('true');
+  });
+
+  it('names the bound key and shows while it, not Alt, is held', () => {
+    expect(chips(renderHintBar().container)[0]).toBe('Alt + Drag');
+    cleanup();
+    bindLayout('l');
+    const { anchor, container } = renderHintBar();
+    expect(chips(container)).toEqual(['L + Drag', 'L + Scroll', 'L + Right Click', 'L + Middle Click', 'L + Shift']);
+    fireEvent.keyDown(window, { key: 'Alt', altKey: true });
+    expect(anchor.hasAttribute('data-visible')).toBe(false);
+    fireEvent.keyUp(window, { key: 'Alt' });
+    fireEvent.keyDown(window, { key: 'l', code: 'KeyL' });
+    expect(anchor.getAttribute('data-visible')).toBe('true');
+  });
+
+  it('shows nothing when unbound, and still keeps Alt chords from the browser', () => {
+    bindLayout('');
+    const { container } = render(<HintBar />);
+    act(() => {
+      window.dispatchEvent(new Event(PANEL_DRAG_START_EVENT));
+    });
+    expect(container.innerHTML).toBe('');
+    const event = new KeyboardEvent('keydown', { key: 'd', altKey: true, bubbles: true, cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
   });
 
   it('hides after Alt is released', () => {
@@ -78,6 +120,21 @@ describe('HintBar', () => {
 
     expect(event.defaultPrevented).toBe(true);
     expect(stopPropagation).toHaveBeenCalledOnce();
+  });
+
+  it('lets the game have a key pressed with Alt when Alt is not the layout key', () => {
+    bindLayout('l');
+    renderHintBar();
+    const onGameKey = vi.fn();
+    document.body.addEventListener('keydown', onGameKey);
+    try {
+      const event = new KeyboardEvent('keydown', { key: 'F5', altKey: true, bubbles: true, cancelable: true });
+      document.body.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+      expect(onGameKey).toHaveBeenCalledOnce();
+    } finally {
+      document.body.removeEventListener('keydown', onGameKey);
+    }
   });
 
   it('does not prevent Alt+Shift modifier-only snap chord', () => {

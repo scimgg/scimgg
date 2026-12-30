@@ -16,6 +16,7 @@ import { SENSORY_CLOUDING_CONFIG } from '../../../encounters/yamaP3/contractConf
 import { YamaEncounter } from '../../../encounters/yamaP3/YamaEncounter';
 import { PANEL_FILTER_STORAGE_KEY } from '../../../hooks/panelFilterState';
 import type { UIPosition } from '../../../hooks/usePersistedSettings';
+import { ReplayPresentationStateSchema } from '../../../replay/format/presentationFormat';
 import { MOBILE, PANEL, TAB_ICONS } from '../../../resourcePack';
 import { defaultOsmFrame } from '../../../test/helpers/osmFrame';
 import { WIKI_TIERED_PRAYER_ROWS } from '../../../types/__tests__/fixtures/wikiPrayerTable';
@@ -36,6 +37,7 @@ import {
   PrayerType,
   type SimulationState,
 } from '../../../types/simulation';
+import { getByLabel, queryByLabel } from '../../__tests__/byLabel';
 import { ContextMenuProvider, useContextMenu } from '../../ContextMenu';
 import type { LayerSprite } from '../../PixelSpriteLayer';
 import { PanelSnapRegistryProvider } from '../../snap/PanelSnapRegistry';
@@ -89,8 +91,7 @@ function mouseEvent(type: string, init: MouseEventInit, timeStamp: number): Mous
  * name themselves; combat-style icons are still per-sprite canvases inside their button.
  */
 function buttonForAltText(altText: string): HTMLButtonElement {
-  const button =
-    screen.queryByRole('button', { name: altText }) ?? screen.getByRole('img', { name: altText }).closest('button');
+  const button = queryByLabel('button', altText) ?? screen.getByRole('img', { name: altText }).closest('button');
   expect(button).not.toBeNull();
   if (button === null) {
     throw new Error(`Missing button for ${altText}`);
@@ -656,6 +657,7 @@ describe('QuickPrayerSetup prayer upgrades', () => {
     render(
       <QuickPrayerSetup
         quickPrayerSelections={quickPrayerSelections}
+        order={null}
         availability={{ basePrayerLevel, baseDefenceLevel: 99, baseAttackLevel: 99, baseStrengthLevel: 99 }}
         upgradedPrayers
         zealPrayer={zealPrayer}
@@ -922,8 +924,7 @@ describe('GamePanel mobile layout', () => {
   }
 
   /** The rail's own stone, not the hotkey for the same tab. */
-  const railButton = (container: HTMLElement, name: RegExp) =>
-    within(tabBarElement(container)).getByRole('button', { name });
+  const railButton = (container: HTMLElement, name: RegExp) => getByLabel('button', name, tabBarElement(container));
   const hotkey = (name: string) =>
     within(screen.getByRole('toolbar', { name: 'Hotkeys' })).getByRole('button', { name });
 
@@ -1635,8 +1636,7 @@ describe('GamePanel under a replayed panel arrangement', () => {
       }
 
       const sidePanel = (container: HTMLElement) => container.querySelector('[data-tutorial="game-panel"]');
-      const railButton = (container: HTMLElement, name: RegExp) =>
-        within(tabBarElement(container)).getByRole('button', { name });
+      const railButton = (container: HTMLElement, name: RegExp) => getByLabel('button', name, tabBarElement(container));
       const lastOwnMobileModes = (report: Mock<(panel: ReplayPanelPresentation) => void>) =>
         report.mock.lastCall?.[0].modes.mobile;
 
@@ -1760,6 +1760,54 @@ describe('GamePanel under a replayed panel arrangement', () => {
     expect(screen.queryByText('99 / 99')).toBeNull();
   });
 
+  describe('quick-prayer setup under a custom prayer order', () => {
+    const order = PRAYER_GRID.map((slot) => slot.icon).reverse();
+
+    function renderSetup(modes: Partial<ReplayPanelModes>) {
+      const presentation = makePanelPresentation({ quickPrayerSetupOpen: true, ...modes });
+      renderReplayedPanel('prayer', {
+        ...presentation,
+        filters: { ...presentation.filters, prayer: { ...presentation.filters.prayer, order } },
+      });
+    }
+
+    /** The setup screen draws every prayer, so its buttons read out the order it is in. */
+    function expectCells(icons: readonly string[]) {
+      const cellOf = (label: string) => {
+        const { left, top } = screen.getByRole('button', { name: label }).style;
+        return { x: Number.parseFloat(left), y: Number.parseFloat(top) };
+      };
+      const slotOf = (icon: string) => PRAYER_GRID.find((slot) => slot.icon === icon) ?? expect.fail(`No ${icon}`);
+      const first = cellOf(slotOf(icons[0]).label);
+      const origin = prayerSlotOrigin(0);
+      for (const label of [PRAYER_GRID[0].label, HIDDEN_PRAYER_LABEL, 'Protect from Melee']) {
+        const cell = prayerSlotOrigin(icons.findIndex((icon) => slotOf(icon).label === label));
+        expect(cellOf(label)).toEqual({ x: first.x + cell.x - origin.x, y: first.y + cell.y - origin.y });
+      }
+    }
+
+    // RuneLite's PrayerReorder moves this screen's prayers along with the book's, but hides
+    // them only in the book.
+    it('follows that order, hidden prayers included', () => {
+      renderSetup({ quickPrayerUsesBookOrder: true });
+      expectCells(order);
+    });
+
+    it('keeps the default order for a recording made before it followed the book', () => {
+      renderSetup({});
+      expectCells(PRAYER_GRID.map((slot) => slot.icon));
+    });
+
+    it('records that an open setup followed it', () => {
+      const report = vi.fn<(panel: ReplayPanelPresentation) => void>();
+      renderReplayedPanel('prayer', makePanelPresentation(), report, { quickPrayerSetupOpen: true });
+      expect(report.mock.calls.at(-1)?.[0].modes).toMatchObject({
+        quickPrayerSetupOpen: true,
+        quickPrayerUsesBookOrder: true,
+      });
+    });
+  });
+
   it('shows the equipment stats readout the recording was on', () => {
     renderReplayedPanel('equipment', makePanelPresentation({ equipmentView: 'stats' }));
 
@@ -1796,6 +1844,107 @@ describe('GamePanel under a replayed panel arrangement', () => {
       modernPanelOpen: true,
     });
     expect(reported?.filters.prayer.hidden).toEqual([]);
+  });
+
+  describe('the filtering switches in the tab menus', () => {
+    type FilterTab = 'prayer' | 'spellbook';
+    const CASES = [
+      ['prayer', /^Prayer/, 'prayer filtering', 'prayerFiltering'],
+      ['spellbook', /^Spellbook/, 'spell filtering', 'spellFiltering'],
+    ] as const;
+
+    afterEach(() => {
+      localStorage.removeItem(PANEL_FILTER_STORAGE_KEY);
+    });
+
+    /** Offers the open menu's entries as buttons; the real overlay picks its row by pixel position. */
+    const MenuEntries = () => {
+      const { content } = useContextMenu();
+      return content?.entries.map((entry) => (
+        <button key={`${entry.action} ${entry.target}`} type="button" onClick={entry.onClick}>
+          {[entry.action, entry.target].filter(Boolean).join(' ')}
+        </button>
+      ));
+    };
+
+    function renderFilterTab(tab: FilterTab) {
+      const report = vi.fn<(panel: ReplayPanelPresentation) => void>();
+      const tree = (replayed: ReplayPanelPresentation | null) => (
+        <TooltipProvider>
+          <ContextMenuProvider>
+            <ReplayPresentationProvider
+              presentation={replayed && makePresentation(replayed)}
+              reportPanelPresentation={report}
+              reportMinimapZoom={() => {}}
+            >
+              <GamePanel
+                activePrayer={null}
+                onPrayerChange={vi.fn()}
+                prayerState={{
+                  points: 99,
+                  maxPoints: 99,
+                  drainCounter: 0,
+                  activePrayers: [],
+                  prayerActivationTicks: {},
+                }}
+                activeTab={tab}
+              />
+            </ReplayPresentationProvider>
+            <MenuEntries />
+          </ContextMenuProvider>
+        </TooltipProvider>
+      );
+      const view = render(tree(null));
+      return {
+        report,
+        unmount: view.unmount,
+        replay: (replayed: ReplayPanelPresentation | null) => view.rerender(tree(replayed)),
+      };
+    }
+
+    const openTabMenu = (name: RegExp) => fireEvent.mouseDown(getByLabel('button', name), { button: 2 });
+    const filtersButton = () => queryByLabel('button', 'Filters');
+
+    it.each(CASES)('keeps %s filtering on after the panel is loaded again', (tab, tabName, target, mode) => {
+      const first = renderFilterTab(tab);
+      expect(filtersButton()).toBeNull();
+      openTabMenu(tabName);
+      fireEvent.click(screen.getByRole('button', { name: `Enable ${target}` }));
+      expect(filtersButton()).not.toBeNull();
+      first.unmount();
+
+      const { report } = renderFilterTab(tab);
+      expect(filtersButton()).not.toBeNull();
+      openTabMenu(tabName);
+      expect(screen.getByRole('button', { name: `Disable ${target}` })).toBeTruthy();
+
+      // What it reports for recording is still a panel arrangement the replay format accepts.
+      const reported = report.mock.lastCall?.[0];
+      expect(reported?.modes[mode]).toBe(true);
+      expect(reported && ReplayPresentationStateSchema.safeParse(makePresentation(reported)).success).toBe(true);
+    });
+
+    it.each(
+      CASES,
+    )("returns to the viewer's own %s filtering after a replay without it", (tab, tabName, target, mode) => {
+      const { report, replay } = renderFilterTab(tab);
+      openTabMenu(tabName);
+      fireEvent.click(screen.getByRole('button', { name: `Enable ${target}` }));
+      const stored = localStorage.getItem(PANEL_FILTER_STORAGE_KEY);
+
+      // A menu left open as playback starts still holds the live entry.
+      openTabMenu(tabName);
+      replay(makePanelPresentation());
+      expect(filtersButton()).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: `Disable ${target}` }));
+      openTabMenu(tabName);
+      expect(screen.getByRole('button', { name: 'Controlled by replay' })).toBeTruthy();
+      expect(report.mock.lastCall?.[0].modes[mode]).toBe(true);
+      expect(localStorage.getItem(PANEL_FILTER_STORAGE_KEY)).toBe(stored);
+
+      replay(null);
+      expect(filtersButton()).not.toBeNull();
+    });
   });
 });
 
@@ -1936,6 +2085,68 @@ describe('quick prayers reaching the engine', () => {
       upgradedPrayers: false,
     });
     expect(ready).toHaveBeenLastCalledWith([PrayerType.Zeal, PrayerType.EagleEye]);
+  });
+
+  it('sends them again for a new level, not for a new tick at the same ones', () => {
+    localStorage.setItem(
+      PANEL_FILTER_STORAGE_KEY,
+      JSON.stringify({ prayer: { quickPrayerSelections: [PrayerType.ProtectMagic] } }),
+    );
+    const ready = vi.fn();
+    const panel = (prayer: number) => (
+      <GamePanel
+        activePrayer={null}
+        onPrayerChange={vi.fn()}
+        simulationState={stubSimulationState({ ...makeStats(), prayer: { current: prayer, max: prayer } })}
+        onQuickPrayerSelectionsReady={ready}
+      />
+    );
+    const { rerender } = renderWithProviders(panel(99));
+    expect(ready).toHaveBeenLastCalledWith([PrayerType.ProtectMagic]);
+    ready.mockClear();
+
+    rerender(panel(99));
+    expect(ready).not.toHaveBeenCalled();
+
+    rerender(panel(1));
+    expect(ready).toHaveBeenCalledExactlyOnceWith([]);
+  });
+
+  it('keeps the live set, and the saved one, through a replay at other levels, setup screen open', () => {
+    const saved = JSON.stringify({ prayer: { quickPrayerSelections: [PrayerType.ProtectMagic] } });
+    localStorage.setItem(PANEL_FILTER_STORAGE_KEY, saved);
+    const ready = vi.fn();
+    const close = vi.fn();
+    const recorder = makeStats();
+    recorder.prayer = { current: 1, max: 1 };
+    // As Grid mounts it: a replay's tab is controlled with no way to change it, even with no recorded panel.
+    const panel = (replaying: boolean) => (
+      <GamePanel
+        activePrayer={null}
+        onPrayerChange={vi.fn()}
+        activeTab="prayer"
+        onActiveTabChange={replaying ? undefined : vi.fn()}
+        simulationState={stubSimulationState(replaying ? recorder : makeStats())}
+        quickPrayerSetupOpen
+        onCloseQuickPrayerSetup={close}
+        onQuickPrayerSelectionsReady={ready}
+      />
+    );
+    const { rerender, container } = renderWithProviders(panel(false));
+    expect(ready).toHaveBeenLastCalledWith([PrayerType.ProtectMagic]);
+    const stored = localStorage.getItem(PANEL_FILTER_STORAGE_KEY);
+    ready.mockClear();
+
+    rerender(panel(true));
+    for (const button of container.querySelectorAll('button')) fireEvent.click(button);
+    expect(ready).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+    expect(localStorage.getItem(PANEL_FILTER_STORAGE_KEY)).toBe(stored);
+
+    rerender(panel(false));
+    expect(ready).toHaveBeenLastCalledWith([PrayerType.ProtectMagic]);
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(close).toHaveBeenCalledOnce();
   });
 
   it('keeps Piety by default even when the older prayer upgrades are enabled', () => {

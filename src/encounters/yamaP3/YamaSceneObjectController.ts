@@ -1,5 +1,5 @@
 import { isYamaSnapshot } from '../../core/encounters/snapshot';
-import { FLOOR_EFFECT_DEPTH_BIAS } from '../../render/effects/spotAnimRenderPolicy';
+import { GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS } from '../../render/effects/spotAnimRenderPolicy';
 import type { SceneObjectLocData } from '../../render/graphics/SceneObjectRenderer';
 import type {
   SceneObjectController,
@@ -156,8 +156,10 @@ function glyphSpec(
     modelMatrix: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
     lifecycle: { kind: 'sync' },
     classification: 'groundDecal',
-    // Flat on the floor like Sol's sand pools, which flicker on the default decal bias.
-    style: { depthBias: FLOOR_EFFECT_DEPTH_BIAS, opacity: YAMA_GLYPH_HINT_OPACITY },
+    // Translucent faces 4 and 8 units over the flat floor (their sequence raises them 3), as the
+    // static glyph LOC under them draws its own: the tie-break only settles ties. The floor
+    // decorations' bumps reaching above them show through both alike.
+    style: { depthBias: GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS, opacity: YAMA_GLYPH_HINT_OPACITY },
     data: {
       kind: 'loc',
       locId,

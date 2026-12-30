@@ -134,6 +134,13 @@ export function zulrahPhaseAt(position: ZulrahPosition): ZulrahPhase {
   return phase;
 }
 
+/** Where `rotation` first attacks in `mode`: the phase a practice entry opens on. */
+export function zulrahFirstPhaseIn(rotation: ZulrahRotationNumber, mode: ZulrahAttackMode): ZulrahPosition {
+  const index = ZULRAH_ROTATIONS[rotation].findIndex((phase) => phase.mode === mode);
+  if (index < 0) throw new TypeError(`Rotation ${rotation} has no ${mode} phase`);
+  return { rotation, index };
+}
+
 /**
  * The phase after `position`. Phase 1 ending fixes the first rotation; a rotation's last phase is the
  * next one's phase 1, so the next rotation (freshly chosen) continues from its second phase.
@@ -189,3 +196,23 @@ export const ZULRAH_SURFACE_PAUSE_TICKS = 3;
 
 /** Ticks Zulrah waits after its opening rise before its first turn: 11 from the spawn in all (above). */
 export const ZULRAH_OPENING_PAUSE_TICKS = 7;
+
+/** Ticks from the form at `position` coming up to its first turn: the opening's rise and pause, else the surface pause. */
+export function zulrahFirstTurnDelay(position: ZulrahPosition): number {
+  return position.rotation === null
+    ? ZULRAH_OPENING_RISE_TICKS + ZULRAH_OPENING_PAUSE_TICKS
+    : ZULRAH_SURFACE_PAUSE_TICKS;
+}
+
+/** What lands from a sink on `sinkTick` until the next form's first turn (E+3) waits for that turn. */
+export function zulrahHeldUntil(sinkTick: number): number {
+  return sinkTick + ZULRAH_FORM_CHANGE_TICKS + ZULRAH_SURFACE_PAUSE_TICKS;
+}
+
+/**
+ * The tick a phase whose last turn is taken dives: when that turn's last effect has landed
+ * (`lastImpactTick`) and its turn clock has run out (`nextActionTick`).
+ */
+export function zulrahDiveTick(lastImpactTick: number | null, nextActionTick: number): number {
+  return Math.max(lastImpactTick ?? Number.NEGATIVE_INFINITY, nextActionTick);
+}

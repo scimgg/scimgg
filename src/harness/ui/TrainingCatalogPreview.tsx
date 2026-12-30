@@ -61,6 +61,12 @@ const path = [
   'Follow the shield',
   'Reach the last healers',
 ];
+const methodLines: Record<string, string> = {
+  'Pillar stacks': 'Separate attackers using the north pillar.',
+  'Alternating prayers': 'Switch between two protection prayers as you move.',
+  'Corner traps': 'Keep one attacker behind the pillar.',
+  'Shield turns': 'Stay behind the shield when it changes direction.',
+};
 function listing(
   id: string,
   title: string,
@@ -68,7 +74,19 @@ function listing(
   purpose: TechListing['purpose'],
   topic: string | null = null,
 ): TechListing {
-  return { id, title, about, purpose, topic, buildsOn: null, progress: null, unit: 'attempt', summary: null };
+  return {
+    id,
+    encounter: 'fixture',
+    title,
+    about,
+    purpose,
+    topic,
+    topicLine: methodLines[topic ?? ''] ?? null,
+    buildsOn: null,
+    progress: null,
+    unit: 'attempt',
+    summary: null,
+  };
 }
 const longLessons = [
   ...path.map((title, i) => ({
@@ -76,6 +94,23 @@ const longLessons = [
     buildsOn: i ? `fixture-path-${i - 1}` : null,
   })),
   listing('fixture-waves', 'The whole fight', 'Play through the waves together.', 'fight'),
+  ...['Spot the stack', 'Step out from cover', 'Split the stack and attack'].map((title, i) => ({
+    ...listing(`fixture-stack-${i}`, title, `${title} at the north pillar.`, 'method', 'Pillar stacks'),
+    buildsOn: i ? `fixture-stack-${i - 1}` : null,
+    progress: i === 0 ? { attempts: 1, successes: 0, goalVersion: 1 } : null,
+  })),
+  ...['Start with Magic', 'Add Ranged', 'Alternate while moving'].map((title, i) => ({
+    ...listing(
+      `fixture-alternate-${i}`,
+      title,
+      `${title} against a pair of attackers.`,
+      'method',
+      'Alternating prayers',
+    ),
+    buildsOn: i ? `fixture-alternate-${i - 1}` : null,
+  })),
+  listing('fixture-trap', 'Trap a melee attacker', 'Use the corner of the pillar as cover.', 'method', 'Corner traps'),
+  listing('fixture-turn', 'Reverse direction', 'Stay in cover through a turn.', 'method', 'Shield turns'),
   ...stages.flatMap((stage, i) =>
     ['Opening position', 'Prayer switches', 'Target order', 'Recovery after a miss'].map((move, j) =>
       listing(`fixture-topic-${i}-${j}`, move, `Work on ${move.toLowerCase()} during ${stage}.`, 'drill', stage),
@@ -98,7 +133,7 @@ export function stressFights(count: 12 | 40): TrainingFight[] {
             ? 'Practice the waves and the fight with Sol Heredit.'
             : 'Practice positioning and the opening attacks.',
       keywords: i === 0 ? 'Waves 1–68 TzKal-Zuk' : i === 1 ? 'Sol Heredit' : '',
-      topicLines: {},
+      topicLines: i === 0 ? methodLines : {},
       lessons: () =>
         i === 0
           ? longLessons

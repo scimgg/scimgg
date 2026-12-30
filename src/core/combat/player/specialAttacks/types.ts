@@ -1,4 +1,6 @@
-import type { DamageType } from '../../../actors/types';
+import type { CombatStyle } from '../../../../types/attackStyles';
+import type { Raid } from '../../../../types/raid';
+import type { DamageType, EquipmentSlot } from '../../../actors/types';
 import type { AttackKind } from '../../../events/types';
 import type { BurnSeverity, LayBurnStackInput } from '../../burnStacks';
 
@@ -72,6 +74,14 @@ export type SpecialAttackEffect =
     }
   | {
       /**
+       * Ends every bind on the target (`releaseNpcBinding`), an encounter's indefinite one included.
+       * Break Shackles: "After dealing damage, the binding effects are removed from the target"
+       * (/w/Special_attacks, rev 15410960), so it keeps the damaging-hit requirement.
+       */
+      readonly effect: 'release_binding';
+    }
+  | {
+      /**
        * Lowers the target's DEFENCE by this fraction of its current MAGIC level, floored, on each
        * damaging hit (Division). Not a `drain_defence` option: that one reads the Defence level or
        * the damage, and this reads a different stat and leaves it alone.
@@ -126,12 +136,19 @@ export type SpecialAttackProfileKey =
   | 'evoke'
   | 'division'
   | 'backstab'
+  | 'swarm'
+  | 'snapshot'
   | 'sweep'
-  | 'pulsate';
+  | 'pulsate'
+  | 'breakShackles';
 
 export interface SpecialAttackDef {
-  /** Power of Death is activated by the toggle, not by an attack. */
-  readonly instantEffect?: 'powerOfDeath';
+  /** Goes off on the special attack click itself, with no attack or target (`instantSpecial.ts`). */
+  readonly instantEffect?: 'powerOfDeath' | 'tumekensLight';
+  /** Prayer points an instant special spends; refused, spending nothing, with fewer. */
+  readonly prayerCost?: number;
+  /** An instant special refused, with a game message, unless the encounter is in this raid. */
+  readonly raid?: Raid;
   /** Condemn always casts the built-in spell, including the autocast variant. */
   readonly poweredSpellWeaponId?: number;
   /** Energy cost in percent (e.g., 50 for 50%). Defaults to 50 in `PlayerAutoAttackSystem`. */
@@ -149,6 +166,19 @@ export interface SpecialAttackDef {
    * the refusal message rules out.
    */
   targetAttribute?: string;
+
+  /**
+   * Items the player must wear, any one id per slot, or the special is REFUSED exactly as for
+   * {@link targetAttribute}: no energy spent and an ordinary attack. Break Shackles needs the full
+   * Blue Moon set (/w/Blue_Moon_spear § Special attack).
+   */
+  readonly requiredEquipment?: Readonly<Partial<Record<EquipmentSlot, readonly number[]>>>;
+
+  /**
+   * The stance whose combat experience the special grants, replacing the selected style's. Break
+   * Shackles "uses the Fend animation" yet "actually grants Strength experience" (/w/Blue_Moon_spear).
+   */
+  readonly experienceCombatStyle?: CombatStyle;
 
   /**
    * The weapon attack the special rides on; melee when absent. Any other attack, such as an
@@ -229,11 +259,16 @@ export interface SpecialAttackDef {
 }
 
 /**
- * On-kill effects triggered when a special attack's hit is the killing blow.
+ * On-kill effects triggered when a special attack's hit, or a weapon passive's, is the killing blow.
  * These are checked when the pending hit resolves and the target dies.
  */
 export interface OnKillEffect {
   refundSpecEnergy?: number;
+  /**
+   * Heals, up to `maxOverheal` above maximum, for prayer points: the Keris partisan of the sun's passive
+   * (`kerisPartisanOfTheSun.ts`). Nothing is spent without the points or with nothing to heal.
+   */
+  readonly heal?: { readonly amount: number; readonly maxOverheal: number; readonly prayerCost: number };
   /**
    * Reduce the player's next attack delay by this many ticks (e.g., 3 for Purging Staff).
    * Not the same as the gap the player observes: `CombatSystem.reduceNextAttackTick` documents

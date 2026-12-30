@@ -1,7 +1,8 @@
-import { getCanonicalEquipmentItemId } from '../../../data/equipmentCatalog';
+import type { BoltEffectKind } from '../../../data/enchantedBolts';
 import { getEquipmentCombatBaseId } from '../../../data/equipmentCombatFamilies';
 import { getSpellCastInfo } from '../../../data/spellCatalog';
 import type { CombatStyle } from '../../../types/attackStyles';
+import type { Raid } from '../../../types/raid';
 import type { ResolvedAttackResources } from '../attackResources';
 import type { WeaponMotion } from '../attackTypes';
 import { CALC_GAPS } from '../combatGaps';
@@ -17,8 +18,8 @@ import type {
   PlayerAttackProfile,
 } from '../playerAttackProfiles';
 import type { NonEmptyReadonlyArray } from '../playerAttackTypes';
-import { isAscensionCrossbows } from './ascensionCrossbows';
 import { chinchompaFuseAccuracy } from './chinchompa';
+import { type BoltSpecial, enchantedBoltEffect } from './enchantedBolts';
 import { isObligator, obligatorDamageRolls, obligatorLargeTargetBonus } from './obligator';
 import { SANGUINESTI_PROC_CHANCE, SANGUINESTI_PROC_DAMAGE, SANGUINESTI_STAFF } from './onHitPassives';
 import {
@@ -38,18 +39,6 @@ const SCORCHING_BOW_IDS: ReadonlySet<number> = new Set([29591]);
 /** Unmodeled dragonbane weapons that still fail closed against dragons (Dragon hunter wand spell passive). */
 const DRAGONBANE_WEAPON_IDS: ReadonlySet<number> = new Set([30070]);
 const ECLIPSE_ATLATL_IDS: ReadonlySet<number> = new Set([29000, 29851]);
-const RUBY_BOLT_IDS: ReadonlySet<number> = new Set([9242, 21944]);
-// Diamond ascension bolts (e), 34696: "a 5% chance" (/w/Diamond_ascension_bolts_(e), rev 15417605),
-// the ascension crossbows' halved chance below.
-const DIAMOND_BOLT_IDS: ReadonlySet<number> = new Set([9243, 21946, 34696]);
-const ZARYTE_CROSSBOW_ID = 26374;
-/**
- * Armadyl Eye (/w/Armadyl_crossbow § Special attack, rev 15403140) doubles "overall accuracy" and
- * "the base chance of an enchanted bolt's special effect". Evoke (/w/Zaryte_crossbow § Special
- * attack, rev 15382611) doubles accuracy and guarantees the bolt's effect "provided that the player
- * lands a successful hit".
- */
-type BoltSpecial = 'armadylEye' | 'evoke';
 /**
  * Tonalztics of Ralos, charged (/w/Tonalztics_of_Ralos, rev 15368852): "it hits a target for 0-75% of
  * the player's maximum ranged hit. When charged, the weapon will hit twice, with two independent
@@ -84,6 +73,10 @@ const ABYSSAL_DAGGER_ACCURACY: FormulaRatio = { numerator: 5, denominator: 4 };
 const ABYSSAL_DAGGER_MAX_HIT: FormulaRatio = { numerator: 17, denominator: 20 };
 const THREE_HALVES: FormulaRatio = { numerator: 3, denominator: 2 };
 const DOUBLE: FormulaRatio = { numerator: 2, denominator: 1 };
+/** Each Swarm hit deals "up to 40%, rounded up, of the player's max hit" (/w/Webweaver_bow § Special attack, rev 15309891). */
+const SWARM_MAXIMUM_FRACTION: FormulaRatio = { numerator: 2, denominator: 5 };
+/** Snapshot's accuracy: "a 43% buff, not a nerf" (Mod Ash, cited on /w/Magic_shortbow, rev 15183117), read there as 10/7. */
+const SNAPSHOT_ACCURACY: FormulaRatio = { numerator: 10, denominator: 7 };
 const BGS_MAX_HIT: FormulaRatio = { numerator: 121, denominator: 100 };
 const AGS_MAX_HIT: FormulaRatio = { numerator: 11, denominator: 8 };
 const EYE_OF_AYAK_MAX_HIT: FormulaRatio = { numerator: 13, denominator: 10 };
@@ -368,14 +361,27 @@ export type PlayerAttackProfileSelectionInput = {
   readonly targetAttributes?: readonly string[] | undefined;
   readonly targetMagicLevel?: number | undefined;
   readonly targetMagicAttackBonus?: number | undefined;
+  /** The target's Ranged level; drives sapphire bolts. */
+  readonly targetRangedLevel?: number | undefined;
+  /** Whether the target cannot be poisoned (`isImmuneToPoison`), which stops emerald bolts; unknown is not immune. */
+  readonly targetImmuneToPoison?: boolean | undefined;
   readonly targetCurrentHp?: number | undefined;
+  readonly targetMaxHp?: number | undefined;
+  /** The raid the encounter is in (`EncounterEngineRules.raid`); drives raid-only passives. */
+  readonly raid?: Raid | undefined;
+  /** Bolt effects the encounter turns off (`EncounterEngineRules.disabledBoltEffects`). */
+  readonly disabledBoltEffects?: readonly BoltEffectKind[] | undefined;
   readonly playerCurrentHp?: number | undefined;
+  /** The player's current Ranged level, boosts and drains included; drives opal, pearl and dragonstone bolts. */
+  readonly playerRangedLevel?: number | undefined;
   /** The player's maximum hitpoints; with `playerCurrentHp`, drives Dharok's set effect. */
   readonly playerMaxHp?: number | undefined;
   /** Prayer points below the player's Prayer level; drives the bludgeon's Penance. */
   readonly playerMissingPrayerPoints?: number | undefined;
   readonly markOfDarknessActive?: boolean | undefined;
   readonly demonbaneVulnerability?: number | undefined;
+  /** Whether Slayer tasks do not count against the target (`NpcFormulaStats`); unknown is false. */
+  readonly targetIneligibleForSlayerTaskBonus?: boolean | undefined;
   /** Soulreaper axe soul stacks Behead would consume. */
   readonly soulreaperStacks?: number | undefined;
   /** The selected stance; a chinchompa's fuse. */
@@ -392,6 +398,16 @@ export type PlayerAttackProfileSelectionInput = {
   readonly obligatorRangeTiles?: number | undefined;
   /** This target's shares of a Scythe swing after secondary targets have been selected. */
   readonly scytheMaximumFractions?: ScytheMaximumFractions | undefined;
+  /**
+   * Whether the encounter imposes its own damage roll on this attack (`EncounterEngineRules.playerDamageRoll`), which
+   * replaces Swarm's 40% cap. Unknown is false.
+   */
+  readonly encounterDamageRoll?: boolean | undefined;
+  /**
+   * Ticks of bind left on the target as the attack launches (`remainingNpcBindingTicks`): `Infinity`
+   * for an encounter's indefinite bind. Drives Break Shackles; unknown is unbound.
+   */
+  readonly targetBindingTicks?: number | undefined;
 };
 
 export function selectPlayerAttackProfile(selection: PlayerAttackProfileSelectionInput): PlayerAttackProfile | null {
@@ -473,6 +489,7 @@ function withSlayerTaskBonus(
   profile: PlayerAttackProfile,
   input: PlayerAttackProfileSelectionInput,
 ): PlayerAttackProfile {
+  if (input.targetIneligibleForSlayerTaskBonus === true) return profile;
   const bonus = slayerTaskBonus(input.headId, input.formulaStyle, input.weaponId);
   if (bonus === null) return profile;
   if (
@@ -588,10 +605,16 @@ function selectSpecialAttackProfile(input: PlayerAttackProfileSelectionInput): P
       return tonalzticsProfile(input);
     case 'backstab':
       return backstabProfile(input.targetLastDamagedByPlayer === true);
+    case 'swarm':
+      return swarmProfile(input);
+    case 'snapshot':
+      return snapshotProfile(input);
     case 'sweep':
       return sweepProfile(input.targetSize);
     case 'pulsate':
       return PULSATE_PROFILE;
+    case 'breakShackles':
+      return breakShacklesProfile(input.targetBindingTicks ?? 0);
   }
 }
 
@@ -703,12 +726,14 @@ function appendGearBonus(profile: PlayerAttackProfile, bonus: FormulaRatio): Pla
 }
 
 function prependMaxHitStage(profile: MaxHitProfile, bonus: FormulaRatio): MaxHitProfile {
+  if (profile.kind === 'rangedLevelAndAmmo') return profile;
   return profile.kind === 'base'
     ? { kind: 'staged', stages: [bonus] }
     : { kind: 'staged', stages: [bonus, ...profile.stages] };
 }
 
 function appendMaxHitStage(profile: MaxHitProfile, bonus: FormulaRatio): MaxHitProfile {
+  if (profile.kind === 'rangedLevelAndAmmo') return profile;
   return profile.kind === 'base'
     ? { kind: 'staged', stages: [bonus] }
     : { kind: 'staged', stages: [...profile.stages, bonus] };
@@ -803,6 +828,9 @@ function toOrdinaryModifierInput(input: PlayerAttackProfileSelectionInput): Ordi
     targetMagicAttackBonus: input.targetMagicAttackBonus ?? 0,
     markOfDarknessActive: input.markOfDarknessActive ?? false,
     demonbaneVulnerability: input.demonbaneVulnerability ?? 1,
+    raid: input.raid,
+    targetCurrentHp: input.targetCurrentHp,
+    targetMaxHp: input.targetMaxHp,
   };
 }
 
@@ -815,20 +843,66 @@ function ordinaryProfileWithModifiers(input: PlayerAttackProfileSelectionInput):
     hit: {
       accuracy: toAccuracyProfile(stages.attackRollStages),
       damage: { kind: 'uniformToMaxHit' },
-      ...enchantedBoltProc(input),
+      ...enchantedBoltEffect(input),
       ...sanguinestiLeech(input),
     },
   };
 }
 
 /** The Sanguinesti staff's leech (`onHitPassives.ts`), on its built-in spell only. */
-function sanguinestiLeech(input: PlayerAttackProfileSelectionInput): Pick<HitRollProfile, 'accurateHitBonus'> {
+function sanguinestiLeech(input: PlayerAttackProfileSelectionInput): Pick<HitRollProfile, 'hitBonus'> {
   return input.weaponId !== undefined &&
     getEquipmentCombatBaseId(input.weaponId) === SANGUINESTI_STAFF &&
     input.formulaStyle === 'magic' &&
     input.resources?.kind !== 'spell'
-    ? { accurateHitBonus: { chance: SANGUINESTI_PROC_CHANCE, damage: SANGUINESTI_PROC_DAMAGE } }
+    ? { hitBonus: { chance: SANGUINESTI_PROC_CHANCE, damage: SANGUINESTI_PROC_DAMAGE } }
     : {};
+}
+
+/**
+ * Swarm: "hits an enemy four times in succession with doubled accuracy" (/w/Webweaver_bow § Special
+ * attack, rev 15309891), each roll separate ("It doubles the value used for the accuracy roll on all
+ * four. Yes, they're rolled separately", Mod Ash, 8 April 2023, cited there), "each dealing up to
+ * 40%, rounded up, of the player's max hit" (the same page; no recorded Swarm tests it). An
+ * encounter's own damage roll (`EncounterEngineRules.playerDamageRoll`) replaces that cap: each hit
+ * then rolls to the ordinary max hit by the encounter's roll. Observed in game, every recorded Swarm
+ * was cast inside the Awakened Leviathan's pathfinder area, whose roll it is, and 23 of their first
+ * 28 hits were above the 40% (`LEVIATHAN_AREA_RANGED_HITS`). The first hit lands at the special's own
+ * hit delay (`hitDelayTicks`, registry.ts) and the other three a tick later. docs/research/webweaver-bow.md.
+ */
+function swarmProfile(input: PlayerAttackProfileSelectionInput): PlayerAttackProfile {
+  const stages = ordinaryModifierStages(toOrdinaryModifierInput(input));
+  const hit = (impactDelayOffsetTicks: number): HitRollProfile => ({
+    ...(impactDelayOffsetTicks === 0 ? {} : { impactDelayOffsetTicks }),
+    accuracy: { kind: 'standard', attackRollStages: [...stages.attackRollStages, DOUBLE] },
+    damage: input.encounterDamageRoll
+      ? { kind: 'uniformToMaxHit' }
+      : {
+          kind: 'uniformMaxHitFractionBounds',
+          minimum: { ratio: NONE, rounding: 'floor' },
+          maximum: { ratio: SWARM_MAXIMUM_FRACTION, rounding: 'ceiling' },
+        },
+  });
+  return {
+    kind: 'independentHits',
+    maxHit: toMaxHitProfile(stages.maxHitStages),
+    hits: [hit(0), hit(1), hit(1), hit(1)],
+  };
+}
+
+/**
+ * Snapshot: two arrows landing together (docs/research/magic-shortbow.md). Whether their accuracy rolls
+ * are independent is unconfirmed; rolling accuracy and damage for each arrow is a simulator policy.
+ * The max hit is its own formula, which gear bonuses added later leave alone; void, prayer and a
+ * Slayer helmet still count for accuracy.
+ */
+function snapshotProfile(input: PlayerAttackProfileSelectionInput): PlayerAttackProfile {
+  const stages = ordinaryModifierStages(toOrdinaryModifierInput(input));
+  const hit: HitRollProfile = {
+    accuracy: { kind: 'standard', attackRollStages: [...stages.attackRollStages, SNAPSHOT_ACCURACY] },
+    damage: { kind: 'uniformToMaxHit' },
+  };
+  return { kind: 'independentHits', maxHit: { kind: 'rangedLevelAndAmmo' }, hits: [hit, hit] };
 }
 
 /**
@@ -859,56 +933,6 @@ function twinflameSpellProfile(input: PlayerAttackProfileSelectionInput, spellId
       },
     ],
   };
-}
-
-/**
- * The two modeled enchanted bolts, each rolling its chance "regardless of whether or not it passes an
- * accuracy roll": ruby 6% for 20% of the target's current hitpoints capped at 100, diamond 10% for up
- * to 115% of the max hit (/w/Ruby_bolts_(e), /w/Diamond_bolts_(e)). The Zaryte crossbow's passive
- * makes them 22% capped at 110, and 126% (/w/Zaryte_crossbow § Passive effect, rev 15382611).
- * Armadyl Eye doubles the chance; Evoke forces the effect on an accurate roll and leaves the
- * ordinary chance to roll first, a simulator reading of "guarantees ... provided that the player
- * lands a successful hit". Other enchanted bolts have no effect here.
- */
-function enchantedBoltProc(
-  input: PlayerAttackProfileSelectionInput,
-  special?: BoltSpecial,
-): Pick<HitRollProfile, 'proc'> {
-  const ammoId = input.resources?.kind === 'ammo' ? getCanonicalEquipmentItemId(input.resources.ammoId) : undefined;
-  const zarytePassive = input.weaponId === ZARYTE_CROSSBOW_ID;
-  // The ascension crossbows' "chance to trigger the effects of enchanted bolts is reduced by 50%"
-  // (/w/Ascension_crossbows, rev 15411492).
-  const chanceMultiplier = (special === 'armadylEye' ? 2 : 1) * (isAscensionCrossbows(input.weaponId) ? 1 / 2 : 1);
-  const guaranteed = special === 'evoke' ? { guaranteedOnAccurateHit: true as const } : {};
-  if (
-    ammoId !== undefined &&
-    RUBY_BOLT_IDS.has(ammoId) &&
-    input.targetCurrentHp !== undefined &&
-    input.playerCurrentHp !== undefined &&
-    input.playerCurrentHp >= 10
-  ) {
-    return {
-      proc: {
-        kind: 'rubyBolt',
-        chancePercent: 6 * chanceMultiplier,
-        targetCurrentHp: input.targetCurrentHp,
-        targetHpPercent: zarytePassive ? 22 : 20,
-        damageCap: zarytePassive ? 110 : 100,
-        ...guaranteed,
-      },
-    };
-  }
-  if (ammoId !== undefined && DIAMOND_BOLT_IDS.has(ammoId)) {
-    return {
-      proc: {
-        kind: 'diamondBolt',
-        chancePercent: 10 * chanceMultiplier,
-        maxHitPercent: zarytePassive ? 126 : 115,
-        ...guaranteed,
-      },
-    };
-  }
-  return {};
 }
 
 /**
@@ -943,7 +967,7 @@ function boltSpecialProfile(input: PlayerAttackProfileSelectionInput, special: B
     hit: {
       accuracy: { kind: 'standard', attackRollStages: [...stages.attackRollStages, DOUBLE] },
       damage: { kind: 'uniformToMaxHit' },
-      ...enchantedBoltProc(input, special),
+      ...enchantedBoltEffect(input, special),
     },
   };
 }
@@ -1129,6 +1153,28 @@ function dawnbringerOrdinaryProfile(input: PlayerAttackProfileSelectionInput): P
   const profile = ordinaryProfileWithModifiers(input);
   if (profile.kind !== 'singleHit') throw new TypeError(`The Dawnbringer casts a single hit, not ${profile.kind}`);
   return { ...profile, hit: { ...profile.hit, accuracy: { kind: 'guaranteed' } } };
+}
+
+/**
+ * Break Shackles (/w/Blue_Moon_spear § Special attack, fetched 13 December 2026): +1.5% accuracy and
+ * damage per tick of bind on the target, the damage bonus capped at +112.5% (75 ticks) and the
+ * accuracy uncapped. Expressed as floored per-200 stages on the attack roll and the max hit, the
+ * simulator's staged convention. An indefinitely bound target ("Yama is considered indefinitely bound
+ * in his final phase, guaranteeing a hit and granting the maximum damage increase") is hit for sure
+ * with the capped bonus; the damage is still rolled up to that max hit, not maxed.
+ */
+function breakShacklesProfile(bindingTicks: number): PlayerAttackProfile {
+  const ticks = Math.max(0, bindingTicks);
+  return {
+    kind: 'singleHit',
+    maxHit: { kind: 'staged', stages: [{ numerator: 200 + Math.min(225, 3 * ticks), denominator: 200 }] },
+    hit: {
+      accuracy: Number.isFinite(ticks)
+        ? { kind: 'standard', attackRollStages: [{ numerator: 200 + 3 * ticks, denominator: 200 }] }
+        : { kind: 'guaranteed' },
+      damage: { kind: 'uniformToMaxHit' },
+    },
+  };
 }
 
 /** Pulsate: a guaranteed 75-150 "independent of user's stats" (/w/Special_attacks, rev 15410960). */

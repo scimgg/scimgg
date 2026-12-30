@@ -11,7 +11,7 @@ import type {
   RunEnergyState,
   SpecialAttackState,
 } from '../../types/playerState';
-import type { Coordinate, PrayerState, PrayerType, TickNumber } from '../../types/simulation';
+import type { Coordinate, PlayerForcedMove, PrayerState, PrayerType, TickNumber } from '../../types/simulation';
 import type { AscensionCrossbowSide } from '../combat/player/ascensionCrossbows';
 import type { PendingConflictionAttack } from '../combat/player/confliction';
 import type { SoulreaperState } from '../combat/player/soulreaper';
@@ -30,6 +30,8 @@ export interface PlayerActor extends ActorBase {
   movementPath: Coordinate[];
   isMoving: boolean;
   isRunning: boolean;
+  /** The last forced move and the tick it happened on (`EncounterContext.forceMovePlayer`). */
+  forcedMove?: PlayerForcedMove & { readonly tick: TickNumber };
   history: Map<TickNumber, Coordinate>;
   activePrayer: PrayerType | null;
   /**
@@ -76,6 +78,19 @@ export interface PlayerActor extends ActorBase {
    */
   pendingItemPickup: PendingItemPickup | null;
   pendingNpcInteraction?: ActorId;
+  /**
+   * The scenery object the player is walking to use, by its encounter key
+   * (`EncounterLocInteractionTarget.key`). Like a pending Take it is a red-X interaction that holds an
+   * NPC the player stands under, and any walk, attack, talk or Take click replaces it.
+   */
+  pendingLocInteraction?: string;
+  /**
+   * The NPC the player last chose to interact with: the target of their latest accepted attack or
+   * NPC-option click. Only that NPC can be held by a red-X interaction (`npcCombatMovement.ts`).
+   * Walking, eating and object clicks keep it; a thrall's attacks never set it; a new run starts
+   * without one.
+   */
+  lastInteractedNpcId?: ActorId;
   activeEffects: EffectTimer[];
   /** Whether the quick-prayer set is engaged (OSRS varbit 4103, `QUICKPRAYER_ACTIVE`). */
   quickPrayersActive: boolean;

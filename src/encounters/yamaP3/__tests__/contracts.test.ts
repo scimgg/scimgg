@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PrayerReduction } from '../../../core/combat/CombatSystem';
 import { calculatePrayerDamage } from '../../../core/combat/damageCalculation';
+import { enchantedBoltEffect } from '../../../core/combat/player/enchantedBolts';
 import { isYamaSnapshot } from '../../../core/encounters/snapshot';
 import type { EncounterEngineContext } from '../../../core/encounters/types';
 import { isCoreEvent } from '../../../core/events/types';
@@ -33,6 +34,7 @@ import {
   type YamaContractConfig,
 } from '../contractConfig';
 import { buildYamaControls } from '../controls';
+import type { YamaPlayer } from '../players';
 import type { VoidFlareEncounterState } from '../state';
 import { YamaVoidFlareCoordinator } from '../voidFlareCoordinator';
 import { YamaEncounter } from '../YamaEncounter';
@@ -406,7 +408,7 @@ describe('Forfeit Breath Contract', () => {
 
       expect(engine.getState().failedCondition).toBeNull();
       expect(engine.getState().isAlive).toBe(true);
-      expect(engine.getState().runEnergy.energy).toBeGreaterThan(0);
+      expect(engine.getState().runEnergy.energy).toBe(10000);
     });
 
     it('drains run energy when infiniteStamina is disabled', () => {
@@ -463,7 +465,7 @@ describe('Forfeit Breath Contract', () => {
         voidFlares: {
           ...FORFEIT_BREATH_CONFIG.encounter.voidFlares,
           chargeTicks: 1,
-          explosionDamage: [10, 10],
+          explosionDamage: { atZeroHp: [10, 10], perRemainingHp: 0 },
         },
       },
     };
@@ -491,7 +493,11 @@ describe('Forfeit Breath Contract', () => {
       ...FORFEIT_BREATH_CONFIG,
       encounter: {
         ...FORFEIT_BREATH_CONFIG.encounter,
-        voidFlares: { ...FORFEIT_BREATH_CONFIG.encounter.voidFlares, chargeTicks: 1, explosionDamage: [10, 10] },
+        voidFlares: {
+          ...FORFEIT_BREATH_CONFIG.encounter.voidFlares,
+          chargeTicks: 1,
+          explosionDamage: { atZeroHp: [10, 10], perRemainingHp: 0 },
+        },
       },
     };
     const engine = createForfeitEngine(damageConfig, { voidFlares: true, infiniteHealth: true });
@@ -515,10 +521,12 @@ describe('Forfeit Breath Contract', () => {
       resolveEncounterConfig(FORFEIT_BREATH_CONFIG.encounter).voidFlares,
     );
     const emit = vi.fn();
-    const state = { pendingImpacts: [{ impactTick: 5, damage: 10 }] } as unknown as VoidFlareEncounterState;
-    const world = { getPlayer: () => ({ alive: false }) } as unknown as WorldState;
+    const state = {
+      pendingImpacts: [{ impactTick: 5, targetId: 'player', damage: 10 }],
+    } as unknown as VoidFlareEncounterState;
+    const dead = { id: 'player', actor: { alive: false }, position: [31, 37] } as unknown as YamaPlayer;
 
-    coordinator.drainPendingImpacts(state, { tick: 5, world, tickEvents: { emit } as never }, []);
+    coordinator.drainPendingImpacts(state, { tick: 5, tickEvents: { emit } as never }, [dead], []);
 
     expect(emit).not.toHaveBeenCalled();
   });
@@ -531,7 +539,7 @@ describe('Forfeit Breath Contract', () => {
         voidFlares: {
           ...FORFEIT_BREATH_CONFIG.encounter.voidFlares,
           chargeTicks: 3,
-          explosionDamage: [10, 10],
+          explosionDamage: { atZeroHp: [10, 10], perRemainingHp: 0 },
         },
       },
     };
@@ -563,7 +571,7 @@ describe('Forfeit Breath Contract', () => {
         voidFlares: {
           ...FORFEIT_BREATH_CONFIG.encounter.voidFlares,
           chargeTicks: 1,
-          explosionDamage: [10, 10],
+          explosionDamage: { atZeroHp: [10, 10], perRemainingHp: 0 },
         },
       },
     };
@@ -1108,6 +1116,44 @@ describe('Glyphic Attenuation Contract', () => {
 
     if (typeof multiplier !== 'function') throw new Error('expected a prayer-bonus-scaled multiplier');
     expect(multiplier({ tick: 1, player, world })).toBe(1);
+  });
+});
+
+// /w/Contract_of_Glyphic_Attenuation (rev 15387161) § Changes, 11 June 2025: ruby and diamond only.
+describe('enchanted bolt effects by contract', () => {
+  const RUBY = [9242, 21944];
+  const DIAMOND = [9243, 21946, 34696];
+  const OTHER_GEMS = [9236, 9238, 9240, 9241, 9244, 9245, 34708];
+  const activates = (config: YamaContractConfig, ammoId: number, special?: 'evoke') =>
+    enchantedBoltEffect(
+      {
+        weaponId: ammoId >= 34696 ? 34681 : 26374,
+        resources: { kind: 'ammo', source: 'equipped', ammoId },
+        targetCurrentHp: 1_000,
+        targetRangedLevel: 210,
+        playerCurrentHp: 99,
+        playerRangedLevel: 112,
+        disabledBoltEffects: new YamaEncounter(config).getEngineRules()?.disabledBoltEffects,
+      },
+      special,
+    ).boltEffect !== undefined;
+
+  it('turns off only ruby and diamond effects in Glyphic Attenuation, Evoke included', () => {
+    for (const id of [...RUBY, ...DIAMOND]) {
+      expect(activates(GLYPHIC_ATTENUATION_CONFIG, id), `${id}`).toBe(false);
+      expect(activates(GLYPHIC_ATTENUATION_CONFIG, id, 'evoke'), `${id} evoke`).toBe(false);
+    }
+    for (const id of OTHER_GEMS) expect(activates(GLYPHIC_ATTENUATION_CONFIG, id), `${id}`).toBe(true);
+  });
+
+  it.each([
+    BASE_YAMA_CONFIG,
+    DIVINE_SEVERANCE_CONFIG,
+    FORFEIT_BREATH_CONFIG,
+    SENSORY_CLOUDING_CONFIG,
+    BLOODIED_BLOWS_CONFIG,
+  ])('leaves every effect on in $kind', (config) => {
+    for (const id of [...RUBY, ...DIAMOND, ...OTHER_GEMS]) expect(activates(config, id), `${id}`).toBe(true);
   });
 });
 

@@ -69,6 +69,52 @@ describe('renderPatch', () => {
     expect(peak(x, ms(100))).toBeGreaterThan(0.9);
   });
 
+  it('renders each tone as it would alone after a longer tone, with nothing carried between them', () => {
+    const lfo = (hz: number) => ({
+      rate: envelope(0, hz, flat(65535), Shape.Sine),
+      depth: envelope(0, 50, flat(65535)),
+    });
+    const ramp = [
+      { position: 0, level: 0 },
+      { position: 65535, level: 65535 },
+    ];
+    const morphing = {
+      zeros: [{ frequency: [20000, 40000] as [number, number], magnitude: [30000, 30000] as [number, number] }],
+      poles: [{ frequency: [40000, 50000] as [number, number], magnitude: [40000, 50000] as [number, number] }],
+      gain: [0, 500] as [number, number],
+      morph: ramp,
+    };
+    // The long tone leaves every working array non-zero past the shorter tones' ends.
+    const long = tone({
+      shape: Shape.Saw,
+      pitch: envelope(200, 800, ramp, Shape.Saw),
+      vibrato: lfo(7),
+      tremolo: lfo(3),
+      gate: { off: envelope(0, 400, flat(16384), Shape.Square), on: envelope(0, 100, flat(49152)) },
+      echo: { delayMs: 30, volume: 40 },
+      filter: morphing,
+      durationMs: 1000,
+    });
+    const delayed = tone({
+      vibrato: lfo(5),
+      partials: [{ volume: 80, detune: 60, delayMs: 50 }],
+      filter: morphing,
+      startMs: 1100,
+      durationMs: 200,
+    });
+    const short = tone({ shape: Shape.Square, hz: 300, startMs: 1400, durationMs: 100 });
+    const x = render(long, delayed, short);
+    expect(x.length).toBe(ms(1500));
+    for (const t of [long, delayed, short]) {
+      const alone = render({ ...t, startMs: 0 });
+      expect(peak(alone)).toBeGreaterThan(0);
+      expect(x.subarray(ms(t.startMs), ms(t.startMs + t.durationMs))).toEqual(alone);
+    }
+    expect(peak(x, ms(1000), ms(1100))).toBe(0);
+    expect(peak(x, ms(1100), ms(1150))).toBe(0);
+    expect(peak(x, ms(1300), ms(1400))).toBe(0);
+  });
+
   it('is deterministic, noise included', () => {
     const patch = patchOf(tone({ shape: Shape.Noise, hz: 3000 }), tone({ shape: Shape.Saw, hz: 220 }));
     expect(renderPatch(patch).samples).toEqual(renderPatch(patch).samples);

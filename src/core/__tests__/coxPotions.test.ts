@@ -53,11 +53,11 @@ function createEngine(itemId: number, stats: PlayerStats = levels()): Simulation
 
 function drinkSlot(engine: SimulationEngine, slot = 0): void {
   engine.queueItemAction(slot);
-  engine.advanceTick(engine.getState().playerPosition);
+  engine.advanceTick(engine.playerPosition);
 }
 
 function advanceTicks(engine: SimulationEngine, count: number): void {
-  for (let tick = 0; tick < count; tick++) engine.advanceTick(engine.getState().playerPosition);
+  for (let tick = 0; tick < count; tick++) engine.advanceTick(engine.playerPosition);
 }
 
 /** One dose's effects on these levels, with prayer points at the current Prayer level. */
@@ -161,6 +161,13 @@ describe('Chambers of Xeric potions', () => {
       expect(result.stats.magic.current).toBe(68);
       expect(result.stats.ranged.current).toBe(86); // 99 - (9 + 4)
       expect(result.stats.prayer.current).toBe(99);
+    });
+
+    it.each([1, 2, 3, 4])('never lowers a skill at %i below 1', (current) => {
+      const stats = levels();
+      stats.attack.current = current; // floor(10%) + 4 = 4 levels
+
+      expect(drink(XERICS_AID[0], stats, 99).stats.attack.current).toBe(1);
     });
 
     it('prepots like a Saradomin brew: the Defence boost alone', () => {

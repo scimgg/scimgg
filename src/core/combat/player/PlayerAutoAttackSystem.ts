@@ -4,8 +4,9 @@ import type { CombatSupplies } from '../../../types/encounterLoadout';
 import type { EquipmentStats } from '../../../types/equipmentStats';
 import type { SpecialAttackState } from '../../../types/playerState';
 import type { Coordinate } from '../../../types/simulation';
-import { canInitiateAttackOnNpc, type NpcActor } from '../../actors/NpcActor';
+import { canInitiateAttackOnNpc, isNpcFreezeImmune, type NpcActor } from '../../actors/NpcActor';
 import type { PlayerActor } from '../../actors/PlayerActor';
+import type { DamageType } from '../../actors/types';
 import type { EncounterEngineRules, EncounterPlayerAttackStartedInfo } from '../../encounters/types';
 import { resolveDynamic } from '../../encounters/types';
 import type { TickEvents } from '../../events/TickEvents';
@@ -56,6 +57,7 @@ import {
 } from './ricochet';
 import { isScythe, selectScytheCleaveTargets } from './scythe';
 import { afterSoulreaperAttack, isSoulreaperAxe } from './soulreaper';
+import { specialEnergyCost } from './specialAttacks/energyCost';
 import { getSpecialAttackDef } from './specialAttacks/registry';
 import type { SpecialAttackDef } from './specialAttacks/types';
 import { selectSecondarySpellTargets } from './spellAreaTargets';
@@ -186,6 +188,8 @@ function decideSpecialAttack(
   if (def.targetAttribute !== undefined && !npc.formulaStats?.attributes?.includes(def.targetAttribute)) {
     return ORDINARY_ATTACK;
   }
+  // Likewise without the gear it needs (`SpecialAttackDef.requiredEquipment`).
+  if (!wearsRequiredEquipment(player, def)) return ORDINARY_ATTACK;
   // Only the manual spell itself reaches an NPC on its kill tick; a weapon special does not.
   if (!canReceiveNewAttack(npc)) return ORDINARY_ATTACK;
   const multiplier = resolveDynamic(deps.encounterRules?.specialAttacks?.energyCostMultiplier, {
@@ -193,13 +197,34 @@ function decideSpecialAttack(
     player,
     world: deps.world,
   });
-  const baseCost = def.energyCost ?? 50;
-  const cost = multiplier === undefined ? baseCost : Math.max(0, Math.floor(baseCost * multiplier));
+  const cost = specialEnergyCost(def.energyCost ?? 50, multiplier, player.activeEffects, deps.world.tick);
   const energyAfter = spendSpecialAttackEnergy(player.specialAttack, cost);
   return energyAfter === null ? ORDINARY_ATTACK : { kind: 'fire', def, energyAfter };
 }
 
 const ORDINARY_ATTACK: SpecialAttackDecision = { kind: 'ordinary' };
+
+/** The formula style the attack rolls in and the style its hits are delivered in, which a special may override. */
+function resolveAttackStyles(
+  player: PlayerActor,
+  special: SpecialAttackDecision,
+): { readonly formulaStyle: CombatFormulaStyle; readonly deliveredStyle: DamageType } {
+  const def = special.kind === 'fire' ? special.def : undefined;
+  const formulaStyle =
+    def?.poweredSpellWeaponId !== undefined || player.manualCastSpell
+      ? 'magic'
+      : getFormulaStyle(player.equipment.weapon, player.selectedAttackStyleIndex);
+  return { formulaStyle, deliveredStyle: def?.styleOverride ?? formulaStyleToDamageType(formulaStyle) };
+}
+
+function wearsRequiredEquipment(player: PlayerActor, def: SpecialAttackDef): boolean {
+  const required = def.requiredEquipment;
+  if (required === undefined) return true;
+  return Object.entries(required).every(([slot, ids]) => {
+    const worn = player.equipment[slot as keyof typeof required];
+    return ids === undefined || (worn !== undefined && ids.includes(worn));
+  });
+}
 
 /**
  * Whether `def` fires on an attack in style `styleIndex` rather than waiting: a powered special
@@ -266,12 +291,22 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
   // but by that point spec energy would already be spent. Check here first
   // so we don't drain energy (or clear the spec toggle) on non-attack ticks.
   const nextAttackTick = deps.combatSystem.getNextAttackTick(player.id);
-  if (nextAttackTick !== undefined && deps.world.tick < nextAttackTick) {
-    return;
-  }
+  const ignoreAttackDelay = nextAttackTick !== undefined && deps.world.tick < nextAttackTick;
+  if (ignoreAttackDelay && deps.encounterRules?.playerAttackIgnoresDelay === undefined) return;
 
   // The energy is spent only once the attack launches.
   const special = decideSpecialAttack(player, npc, deps);
+  const { formulaStyle, deliveredStyle: finalStyle } = resolveAttackStyles(player, special);
+  // An attack that may start while the delay runs (`EncounterEngineRules.playerAttackIgnoresDelay`).
+  if (
+    ignoreAttackDelay &&
+    deps.encounterRules?.playerAttackIgnoresDelay?.(
+      { style: finalStyle, targetId: npc.id },
+      { tick: deps.world.tick, player, world: deps.world },
+    ) !== true
+  ) {
+    return;
+  }
   const specDef = special.kind === 'fire' ? special.def : undefined;
   const isSpecAttack = specDef !== undefined;
 
@@ -287,8 +322,6 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
           spellbook: player.combatSupplies.spellbook,
         })
       : resolveOrdinaryAutocast(player, npc, deps.combatSupplies);
-  const weaponFormulaStyle = getFormulaStyle(player.equipment.weapon, styleIndex);
-  const formulaStyle: CombatFormulaStyle = poweredSpecial || manualCastSpell ? 'magic' : weaponFormulaStyle;
   const attackResources = poweredSpecial
     ? NO_ATTACK_RESOURCES
     : resolveAttackResources({
@@ -307,7 +340,23 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
     if (manualCastSpell) clearPlayerAttackIntent(player);
     return;
   }
-  const damageType = formulaStyleToDamageType(formulaStyle);
+  // Entangle is refused on a target still held or in the immunity after a hold, where an Ice spell would land
+  // without its freeze: the game sends this line and casts and spends nothing, recorded two ticks after a hold
+  // ended (Scim recorder, 2026-12-26). Unverified: the same line while still held, and casting it on a fully
+  // freeze-resistant target, which is allowed here. Condemn replaces the clicked spell, so it is not refused.
+  if (
+    attackResources.kind === 'spell' &&
+    attackResources.spellId === 'Entangle' &&
+    isNpcFreezeImmune(npc, deps.world.tick)
+  ) {
+    deps.tickEvents.emit({
+      type: 'game_message',
+      kind: 'game',
+      segments: [{ text: 'Your target is currently immune to that spell.' }],
+    });
+    clearPlayerAttackIntent(player);
+    return;
+  }
   const attackKind = formulaStyleToAttackKind(formulaStyle);
   const weaponMotion: WeaponMotion | undefined = manualCastSpell
     ? undefined
@@ -325,7 +374,6 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
     targetId: npc.id,
   });
   const conflictionAccuracyMode = getConflictionAccuracyMode(player.pendingConflictionAttack, conflictionAttack);
-  const finalStyle = isSpecAttack && specDef?.styleOverride ? specDef.styleOverride : damageType;
   const finalKind = isSpecAttack && specDef?.attackKindOverride ? specDef.attackKindOverride : attackKind;
   const finalSpeed = isSpecAttack && specDef?.attackSpeedOverride ? specDef.attackSpeedOverride : effectiveSpeed;
 
@@ -513,6 +561,7 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
     conflictionAttack,
     spellId,
     manualCast: Boolean(manualCastSpell),
+    ignoreAttackDelay,
     isSpecialAttack: isSpecAttack,
     specialAttackDef: specDef,
     outgoingDamageMultiplier,

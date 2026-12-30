@@ -225,10 +225,10 @@ describe('opening a wave run', () => {
   });
 
   it('opens a tick-zero edit between the waves and Sol on the tile a fresh start of it uses', () => {
-    const fresh = (wave: number) => [...startRun(wave).engine.getState().playerPosition];
+    const fresh = (wave: number) => [...startRun(wave).engine.playerPosition];
     const facing = (wave: number) => startRun(wave).engine.getState().playerFacingAngle;
     const opening = (run: Run) => ({
-      tile: [...run.engine.getState().playerPosition],
+      tile: [...run.engine.playerPosition],
       facing: run.engine.getState().playerFacingAngle,
       recorded: run.engine.getRunConfig().bootstrap?.startPosition,
     });
@@ -252,16 +252,16 @@ describe('opening a wave run', () => {
     const given: Coordinate = [30, 35];
     const encounter = new SolHereditEncounter(7);
     const engine = new SimulationEngine({ encounter, startPos: given, mechanics: { [COLOSSEUM_START_WAVE_KEY]: '3' } });
-    expect(engine.getState().playerPosition).toEqual(given);
+    expect(engine.playerPosition).toEqual(given);
     // A recording of a direct start on that tile, replayed by an engine whose encounter last opened wave 3.
     engine.setMechanicsConfig({ ...engine.getMechanicsConfig(), [COLOSSEUM_START_WAVE_KEY]: '12' });
     const recorded = engine.getRunConfig();
     const bootstrap = { ...recorded.bootstrap!, startPosition: given };
     const replay = startRun(3);
-    replay.engine.advanceTick(replay.engine.getState().playerPosition);
+    replay.engine.advanceTick(replay.engine.playerPosition);
     replay.engine.reset(undefined, { ...recorded, bootstrap });
     expect(runState(replay).stage).toBe('sol');
-    expect(replay.engine.getState().playerPosition).toEqual(given);
+    expect(replay.engine.playerPosition).toEqual(given);
     expect(replay.engine.getRunConfig().bootstrap?.startPosition).toEqual(given);
   });
 });
@@ -420,8 +420,8 @@ describe('a practice wave start', () => {
     expect(recorded?.startPosition).toEqual([30, 40]);
     expect(recorded?.mechanicsConfig[COLOSSEUM_START_TILE_KEY]).toBe('30,40');
     // Off the floor (a pillar): the default.
-    expect(startRun(3, 7, { [COLOSSEUM_START_TILE_KEY]: '40,27' }).engine.getState().playerPosition).toEqual([23, 36]);
-    expect(startRun(12, 7, tile).engine.getState().playerPosition).toEqual([...SOL_PLAYER_START]);
+    expect(startRun(3, 7, { [COLOSSEUM_START_TILE_KEY]: '40,27' }).engine.playerPosition).toEqual([23, 36]);
+    expect(startRun(12, 7, tile).engine.playerPosition).toEqual([...SOL_PLAYER_START]);
     expect(new SolHereditEncounter(1).runStartMechanicsKeys).toEqual(
       expect.arrayContaining([COLOSSEUM_START_WAVE_KEY, COLOSSEUM_SPAWN_LAYOUT_KEY, COLOSSEUM_START_TILE_KEY]),
     );
@@ -524,7 +524,7 @@ describe('where a wave starts its NPCs', () => {
     step(run, before);
     const t0 = runState(run).waveStartTick!;
     while (run.engine.currentTick < t0 - 1) step(run, before);
-    const tile = [...run.engine.getState().playerPosition] as Coordinate;
+    const tile = [...run.engine.playerPosition] as Coordinate;
     step(run, onT0);
     const spawnNumber = (npc: NpcActor) => Number(npc.id.slice(npc.id.lastIndexOf('_') + 1));
     const initial = waveFighters(run)
@@ -641,7 +641,7 @@ describe('wave completion and the intermission', () => {
       const t0 = confirmAndStart(run);
       while (run.engine.currentTick < t0 + 65) step(run, target);
       expect(run.world.getNpcs().some(isJaguar)).toBe(false);
-      const tile = [...run.engine.getState().playerPosition];
+      const tile = [...run.engine.playerPosition];
       step(run, onTick);
       expect(runState(run).reinforcementTick).toBeNull();
       return { tile, jaguar: run.world.getNpcs().find(isJaguar)?.position };
@@ -1081,7 +1081,7 @@ describe('Dynamic Duo and Red Flag in the waves', () => {
         quartet: Boolean(snapshotState(run).modifiers.quartet),
         dynamicDuo: true,
         // The player stood still on the run's opening tile through T0.
-        player: run.engine.getState().playerPosition,
+        player: run.engine.playerPosition,
         random: colosseumStreams.layout(seed, 7),
       });
       const pair = shockwaves(run);
@@ -1231,7 +1231,7 @@ describe('turn order (issue #77)', () => {
     };
     place(manticore, [40, 35]);
     place(javelin, [43, 35]);
-    expect(run.engine.getState().playerPosition).toEqual([23, 36]);
+    expect(run.engine.playerPosition).toEqual([23, 36]);
     step(run);
     expect(run.engine.currentTick).toBe(t0 + 1);
     expect(manticore.position).toEqual([39, 36]);
@@ -1247,7 +1247,7 @@ describe('javelin artillery', () => {
     confirmAndStart(run);
     bindFighters(run);
     const javelin = waveFighters(run).find(javelinColossusDefinition.isActor)!;
-    const target: [number, number] = [...run.engine.getState().playerPosition] as [number, number];
+    const target: [number, number] = [...run.engine.playerPosition] as [number, number];
     // Released on T+3 (the colossus' own turn), then killed: A:2124, C:3359.
     javelin.state.artillery = { phase: 'released', castTick: run.engine.currentTick - 3, target };
     kill(run, javelin);
@@ -1379,12 +1379,12 @@ describe('a run from wave 1 into Sol', () => {
       const target: [number, number] = wave % 2 === 0 ? [23, 36] : [30, 40];
       confirm(run);
       while (runState(run).stage === 'intermission') step(run, target);
-      const tile = [...run.engine.getState().playerPosition];
+      const tile = [...run.engine.playerPosition];
       expect(runState(run)).toMatchObject({ wave, stage: 'wave' });
       expect(tile).toEqual(target);
       expect(isWalkableTile(24, 36)).toBe(true);
       clearWave(run);
-      expect(run.engine.getState().playerPosition).toEqual(tile);
+      expect(run.engine.playerPosition).toEqual(tile);
     }
     while (runState(run).offer === null) step(run);
     expect(runState(run).offer?.wave).toBe(12);
@@ -1396,10 +1396,10 @@ describe('a run from wave 1 into Sol', () => {
     const [handoff] = CAPTURED_SOL_HANDOFFS;
     const control = t0 + handoff.control;
     expect(runState(run)).toMatchObject({ wave: 12, stage: 'sol', solControlTick: control });
-    const before = [...run.engine.getState().playerPosition];
+    const before = [...run.engine.playerPosition];
     const jump = advanceTo(run, control);
     expect(gameMessages(jump.get(t0 + handoff.jumpMessage))).toEqual(['Sol Heredit jumps down from his seat...']);
-    expect(run.engine.getState().playerPosition).toEqual([...handoff.playerTile]);
+    expect(run.engine.playerPosition).toEqual([...handoff.playerTile]);
     expect(before).not.toEqual([...handoff.playerTile]);
     // Busy through the jump: a click on the jump ticks goes nowhere.
     expect(run.engine.didLastTickDiscardWalkTarget()).toBe(true);
@@ -1476,7 +1476,7 @@ describe('a run from wave 1 into Sol', () => {
           run.engine.applyAction({ type: 'attackTarget', targetId: SOL_ACTOR_ID });
         const events = step(run);
         const offset = run.engine.currentTick - control;
-        tiles.set(offset, [...run.engine.getState().playerPosition] as Coordinate);
+        tiles.set(offset, [...run.engine.playerPosition] as Coordinate);
         if (events.some((event) => event.type === 'attack_started' && event.targetId === SOL_ACTOR_ID))
           firstAttack ??= offset;
       }

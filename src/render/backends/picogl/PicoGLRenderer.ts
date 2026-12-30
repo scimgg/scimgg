@@ -32,8 +32,8 @@ import {
   type RenderFrame,
   type RenderStatus,
 } from '../../core/renderer';
-import { indexTriangleSoup, SoupIndexingScratch } from '../../core/soupIndexing';
-import { classifyMesh3DCommands } from './commandClassifier';
+import { indexTriangleSoup, SoupIndexingScratch, WINDOW_CORNERS } from '../../core/soupIndexing';
+import { classifyMesh3DCommands, groupSortedBodies, isTranslucentMesh3D } from './commandClassifier';
 import {
   ATLAS_TEXTURE_UNIT,
   type AtlasRun,
@@ -280,13 +280,21 @@ interface MeshVertexArrays {
 interface EmbeddedMeshCommand extends Mesh3DCommand, MeshVertexArrays {
   colors?: Float32Array;
   animated?: boolean;
+  /** See `NpcMesh3DCommand.contentsRevision`. */
+  contentsRevision?: number;
 }
 
-/** One uploaded {@link ImmutableMeshSource}: every part's VAO, built and released together. */
+/**
+ * One uploaded {@link ImmutableMeshSource}: its VAOs, built and released together, and what each part
+ * draws from them. A part has a VAO of its own, or a range of one it shares with neighboring parts
+ * (see {@link packedRunEnd}).
+ */
 interface ResidentSource {
   readonly source: ImmutableMeshSource;
-  /** Null for an empty part, which draws nothing. */
-  readonly parts: readonly (CachedMeshVao | null)[];
+  /** Each part's draw, by part index; null for an empty part, which draws nothing. */
+  readonly parts: readonly (MeshDraw | null)[];
+  /** Every VAO the parts draw from, each once: what is deleted, and what `bytes` counts. */
+  readonly vaos: readonly CachedMeshVao[];
   readonly bytes: number;
   lastUsedFrame: number;
 }
@@ -320,9 +328,8 @@ export interface PicoGLRendererOptions {
 export const DEFAULT_RESIDENT_SOURCE_BUDGET_BYTES = 128 * 1024 * 1024;
 
 /**
- * Upload-ahead bytes per frame. Once reached, the rest of the queue waits for the next frame;
- * a single larger source still uploads whole. Sol's preloaded effects (about 20 MiB) take five
- * frames, well under the first frame's own upload (its static scenery alone is 27 MiB).
+ * Upload-ahead bytes per frame, counted as the GPU bytes each source takes once uploaded. Once
+ * reached, the rest of the queue waits for the next frame; a single larger source still uploads whole.
  */
 const QUEUED_UPLOAD_BYTES_PER_FRAME = 4 * 1024 * 1024;
 
@@ -352,10 +359,23 @@ interface ShaderProgramEntry {
   };
 }
 
-/** scene-base with `INSTANCED_ATLAS` defined; see scene-base.vert.glsl and `instanceAtlas.ts`. */
-function instancedSceneBaseSource(source: string): string {
-  const defined = source.replace(/^(#version[^\n]*\n)/, '$1#define INSTANCED_ATLAS\n');
-  if (defined === source) throw new Error('scene-base has no #version line to define INSTANCED_ATLAS after');
+/**
+ * A scene program in its two builds. Draws whose vertex array has a texture-ID array use `textured`;
+ * the rest use `untextured`, built with `UNTEXTURED` defined, which gives them the same output
+ * without the flat texture-ID varying (some drivers rewrite the index data of every draw through a
+ * program with a flat varying). Null when that build failed: those draws then use `textured`.
+ */
+interface SceneProgram {
+  readonly textured: ShaderProgramEntry;
+  readonly untextured: ShaderProgramEntry | null;
+}
+
+/** `source` with each of `defines` defined right after its `#version` line. */
+function withDefines(source: string, defines: readonly string[]): string {
+  if (defines.length === 0) return source;
+  const lines = defines.map((name) => `#define ${name}\n`).join('');
+  const defined = source.replace(/^(#version[^\n]*\n)/, (version) => version + lines);
+  if (defined === source) throw new Error(`Shader source has no #version line to define ${defines.join(', ')} after`);
   return defined;
 }
 
@@ -368,39 +388,68 @@ interface MeshBufferSlot {
   /** Allocated bytes; at least the bytes last uploaded, more after a grow-only reallocation. */
   capacityBytes: number;
   /**
-   * An animated mesh's copy of everything the buffer holds, over its whole storage, so a rewrite
-   * whose values the buffer already starts with is skipped: the buffer would end up the same.
+   * An animated mesh's copy of everything the buffer holds, over its whole storage, as {@link wordsOf}
+   * gives it, so a rewrite whose bytes the buffer already starts with is skipped: the buffer would end
+   * up the same.
    */
-  contents?: VertexData;
+  contents?: VertexWords;
+  /**
+   * The array, and its command's `contentsRevision`, last uploaded to the buffer or found equal to it: that array at
+   * that revision needs no comparison. No array when that command had no revision.
+   */
+  source?: VertexData;
+  sourceRevision?: number;
 }
 
 type VertexData = Float32Array | Uint16Array | Uint32Array;
+/** Vertex data as integers whose equality is equality of bytes. */
+type VertexWords = Uint16Array | Uint32Array;
 
 /**
- * Whether `contents` starts with exactly `data`'s values. Zero is told apart from negative zero,
- * so equal means equal bytes; a NaN never matches, which only costs an upload.
+ * Index data as it is, and float data as a view of its raw 32-bit words over the same bytes, so
+ * negative zero differs from zero, and a NaN matches only the same payload.
  */
-function startsWith(contents: VertexData, data: VertexData): boolean {
-  const length = data.length;
-  if (length > contents.length) return false;
+function wordsOf(data: VertexData): VertexWords {
+  return data instanceof Float32Array ? new Uint32Array(data.buffer, data.byteOffset, data.length) : data;
+}
+
+/** Whether `contents` starts with exactly the bytes of `words`, both from {@link wordsOf}. */
+function startsWith(contents: VertexWords, words: VertexWords): boolean {
+  const length = words.length;
+  if (length > contents.length || words.BYTES_PER_ELEMENT !== contents.BYTES_PER_ELEMENT) return false;
   for (let index = 0; index < length; index++) {
-    const value = data[index];
-    const held = contents[index];
-    if (value !== held || (value === 0 && 1 / value !== 1 / held)) return false;
+    if (words[index] !== contents[index]) return false;
   }
   return true;
 }
 
-function emptyLike(data: VertexData, length: number): VertexData {
-  return data instanceof Float32Array
-    ? new Float32Array(length)
-    : data instanceof Uint16Array
-      ? new Uint16Array(length)
-      : new Uint32Array(length);
+function emptyLike(words: VertexWords, length: number): VertexWords {
+  return words instanceof Uint16Array ? new Uint16Array(length) : new Uint32Array(length);
 }
 
-interface CachedMeshVao {
+/** What one draw reads: a VAO, and which of its vertices or indices. */
+interface MeshDraw {
   vao: WebGLVertexArrayObject;
+  /**
+   * Vertices `drawArrays` reads, from `first` on; the buffers may hold room for more, never drawn.
+   * Zero only when there is nothing to draw.
+   */
+  vertexCount: number;
+  indexCount?: number;
+  indexType?: number;
+  /**
+   * Where a part sharing its VAO starts: its first index's byte offset when indexed, else its first
+   * vertex. Absent for a VAO of its own, drawn from the start.
+   */
+  readonly first?: number;
+  /**
+   * Whether the VAO has a texture-ID array. Without one, `a_textureId` reads the constant 0 that
+   * `createMeshVao` sets (and nothing sets otherwise), so the draw uses the untextured program build.
+   */
+  readonly textured: boolean;
+}
+
+interface CachedMeshVao extends MeshDraw {
   /** Every buffer of the VAO, in creation order, with its storage. */
   slots: MeshBufferSlot[];
   posBuffer?: WebGLBuffer;
@@ -412,10 +461,6 @@ interface CachedMeshVao {
   textureIdBuffer?: WebGLBuffer;
   tileCoordBuffer?: WebGLBuffer;
   indexBuffer?: WebGLBuffer;
-  /** Vertices drawn; the buffers may hold room for more, never drawn. */
-  vertexCount: number;
-  indexCount?: number;
-  indexType?: number;
   /** Allocated bytes across `slots`. */
   bytes: number;
   lastUsedFrame: number;
@@ -426,6 +471,8 @@ type SortedMeshPassEntry = {
   indexCount?: number;
   indexType?: number;
   vertexCount: number;
+  first: number;
+  textured: boolean;
   mvp: Float32Array;
 };
 
@@ -514,6 +561,46 @@ function indexedSoup(mesh: MeshVertexArrays, normals: boolean, scratch: SoupInde
   return result;
 }
 
+/**
+ * Whether a resident part may share a VAO with its neighbors: a nonempty soup of whole triangles of
+ * positions and HSL colors, with nothing else uploaded (its alphas are all 1 and its face bias all
+ * +0, which draw from the attribute constants), and every attribute one value per corner. Its draws
+ * then read only those two buffers and the same constants, whichever VAO holds them.
+ */
+function packable(part: MeshUploadData): boolean {
+  const corners = part.positions.length / 3;
+  return (
+    corners > 0 &&
+    corners % 3 === 0 &&
+    part.perVertexHslColors?.length === corners &&
+    (part.perVertexAlphas === undefined || part.perVertexAlphas.length === corners) &&
+    (part.perVertexFaceBias === undefined || part.perVertexFaceBias.length === corners) &&
+    !part.indices &&
+    !part.uvs &&
+    !part.perVertexTextureIds &&
+    !part.tileCoords &&
+    !uploadsAlphas(part, false) &&
+    !uploadsFaceBias(part, false)
+  );
+}
+
+/**
+ * The end of the run of parts from `start` that share one VAO: consecutive packable parts of at most
+ * {@link WINDOW_CORNERS} corners together, so the run is indexed in a single window, by the rule each
+ * part alone would be, and a vertex repeated across its parts is stored once. `start + 1` when the
+ * part at `start` gets a VAO of its own; a run of one is uploaded as any other part.
+ */
+function packedRunEnd(parts: readonly MeshUploadData[], start: number): number {
+  let end = start;
+  let corners = 0;
+  for (; end < parts.length; end++) {
+    const part = parts[end] as MeshUploadData;
+    if (!packable(part) || corners + part.positions.length / 3 > WINDOW_CORNERS) break;
+    corners += part.positions.length / 3;
+  }
+  return Math.max(end, start + 1);
+}
+
 /** The cached VAO has exactly the optional attribute buffers the animated upload path updates. */
 function matchesAttributeLayout(cached: CachedMeshVao, cmd: EmbeddedMeshCommand): boolean {
   return (
@@ -573,7 +660,7 @@ export class PicoGLRenderer implements ContextStatusRenderer {
   private app: App | null = null;
   private viewport: Viewport = { width: 800, height: 600, dpr: 1 };
   private features: WebGL2Features | null = null;
-  private programs = new Map<ShaderId, ShaderProgramEntry>();
+  private programs = new Map<ShaderId, SceneProgram>();
   private assetManager: PicoGLAssetManager;
   private contextStatus: RenderStatus = STATUS_OK;
   private readonly contextStatusListeners = new Set<(status: RenderStatus) => void>();
@@ -618,6 +705,12 @@ export class PicoGLRenderer implements ContextStatusRenderer {
    */
   private boundVao: WebGLVertexArrayObject | null | undefined = undefined;
   /**
+   * The command each animated VAO was last rewritten from, so a figure and its reflection compare the
+   * arrays they share once. Commands and their arrays must not change during {@link renderCommands};
+   * between calls animation edits them in place, so this is forgotten at both ends, as `boundVao` is.
+   */
+  private readonly rewrittenFrom = new Map<CachedMeshVao, EmbeddedMeshCommand>();
+  /**
    * Instancing atlases by source id (`Mesh3DCommand.instanceAtlas`): uploaded, or null when one
    * cannot be (its commands then always draw singly). Released with their sources; see `releaseSources`.
    */
@@ -638,6 +731,12 @@ export class PicoGLRenderer implements ContextStatusRenderer {
   private readonly transparentRuns: AtlasRun[] = [];
   /** Working memory for indexing static soups at upload: bounded by the largest, reused by each. */
   private readonly indexingScratch = new SoupIndexingScratch();
+  /**
+   * Where `createPackedVao` lays out a run's positions and colors for upload: grown to the largest
+   * run, at most {@link WINDOW_CORNERS} corners (384 KiB), and reused by each. CPU memory, not counted
+   * as GPU bytes; released on dispose.
+   */
+  private packStaging = new Float32Array(0);
   private depthMaskState: boolean | undefined = undefined;
 
   constructor(options: PicoGLRendererOptions = {}) {
@@ -869,9 +968,7 @@ export class PicoGLRenderer implements ContextStatusRenderer {
       const lostAgain = this.gl?.isContextLost() === true;
       // On a live context the programs built so far are real GPU objects; on a lost
       // one they died with it and are only forgotten.
-      if (!lostAgain) {
-        for (const entry of this.programs.values()) entry.program.delete();
-      }
+      if (!lostAgain) this.deletePrograms();
       this.releaseContextResources();
       if (lostAgain) {
         // Lost again mid-restore; the browser sends another restored event to retry.
@@ -903,59 +1000,68 @@ export class PicoGLRenderer implements ContextStatusRenderer {
   }
 
   /**
-   * Compiles each scene program on its own. Draws whose program is missing fall back
-   * to scene-base (see bindProgram), so only a scene-base failure, or a context lost
-   * mid-compile, throws; any other failure is reported and skipped.
+   * Compiles and links one build of a scene program from `vertSource` and scene.frag.glsl: both
+   * with `UNTEXTURED` defined for an untextured or instanced build, and the vertex shader with
+   * `INSTANCED_ATLAS` before it for the instanced one. An untextured build has no texture uniforms,
+   * so their locations are null and never set.
    */
   private createProgramEntry(
     app: App,
     gl: WebGL2RenderingContext,
     vertSource: string,
-    instanced = false,
+    build: 'textured' | 'untextured' | 'instanced',
   ): ShaderProgramEntry {
-    const picoProgram = app.createProgram(vertSource, sceneFragSource);
+    const untextured = build !== 'textured';
+    const instanced = build === 'instanced';
+    const fragDefines = untextured ? ['UNTEXTURED'] : [];
+    if (vertSource === sceneEffectsVertSource) fragDefines.push('LOBBY_EFFECTS');
+    const picoProgram = app.createProgram(
+      withDefines(vertSource, [...(instanced ? ['INSTANCED_ATLAS'] : []), ...fragDefines]),
+      withDefines(sceneFragSource, fragDefines),
+    );
     if (!picoProgram.linked) {
       picoProgram.delete();
       throw new Error('Shader program failed to link');
     }
     const webglProgram = picoProgram.program;
+    const location = (name: string) => gl.getUniformLocation(webglProgram, name);
+    const textureLocation = (name: string) => (untextured ? null : location(name));
     return {
       program: picoProgram,
       uniformLocations: {
-        viewProjMatrix: gl.getUniformLocation(webglProgram, 'u_viewProjMatrix'),
-        currentTick: gl.getUniformLocation(webglProgram, 'u_currentTick'),
-        brightness: gl.getUniformLocation(webglProgram, 'u_brightness'),
-        contrast: gl.getUniformLocation(webglProgram, 'u_contrast'),
-        saturation: gl.getUniformLocation(webglProgram, 'u_saturation'),
-        colorBanding: gl.getUniformLocation(webglProgram, 'u_colorBanding'),
-        hasTextures: gl.getUniformLocation(webglProgram, 'u_hasTextures'),
-        textures: gl.getUniformLocation(webglProgram, 'u_textures'),
-        discardAlpha: gl.getUniformLocation(webglProgram, 'u_discardAlpha'),
-        zBias: gl.getUniformLocation(webglProgram, 'u_zBias'),
-        priorityStepNdc: gl.getUniformLocation(webglProgram, 'u_priorityStepNdc'),
-        animParams: gl.getUniformLocation(webglProgram, 'u_animParams'),
-        textureAnimations: gl.getUniformLocation(webglProgram, 'u_textureAnimations[0]'),
-        textureAnimTime: gl.getUniformLocation(webglProgram, 'u_textureAnimTime'),
-        instanceAtlas: instanced ? gl.getUniformLocation(webglProgram, 'u_instanceAtlas') : null,
+        viewProjMatrix: location('u_viewProjMatrix'),
+        currentTick: location('u_currentTick'),
+        brightness: location('u_brightness'),
+        contrast: location('u_contrast'),
+        saturation: location('u_saturation'),
+        colorBanding: location('u_colorBanding'),
+        hasTextures: textureLocation('u_hasTextures'),
+        textures: textureLocation('u_textures'),
+        discardAlpha: location('u_discardAlpha'),
+        zBias: location('u_zBias'),
+        priorityStepNdc: location('u_priorityStepNdc'),
+        animParams: location('u_animParams'),
+        textureAnimations: textureLocation('u_textureAnimations[0]'),
+        textureAnimTime: textureLocation('u_textureAnimTime'),
+        instanceAtlas: instanced ? location('u_instanceAtlas') : null,
       },
     };
   }
 
   /**
    * The instanced scene-base program, compiled the first time a frame has an atlas run, so a frame
-   * without one never pays for it. Null, for good, when it fails: every command then draws singly.
+   * without one never pays for it. Atlases hold no texture IDs, so it is the untextured build. Null,
+   * for good, when it fails: every command then draws singly.
    */
   private instancedProgramEntry(): ShaderProgramEntry | null {
     if (this.instancedProgram !== undefined) return this.instancedProgram;
     const { app, gl } = this;
     if (!app || !gl) return null;
     try {
-      const entry = this.createProgramEntry(app, gl, instancedSceneBaseSource(sceneBaseVertSource), true);
+      const entry = this.createProgramEntry(app, gl, sceneBaseVertSource, 'instanced');
       const bindWebGLProgram = gl.useProgram.bind(gl);
       bindWebGLProgram(entry.program.program);
       if (entry.uniformLocations.instanceAtlas) gl.uniform1i(entry.uniformLocations.instanceAtlas, ATLAS_TEXTURE_UNIT);
-      if (entry.uniformLocations.textureAnimations)
-        gl.uniform4fv(entry.uniformLocations.textureAnimations, this.textureAnimations);
       bindWebGLProgram(null);
       this.instancedProgram = entry;
     } catch (error) {
@@ -965,32 +1071,69 @@ export class PicoGLRenderer implements ContextStatusRenderer {
     return this.instancedProgram ?? null;
   }
 
+  /**
+   * Compiles each scene program on its own, textured builds first. Draws whose program is missing
+   * fall back to scene-base (see bindProgram), so only a scene-base failure, or a context lost
+   * mid-compile, throws; any other failure is reported and skipped. An untextured build is only an
+   * optimization: when it fails its draws use the textured build of the same program.
+   */
   private buildPrograms(app: App, gl: WebGL2RenderingContext): void {
     profiler.start('PicoGLRenderer.compileShaders');
     try {
-      for (const entry of this.programs.values()) {
-        entry.program.delete();
-      }
-      this.programs.clear();
-      this.instancedProgram?.program.delete();
-      this.instancedProgram = undefined;
+      this.deletePrograms();
 
       const sources = [
         ['scene-base', sceneBaseVertSource],
         ['scene-effects', sceneEffectsVertSource],
       ] as const;
+      // What is built before a throw stays in `programs` for the caller to delete or forget.
       for (const [shaderId, vertSource] of sources) {
         try {
-          this.programs.set(shaderId, this.createProgramEntry(app, gl, vertSource));
+          this.programs.set(shaderId, {
+            textured: this.createProgramEntry(app, gl, vertSource, 'textured'),
+            untextured: null,
+          });
         } catch (error) {
           if (shaderId === 'scene-base' || gl.isContextLost()) throw error;
           log.error('Renderer', `Shader program ${shaderId} failed - falling back to scene-base`, error);
+        }
+      }
+      for (const [shaderId, vertSource] of sources) {
+        const program = this.programs.get(shaderId);
+        if (!program) continue;
+        try {
+          this.programs.set(shaderId, {
+            ...program,
+            untextured: this.createProgramEntry(app, gl, vertSource, 'untextured'),
+          });
+        } catch (error) {
+          if (gl.isContextLost()) throw error;
+          log.warn(
+            'Renderer',
+            `Untextured build of shader program ${shaderId} failed - using its textured build`,
+            error,
+          );
         }
       }
       this.uploadTextureAnimations();
     } finally {
       profiler.end('PicoGLRenderer.compileShaders');
     }
+  }
+
+  /** Every scene program build, the instanced one included. */
+  private *programEntries(): Generator<ShaderProgramEntry> {
+    for (const { textured, untextured } of this.programs.values()) {
+      yield textured;
+      if (untextured) yield untextured;
+    }
+    if (this.instancedProgram) yield this.instancedProgram;
+  }
+
+  private deletePrograms(): void {
+    for (const entry of this.programEntries()) entry.program.delete();
+    this.programs.clear();
+    this.instancedProgram = undefined;
   }
 
   resize(newViewport: Viewport): void {
@@ -1094,7 +1237,7 @@ export class PicoGLRenderer implements ContextStatusRenderer {
     // Bound rather than called directly so the linter's react-hooks rule does not
     // mistake `gl.useProgram` for a conditionally called hook, matching bindProgram.
     const bindWebGLProgram = gl.useProgram.bind(gl);
-    for (const entry of [...this.programs.values(), ...(this.instancedProgram ? [this.instancedProgram] : [])]) {
+    for (const entry of this.programEntries()) {
       const location = entry.uniformLocations.textureAnimations;
       if (!location) continue;
       bindWebGLProgram(entry.program.program);
@@ -1141,7 +1284,7 @@ export class PicoGLRenderer implements ContextStatusRenderer {
 
   /**
    * Uploads every part of a source, all or nothing: residency is published only once every nonempty
-   * part has its VAO and GL reports no error, so an allocation that failed (`OUT_OF_MEMORY` from
+   * part has its draw and GL reports no error, so an allocation that failed (`OUT_OF_MEMORY` from
    * `bufferData`) is caught too. A failure deletes what was created and keeps the arrays for a retry
    * (see {@link recordFailure}). Once uploaded, the arrays are dropped.
    */
@@ -1162,35 +1305,86 @@ export class PicoGLRenderer implements ContextStatusRenderer {
     }
     // Error flags raised before this upload are not its failure; each read clears one.
     for (let flags = 0; flags < 8 && gl.getError(); flags++);
-    const parts: (CachedMeshVao | null)[] = [];
+    const parts: (MeshDraw | null)[] = [];
+    const vaos: CachedMeshVao[] = [];
     let bytes = 0;
     let failure: Error | null = null;
-    for (const part of arrays) {
+    for (let start = 0; start < arrays.length; ) {
+      const part = arrays[start] as MeshUploadData;
       if (part.positions.length === 0) {
         parts.push(null);
+        start++;
         continue;
       }
-      const cached = this.createMeshVao(part, false, false);
+      const end = packedRunEnd(arrays, start);
+      const cached =
+        end - start > 1 ? this.createPackedVao(arrays, start, end, parts) : this.createMeshVao(part, false, false);
       if (!cached) {
         failure = new Error(`GPU upload of mesh source ${source.id} failed`);
         break;
       }
-      parts.push(cached);
+      if (end - start === 1) parts.push(cached);
+      vaos.push(cached);
       bytes += cached.bytes;
+      start = end;
     }
     const glError = gl.getError();
     if (glError && !failure)
       failure = new Error(`GPU upload of mesh source ${source.id} failed: GL error 0x${glError.toString(16)}`);
     if (failure) {
-      for (const created of parts) if (created) this.deleteVaoHandles(created);
+      for (const created of vaos) this.deleteVaoHandles(created);
       this.recordFailure(source, arrays, failure);
       return null;
     }
     this.pendingSources.delete(source.id);
-    const resident: ResidentSource = { source, parts, bytes, lastUsedFrame: this.frameCounter };
+    const resident: ResidentSource = { source, parts, vaos, bytes, lastUsedFrame: this.frameCounter };
     this.residentSources.set(source.id, resident);
     this.residentSourceBytes += bytes;
     return resident;
+  }
+
+  /**
+   * One VAO for the parts `[start, end)` of a source, which {@link packedRunEnd} found may share it:
+   * their soups back to back, uploaded as one mesh, so indexed together by the same rule or kept as
+   * the soup. Each part draws its own corners of it, in order (a range of the indices, or of the
+   * vertices), and so reads exactly what a VAO of its own would give it. Pushes each part's draw
+   * onto `draws`; null, pushing nothing, when the VAO cannot be built.
+   */
+  private createPackedVao(
+    parts: readonly MeshUploadData[],
+    start: number,
+    end: number,
+    draws: (MeshDraw | null)[],
+  ): CachedMeshVao | null {
+    const gl = this.gl;
+    if (!gl) return null;
+    let corners = 0;
+    for (let index = start; index < end; index++) corners += (parts[index] as MeshUploadData).positions.length / 3;
+    // Views of the staging, which createMeshVao has uploaded (bufferData copies them) before the next
+    // run reuses it. Same-type `set` copies raw bits, NaN payloads too.
+    if (this.packStaging.length < corners * 4) this.packStaging = new Float32Array(corners * 4);
+    const positions = this.packStaging.subarray(0, corners * 3);
+    const perVertexHslColors = this.packStaging.subarray(corners * 3, corners * 4);
+    for (let index = start, corner = 0; index < end; index++) {
+      const part = parts[index] as MeshUploadData;
+      positions.set(part.positions, corner * 3);
+      perVertexHslColors.set(part.perVertexHslColors as Float32Array, corner);
+      corner += part.positions.length / 3;
+    }
+    const cached = this.createMeshVao({ positions, perVertexHslColors }, false, false);
+    if (!cached) return null;
+    const { indexCount, indexType, vao, textured } = cached;
+    const indexBytes = indexType === gl.UNSIGNED_SHORT ? 2 : 4;
+    for (let index = start, corner = 0; index < end; index++) {
+      const count = (parts[index] as MeshUploadData).positions.length / 3;
+      draws.push(
+        indexCount === undefined
+          ? { vao, vertexCount: count, first: corner, textured }
+          : { vao, vertexCount: count, indexCount: count, indexType, first: corner * indexBytes, textured },
+      );
+      corner += count;
+    }
+    return cached;
   }
 
   /**
@@ -1234,9 +1428,7 @@ export class PicoGLRenderer implements ContextStatusRenderer {
   }
 
   private releaseResidentSource(resident: ResidentSource): void {
-    for (const part of resident.parts) {
-      if (part) this.deleteVaoHandles(part);
-    }
+    for (const cached of resident.vaos) this.deleteVaoHandles(cached);
     this.residentSources.delete(resident.source.id);
     this.residentSourceBytes -= resident.bytes;
   }
@@ -1409,8 +1601,8 @@ export class PicoGLRenderer implements ContextStatusRenderer {
     return uploaded ? { resident: uploaded, uploaded: true } : null;
   }
 
-  /** The VAO for one part of a resident command. */
-  private residentPart(cmd: ResidentMesh3DCommand): CachedMeshVao | null {
+  /** The draw of one part of a resident command. */
+  private residentPart(cmd: ResidentMesh3DCommand): MeshDraw | null {
     const ensured = this.ensureResident(cmd.meshSource);
     if (!ensured) return null;
     if (ensured.uploaded) renderStats.recordVaoCacheMiss();
@@ -1499,9 +1691,7 @@ export class PicoGLRenderer implements ContextStatusRenderer {
       vaos += atlas?.layouts.length ?? 0;
       bytes += atlas?.bytes ?? 0;
     }
-    for (const resident of this.residentSources.values()) {
-      for (const part of resident.parts) if (part) vaos++;
-    }
+    for (const resident of this.residentSources.values()) vaos += resident.vaos.length;
     renderStats.setVaoCacheSize(vaos);
     renderStats.setEstimatedGpuMemoryBytes(bytes);
   }
@@ -1574,8 +1764,8 @@ export class PicoGLRenderer implements ContextStatusRenderer {
    */
   private drawNearestSurface(
     gl: WebGL2RenderingContext,
-    drawDepth: () => CachedMeshVao | null,
-    drawColor: (cached: CachedMeshVao) => void,
+    drawDepth: () => MeshDraw | null,
+    drawColor: (cached: MeshDraw) => void,
   ): void {
     const depthWrite = this.depthMaskState;
     this.setDepthMask(gl, true);
@@ -1594,6 +1784,7 @@ export class PicoGLRenderer implements ContextStatusRenderer {
   private forgetDrawState(): void {
     this.boundVao = undefined;
     this.depthMaskState = undefined;
+    this.rewrittenFrom.clear();
   }
 
   private multiplyMatrices(result: Float32Array, a: Float32Array, b: Float32Array): void {
@@ -1670,20 +1861,23 @@ export class PicoGLRenderer implements ContextStatusRenderer {
       }
     };
 
-    const bindProgram = (requestedShaderId: ShaderId): ShaderProgramEntry | null => {
+    /** Binds `requestedShaderId`'s build for a VAO with (`textured`) or without a texture-ID array. */
+    const bindProgram = (requestedShaderId: ShaderId, textured: boolean): ShaderProgramEntry | null => {
       const resolvedShaderId = this.programs.has(requestedShaderId) ? requestedShaderId : 'scene-base';
-      return bindProgramEntry(resolvedShaderId, this.programs.get(resolvedShaderId));
+      const program = this.programs.get(resolvedShaderId);
+      return bindProgramEntry(resolvedShaderId, (textured ? null : program?.untextured) ?? program?.textured);
     };
 
+    /** `resolvedShaderId` names the program, whichever build `entry` is; a build already bound is kept. */
     const bindProgramEntry = (
       resolvedShaderId: ShaderId | 'scene-base-instanced',
       entry: ShaderProgramEntry | null | undefined,
     ): ShaderProgramEntry | null => {
-      if (currentProgramEntry && currentShaderId === resolvedShaderId) {
-        return currentProgramEntry;
-      }
       if (!entry) {
         return null;
+      }
+      if (entry === currentProgramEntry) {
+        return entry;
       }
 
       const webglProgram = entry.program.program;
@@ -1725,7 +1919,8 @@ export class PicoGLRenderer implements ContextStatusRenderer {
         gl.uniform1f(textureAnimTime, this.textureAnimTimeCycles);
       }
 
-      if (this.hasTextures && this.textureArray) {
+      // An untextured build has neither texture uniform, and needs no texture bound.
+      if ((textures || hasTextures) && this.hasTextures && this.textureArray) {
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.textureArray.texture);
         if (textures) {
@@ -1749,6 +1944,7 @@ export class PicoGLRenderer implements ContextStatusRenderer {
     const {
       opaque: opaqueCommands,
       sorted: sortedCommands,
+      overActor: overActorCommands,
       transparent: transparentCommands,
       noDepth: noDepthCommands,
     } = classifyMesh3DCommands(commands);
@@ -1825,15 +2021,18 @@ export class PicoGLRenderer implements ContextStatusRenderer {
       else if (first.cullFace === 'front') gl.cullFace(gl.BACK);
     };
 
-    const drawMeshCommand = (cmd: Mesh3DCommand, modelMatrix: Float32Array): CachedMeshVao | null => {
+    const drawMeshCommand = (cmd: Mesh3DCommand, modelMatrix: Float32Array): MeshDraw | null => {
       // A resident command's geometry is already on the GPU, or is rebuilt here from its source.
       const resident = isResidentMesh3DCommand(cmd) ? this.residentPart(cmd) : undefined;
       const embedded = resident === undefined && hasEmbeddedMesh(cmd) ? cmd : null;
       const vertexCount = resident?.vertexCount ?? (embedded ? embedded.positions.length / 3 : 0);
       if (vertexCount === 0) return null;
+      // Uploaded before the program is chosen: the build follows the layout the VAO actually has.
+      const cached = resident ?? (embedded ? this.embeddedMeshVao(embedded, vertexCount) : undefined);
+      if (!cached) return null;
 
       const requestedShaderId: ShaderId = cmd.shaderId ?? 'scene-base';
-      const programEntry = bindProgram(requestedShaderId);
+      const programEntry = bindProgram(requestedShaderId, cached.textured);
       if (!programEntry) return null;
 
       const commandZBias = cmd.depthBias ?? passZBias;
@@ -1862,13 +2061,12 @@ export class PicoGLRenderer implements ContextStatusRenderer {
         }
       }
 
-      const cached = resident ?? (embedded ? this.embeddedMeshVao(embedded, vertexCount) : undefined);
-      if (cached) drawVao(cmd, cached);
-      return cached ?? null;
+      drawVao(cmd, cached);
+      return cached;
     };
 
     /** Draws `cached` with the program, uniforms and depth state already set for `cmd`. */
-    const drawVao = (cmd: Mesh3DCommand, cached: CachedMeshVao): void => {
+    const drawVao = (cmd: Mesh3DCommand, cached: MeshDraw): void => {
       // Default render state is backface-cull (BACK). Only exceptions touch it here:
       // 'none' = double-sided, 'front' = reverse winding. Restored after the draw.
       if (cmd.cullFace === 'none') {
@@ -1879,10 +2077,10 @@ export class PicoGLRenderer implements ContextStatusRenderer {
 
       this.bindVertexArray(gl, cached.vao);
       if (cached.indexCount !== undefined && cached.indexType !== undefined) {
-        gl.drawElements(gl.TRIANGLES, cached.indexCount, cached.indexType, 0);
+        gl.drawElements(gl.TRIANGLES, cached.indexCount, cached.indexType, cached.first ?? 0);
         renderStats.recordDrawCall(cached.indexCount / 3);
       } else {
-        gl.drawArrays(gl.TRIANGLES, 0, cached.vertexCount);
+        gl.drawArrays(gl.TRIANGLES, cached.first ?? 0, cached.vertexCount);
         renderStats.recordDrawCall(cached.vertexCount / 3);
       }
 
@@ -1924,51 +2122,82 @@ export class PicoGLRenderer implements ContextStatusRenderer {
     // Matches RuneLite RENDERMODE_SORTED_NO_DEPTH: faces are priority-sorted
     // and drawn without depth write so later faces always overwrite earlier ones.
     // This eliminates z-fighting between coplanar faces (cape symbols, boots vs cape).
-    if (sortedCommands.length > 0) {
-      // 2a: Color pass — depth test ON (reads scene depth for occlusion),
-      //     depth write OFF (faces don't compete with each other)
-      this.setDepthMask(gl, false);
-      const sortedVaos = this.sortedVaos;
-      sortedVaos.length = 0;
-      this.sortedMvpPoolSize = 0;
-      for (const cmd of sortedCommands) {
-        const cached = drawMeshCommand(cmd, cmd.modelMatrix);
-        if (cached) {
-          const mvpCopy = this.getSortedMvp();
-          mvpCopy.set(mvpMatrix);
-          sortedVaos.push({
-            vao: cached.vao,
-            indexCount: cached.indexCount,
-            indexType: cached.indexType,
-            vertexCount: cached.vertexCount,
-            mvp: mvpCopy,
-          });
+    // One player's body at a time, so a partner's is occluded by (and occludes) the user's by depth.
+    for (const body of groupSortedBodies(sortedCommands, overActorCommands)) {
+      if (body.sorted.length > 0) {
+        // 2a: Color pass — depth test ON (reads scene depth for occlusion),
+        //     depth write OFF (faces don't compete with each other)
+        this.setDepthMask(gl, false);
+        const sortedVaos = this.sortedVaos;
+        sortedVaos.length = 0;
+        this.sortedMvpPoolSize = 0;
+        for (const cmd of body.sorted) {
+          const cached = drawMeshCommand(cmd, cmd.modelMatrix);
+          if (cached) {
+            const mvpCopy = this.getSortedMvp();
+            mvpCopy.set(mvpMatrix);
+            sortedVaos.push({
+              vao: cached.vao,
+              indexCount: cached.indexCount,
+              indexType: cached.indexType,
+              vertexCount: cached.vertexCount,
+              first: cached.first ?? 0,
+              textured: cached.textured,
+              mvp: mvpCopy,
+            });
+          }
         }
       }
-
-      // 2b: Depth-only pass — write player depth for subsequent scene occlusion.
-      // Reuses VAOs from pass 2a (buffers already uploaded, same geometry).
-      // Draws with the default backface-cull state (BACK/CCW) rather than re-applying each
-      // command's cullFace. Correct for occlusion today: the only sorted command is the
-      // back-culled player, and its front-face depth is the right occluder. If a 'none'/'front'
-      // sorted command is ever added, thread its cullFace through sortedVaos and apply it here.
-      this.setDepthMask(gl, true);
-      gl.colorMask(false, false, false, false);
-      const sortedProgram = bindProgram('scene-base');
-      for (const entry of sortedVaos) {
-        if (sortedProgram?.uniformLocations.viewProjMatrix) {
-          gl.uniformMatrix4fv(sortedProgram.uniformLocations.viewProjMatrix, false, entry.mvp);
+      // 2a': Effects drawn over the sorted actors: the player's color is down but not yet its depth,
+      // so only the rest of the scene occludes them. Their opaque parts write depth, which their
+      // translucent parts then sort against.
+      if (body.overActor.length > 0) {
+        this.setDepthMask(gl, true);
+        for (const cmd of body.overActor) {
+          if (!isTranslucentMesh3D(cmd)) drawMeshCommand(cmd, cmd.modelMatrix);
         }
-        this.bindVertexArray(gl, entry.vao);
-        if (entry.indexCount !== undefined && entry.indexType !== undefined) {
-          gl.drawElements(gl.TRIANGLES, entry.indexCount, entry.indexType, 0);
-          renderStats.recordDrawCall(entry.indexCount / 3);
-        } else {
-          gl.drawArrays(gl.TRIANGLES, 0, entry.vertexCount);
-          renderStats.recordDrawCall(entry.vertexCount / 3);
+        gl.enable(gl.BLEND);
+        gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE);
+        currentDiscardAlpha = 1.0;
+        if (currentProgramEntry) applyPassUniforms(currentProgramEntry);
+        for (const cmd of body.overActor) {
+          if (!isTranslucentMesh3D(cmd)) continue;
+          this.setDepthMask(gl, cmd.depth === 'readwrite');
+          drawMeshCommand(cmd, cmd.modelMatrix);
         }
+        gl.disable(gl.BLEND);
+        currentDiscardAlpha = 0.0;
+        if (currentProgramEntry) applyPassUniforms(currentProgramEntry);
       }
-      gl.colorMask(true, true, true, true);
+      if (body.sorted.length > 0) {
+        const sortedVaos = this.sortedVaos;
+        // 2b: Depth-only pass — write player depth for subsequent scene occlusion.
+        // Reuses VAOs from pass 2a (buffers already uploaded, same geometry). An effect drawn over
+        // the player in 2a' is not redrawn here: the player's depth replaces the effect's only where
+        // the player is nearer, which affects later draws alone.
+        // Draws with the default backface-cull state (BACK/CCW) rather than re-applying each
+        // command's cullFace. Correct for occlusion today: the only sorted commands are
+        // back-culled players, and their front-face depth is the right occluder. If a 'none'/'front'
+        // sorted command is ever added, thread its cullFace through sortedVaos and apply it here.
+        this.setDepthMask(gl, true);
+        gl.colorMask(false, false, false, false);
+        for (const entry of sortedVaos) {
+          // Each by its own layout's build: a textured build's discard of non-opaque texels shapes depth too.
+          const sortedProgram = bindProgram('scene-base', entry.textured);
+          if (sortedProgram?.uniformLocations.viewProjMatrix) {
+            gl.uniformMatrix4fv(sortedProgram.uniformLocations.viewProjMatrix, false, entry.mvp);
+          }
+          this.bindVertexArray(gl, entry.vao);
+          if (entry.indexCount !== undefined && entry.indexType !== undefined) {
+            gl.drawElements(gl.TRIANGLES, entry.indexCount, entry.indexType, entry.first);
+            renderStats.recordDrawCall(entry.indexCount / 3);
+          } else {
+            gl.drawArrays(gl.TRIANGLES, entry.first, entry.vertexCount);
+            renderStats.recordDrawCall(entry.vertexCount / 3);
+          }
+        }
+        gl.colorMask(true, true, true, true);
+      }
     }
     frameProfiler.endPhase('passSorted');
     frameProfiler.beginPhase('passTransparent');
@@ -2076,8 +2305,10 @@ export class PicoGLRenderer implements ContextStatusRenderer {
    * that is every per-vertex attribute a pose changes; on a resize it is everything a rebuild
    * would upload, indices and tile coordinates included, into buffers that only ever grow. The
    * draw counts follow the new arrays, so storage past them is never drawn. An attribute whose
-   * values its buffer already starts with is skipped: an unchanged pose, colors that no pose
-   * changes, or the same contents drawn again through a VAO that several draws share.
+   * bytes its buffer already starts with is skipped: an unchanged pose, colors that no pose
+   * changes, or the same contents drawn again through a VAO that several draws share. Neither the very
+   * array the VAO's previous rewrite in this {@link renderCommands} took, nor the array the buffer last
+   * took at the same `contentsRevision`, needs a comparison.
    */
   private rewriteMeshVao(
     gl: WebGL2RenderingContext,
@@ -2088,29 +2319,43 @@ export class PicoGLRenderer implements ContextStatusRenderer {
     // The index buffer binding belongs to whichever VAO is bound, and a draw leaves its VAO bound.
     // Rewriting with this mesh's own VAO bound rebinds its own index buffer, changing nothing else.
     this.bindVertexArray(gl, cached.vao);
+    // Not across a resize: the rewrite before it may have left out its indices and tile coordinates.
+    const previous = resized ? undefined : this.rewrittenFrom.get(cached);
     for (const slot of cached.slots) {
       if (!resized && (slot.attribute === 'indices' || slot.attribute === 'tileCoords')) continue;
       const data = cmd[slot.attribute];
-      if (!data) continue;
-      if (slot.contents && startsWith(slot.contents, data)) continue;
-      gl.bindBuffer(slot.target, slot.buffer);
-      if (data.byteLength > slot.capacityBytes) {
-        const capacityBytes = grownCapacityBytes(slot.capacityBytes, data.byteLength);
-        gl.bufferData(slot.target, capacityBytes, slot.usage);
-        cached.bytes += capacityBytes - slot.capacityBytes;
-        slot.capacityBytes = capacityBytes;
-        // Reallocated storage starts zeroed.
-        if (slot.contents) slot.contents = emptyLike(data, capacityBytes / data.BYTES_PER_ELEMENT);
-        renderStats.recordBufferReallocation();
+      if (!data || data === previous?.[slot.attribute]) continue;
+      const revision = cmd.contentsRevision;
+      if (revision !== undefined && slot.source === data && slot.sourceRevision === revision) continue;
+      // Named again only once the buffer holds the array: an upload that throws must not count as done.
+      slot.source = undefined;
+      // Set only while the slot keeps contents, as animated meshes' slots do.
+      const words = slot.contents ? wordsOf(data) : undefined;
+      if (!words || !slot.contents || !startsWith(slot.contents, words)) {
+        gl.bindBuffer(slot.target, slot.buffer);
+        if (data.byteLength > slot.capacityBytes) {
+          const capacityBytes = grownCapacityBytes(slot.capacityBytes, data.byteLength);
+          gl.bufferData(slot.target, capacityBytes, slot.usage);
+          cached.bytes += capacityBytes - slot.capacityBytes;
+          slot.capacityBytes = capacityBytes;
+          // Reallocated storage starts zeroed.
+          if (words) slot.contents = emptyLike(words, capacityBytes / data.BYTES_PER_ELEMENT);
+          renderStats.recordBufferReallocation();
+        }
+        gl.bufferSubData(slot.target, 0, data);
+        if (words) slot.contents?.set(words);
+        renderStats.recordBufferUpload(data.byteLength);
       }
-      gl.bufferSubData(slot.target, 0, data);
-      slot.contents?.set(data);
-      renderStats.recordBufferUpload(data.byteLength);
+      if (words && revision !== undefined) {
+        slot.source = data;
+        slot.sourceRevision = revision;
+      }
     }
     if (resized) {
       cached.vertexCount = cmd.positions.length / 3;
       cached.indexCount = cmd.indices?.length;
     }
+    this.rewrittenFrom.set(cached, cmd);
   }
 
   /**
@@ -2132,6 +2377,8 @@ export class PicoGLRenderer implements ContextStatusRenderer {
       vao,
       slots: [],
       vertexCount: mesh.positions.length / 3,
+      // A VAO is only returned with every buffer it was given, so this is the uploaded layout.
+      textured: mesh.perVertexTextureIds !== undefined,
       bytes: 0,
       lastUsedFrame: this.frameCounter,
     };
@@ -2156,7 +2403,7 @@ export class PicoGLRenderer implements ContextStatusRenderer {
         usage,
         capacityBytes: data.byteLength,
         // Only animated meshes are rewritten, so only they keep a copy to compare against.
-        ...(animated ? { contents: data.slice() } : {}),
+        ...(animated ? { contents: wordsOf(data).slice() } : {}),
       });
       cached.bytes += data.byteLength;
       return buffer;
@@ -2260,13 +2507,9 @@ export class PicoGLRenderer implements ContextStatusRenderer {
     this.instanceBuffer = null;
     this.instanceCapacityBytes = 0;
     this.instanceStaging = new Float32Array(0);
+    this.packStaging = new Float32Array(0);
 
-    for (const entry of this.programs.values()) {
-      entry.program.delete();
-    }
-    this.programs.clear();
-    this.instancedProgram?.program.delete();
-    this.instancedProgram = undefined;
+    this.deletePrograms();
 
     this.textureArrayManager?.dispose();
     this.textureArrayManager = null;

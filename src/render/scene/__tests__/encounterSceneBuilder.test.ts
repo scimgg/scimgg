@@ -188,6 +188,45 @@ describe('a new encounter on the default scene builder', () => {
     expect(replayed.clips).toEqual({ [`${BRUTE.id}:${SLAM_SEQ_ID}`]: [36, 45] });
   });
 
+  it('keeps idling through a fight-start countdown hold without moving its clock or positions', async () => {
+    const frames = recordBruteRun();
+    const held = async (fightStartCountdown?: 'holding') => {
+      const { scene, live } = await bruteScene(frames);
+      live(0);
+      live(30);
+      const at = scene['npcInstanceManager'].getVisualPosition(BRUTE.id);
+      // The hold keeps tick 0 at its end; each frame is one client cycle of wall time.
+      const idleFrames = Array.from({ length: 5 }, () => {
+        const observed = observeScene(
+          scene,
+          scene.build(
+            {
+              speedMultiplier: 1,
+              interaction: { hoveredTile: null, targetTile: null },
+              options: SCENE_OPTIONS,
+              simulationState: frames[0]!.state,
+              events: frames[0]!.events,
+              interpolatedTick: 1,
+              frameDeltaMs: 20,
+              fightStartCountdown,
+            },
+            IDENTITY_PROJECTION,
+            VIEWPORT,
+          ),
+        );
+        expect(scene['npcInstanceManager'].getVisualPosition(BRUTE.id)).toEqual(at);
+        return observed.poses[BRUTE.id]?.frame;
+      });
+      expect(scene['npcAnimationCycle']).toBe(30);
+      return idleFrames;
+    };
+
+    // The idle's frames last 2, 3 and 5 cycles; the hold plays cycles 31 to 35 of it.
+    expect(await held('holding')).toEqual([0, 1, 1, 1, 2]);
+    // Without the hold, a frame held at the end of its tick stays still, as before.
+    expect(await held()).toEqual([0, 0, 0, 0, 0]);
+  });
+
   it('shows after a seek back and a seek forward exactly what a direct seek shows', async () => {
     const frames = recordBruteRun();
     const { replay } = await bruteScene(frames);

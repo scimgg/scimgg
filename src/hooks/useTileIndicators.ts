@@ -26,11 +26,31 @@ function load(): TileIndicatorStorage {
 
   return {
     enabled: typeof stored.enabled === 'boolean' ? stored.enabled : DEFAULTS.enabled,
-    config: {
-      trueTile: mergeStyle(stored.config?.trueTile, DEFAULTS.config.trueTile),
-      hoverTile: mergeStyle(stored.config?.hoverTile, DEFAULTS.config.hoverTile),
-      destinationTile: mergeStyle(stored.config?.destinationTile, DEFAULTS.config.destinationTile),
-    },
+    config: normalizeTileIndicatorConfig(stored.config),
+  };
+}
+
+/** A stored or recorded indicator config as a trusted one, each style field falling back to its default. */
+export function normalizeTileIndicatorConfig(raw: unknown): TileIndicatorConfig {
+  const config = raw !== null && typeof raw === 'object' ? (raw as Partial<Record<TileType, unknown>>) : {};
+  return {
+    trueTile: mergeStyle(styleOf(config.trueTile), DEFAULTS.config.trueTile),
+    hoverTile: mergeStyle(styleOf(config.hoverTile), DEFAULTS.config.hoverTile),
+    destinationTile: mergeStyle(styleOf(config.destinationTile), DEFAULTS.config.destinationTile),
+  };
+}
+
+function styleOf(raw: unknown): Partial<TileIndicatorStyle> | undefined {
+  return raw !== null && typeof raw === 'object' ? (raw as Partial<TileIndicatorStyle>) : undefined;
+}
+
+/** What the scene draws: every indicator off while the plugin is. */
+export function effectiveTileIndicatorConfig(enabled: boolean, config: TileIndicatorConfig): TileIndicatorConfig {
+  if (enabled) return config;
+  return {
+    trueTile: { ...config.trueTile, enabled: false },
+    hoverTile: { ...config.hoverTile, enabled: false },
+    destinationTile: { ...config.destinationTile, enabled: false },
   };
 }
 
@@ -42,8 +62,14 @@ function mergeStyle(
   return {
     enabled: typeof partial.enabled === 'boolean' ? partial.enabled : defaults.enabled,
     color: typeof partial.color === 'string' ? partial.color : defaults.color,
-    opacity: typeof partial.opacity === 'number' ? clamp01(partial.opacity) : defaults.opacity,
-    width: typeof partial.width === 'number' ? Math.max(0.5, Math.min(10, partial.width)) : defaults.width,
+    opacity:
+      typeof partial.opacity === 'number' && !Number.isNaN(partial.opacity)
+        ? clamp01(partial.opacity)
+        : defaults.opacity,
+    width:
+      typeof partial.width === 'number' && !Number.isNaN(partial.width)
+        ? Math.max(0.5, Math.min(10, partial.width))
+        : defaults.width,
     cornerOnly: typeof partial.cornerOnly === 'boolean' ? partial.cornerOnly : defaults.cornerOnly,
   };
 }
@@ -84,14 +110,10 @@ export function useTileIndicators() {
     [],
   );
 
-  const effectiveConfig = useMemo<TileIndicatorConfig>(() => {
-    if (state.enabled) return state.config;
-    return {
-      trueTile: { ...state.config.trueTile, enabled: false },
-      hoverTile: { ...state.config.hoverTile, enabled: false },
-      destinationTile: { ...state.config.destinationTile, enabled: false },
-    };
-  }, [state.enabled, state.config]);
+  const effectiveConfig = useMemo(
+    () => effectiveTileIndicatorConfig(state.enabled, state.config),
+    [state.enabled, state.config],
+  );
 
   return {
     enabled: state.enabled,

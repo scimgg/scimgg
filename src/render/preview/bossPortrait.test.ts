@@ -155,7 +155,8 @@ describe('framePortraitCamera', () => {
     width = 56,
     height = 56,
   ) {
-    const projection = createProjection3D({ width, height, dpr: 2 }, framePortraitCamera(points, framing));
+    const camera = framePortraitCamera(points, framing, width / height);
+    const projection = createProjection3D({ width, height, dpr: 2 }, camera);
     const view = projection.viewMatrix();
     const proj = projection.projectionMatrix();
     const transform = (m: Float32Array, v: readonly number[]) =>
@@ -207,8 +208,20 @@ describe('framePortraitCamera', () => {
 
   it("orbits the box's middle when nothing is at the focus height", () => {
     const points = Float32Array.of(-1, 2, -1, 3, 4, 5);
-    const camera = framePortraitCamera(points, { yaw: 0, pitch: 0, focusHeight: 0.75, span: 0.5 });
+    const camera = framePortraitCamera(points, { yaw: 0, pitch: 0, focusHeight: 0.75, span: 0.5 }, 1);
     expect(camera).toMatchObject({ targetX: 1, targetY: 3, targetZ: 3.5 });
+  });
+
+  it('keeps the same crop until the header is too narrow, then backs up without changing the aim', () => {
+    const points = wingedBoss();
+    const framing = { yaw: -30, pitch: -12, focusHeight: 0.7, span: 0.5 };
+    const bounded = { ...framing, minHorizontalSpan: 0.375 };
+    const original = framePortraitCamera(points, framing, 1);
+    expect(framePortraitCamera(points, bounded, 1)).toEqual(original);
+    expect(framePortraitCamera(points, bounded, 0.75)).toEqual(original);
+    const narrow = framePortraitCamera(points, bounded, 0.5);
+    expect(narrow.distance).toBeCloseTo(original.distance * 1.5);
+    expect({ ...narrow, distance: original.distance }).toEqual(original);
   });
 
   it.each([

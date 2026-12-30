@@ -1,3 +1,4 @@
+import { findInventoryItem } from '../data/inventoryItemCatalog';
 import { canonicalJson } from './canonicalJson';
 import { resolveInput, type UnclickableTarget, unclickableTarget } from './driver';
 import {
@@ -66,6 +67,11 @@ export interface BeatInput {
      */
     readonly tip: string | null;
   };
+  /**
+   * A Take's pile as it lies on the tell (`GroundItem.position` and `itemId`), resolved by
+   * {@link resolveTell} for the hold's marker and its words; absent on any other input.
+   */
+  readonly pile?: { readonly tile: Tile; readonly itemId: number };
 }
 
 /**
@@ -172,13 +178,18 @@ export interface WaitingInputs {
   readonly inputs: readonly BeatInput[];
 }
 
-/** Said when no click within reach answers an aimed ground click from where the learner stands. */
-export const NOTHING_ANSWERS = 'No tile you can reach in time answers this from where you stand.';
+/**
+ * Said when no click within reach answers an aimed ground click from where the learner stands. It is
+ * shown without the decision's prompt ("Skipped.", or as a step of the hold), so it names no mechanic.
+ */
+export const NOTHING_ANSWERS = "You can't make it in time from here.";
 /**
  * Said when only a click with Ctrl held does: Guided marks a tile for a plain click, so it does not
  * hold where none answers, and says what would.
  */
-export const ONLY_WITH_CTRL = 'From where you stand only a click with Ctrl held answers this.';
+export const ONLY_WITH_CTRL = 'From here, only a click with Ctrl held works.';
+/** A hold's refusal of an input of another kind than the one it asks for, which the strip shows above it. */
+export const NOT_ASKED = "That isn't asked for here.";
 
 /**
  * Splits `beat` on its tell `sample` into what Guided holds for and what it does not. Every marked
@@ -484,7 +495,10 @@ export function resolveTell(ask: {
   const held =
     asked.held === null
       ? null
-      : { ...asked.held, required: asked.held.required.map((input) => withTip(input, ask.tips ?? [], sample)) };
+      : {
+          ...asked.held,
+          required: asked.held.required.map((input) => withPile(withTip(input, ask.tips ?? [], sample), sample)),
+        };
   return { ...rest, held, prompt: held === null ? null : beatPrompt(held), unclickable: null };
 }
 
@@ -499,6 +513,16 @@ export function beatPrompt(beat: Beat): string {
  * the hold takes), so an aim restates it only where its wording asks for more than that
  * (`GroundClickAim.untipped`). Any other input is returned as it is: its tip is its decision's.
  */
+/** A Take with its pile as it lies on the tell ({@link BeatInput.pile}); any other input as it is. */
+function withPile(input: BeatInput, sample: Sample): BeatInput {
+  const { input: take } = input;
+  if (take.kind !== 'action' || take.action.type !== 'pickupGroundItem') return input;
+  const { groundItemId } = take.action;
+  const pile = sample.state.groundItems.find((item) => item.id === groundItemId);
+  if (pile === undefined) return input;
+  return { ...input, pile: { tile: [pile.position[0], pile.position[1]], itemId: pile.itemId } };
+}
+
 function withTip(input: BeatInput, tips: readonly Tip[], sample: Sample): BeatInput {
   const { aim } = input;
   if (aim === undefined) return input;
@@ -631,7 +655,7 @@ export function respond(answer: BeatAnswer, intent: LearnerIntent, order?: Cycle
     }
     if (expected.aim === undefined && sameClick(expected.input, input)) {
       if (!sameInput(expected.input, input)) {
-        return { kind: 'wrong', explanation: `${ctrlLead(expected.input)} ${expected.decision}` };
+        return { kind: 'wrong', explanation: ctrlExplanation(expected.input) };
       }
       answer.staged.push(input);
       answer.next += 1;
@@ -644,7 +668,7 @@ export function respond(answer: BeatAnswer, intent: LearnerIntent, order?: Cycle
     const support = optional.find((candidate) => sameClick(candidate.input, input));
     if (support !== undefined) {
       if (!sameInput(support.input, input)) {
-        return { kind: 'wrong', explanation: `${ctrlLead(support.input)} ${asked}` };
+        return { kind: 'wrong', explanation: ctrlExplanation(support.input) };
       }
       // Nothing that could change where the aimed click goes is staged before it.
       if (expected.aim !== undefined && !knownBeforeGroundClick(input)) {
@@ -662,7 +686,8 @@ export function respond(answer: BeatAnswer, intent: LearnerIntent, order?: Cycle
       return { kind: 'stage', complete: false };
     }
   }
-  return { kind: 'wrong', explanation: `${wrongLead(expected.input, intent)} ${asked}` };
+  // The strip shows the explanation under the hold's own prompt or steps: it says only what was wrong.
+  return { kind: 'wrong', explanation: wrongExplanation(expected, intent) };
 }
 
 /**
@@ -720,10 +745,10 @@ function spawnedSet(input: BeatInput | AuthoredInput): string | null {
 }
 
 /** Names the modifier the take's click had (or did not have) that the learner's differed in. */
-function ctrlLead(take: TakeInput): string {
+function ctrlExplanation(take: TakeInput): string {
   return take.ctrl === true
-    ? 'With Ctrl: the example held Ctrl for this click.'
-    : 'Without Ctrl: the example clicked with no key held.';
+    ? 'Hold Ctrl for this click, as the example did.'
+    : 'Click without Ctrl, as the example did.';
 }
 
 /** The intent as exactly the take input it is (its kind, target and `ctrl`), detached from the caller's objects. */
@@ -747,7 +772,7 @@ function sameClick(a: TakeInput, b: TakeInput): boolean {
   return canonicalJson(a.action) === canonicalJson(b.action);
 }
 
-/** Inputs of a kind: a wrong answer of the expected kind is "not that one", any other "not part of this beat". */
+/** Inputs of a kind: a wrong answer of the expected kind is "not that one", any other "not asked for". */
 function family(input: LearnerIntent): string {
   if (input.kind === 'walk') return 'walk';
   if (input.kind === 'other') return 'other';
@@ -776,21 +801,38 @@ function family(input: LearnerIntent): string {
     case 'attackTarget':
     case 'npcInteraction':
       return 'target';
+    case 'locInteraction':
+      return 'object';
+    case 'pickupGroundItem':
+      return 'groundItem';
     default:
       return input.action.type;
   }
 }
 
-const SAME_FAMILY_LEAD: Readonly<Record<string, string>> = {
+const SAME_FAMILY_EXPLANATION: Readonly<Record<string, string>> = {
   walk: 'Not that tile.',
   prayer: 'Not that prayer.',
   item: 'Not that item.',
   spell: 'Not that spell.',
   target: 'Not that target.',
+  object: 'You clicked a different object.',
+  groundItem: 'You clicked a different item on the ground.',
 };
 
-function wrongLead(expected: TakeInput, intent: LearnerIntent): string {
+function wrongExplanation(expected: BeatInput, intent: LearnerIntent): string {
   const kind = family(intent);
-  if (kind !== family(expected) || kind === 'other') return 'That is not part of this beat.';
-  return SAME_FAMILY_LEAD[kind] ?? 'Not that.';
+  const asked = family(expected.input);
+  // Walking next to an object does not use it, and the fight tells the two apart.
+  if (kind === 'walk' && asked === 'object') return 'You clicked the ground.';
+  // Walking onto a pile does not take it: the Take is what keeps the player going to it.
+  if (kind === 'walk' && asked === 'groundItem') return `You clicked the ground, not ${pileName(expected.pile)}.`;
+  if (kind !== asked || kind === 'other') return NOT_ASKED;
+  return SAME_FAMILY_EXPLANATION[kind] ?? 'Not that.';
+}
+
+/** A pile in a sentence: "the anglerfish" by its item's name, else "the item". */
+function pileName(pile: BeatInput['pile']): string {
+  const name = pile === undefined ? undefined : findInventoryItem(pile.itemId)?.name;
+  return name === undefined ? 'the item' : `the ${name.charAt(0).toLowerCase()}${name.slice(1)}`;
 }

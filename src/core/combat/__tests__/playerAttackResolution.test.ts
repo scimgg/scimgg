@@ -540,12 +540,12 @@ describe('resolvePlayerAttack with a counted branch selection', () => {
   });
 });
 
-describe('resolvePlayerAttack accurate-hit bonuses and dealt damage', () => {
+describe('resolvePlayerAttack hit bonuses and dealt damage', () => {
   it('rolls the bonus after an accurate hit only, adding its damage and marking the proc', () => {
     const bonusHit = plannedHit({
       accuracy: { kind: 'roll', chance: 0.5 },
       damage: { kind: 'fixed', damage: 0 },
-      accurateHitBonus: { chance: 0.2, damage: 8 },
+      hitBonus: { chance: 0.2, damage: 8 },
     });
 
     // Accuracy 0.1 lands; the bonus roll 0.1 procs: an accurate 0 is the 8 alone.
@@ -558,6 +558,88 @@ describe('resolvePlayerAttack accurate-hit bonuses and dealt damage', () => {
     expect(missed.hits[0]).toMatchObject({ accuracySucceeded: false, rolledDamage: 0 });
     expect(missed.hits[0]).not.toHaveProperty('procActivated');
     expect(random).toHaveBeenCalledTimes(1);
+  });
+
+  const sequence = (...values: number[]) => {
+    const random = vi.fn<() => number>(() => expect.fail('drew more than expected'));
+    for (const value of values) random.mockReturnValueOnce(value);
+    return random;
+  };
+
+  // Opal and pearl bolts: the chance, then accuracy, then an accurate shot's damage.
+  it('rolls a before-accuracy bonus first, and a miss deals it alone without becoming accurate', () => {
+    const plan = readyPlan([
+      plannedHit({
+        accuracy: { kind: 'roll', chance: 0.5 },
+        damage: { kind: 'uniform', minimumInclusive: 0, maximumInclusive: 9 },
+        hitBonus: { chance: 0.05, damage: 9, rolledBeforeAccuracy: true },
+        boltEffect: { kind: 'opal' },
+      }),
+    ]);
+
+    const missed = resolvePlayerAttack(plan, sequence(0.04, 0.5));
+    expect(missed.hits[0]).toMatchObject({
+      accuracySucceeded: false,
+      rolledDamage: 9,
+      procActivated: true,
+      boltEffect: { kind: 'opal' },
+    });
+    const landed = resolvePlayerAttack(plan, sequence(0.04, 0.49, 0.35));
+    expect(landed.hits[0]).toMatchObject({ accuracySucceeded: true, rolledDamage: 12, boltEffect: { kind: 'opal' } });
+
+    for (const [random, damage] of [
+      [sequence(0.05, 0.5), 0],
+      [sequence(0.05, 0.49, 0.35), 3],
+    ] as const) {
+      const plain = resolvePlayerAttack(plan, random).hits[0];
+      expect(plain.rolledDamage).toBe(damage);
+      expect(plain).not.toHaveProperty('procActivated');
+      expect(plain).not.toHaveProperty('boltEffect');
+    }
+  });
+
+  it('forces a guaranteed bonus on an accurate hit only, after its own chance has rolled', () => {
+    const plan = readyPlan([
+      plannedHit({
+        accuracy: { kind: 'roll', chance: 0.5 },
+        hitBonus: { chance: 0.05, damage: 9, rolledBeforeAccuracy: true, guaranteedOnAccurateHit: true },
+      }),
+    ]);
+
+    expect(resolvePlayerAttack(plan, sequence(0.9, 0.1)).hits[0]).toMatchObject({
+      rolledDamage: 10,
+      procActivated: true,
+    });
+    const missed = resolvePlayerAttack(plan, sequence(0.9, 0.9)).hits[0];
+    expect(missed).toMatchObject({ accuracySucceeded: false, rolledDamage: 0 });
+    expect(missed).not.toHaveProperty('procActivated');
+  });
+
+  // Onyx bolts, against diamond's roll before accuracy.
+  it('rolls an after-accuracy proc only on an accurate hit', () => {
+    const onyx = plannedHit({
+      accuracy: { kind: 'roll', chance: 0.5 },
+      proc: {
+        kind: 'uniformDamage',
+        chance: 0.11,
+        minimumInclusive: 0,
+        maximumInclusive: 9,
+        rolledAfterAccuracy: true,
+      },
+      boltEffect: { kind: 'onyx', healPercent: 25 },
+    });
+
+    // Accuracy alone is drawn on a miss, however low the effect's chance would have rolled.
+    expect(resolvePlayerAttack(readyPlan([onyx]), sequence(0.5)).hits[0]).toMatchObject({
+      accuracySucceeded: false,
+      rolledDamage: 0,
+    });
+    expect(resolvePlayerAttack(readyPlan([onyx]), sequence(0.49, 0.1, 0.95)).hits[0]).toMatchObject({
+      rolledDamage: 9,
+      procActivated: true,
+      boltEffect: { kind: 'onyx', healPercent: 25 },
+    });
+    expect(resolvePlayerAttack(readyPlan([onyx]), sequence(0.49, 0.11)).hits[0]).toMatchObject({ rolledDamage: 1 });
   });
 
   it('takes a dealt-damage follow-up from the earlier hit once its multipliers apply', () => {

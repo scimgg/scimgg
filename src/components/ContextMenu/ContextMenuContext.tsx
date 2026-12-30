@@ -1,6 +1,7 @@
 import type React from 'react';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ClickType } from '../../hooks/useClickAnimation';
+import { isLayoutKeyHeld } from '../../input/holdKeys';
 import {
   type CompatMouseSwallow,
   dispatchTap,
@@ -99,7 +100,7 @@ export const ContextMenuProvider: React.FC<{
       const onTouchDrag = options?.onTouchDrag;
       return {
         onMouseDown: (e: React.MouseEvent) => {
-          if (e.button !== 2 || e.altKey) return;
+          if (e.button !== 2 || isLayoutKeyHeld(e)) return;
 
           e.preventDefault();
           e.stopPropagation();

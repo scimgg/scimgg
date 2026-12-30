@@ -1,6 +1,9 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { AudioEngine } from '../../../audio/AudioEngine';
 import { type ActorFrameState, FrameSoundTracker } from '../../../audio/FrameSoundTracker';
+import { VERZIK_RENDER_CONFIG } from '../../../encounters/verzik/renderConfig';
+import { WHISPERER_RENDER_CONFIG } from '../../../encounters/whisperer/renderConfig';
+import { SOUL_NPC_ID, SOUL_SHADOW_NPC_ID } from '../../../npcs/whisperer/adds';
 import { CacheSystem } from '../../../rs/cache/CacheSystem';
 import { Bzip2 } from '../../../rs/compression/Bzip2';
 import { NpcType } from '../../../rs/config/npctype/NpcType';
@@ -9,6 +12,10 @@ import { SeqSoundEffect, SeqType } from '../../../rs/config/seqtype/SeqType';
 import { ModelData } from '../../../rs/model/ModelData';
 import { IndexModelLoader } from '../../../rs/model/ModelLoader';
 import { modelDataToMesh, type NpcMeshData, type NpcModelData, NpcModelLoader } from '../../../rs/model/NpcModelLoader';
+import { SeqBase } from '../../../rs/model/seq/SeqBase';
+import { SeqFrame } from '../../../rs/model/seq/SeqFrame';
+import { SeqTransformType } from '../../../rs/model/seq/SeqTransformType';
+import { type FrameTween, loadTweenedFrame } from '../../../rs/model/seq/tweenSeqFrame';
 import { readCacheZipFiles } from '../../../test/helpers/cacheZipFiles';
 import {
   findProjectCacheZip,
@@ -22,6 +29,8 @@ import { NpcVisualTracker } from '../../core/interpolation';
 import { sharedModelTextureIndex } from '../../core/modelTextures';
 import { ReplayDeferredPrimaryIndex } from '../../core/replayDeferredPrimaryIndex';
 import { ReplayPrimaryIndex } from '../../core/replayPrimaryIndex';
+import { splitTriangleSoupByAlpha } from '../../core/splitMeshByAlpha';
+import { getLocCenterHeight } from '../../shared/renderUtils';
 import { type AnimClipRef, CLIENT_TICK_MS, type FrameClipRef } from '../animationTypes';
 import { NpcAnimationController, npcPrimarySpec } from '../NpcAnimationController';
 import {
@@ -1268,7 +1277,6 @@ describe('NpcInstanceManager posed overlay geometry', () => {
     expect(manager.getNpcOverlayHeights('healer')).toEqual({
       hitsplatHeight: 113 / 256,
       healthBarHeight: 1,
-      healthBarWidth: 40,
       baseHeight: 0,
     });
     expect(manager.getNpcOverlayHeights('sibling')?.hitsplatHeight).toBe(200 / 256);
@@ -1282,7 +1290,6 @@ describe('NpcInstanceManager posed overlay geometry', () => {
     expect(manager.getNpcOverlayHeights('healer')).toEqual({
       hitsplatHeight: 1,
       healthBarHeight: 271 / 128,
-      healthBarWidth: 40,
       baseHeight: 2.5,
     });
   });
@@ -1296,7 +1303,6 @@ describe('NpcInstanceManager posed overlay geometry', () => {
     expect(manager.getNpcOverlayHeights('healer')).toEqual({
       hitsplatHeight: 900 / 256,
       healthBarHeight: 215 / 128,
-      healthBarWidth: 40,
       baseHeight: 0,
     });
   });
@@ -1573,6 +1579,25 @@ describe('NpcInstanceManager NPC model lift', () => {
 
   it('treats an NPC with no animation controller as unlifted', () => {
     expect(npcModelLiftFromAnimationHeightOffset(undefined)).toBe(0);
+  });
+});
+
+describe('NpcInstanceManager ground height', () => {
+  it("stands a multi-tile NPC on the ground under its centre, not on its footprint's corner average", () => {
+    const manager = new NpcInstanceManager();
+    // Ground that falls with the square of x (heights grow downward), so the two samplings differ.
+    const heights = Array.from({ length: 8 }, (_, x) => new Int32Array(8).fill(64 * x * x));
+    manager.setTerrainHeights(heights);
+    const matrix = new Float32Array(16);
+    manager['computeModelMatrixInto'](matrix, [1, 1], 3, 0);
+    // Its centre (2.5, 2.5) lies between x 2 (256) and x 3 (576): 416. The footprint's corners, x 1 and 4, average 544.
+    expect(matrix[12]).toBe(2.5);
+    expect(matrix[13]).toBe(2.5);
+    expect(matrix[14]).toBeCloseTo(-416 / 128);
+    expect(getLocCenterHeight(heights, 1, 1, 3, 3)).toBeCloseTo(-544 / 128);
+    // A one-tile NPC stands where either sampling puts it: its centre is its corners' average.
+    manager['computeModelMatrixInto'](matrix, [2, 2], 1, 0);
+    expect(matrix[14]).toBeCloseTo(getLocCenterHeight(heights, 2, 2, 1, 1));
   });
 });
 
@@ -2422,7 +2447,7 @@ describe('NpcInstanceManager depth-enabled transparent ordering', () => {
     return faces;
   }
 
-  async function synthetic(config: NpcTypeLoadConfig = {}, primary = false) {
+  async function synthetic(config: NpcTypeLoadConfig = {}, primary: boolean | 'snapshot' = false) {
     const model = new ModelData();
     model.verticesCount = model.usedVertexCount = 12;
     model.faceCount = 4;
@@ -2448,12 +2473,23 @@ describe('NpcInstanceManager depth-enabled transparent ordering', () => {
         basePosition: [0, 0],
         size: 1,
         deathSeqId: -1,
+        snapshotOnly: primary === 'snapshot',
       });
     }
     await manager.loadNpcType(999, loader, undefined, config);
     const type = manager['typeRegistry'].get(999)!;
     return { manager, model, type, source: modelDataToMesh(model, type.litColors!) };
   }
+
+  it('keeps a snapshot-only primary absent until its phase begins and removes it on a seek back', async () => {
+    const { manager } = await synthetic({}, 'snapshot');
+    expect(manager['instanceRegistry'].has(PRIMARY_NPC_ACTOR_ID)).toBe(false);
+    const boss = makeSnapshot({ id: PRIMARY_NPC_ACTOR_ID, npcTypeId: 999, position: [12, 14], size: 1 });
+    manager.syncInstances([boss]);
+    expect(manager['instanceRegistry'].has(PRIMARY_NPC_ACTOR_ID)).toBe(true);
+    manager.syncInstances([]);
+    expect(manager['instanceRegistry'].has(PRIMARY_NPC_ACTOR_ID)).toBe(false);
+  });
 
   it('draws overlapping translucent faces far-to-near despite conflicting priorities', async () => {
     const { manager, source } = await synthetic();
@@ -2607,6 +2643,310 @@ describe('NpcInstanceManager depth-enabled transparent ordering', () => {
     expect(type.unsortedTransparentStatic!.hslColors).toEqual(originalStatic);
   });
 
+  describe('posing again', () => {
+    const drawn = (instance: ReturnType<typeof spawn>) =>
+      instance.instanceMeshCommands.map((command) => ({
+        positions: Array.from(command.positions!),
+        normals: Array.from(command.normals!),
+        colors: Array.from(command.perVertexHslColors!),
+        alphas: Array.from(command.perVertexAlphas!),
+        bias: Array.from(command.perVertexFaceBias ?? []),
+      }));
+
+    it.each([
+      false,
+      true,
+    ])('writes only positions when nothing else changed, as a whole build would (alphaAnimated=%s)', async (alphaAnimated) => {
+      const { manager, model, type } = await synthetic();
+      manager.setSorterProjection(camera);
+      const [moved, other, whole] = ['moved', 'other', 'whole'].map((id) => {
+        const instance = spawn(manager, 999, id);
+        instance.alphaAnimated = alphaAnimated;
+        manager['instanceRegistry'].set(id, instance);
+        return instance;
+      });
+      const builds = vi.spyOn(manager as unknown as { buildAnimatedMesh(): unknown }, 'buildAnimatedMesh');
+      /** Poses the shared model for every instance; how many of the two under test were built whole. */
+      const pose = () => {
+        builds.mockClear();
+        manager['commitPosedMesh'](moved, type);
+        manager['commitPosedMesh'](other, type);
+        const built = builds.mock.calls.length;
+        whole.builtMesh = undefined;
+        manager['commitPosedMesh'](whole, type);
+        expect(drawn(moved)).toEqual(drawn(whole));
+        // The sort hands the commands arrays of its own, which the next pose must take back.
+        manager.updateTransparentSort();
+        expect(drawn(moved)).toEqual(drawn(whole));
+        expect(drawn(other)).toEqual(drawn(whole));
+        return built;
+      };
+      expect(pose()).toBe(2);
+      model.verticesZ[1] += 30;
+      model.verticesX[10] -= 7;
+      const before = drawn(moved);
+      expect(pose()).toBe(0);
+      expect(drawn(moved)).not.toEqual(before);
+
+      if (alphaAnimated) {
+        // One face turns translucent and another opaque, then the pose moves on with that split.
+        model.faceAlphas!.set([64, 0, 192, 32]);
+        expect(pose()).toBe(2);
+        model.verticesY[4] += 11;
+        expect(pose()).toBe(0);
+        model.faceAlphas!.set([64, 128, 192, 0]);
+        expect(pose()).toBe(2);
+      }
+
+      // A resized or skeletal pose drops the normals the model was lit with.
+      model.invalidate();
+      expect(pose()).toBe(2);
+      expect(pose()).toBe(0);
+    });
+
+    it('is not fooled by a pose another instance of the type made in between', async () => {
+      const { manager, model, type } = await synthetic();
+      const [a, b] = ['a', 'b'].map((id) => {
+        const instance = spawn(manager, 999, id);
+        instance.alphaAnimated = true;
+        return instance;
+      });
+      manager['commitPosedMesh'](a, type);
+      const shown = drawn(a);
+      model.faceAlphas!.set([0, 0, 192, 32]);
+      model.verticesX[0] += 5;
+      manager['commitPosedMesh'](b, type);
+      expect(drawn(a)).toEqual(shown);
+      manager['commitPosedMesh'](a, type);
+      expect(drawn(a)).toEqual(drawn(b));
+      expect(drawn(a)).not.toEqual(shown);
+    });
+  });
+
+  describe('sorting again', () => {
+    /** One translucent NPC under a camera, and whether the next sort does any work: each one hands out new views. */
+    async function sorted() {
+      const { manager, model, type, source } = await synthetic();
+      const snapshot = makeSnapshot({ id: 'npc', npcTypeId: 999, size: 1, position: [0, 0] });
+      manager.syncInstances([snapshot]);
+      expect(assertSortedMesh(manager, 'npc', source)).toEqual([1, 2, 0]);
+      const instance = manager['instanceRegistry'].get('npc')!;
+      const transparent = instance.instanceMeshCommands.find((command) => command.meshId.includes('-transparent'))!;
+      const sorts = () => {
+        const before = transparent.positions;
+        manager.updateTransparentSort();
+        return transparent.positions !== before;
+      };
+      return { manager, model, type, source, snapshot, instance, transparent, sorts };
+    }
+    /** What is drawn is what a sort from scratch gives in this placement, pose and camera. */
+    const expectSorted = (scene: Awaited<ReturnType<typeof sorted>>) => {
+      const kept = scene.transparent.positions!.slice();
+      scene.instance.transparentSortDirty = true;
+      scene.manager.updateTransparentSort();
+      expect(scene.transparent.positions).toEqual(kept);
+    };
+
+    it('waits for the pose, the camera or the placement to change', async () => {
+      const scene = await sorted();
+      const { manager, type, snapshot, instance, sorts } = scene;
+      expect(sorts()).toBe(false);
+      manager.setSorterProjection(camera);
+      manager.syncInstances([snapshot]);
+      expect(sorts()).toBe(false);
+
+      manager.setSorterProjection({ ...camera, cameraX: 40 });
+      expect(sorts()).toBe(true);
+      expectSorted(scene);
+      expect(sorts()).toBe(false);
+
+      manager['applyUpdatedMeshToInstance'](instance, type, manager['buildAnimatedMesh'](type.modelData!, true, null)!);
+      expect(sorts()).toBe(true);
+      expectSorted(scene);
+      expect(sorts()).toBe(false);
+    });
+
+    it.each([
+      ['east', { position: [1, 0] }],
+      ['north', { position: [0, 1] }],
+      ['turned', { facingAngle: 512 }],
+      ['turned right round', { facingAngle: 1024 }],
+    ] as const)('sorts one moved %s', async (_, change) => {
+      const scene = await sorted();
+      const moved = { ...scene.snapshot, ...change } as NpcSnapshot;
+      scene.manager.syncInstances([moved]);
+      expect(scene.sorts()).toBe(true);
+      expectSorted(scene);
+      scene.manager.syncInstances([moved]);
+      expect(scene.sorts()).toBe(false);
+    });
+
+    it('sorts one raised by the ground or an animation, and one its scene places or turns itself', async () => {
+      const scene = await sorted();
+      const { manager, instance, sorts } = scene;
+      const raised = new Float32Array(instance.currentModelMatrix);
+      raised[14] += 0.5;
+      manager.setInstanceModelMatrix('npc', raised);
+      expect(sorts()).toBe(true);
+      expectSorted(scene);
+      manager.setInstanceFacingAngle('npc', [0, 0], 1, 300);
+      expect(sorts()).toBe(true);
+      expectSorted(scene);
+      expect(sorts()).toBe(false);
+    });
+
+    it('is not fooled by a matrix rewritten to and fro between sorts', async () => {
+      const { manager, snapshot, instance, sorts } = await sorted();
+      // As the lobby does each frame: the synced tile when sorting, its own placement when drawing.
+      for (let frame = 0; frame < 3; frame++) {
+        const own = new Float32Array(instance.currentModelMatrix);
+        own[12] += 3;
+        manager.setInstanceModelMatrix('npc', own);
+        manager.syncInstances([snapshot]);
+        expect(sorts()).toBe(false);
+      }
+      // As a fight does: the snapshot's facing, then the smoothed one.
+      manager.setInstanceFacingAngle('npc', [0, 0], 1, 200);
+      expect(sorts()).toBe(true);
+      manager.syncInstances([snapshot]);
+      manager.setInstanceFacingAngle('npc', [0, 0], 1, 200);
+      expect(sorts()).toBe(false);
+    });
+  });
+
+  describe('instances left undrawn', () => {
+    function idling(manager: NpcInstanceManager, id: string) {
+      const posed: number[] = [];
+      const instance = manager['instanceRegistry'].get(id)!;
+      instance.animController = new NpcAnimationController({
+        animationSet: { idle: presentationClip('idle', 1), walk: presentationClip('walk', 11, [1, 1, 1]) },
+        modelAdapter: {
+          resetPose() {},
+          applySkeletal() {},
+          applyFrame: (frameId) => posed.push(frameId),
+          applyFrameInterleaved() {},
+          resize() {},
+          commitPose: () => {
+            instance.transparentSortDirty = true;
+          },
+        },
+      });
+      return posed;
+    }
+
+    it('go on moving, turning and playing, and are posed and sorted on the first frame they are drawn', async () => {
+      const { manager } = await synthetic();
+      const at = (x: number) =>
+        ['seen', 'unseen'].map((id) => ({
+          ...makeSnapshot({ id, npcTypeId: 999, size: 1, position: [x, 0] }),
+          facingAngle: 100 * x,
+        }));
+      manager.syncInstances(at(0));
+      const posed = { seen: idling(manager, 'seen'), unseen: idling(manager, 'unseen') };
+      const views = (id: string) =>
+        manager['instanceRegistry'].get(id)!.instanceMeshCommands.find(({ meshId }) => /-transparent/.test(meshId))!;
+      const frame = (x: number) => {
+        manager.syncInstances(at(x));
+        manager.updateAnimations(20, 1, []);
+        manager.setSorterProjection({ ...camera, cameraX: x });
+        manager.updateTransparentSort();
+      };
+      frame(0);
+      expect(posed.unseen).toEqual(posed.seen);
+
+      const before = [...posed.unseen];
+      const kept = views('unseen').positions;
+      manager.setUndrawnInstances(new Set(['unseen', 'someone-else']));
+      for (const x of [1, 2, 3]) {
+        frame(x);
+        expect(posed.unseen).toEqual(before);
+        expect(views('unseen').positions).toBe(kept);
+        const [seen, unseen] = ['seen', 'unseen'].map((id) => manager['instanceRegistry'].get(id)!);
+        expect(unseen.currentModelMatrix).toEqual(seen.currentModelMatrix);
+        expect(unseen.animController!.getFrameState()).toEqual(seen.animController!.getFrameState());
+      }
+      expect(posed.seen.length).toBeGreaterThan(before.length + 1);
+
+      manager.setUndrawnInstances(new Set());
+      frame(4);
+      expect(posed.unseen).toEqual([...before, posed.seen.at(-1)]);
+      expect(views('unseen').positions).toEqual(views('seen').positions);
+    });
+
+    it('are forgotten with the scene', async () => {
+      const { manager } = await synthetic();
+      manager.setUndrawnInstances(new Set(['npc']));
+      manager.dispose();
+      expect(manager['undrawnInstances'].size).toBe(0);
+    });
+  });
+
+  it.each([
+    false,
+    true,
+  ])('gives a mesh a revision no other contents have had for every pose and sort (alphaAnimated=%s)', async (alphaAnimated) => {
+    const { manager, type } = await synthetic();
+    const seen = new Map<Float32Array, Map<number, number[]>>();
+    /** Every array a command shows under a revision must hold what it held when first seen under it. */
+    const check = (...instances: ReturnType<typeof spawn>[]) => {
+      for (const { instanceMeshCommands } of instances) {
+        for (const command of instanceMeshCommands) {
+          const revision = command.contentsRevision;
+          if (revision === undefined) expect.fail(`No revision on ${command.meshId}`);
+          const { positions, normals, perVertexHslColors, perVertexAlphas, perVertexFaceBias } = command;
+          for (const array of [positions, normals, perVertexHslColors, perVertexAlphas, perVertexFaceBias]) {
+            if (!array) continue;
+            const revisions = seen.get(array) ?? new Map<number, number[]>();
+            seen.set(array, revisions);
+            const known = revisions.get(revision);
+            if (known) expect(Array.from(array)).toEqual(known);
+            else revisions.set(revision, Array.from(array));
+          }
+        }
+      }
+    };
+    const revisions = (instance: ReturnType<typeof spawn>) =>
+      instance.instanceMeshCommands.map((command) => command.contentsRevision);
+    const pose = (instance: ReturnType<typeof spawn>, shift: number) => {
+      const model = type.modelData!.mergedModel!;
+      model.verticesX = model.verticesX.map((x) => x + shift);
+      model.faceAlphas![1] += shift;
+      manager['applyUpdatedMeshToInstance'](instance, type, manager['buildAnimatedMesh'](type.modelData!, true, null)!);
+    };
+
+    const a = spawn(manager, 999, 'a');
+    const b = spawn(manager, 999, 'b');
+    a.alphaAnimated = b.alphaAnimated = alphaAnimated;
+    manager['instanceRegistry'].set('a', a);
+    manager['instanceRegistry'].set('b', b);
+    // Unposed, both show the type's own arrays, which nothing writes to.
+    expect(revisions(a)).toEqual(revisions(b));
+    check(a, b);
+    pose(a, 1);
+    expect(revisions(a)).not.toEqual(revisions(b));
+    check(a, b);
+
+    manager.setSorterProjection(camera);
+    manager.updateTransparentSort();
+    const [opaque, transparent] = revisions(a);
+    check(a, b);
+    // The other half of the mesh is left alone by a sort, and both by one with nothing to do.
+    a.transparentSortDirty = true;
+    manager.updateTransparentSort();
+    expect(revisions(a)[0]).toBe(opaque);
+    expect(revisions(a)[1]).not.toBe(transparent);
+    const sorted = revisions(a);
+    manager.updateTransparentSort();
+    expect(revisions(a)).toEqual(sorted);
+
+    for (let shift = 2; shift < 6; shift++) {
+      pose(shift % 2 ? a : b, shift);
+      check(a, b);
+      manager.updateTransparentSort();
+      check(a, b);
+    }
+  });
+
   const cachePath = findProjectCacheZip('pinned') ?? '';
 
   describe.skipIf(skipWithoutRealCache('pinned'))('real-cache posed geometry', () => {
@@ -2630,6 +2970,37 @@ describe('NpcInstanceManager depth-enabled transparent ordering', () => {
         cache.getIndex(22),
       );
     }, REAL_CACHE_TEST_TIMEOUT_MS);
+
+    it(
+      'draws a Lost Soul of the Whisperer in the light blue of its type outside and its set inside the Shadow Realm',
+      async () => {
+        const manager = new NpcInstanceManager();
+        for (const type of WHISPERER_RENDER_CONFIG.preloadNpcTypes ?? []) {
+          if (type.npcTypeId === SOUL_NPC_ID || type.npcTypeId === SOUL_SHADOW_NPC_ID) {
+            await manager.loadNpcType(type.npcTypeId, loader, animation, type);
+          }
+        }
+        /** The hue, 0 to 63, that most of a soul is drawn in, leaving out its black. */
+        const hue = (npcTypeId: number, modelVariant: string) => {
+          const id = `${npcTypeId}-${modelVariant}`;
+          manager.syncInstances([{ ...makeSnapshot({ id, npcTypeId, position: [5, 5], size: 1 }), modelVariant }]);
+          const counts = new Map<number, number>();
+          for (const command of manager['instanceRegistry'].get(id)?.instanceMeshCommands ?? []) {
+            for (const color of command.perVertexHslColors ?? []) {
+              counts.set(color >> 10, (counts.get(color >> 10) ?? 0) + 1);
+            }
+          }
+          return [...counts].filter(([hue]) => hue > 0).sort(([, a], [, b]) => b - a)[0]?.[0];
+        };
+        const sets = ['vita', 'oratio', 'sanitas', 'mors'];
+        const outside = new Set(sets.map((set) => hue(SOUL_NPC_ID, set)));
+        const inside = sets.map((set) => hue(SOUL_SHADOW_NPC_ID, set));
+        expect([...outside]).toEqual([32]);
+        // Yellow, blue, cyan and green.
+        expect(inside).toEqual([12, 38, 32, 25]);
+      },
+      REAL_CACHE_TEST_TIMEOUT_MS,
+    );
 
     it.each([
       { npcId: 12826, seqId: 10817, frames: [20, 40], crosses: false },
@@ -2753,6 +3124,55 @@ describe('NpcInstanceManager depth-enabled transparent ordering', () => {
         manager.updateAnimations(0, 1, []);
         expect(pose('after')).toMatchObject({ seqId: 7561, currentFrameIndex: lastFrame });
         expect(meanHeight('after')).toBeCloseTo(rubble);
+      },
+      REAL_CACHE_TEST_TIMEOUT_MS,
+    );
+
+    it.each([
+      { npcId: 8381, clipId: 'explode', seqId: 8006, removalDelay: 3 },
+      { npcId: 8382, clipId: 'explode', seqId: 8000, removalDelay: 3 },
+      { npcId: 8383, clipId: 'explode', seqId: 7992, removalDelay: 3 },
+      { npcId: 8384, clipId: 'poison', seqId: 8078, removalDelay: 2 },
+      { npcId: 8385, clipId: 'absorb', seqId: 8097, removalDelay: 2 },
+    ])(
+      'keeps Verzik Nylocas $npcId in its $clipId pose until removal in live play and replay',
+      async ({ npcId, clipId, seqId, removalDelay }) => {
+        const manager = new NpcInstanceManager();
+        const config = VERZIK_RENDER_CONFIG.preloadNpcTypes?.find(({ npcTypeId }) => npcTypeId === npcId);
+        expect(config).toBeDefined();
+        await manager.loadNpcType(npcId, loader, animation, config);
+        const spawnTick = 1;
+        const exitTick = 10;
+        const exitCycle = exitTick * 30;
+        const removalTick = exitTick + removalDelay;
+        const add = { ...makeSnapshot({ id: 'nylocas', npcTypeId: npcId, position: [10, 10], size: 2 }), spawnTick };
+        const pose = () =>
+          manager
+            .getInstanceFrameStates()
+            .find(({ actorId }) => actorId === add.id)
+            ?.animController?.getFrameState();
+        const lastFrame = animation.loadSeqType(seqId)!.frameIds.length - 1;
+
+        manager.syncInstances([add], 0, exitCycle, exitTick);
+        manager.updateAnimations(0, 1, [{ actorId: add.id, trigger: 'attack', clipId, tick: exitTick }]);
+        expect(pose()).toMatchObject({ seqId, currentFrameIndex: 0 });
+        for (let cycle = exitCycle + 1; cycle < removalTick * 30; cycle++) {
+          manager.updateAnimations(CLIENT_TICK_MS, 1, []);
+          expect(pose()?.seqId).toBe(seqId);
+        }
+        expect(pose()?.currentFrameIndex).toBe(lastFrame);
+        manager.syncInstances([], 0, removalTick * 30, removalTick);
+        expect(pose()).toBeUndefined();
+
+        const timeline = new ReplayDeferredPrimaryIndex<AnimClipRef>();
+        timeline.append(0, exitTick, [{ cycle: exitCycle, clipId }]);
+        const lastCycle = removalTick * 30 - 1;
+        manager.syncInstances([add], 0, lastCycle, removalTick - 1);
+        manager.restoreDeferredReplayAnimation(add.id, timeline, { cycle: lastCycle, throughFrameIndex: 0, spawnTick });
+        manager.updateAnimations(0, 1, []);
+        expect(pose()).toMatchObject({ seqId, currentFrameIndex: lastFrame });
+        manager.syncInstances([], 0, removalTick * 30, removalTick);
+        expect(pose()).toBeUndefined();
       },
       REAL_CACHE_TEST_TIMEOUT_MS,
     );
@@ -2911,6 +3331,37 @@ describe('NpcInstanceManager animated mesh scratch', () => {
     expect([after.positions, after.hslColors, after.uvs!, after.textureIds!].map((a) => a.buffer)).toEqual(backing);
   });
 
+  it('builds a textured model whole on every pose, since its UVs follow the vertices', async () => {
+    sharedModelTextureIndex.setMapper((textureId) => textureId + 1);
+    const manager = new NpcInstanceManager();
+    const model = buildModel(6, true, 5);
+    // Every textured face is mapped by one texture triangle of the model's own vertices, so its UVs move with them.
+    model.textureCoords = new Int8Array(6);
+    model.textureMappingP = new Int16Array([0]);
+    model.textureMappingM = new Int16Array([4]);
+    model.textureMappingN = new Int16Array([8]);
+    const { type } = await load(manager, 521, model);
+    const instance = spawn(manager, 521, 'textured');
+    const uvsSeen = new Set<string>();
+    for (let pose = 0; pose < 3; pose++) {
+      for (let vertex = 0; vertex < model.verticesCount; vertex += 2) model.verticesX[vertex] += 9 * (vertex + 1);
+      manager['commitPosedMesh'](instance, type);
+      const posed = splitTriangleSoupByAlpha(
+        modelDataToMesh(model, type.litColors!, { resolveTextureLayer: sharedModelTextureIndex.resolve }),
+      );
+      for (const [part, expected] of [
+        ['-opaque', posed.opaque!],
+        ['-transparent', posed.transparent!],
+      ] as const) {
+        const command = instance.instanceMeshCommands.find(({ meshId }) => meshId.includes(part))!;
+        expect(Array.from(command.positions!)).toEqual(Array.from(expected.positions));
+        expect(Array.from(command.uvs!)).toEqual(Array.from(expected.uvs!));
+      }
+      uvsSeen.add([...posed.opaque!.uvs!, ...posed.transparent!.uvs!].join());
+    }
+    expect(uvsSeen.size).toBe(3);
+  });
+
   it('keeps each instance mesh intact after the scratch is reused for another type', async () => {
     const manager = new NpcInstanceManager();
     const large = await load(manager, 511, buildModel(16, false, 3));
@@ -2963,5 +3414,73 @@ describe('NpcInstanceManager hidden and transforming NPCs', () => {
     manager.syncInstances([npc], 1);
     manager.syncInstances([{ ...npc, npcTypeId: 9001 }], 1);
     expect(manager['instanceRegistry'].get('mob')?.npcTypeId).toBe(9001);
+  });
+});
+
+describe('NpcInstanceManager animation smoothing', () => {
+  it('poses standing, dying and later NPCs part of the way to their next frame, and a toggle with no time passing', () => {
+    const base = new SeqBase(1, 1, [SeqTransformType.TRANSLATE], [true], new Uint16Array([0]), [[0]]);
+    const slide = (x: number) => new SeqFrame(1, base, 1, [0], [x], [0], [0], [-1], false);
+    const frames: Record<number, SeqFrame> = { 0: slide(0), 1: slide(40), 100: slide(0), 101: slide(400) };
+    const model = new ModelData();
+    model.verticesCount = model.usedVertexCount = 1;
+    model.verticesX = new Int32Array(1);
+    model.verticesY = new Int32Array(1);
+    model.verticesZ = new Int32Array(1);
+    model.vertexLabels = [new Int32Array([0])];
+    const manager = new NpcInstanceManager();
+    manager['animSystem'] = {
+      loadFrame: (id: number, tween?: FrameTween) => loadTweenedFrame((frameId) => frames[frameId], id, tween),
+    } as unknown as AnimationSystem;
+    const entry = makeTypeRegistryEntry(9100, 1, 32);
+    manager['typeRegistry'].set(9100, {
+      ...entry,
+      modelData: { ...entry.modelData, mergedModel: model },
+      animationSet: { idle: presentationClip('idle', 0, [4, 4]), death: presentationClip('death', 100, [4, 4]) },
+      restVerticesX: new Int32Array(1),
+      restVerticesY: new Int32Array(1),
+      restVerticesZ: new Int32Array(1),
+    });
+    const mob = (id: string, alive = true) => ({
+      ...makeSnapshot({ id, npcTypeId: 9100, position: [12, 14], size: 1 }),
+      alive,
+    });
+    const x = (id: string) =>
+      (manager['instanceRegistry'].get(id) ?? manager['dyingInstances'].get(id)?.instance)?.posedVerticesX?.[0];
+
+    manager.syncInstances([mob('standing'), mob('dying')], 1);
+    manager.syncInstances([mob('standing'), mob('dying', false)], 1);
+    manager.updateAnimations(CLIENT_TICK_MS, 1, []);
+    expect([x('standing'), x('dying')]).toEqual([0, 0]);
+
+    manager.setAnimationSmoothing(true);
+    manager.updateAnimations(0, 1, []);
+    expect([x('standing'), x('dying')]).toEqual([10, 100]);
+
+    manager.syncInstances([mob('standing'), mob('late')], 1);
+    manager.updateAnimations(CLIENT_TICK_MS, 1, []);
+    expect([x('standing'), x('late')]).toEqual([20, 10]);
+  });
+});
+
+describe('NpcInstanceManager facing a simulated partner', () => {
+  it('turns to the partner where it is drawn, and holds still when the id resolves to nobody', () => {
+    const manager = new NpcInstanceManager();
+    const intent = { kind: 'track-actor', targetId: 'partner:1' } as const;
+    seed(manager, {
+      actorId: 'mob',
+      npcTypeId: 9000,
+      position: [10, 10],
+      size: 1,
+      facing: 0,
+      rotationSpeed: 32,
+      intent,
+    });
+    // The user stands due west, the partner due east.
+    const partner = (actorId: string): [number, number] | null => (actorId === 'partner:1' ? [15.5, 10] : null);
+    for (let cycle = 0; cycle < 64; cycle++) manager.updateNpcVisualFacing([5, 10], CLIENT_CYCLE_MS, partner);
+    expect(appliedAngle(manager, 'mob')).toBe(1536);
+    for (let cycle = 0; cycle < 64; cycle++) manager.updateNpcVisualFacing([5, 10], CLIENT_CYCLE_MS, () => null);
+    expect(appliedAngle(manager, 'mob')).toBe(1536);
   });
 });

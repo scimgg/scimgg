@@ -1,6 +1,13 @@
 #version 300 es
 precision highp float;
 
+// UNTEXTURED is the renderer's variant for draws whose vertex array has no texture-ID array, so
+// a_textureId reads the constant 0: the same output with the texture inputs, the texture scroll
+// table and clock, and the flat v_textureId compiled out. scene.frag.glsl is built with it too, so the two interfaces match.
+#if defined(INSTANCED_ATLAS) && !defined(UNTEXTURED)
+#error INSTANCED_ATLAS is untextured only: define UNTEXTURED with it
+#endif
+
 #ifdef INSTANCED_ATLAS
 // The renderer's instanced variant: one draw for a run of commands sharing an atlas. Each instance
 // carries its draw's model-view-projection matrix and its atlas row; each vertex reads its row's
@@ -11,8 +18,10 @@ uniform highp sampler2D u_instanceAtlas;
 #else
 layout(location = 0) in vec3 a_position;
 // Location 1 (a_normal) is scene-effects only: lighting is baked into a_hslColor.
+#ifndef UNTEXTURED
 layout(location = 2) in vec2 a_texCoord;
 layout(location = 3) in float a_textureId;
+#endif
 layout(location = 4) in float a_hslColor;
 layout(location = 5) in vec2 a_tileCoord;
 layout(location = 6) in float a_alpha;
@@ -30,6 +39,7 @@ uniform float u_zBias;
 
 const float OSRS_PALETTE_GAMMA = 0.6;
 
+#ifndef UNTEXTURED
 // Animated OSRS textures (fire/infernal cape, lava, water) scroll their UVs over
 // time. Ported from RuneLite's `textureAnimations` uniform + TEXTURE_ANIM_UNIT,
 // but two texture-array layers are packed per vec4 so the array costs 128
@@ -53,10 +63,13 @@ vec2 textureAnimationOffset(int layer) {
     vec2 anim = (lookupLayer & 1) == 0 ? layerPair.xy : layerPair.zw;
     return u_textureAnimTime * anim * TEXTURE_ANIM_UNIT;
 }
+#endif
 
 out vec3 v_worldPos;
+#ifndef UNTEXTURED
 out vec2 v_texCoord;
 flat out float v_textureId;
+#endif
 out vec4 v_color;
 
 float when_eq(float x, float y) {
@@ -121,16 +134,19 @@ void main() {
     float a_hslColor = atlasPositionHsl.w;
     float a_alpha = atlasAlphaBias.x;
     float a_faceBias = atlasAlphaBias.y;
-    vec2 a_texCoord = vec2(0.0);
-    float a_textureId = 0.0;
+#endif
+#ifdef UNTEXTURED
+    const float a_textureId = 0.0;
 #endif
     gl_Position = u_viewProjMatrix * vec4(a_position, 1.0);
     gl_Position.z += u_zBias * gl_Position.w;
     gl_Position.z += a_faceBias * FACE_BIAS_CLIP_PER_UNIT;
 
     v_worldPos = a_position;
+#ifndef UNTEXTURED
     v_texCoord = a_texCoord + textureAnimationOffset(int(a_textureId));
     v_textureId = a_textureId;
+#endif
 
     int hsl = int(a_hslColor);
     float hasTexture = step(0.5, a_textureId);

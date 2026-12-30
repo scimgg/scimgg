@@ -6,7 +6,14 @@ import type { TooltipContent } from '../../components/Tooltip/tooltipTypes';
 import { tooltipCardScale } from '../../components/Tooltip/tooltipTypes';
 import type { PointerPanel, PointerTarget } from '../pointer';
 import type { ExampleTrack } from '../track';
-import { type PointerFrame, type PointerStep, pointerFrameAt, pointerSchedule, TabClicks } from './pointerModel';
+import {
+  HOVER_MIN_REST_TICKS,
+  type PointerFrame,
+  type PointerStep,
+  pointerFrameAt,
+  pointerSchedule,
+  TabClicks,
+} from './pointerModel';
 import './TrainingPointer.css';
 
 /**
@@ -63,8 +70,6 @@ interface CardState {
   readonly flipY: boolean;
 }
 
-/** A rest shorter than this (ticks) raises no hover text: it would be gone before it could be read. */
-const HOVER_MIN_REST_TICKS = 0.5;
 /** How often hover text is read again while resting (ms), so a pressed prayer's text follows the press. */
 const HOVER_REREAD_MS = 150;
 

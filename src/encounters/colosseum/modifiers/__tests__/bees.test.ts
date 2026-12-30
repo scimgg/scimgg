@@ -303,6 +303,8 @@ describe('generic Bees!', () => {
       source: 'Bees',
       attackType: 'typeless',
       baseDamage: poisonVarp < 0 ? [5, 10] : [10, 20],
+      // Hitsplat 65, the poison splat, antipoison or not (B's 15 stings).
+      hitsplatType: 'poison',
     });
     expect(hit?.applyPoison).toBe(poisonVarp < 0 ? undefined : 5);
   });

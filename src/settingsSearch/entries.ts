@@ -113,9 +113,17 @@ const IN_COLOSSEUM = {
   whenUnavailable: { reason: 'Available in the Colosseum.' },
   availability: 'In the Colosseum',
 } as const;
+const AT_LEVIATHAN = {
+  whenUnavailable: { reason: 'Available at the Leviathan.' },
+  availability: 'At the Leviathan',
+} as const;
 const AT_VARDORVIS = {
   whenUnavailable: { reason: 'Available at Vardorvis.' },
   availability: 'At Vardorvis',
+} as const;
+const AT_WHISPERER = {
+  whenUnavailable: { reason: 'Available at the Whisperer.' },
+  availability: 'At the Whisperer',
 } as const;
 
 /**
@@ -182,7 +190,7 @@ const SETTINGS_ENTRIES: SearchEntry[] = [
     panel: 'gamepanel',
     breadcrumb: ['Game panel', 'Settings'],
     kind: 'section',
-    description: 'Changes game-panel and plugin shortcuts, and the key used to close menus or cancel actions.',
+    description: 'Changes the game panel, camera and plugin keys, and the keys that close menus and move panels.',
     keywords: [
       'keybinds',
       'key bindings',
@@ -197,6 +205,11 @@ const SETTINGS_ENTRIES: SearchEntry[] = [
       'close or cancel',
       'close menu',
       'cancel action',
+      'adjust layout',
+      'layout key',
+      'move panels key',
+      'resize panels key',
+      'alt key',
       'escape',
       'esc',
       'controls',
@@ -211,8 +224,22 @@ const SETTINGS_ENTRIES: SearchEntry[] = [
     panel: 'gamepanel',
     breadcrumb: ['Game panel', 'Settings', 'Keybindings'],
     kind: 'setting',
-    description: 'Changes the keys that rotate and zoom the camera.',
-    keywords: ['camera keys', 'camera keybinds', 'rotate keys', 'arrow keys', 'wasd', 'zoom keys', 'rebind camera'],
+    description: 'Changes the keys that rotate the camera, and the key held to drag it with the mouse.',
+    keywords: [
+      'camera keys',
+      'camera keybinds',
+      'rotate keys',
+      'arrow keys',
+      'wasd',
+      'zoom keys',
+      'rebind camera',
+      'drag camera',
+      'alt drag',
+      'alt click',
+      'left click drag',
+      'mouse camera',
+      'rotate with mouse',
+    ],
     needsKeyboard: true,
   },
   {
@@ -444,6 +471,29 @@ const SETTINGS_ENTRIES: SearchEntry[] = [
     ],
   }),
 
+  // Offline
+  setting('section', ['Offline'], {
+    description: 'Keeps the game on this device so it runs without internet.',
+    keywords: ['offline', 'no internet', 'no wifi', 'install', 'app', 'pwa', 'download'],
+  }),
+  setting('setting', ['Offline', 'Play offline'], {
+    description: 'Downloads the game to this device so you can play without internet.',
+    keywords: [
+      'offline',
+      'no internet',
+      'no connection',
+      'no wifi',
+      'airplane mode',
+      'download game',
+      'install',
+      'app',
+      'pwa',
+      'storage',
+      'update',
+      'reload to update',
+    ],
+  }),
+
   // Interface
   setting('section', ['Interface'], {
     description: 'Layout, scaling, keybinds, game window, infoboxes and chatbox.',
@@ -515,6 +565,12 @@ const SETTINGS_ENTRIES: SearchEntry[] = [
     keywords: ['click through', 'chat', 'chatbox', 'transparent chat', 'walk under chat'],
     availability: 'Resizable layouts, with Transparent chatbox on',
     layouts: ['resizable'],
+  }),
+  setting('setting', ['Interface', 'Left-side chatbox scrollbar'], {
+    whenUnavailable: DESKTOP_ONLY,
+    description: "Puts the chatbox's scrollbar left of the messages.",
+    keywords: ['chat scrollbar', 'scroll bar', 'scroll', 'left', 'chat', 'chatbox'],
+    layouts: ['fixed', 'resizable'],
   }),
   setting('section', ['Interface', 'Game window'], {
     whenUnavailable: DESKTOP_ONLY,
@@ -687,6 +743,11 @@ const SETTINGS_ENTRIES: SearchEntry[] = [
 
 const PLUGIN_ENTRIES: SearchEntry[] = [
   // Panel order: the encounter plugins first, then the general list.
+  plugin('annoyanceMute', 'Annoyance Mute', {
+    availability: 'At Xarpus',
+    whenUnavailable: { reason: 'Available at Xarpus.' },
+    keywords: ['annoyance mute', 'xarpus', 'wing flap', 'wingflap', 'flapping', 'mute sounds', 'sound effects'],
+  }),
   ...pillarAdditionsEntries('colosseumAdditions', 'Colosseum Additions', {
     scope: IN_COLOSSEUM,
     pillars: "the Colosseum's four pillars",
@@ -696,6 +757,48 @@ const PLUGIN_ENTRIES: SearchEntry[] = [
     scope: IN_INFERNO,
     pillars: "the Inferno's pillars",
     keywords: ['inferno', 'inferno pillars', 'rocky support', 'zuk'],
+  }),
+  plugin('leviathanAdditions', 'Leviathan Additions', {
+    ...AT_LEVIATHAN,
+    keywords: ['leviathan', 'dt2', 'desert treasure', 'tornado', 'pathfinder', 'true tile', 'radius markers'],
+  }),
+  pluginOption('leviathanAdditions', 'Leviathan Additions', 'Tornado', {
+    ...AT_LEVIATHAN,
+    description: "Outlines the tornado's true tile, or the tile under its model as it moves.",
+    keywords: ['tornado', 'true tile', 'smoke', 'tile highlight', 'npc highlight'],
+  }),
+  pluginOption('leviathanAdditions', 'Leviathan Additions', 'Tornado color', {
+    ...AT_LEVIATHAN,
+    description: "The color of the tornado's outline.",
+    keywords: ['tornado colour', 'tornado color', 'marker colour', 'marker color'],
+  }),
+  pluginOption('leviathanAdditions', 'Leviathan Additions', 'Pathfinder area', {
+    ...AT_LEVIATHAN,
+    description: 'Outlines the 7x7 around the pathfinder where your protection prayers block the enraged orbs.',
+    keywords: ['pathfinder radius', 'radius markers', 'enrage', 'safe area', '7x7'],
+  }),
+  pluginOption('leviathanAdditions', 'Leviathan Additions', 'Pathfinder color', {
+    ...AT_LEVIATHAN,
+    description: "The color of the pathfinder area's outline.",
+    keywords: ['pathfinder colour', 'pathfinder color', 'marker colour', 'marker color'],
+  }),
+
+  plugin('tobMistakes', 'ToB Mistake Tracker', {
+    availability: 'At Verzik Vitur',
+    whenUnavailable: { reason: 'Available at Verzik Vitur.' },
+    keywords: [
+      'verzik',
+      'theatre of blood',
+      'tob mistake tracker',
+      'tob mistakes',
+      'bounce',
+      'urnbomb',
+      'cabbages',
+      'tank',
+      'webs',
+      'tornado',
+      'was i lucky',
+    ],
   }),
   plugin('tzhaarHpTracker', 'TzHaar HP Tracker', {
     ...IN_INFERNO_OR_COLOSSEUM,
@@ -806,15 +909,52 @@ const PLUGIN_ENTRIES: SearchEntry[] = [
     description: "Stops drawing the unnamed decorations on the arena's floor. Tendrils, axes and cracks stay drawn.",
     keywords: ['ground objects', 'floor clutter', 'decorations', 'clean floor', 'object hider'],
   }),
+  plugin('whispererAdditions', 'Whisperer Additions', {
+    ...AT_WHISPERER,
+    keywords: [
+      'whisperer',
+      'dt2',
+      'desert treasure',
+      'dt2 boss utilities',
+      'whisperer projectiles',
+      'clearer projectiles',
+      'swap projectiles',
+      'projectile swapper',
+    ],
+  }),
+  pluginOption('whispererAdditions', 'Whisperer Additions', 'Pillar hitpoints', {
+    ...AT_WHISPERER,
+    description: 'Writes the hitpoints left on each pillar of her Screech over its health bar, in the Shadow Realm.',
+    keywords: ['pillar hp', 'pillar health', 'floating column', 'screech', 'opponent information'],
+  }),
+  pluginOption('whispererAdditions', 'Whisperer Additions', 'Projectile style', {
+    ...AT_WHISPERER,
+    description: "Whose projectiles her shots are drawn as: her own, the Inferno's, CoX's, ToB's or ToA's.",
+    keywords: ['cox', 'chambers of xeric', 'tob', 'theatre of blood', 'toa', 'tombs of amascut'],
+  }),
+  plugin('animationSmoothing', 'Animation Smoothing', {
+    keywords: [
+      'smooth animations',
+      'smoother',
+      'interpolation',
+      'interpolate',
+      'tween',
+      'tweening',
+      'choppy animations',
+      'player animations',
+      'npc animations',
+      'object animations',
+    ],
+  }),
   plugin('antiDrag', 'Anti Drag', {
     keywords: ['drag', 'misclick', 'accidental drag', 'drag delay', 'inventory drag', 'antidrag', 'shift drag'],
   }),
   pluginOption('antiDrag', 'Anti Drag', 'Require Shift to drag', {
-    description: 'Items only drag while Shift is held, instead of after a delay.',
+    description: 'Drags need Shift, unless Ctrl drags immediately, and Shift-click no longer drops items.',
     keywords: ['shift drag', 'hold shift'],
   }),
   pluginOption('antiDrag', 'Anti Drag', 'Ctrl to drag immediately', {
-    description: 'Holding Ctrl skips the drag delay.',
+    description: 'Holding Ctrl drags at once, without the delay or Shift.',
     keywords: ['control', 'ctrl drag', 'instant drag'],
   }),
   pluginOption('antiDrag', 'Anti Drag', 'Drag delay', {
@@ -1078,7 +1218,7 @@ const PLUGIN_ENTRIES: SearchEntry[] = [
   }),
 
   plugin('lineMarkers', 'Line Markers', {
-    keywords: ['lines', 'line', 'tile edge', 'tile border', 'presets', 'safespot'],
+    keywords: ['lines', 'line', 'tile edge', 'tile border', 'presets', 'import', 'safespot'],
   }),
   pluginOption('lineMarkers', 'Line Markers', 'Presets', {
     resultTitle: 'Line marker presets',
@@ -1089,8 +1229,8 @@ const PLUGIN_ENTRIES: SearchEntry[] = [
   }),
   pluginOption('lineMarkers', 'Line Markers', 'Your Lines', {
     resultTitle: 'Your line markers',
-    description: 'The lines you have marked, to remove one by one or clear all.',
-    keywords: ['my lines', 'remove line', 'clear lines', 'delete lines', 'marked lines'],
+    description: "The lines you have marked, to remove, clear, or import from RuneLite's Line Markers plugin.",
+    keywords: ['my lines', 'remove line', 'clear lines', 'delete lines', 'marked lines', 'import', 'runelite import'],
   }),
   pluginOption('lineMarkers', 'Line Markers', 'Show Labels', {
     resultTitle: 'Show line marker labels',
@@ -1233,6 +1373,11 @@ const PLUGIN_ENTRIES: SearchEntry[] = [
     description: 'A color for each tick of the cycle.',
     keywords: ['tick colours', 'tick colors', 'colour', 'color'],
   }),
+  pluginOption('tickCounter', 'Tick Counter', 'Shortcut', {
+    resultTitle: 'Restart tick counter shortcut',
+    description: 'Makes the current tick the first of the cycle.',
+    keywords: ['hotkey', 'keybind', 'reset', 'sync', 'align'],
+  }),
 
   plugin('tileGrid', 'Tile Grid', {
     keywords: ['grid', 'tile grid', 'tiles', 'tile lines', 'gridlines', 'grid lines', 'checkerboard', 'count tiles'],
@@ -1302,6 +1447,64 @@ const PLUGIN_ENTRIES: SearchEntry[] = [
     keywords: ['thickness', 'outline width', 'width'],
   }),
 
+  plugin('visualTicks', 'Visual Ticks', {
+    keywords: ['visual metronome', 'metronome', 'orbs', 'circles', 'tick bar', 'tick timer', 'tick cycle', 'beat'],
+  }),
+  pluginOption('visualTicks', 'Visual Ticks', 'Number of ticks', {
+    resultTitle: 'Number of visual ticks',
+    description: 'How many ticks the cycle runs before it restarts.',
+    keywords: ['cycle', 'cycle length', 'amount', 'orbs'],
+  }),
+  pluginOption('visualTicks', 'Visual Ticks', 'Ticks per row', {
+    resultTitle: 'Visual ticks per row',
+    keywords: ['columns', 'rows', 'amount per row', 'vertical'],
+  }),
+  pluginOption('visualTicks', 'Visual Ticks', 'Shape', {
+    resultTitle: 'Visual tick shape',
+    keywords: ['circle', 'square', 'rounded', 'orb'],
+  }),
+  pluginOption('visualTicks', 'Visual Ticks', 'Size', {
+    resultTitle: 'Visual tick size',
+    keywords: ['orb size', 'bigger', 'smaller', 'pixels'],
+  }),
+  pluginOption('visualTicks', 'Visual Ticks', 'Color', {
+    resultTitle: 'Visual tick color',
+    keywords: ['colour', 'color', 'orb color'],
+  }),
+  pluginOption('visualTicks', 'Visual Ticks', 'Current tick color', {
+    resultTitle: 'Current visual tick color',
+    keywords: ['colour', 'color', 'active', 'lit'],
+  }),
+  pluginOption('visualTicks', 'Visual Ticks', 'Horizontal spacing', {
+    resultTitle: 'Visual ticks horizontal spacing',
+    keywords: ['gap', 'padding', 'space'],
+  }),
+  pluginOption('visualTicks', 'Visual Ticks', 'Vertical spacing', {
+    resultTitle: 'Visual ticks vertical spacing',
+    keywords: ['gap', 'padding', 'space'],
+  }),
+  pluginOption('visualTicks', 'Visual Ticks', 'Show numbers', {
+    resultTitle: 'Show visual tick numbers',
+    keywords: ['text', 'labels', 'digits'],
+  }),
+  pluginOption('visualTicks', 'Visual Ticks', 'Number size', {
+    resultTitle: 'Visual tick number size',
+    keywords: ['font size', 'text size'],
+  }),
+  pluginOption('visualTicks', 'Visual Ticks', 'Number color', {
+    resultTitle: 'Visual tick number color',
+    keywords: ['text colour', 'text color', 'colour'],
+  }),
+  pluginOption('visualTicks', 'Visual Ticks', 'Current number color', {
+    resultTitle: 'Current visual tick number color',
+    keywords: ['text colour', 'text color', 'colour'],
+  }),
+  pluginOption('visualTicks', 'Visual Ticks', 'Shortcut', {
+    resultTitle: 'Restart visual ticks shortcut',
+    description: 'Makes the current tick the first of the cycle.',
+    keywords: ['hotkey', 'keybind', 'reset', 'sync', 'align'],
+  }),
+
   plugin('xpDrops', 'XP Drops', {
     keywords: ['xp', 'exp', 'experience', 'xp drop', 'exp drop', 'damage drop', 'xp tracker'],
   }),
@@ -1314,6 +1517,20 @@ const PLUGIN_ENTRIES: SearchEntry[] = [
   }),
   pluginOption('xpDrops', 'XP Drops', 'Show skill icons', {
     keywords: ['icons', 'skill icon'],
+  }),
+  pluginOption('xpDrops', 'XP Drops', 'Show on target', {
+    description: 'Shows each XP drop on the NPC you attacked.',
+    keywords: ['attach to target', 'attach', 'on boss', 'on npc', 'hit on target'],
+  }),
+  pluginOption('xpDrops', 'XP Drops', 'Offset', {
+    resultTitle: 'XP drop offset on target',
+    description: 'Moves XP drops shown on the target right (x) or up (y).',
+    keywords: ['attach to x offset', 'attach to y offset', 'x offset', 'y offset', 'position'],
+  }),
+  pluginOption('xpDrops', 'XP Drops', 'Font Size', {
+    resultTitle: 'XP drop font size',
+    description: 'Sets the size of the XP drop text and skill icons.',
+    keywords: ['text size', 'xp drop size', 'icon size', 'bigger', 'larger', 'smaller'],
   }),
 ];
 

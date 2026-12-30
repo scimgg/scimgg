@@ -1,6 +1,6 @@
 import type { Guidance, Outcome, Section } from '../../../model';
 import { beforeOffset, decision } from '../../../tech';
-import { lobbyTech } from '../../sessionFixtures';
+import { lobbyTech } from '../../lessonFixtures';
 
 /**
  * The framework's ground-click aim, on the lobby: on each beat a line runs north-south through the

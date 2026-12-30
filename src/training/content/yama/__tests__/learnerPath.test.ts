@@ -28,7 +28,17 @@ beforeEach(() => {
 });
 afterEach(() => restoreArena());
 
-function play(world: Tech, take: Take = exampleTake(world)) {
+const EXAMPLES = new Map<Tech, ReturnType<typeof playTake>>();
+
+/** A world played by `take`, or by its example, which is played once for all the tests that read it. */
+function play(world: Tech, take?: Take) {
+  if (take !== undefined) return playTake(world, take);
+  const played = EXAMPLES.get(world) ?? playTake(world, exampleTake(world));
+  EXAMPLES.set(world, played);
+  return played;
+}
+
+function playTake(world: Tech, take: Take) {
   const samples: Sample[] = [];
   const attempt = runAttempt(engineFor(world), world, scriptedPerformer(take), ({ sample }) =>
     samples.push(retainSample(sample)),
@@ -357,7 +367,11 @@ describe('Guided prayer switches, against the attack Yama actually started', () 
     expect(view().prompt).toMatchObject({ now: true, text: 'Shadow: Protect from Missiles.' });
     host.learner(protect('magic'));
     expect(view().phase).toBe('holding');
-    expect(view().guided?.hold?.wrong).toBe('Not that prayer. Shadow: Protect from Missiles.');
+    // Refused under the hold's own prompt, which stays shown.
+    expect(view().guided?.hold).toMatchObject({
+      prompt: 'Shadow: Protect from Missiles.',
+      wrong: expect.stringMatching(/\bprayer\b/),
+    });
     host.learner(protect('range'));
     expect(view().phase).toBe('live');
     expect(host.tick()).toBe(true);

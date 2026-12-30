@@ -24,10 +24,37 @@ export interface NpcDebuffs {
   boundUntilTick?: number;
 }
 
+/** Ticks left on `tick` of the timed window: 0 when there is none, it has ended, or it is only scheduled. */
+function liveTimedBindTicks(debuffs: Readonly<NpcDebuffs> | undefined, tick: number): number {
+  const { boundFromTick, boundUntilTick } = debuffs ?? {};
+  if (boundUntilTick === undefined || tick < (boundFromTick ?? 0)) return 0;
+  return Math.max(0, boundUntilTick - tick);
+}
+
 export function isNpcBound(npc: NpcActor, tick: number): boolean {
-  const { boundFromTick, boundUntilTick } = npc.debuffs ?? {};
-  if (boundUntilTick === undefined) return false;
-  return tick >= (boundFromTick ?? 0) && tick < boundUntilTick;
+  return remainingNpcBindingTicks(npc, tick) > 0;
+}
+
+/**
+ * Ticks of bind left on `tick`, as Break Shackles reads them: `Infinity` for an
+ * {@link NpcActor.indefinitelyBound} NPC, 0 when unbound or when a bind is only scheduled.
+ */
+export function remainingNpcBindingTicks(
+  npc: Readonly<Pick<NpcActor, 'debuffs' | 'indefinitelyBound'>>,
+  tick: number,
+): number {
+  if (npc.indefinitelyBound === true) return Number.POSITIVE_INFINITY;
+  return liveTimedBindTicks(npc.debuffs, tick);
+}
+
+/**
+ * Removes every bind active on `tick`: clears an indefinite bind, and ends a live timed bind on
+ * `tick` so the shared freeze immunity runs from there as from a natural thaw. A bind scheduled
+ * for a later tick is not active yet and is left alone.
+ */
+export function releaseNpcBinding(npc: NpcActor, tick: number): void {
+  if (npc.indefinitelyBound === true) npc.indefinitelyBound = false;
+  if (npc.debuffs && liveTimedBindTicks(npc.debuffs, tick) > 0) npc.debuffs.boundUntilTick = tick;
 }
 
 /**
@@ -128,13 +155,37 @@ export interface NpcActor<State extends object = object> extends ActorBase {
    * a far-future tick: ticks reach replay clocks, which must stay finite.
    */
   untargetable?: true;
+  /** Neither a recoil ring nor Echo boots reflect anything onto this NPC (`CombatSystem.queueRecoil`). */
+  readonly immuneToRecoil?: true;
   /**
    * The despawn timer bar completes this many ticks before `despawnTick` and holds full for the
    * remainder. Absent means it completes on `despawnTick` itself.
    */
   despawnTimerLeadTicks?: number;
+  /**
+   * A server bar under the health bar that fills from empty on `startTick` to full on `endTick`: a gradual
+   * head bar such as the Doom of Mokhaiotl's charge (head bar 81). With `countsDown` it drains from full to
+   * empty instead, a step a tick, in place of the health bar and at its width (the time left in one of the
+   * Whisperer's specials). Display only: the boss health overlay keeps the NPC's hitpoints. Absent: none.
+   */
+  chargeBar?: { readonly startTick: TickNumber; readonly endTick: TickNumber; readonly countsDown?: true };
+  /**
+   * The overhead prayer icon over the NPC: a frame of the game's head icon sheet (sprite 440), as its
+   * `headicon` mask sends it. 0 melee, 1 missiles, 2 magic; 6 magic and missiles, 7 melee and missiles,
+   * 8 melee and magic. Absent: none.
+   */
+  headIcon?: number;
+  /**
+   * The name the boss health overlay gives it where the game's overlay shows another than the NPC's own
+   * (the Doom of Mokhaiotl's "Doom of Mokhaiotl (Level 8)" whatever his form). Absent: the NPC's name.
+   */
+  hudName?: string;
+  /** The overlay's bar in the game's shield colour (the Doom's demonic shield). Absent: the usual colour. */
+  hudShieldBar?: true;
   /** Keep the health bar up for the NPC's whole targetable life instead of only after a hit. */
   alwaysShowHealthBar?: boolean;
+  /** Names one of its type's recolors (`EncounterNpcTypeRenderConfig.recolors`) for its model. Display only. */
+  modelVariant?: string;
   /** Optional values for an NPC's health bar when it represents encounter progress. */
   healthBarVitals?: Readonly<ActorVitals>;
   /**
@@ -160,6 +211,15 @@ export interface NpcActor<State extends object = object> extends ActorBase {
    */
   attackBlockedMessage?: string;
   debuffs?: NpcDebuffs;
+  /**
+   * Encounter-owned, open-ended bind that holds an NPC in place by design, as opposed to a timed
+   * freeze: phase-3 Yama is "internally considered bound to prevent moving" (/w/Blue_Moon_spear
+   * § Changes, 29 October 2025). It counts as bound for movement and Break Shackles, but it runs no
+   * freeze-immunity clock, so an Ice spell can still lay a timed window underneath it; releasing
+   * ends both. Only {@link releaseNpcBinding} clears it; absent means no such bind, never permission
+   * to unfreeze an otherwise stationary boss (same section, 3 December 2025).
+   */
+  indefinitelyBound?: boolean;
   burnStacks?: NpcBurnStack[];
   /**
    * Mutate burns through `burnStacks.ts` or `clearBurnStacks` so stacks and their clock stay paired.
@@ -172,7 +232,14 @@ export interface NpcActor<State extends object = object> extends ActorBase {
    * to damage the target"). Absent until something damages it.
    */
   lastDamagedBy?: ActorId;
-  /** Next natural-regen tick; undefined means no regen. Set through `npcRegeneration.ts`. */
+  /** Natural HP regeneration interval. Omit for the default, or use false for a documented exception. */
+  readonly hitpointRegenIntervalTicks?: number | false;
+  /**
+   * The game's add tick, for an NPC the simulator opens with after the game added it; registration
+   * starts the regen clock from it rather than from the registration tick.
+   */
+  readonly hitpointRegenAddedTick?: number;
+  /** Next natural regen opportunity, initialized at world registration. */
   hitpointRegenNextTick?: number;
   /** Step tiles taken this tick (for render interpolation of a moving NPC). */
   movementPath?: Coordinate[];
@@ -227,6 +294,11 @@ export interface NpcActor<State extends object = object> extends ActorBase {
   deathCause?: string;
   /** When death processing runs; stamped from the definition. Absent means `immediate`. See `npcDeath.ts`. */
   deathPolicy?: NpcDeathPolicy;
+  /**
+   * A queued death's animation floor after the last step, stamped from the definition. Absent means
+   * `DEATH_ANIMATION_AFTER_STEP_TICKS`. See `npcDeath.ts`.
+   */
+  deathAnimationAfterStepTicks?: number;
   /** This life's death, from the first transition to 0 HP until revival. Mutate through `npcDeath.ts`. */
   death?: NpcDeathRecord;
   /** Advanced by every scripted revival, so hits queued against an earlier life never land. Absent is 0. */

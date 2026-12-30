@@ -1,19 +1,21 @@
 /**
- * Artifact-integrity check for the deployable OSRS cache mirror (`disk.zip` + `manifest.json`).
+ * Artifact-integrity check for the deployable OSRS cache mirror (`cache.pack` + `manifest.json`).
  *
  * Runs at the end of `npm run build` against `dist/osrs-cache`, so it checks the file that ships
  * even when the trim step was skipped because the cache was already trimmed (a stale local
  * mirror). It follows every root in `collectCacheRoots` - the same roots the trimmer
  * retains from - down to the archives the runtime reads, reading each archive RAW: an archive the
  * upstream reference table lists but the artifact serves empty or undecodable fails the build,
- * with the chain of data that needs it.
+ * with the chain of data that needs it. So does a config entry or texture definition the trim
+ * emptied (a zero-length file) that a root reaches, and any empty entry in a config archive that
+ * ships whole.
  *
- * What this catches: a stale or mismatched artifact, a sector rewrite that dropped or corrupted an
- * archive, a manifest whose hash does not match its zip, an upstream cache change that moved a
- * reachable asset to an archive the trim no longer keeps, and any bzip2 container left in the
- * artifact (the production mirror must decode without the bzip2 decoder; see gzipCacheContainers.ts). It does
- * NOT discover new runtime requests: it starts from the same roots as the trimmer, so an id no root names is
- * invisible to both. Keeping the roots complete is `cacheRoots.test.ts`'s job.
+ * What this catches: a stale or mismatched artifact, a rewrite that dropped or corrupted an
+ * archive, a needed entry emptied in one of the cut config archives, a manifest whose hash does not
+ * match its pack, a chunk that does not decompress, an upstream cache change that moved a reachable
+ * asset to an archive the trim no longer keeps, and a full `disk.zip` left beside the pack. It does
+ * NOT discover new runtime requests: it starts from the same roots as the trimmer, so an id no root
+ * names is invisible to both. Keeping the roots complete is `cacheRoots.test.ts`'s job.
  *
  * Findings no trim can fix - an archive the upstream reference table never listed, a config
  * entry that is absent or that our decoder cannot read - are counted but do not fail; `--upstream`
@@ -25,15 +27,16 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import JSZip from 'jszip';
 import type { ApiType } from '../src/rs/cache/ApiType';
 import type { Archive } from '../src/rs/cache/Archive';
 import { CacheIndexDat2 } from '../src/rs/cache/CacheIndex';
 import type { CacheInfo } from '../src/rs/cache/CacheInfo';
 import { CacheSystem } from '../src/rs/cache/CacheSystem';
 import type { CacheStore } from '../src/rs/cache/store/CacheStore';
-import { META_INDEX_ID, MemoryStore } from '../src/rs/cache/store/MemoryStore';
-import type { CompressionType } from '../src/rs/compression/CompressionType';
+import { META_INDEX_ID } from '../src/rs/cache/store/MemoryStore';
+import { PackedCacheStore } from '../src/rs/cache/store/PackedCacheStore';
+import { Brotli } from '../src/rs/compression/Brotli';
+import { EnumType } from '../src/rs/config/enumtype/EnumType';
 import { IdentKit } from '../src/rs/config/identkit/IdentKit';
 import { LocType } from '../src/rs/config/loctype/LocType';
 import { NpcType } from '../src/rs/config/npctype/NpcType';
@@ -44,17 +47,19 @@ import type { Type } from '../src/rs/config/Type';
 import type { TypeConstructor } from '../src/rs/config/TypeLoader';
 import { ByteBuffer } from '../src/rs/io/ByteBuffer';
 import { MapLoader } from '../src/rs/map/MapLoader';
+import { ModelData } from '../src/rs/model/ModelData';
 import { SpriteTextureLoader } from '../src/rs/texture/SpriteTextureLoader';
 import { log } from '../src/util/Logger';
 import {
   APP_CONFIG_ARCHIVES,
   type CacheRoots,
+  CUT_CONFIG_ARCHIVES,
   collectCacheRoots,
   MIRROR_INDICES,
   SOUND_EFFECT_INDEX,
 } from './cacheRoots';
+import { collectConfigTextures, textureIdsOf } from './cacheTextures';
 import { discoverCacheUsage, parseMapSquare } from './discoverCacheUsage';
-import { COMPRESSION_NAMES } from './gzipCacheContainers';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_REVISION = 232;
@@ -70,13 +75,14 @@ const KEYFRAMES = 22;
 
 const IDK_ARCHIVE = 3;
 const LOC_ARCHIVE = 6;
+const ENUM_ARCHIVE = 8;
 const NPC_ARCHIVE = 9;
 const OBJ_ARCHIVE = 10;
 const SEQ_ARCHIVE = 12;
 const SPOTANIM_ARCHIVE = 13;
 
 export interface ArtifactProblem {
-  /** `index:archive`, or `config <archive>/<file>` for a missing config entry. */
+  /** `index:archive`, `config <archive>/<file>` for a config entry, or `texture <id>` for its definition. */
   readonly key: string;
   readonly reason: string;
   /** The data that needs it, root first. */
@@ -92,6 +98,7 @@ export class ArtifactChecker {
   readonly missing: ArtifactProblem[] = [];
   readonly upstream: ArtifactProblem[] = [];
   private readonly seen = new Map<string, Archive | null>();
+  private readonly dropped = new Set<string>();
 
   constructor(
     private readonly cache: CacheSystem,
@@ -141,7 +148,19 @@ export class ArtifactChecker {
     this.upstream.push({ key: `config ${archiveId}/${fileId}`, reason: 'no such config entry', chain });
   }
 
-  /** Records a config entry our decoder cannot fully read; config archives ship whole, so not trim loss. */
+  /** Records a config entry or texture definition the trim emptied, once however many chains need it. */
+  droppedFile(key: string, chain: string): void {
+    if (this.dropped.has(key)) return;
+    this.dropped.add(key);
+    this.missing.push({ key, reason: 'empty (dropped by the trim)', chain });
+  }
+
+  /** Records a texture the upstream texture archive does not define. */
+  absentTexture(textureId: number, chain: string): void {
+    this.upstream.push({ key: `texture ${textureId}`, reason: 'no such texture definition', chain });
+  }
+
+  /** Records a config entry our decoder cannot fully read; a kept entry's bytes are upstream's, so not trim loss. */
   undecodableConfig(archiveId: number, fileId: number, reason: string, chain: string): void {
     this.upstream.push({ key: `config ${archiveId}/${fileId}`, reason: `decode error: ${reason}`, chain });
   }
@@ -170,6 +189,8 @@ export async function checkRoots(
   for (const archiveId of APP_CONFIG_ARCHIVES) {
     configs.set(archiveId, checker.archive(CONFIG, archiveId, `app config archive ${archiveId}`, true));
   }
+  const textureArchive = checker.archive(TEXTURES, 0, 'texture definitions', true);
+  const textures = textureArchive && SpriteTextureLoader.load(cache.getIndex(TEXTURES), cache.getIndex(SPRITES));
 
   const decoded = new Map<string, Type | null>();
   function decode<T extends Type>(
@@ -185,6 +206,8 @@ export async function checkRoots(
     let type: T | null = null;
     if (archive && !file) {
       checker.absentConfig(archiveId, id, chain);
+    } else if (file && file.data.length === 0) {
+      checker.droppedFile(`config ${archiveId}/${id}`, chain);
     } else if (file) {
       // Like BaseTypeLoader, keep what decoded before a failure: the runtime renders that.
       type = new ctor(id, info);
@@ -206,8 +229,23 @@ export async function checkRoots(
     return true;
   };
 
+  const texture = (id: number, chain: string): void => {
+    if (!textureArchive || !textures || !once(`texture:${id}`)) return;
+    const at = `${chain} -> texture ${id}`;
+    const file = textureArchive.getFile(id);
+    if (!file) checker.absentTexture(id, at);
+    else if (file.data.length === 0) checker.droppedFile(`texture ${id}`, at);
+    for (const spriteId of textures.definitions.get(id)?.spriteIds ?? []) {
+      checker.archive(SPRITES, spriteId, `${at} -> sprite ${spriteId}`);
+    }
+  };
+
   const model = (id: number, chain: string): void => {
-    if (id >= 0) checker.archive(MODELS, id, `${chain} -> model ${id}`);
+    if (id < 0) return;
+    const at = `${chain} -> model ${id}`;
+    const file = checker.archive(MODELS, id, at)?.getFile(0);
+    if (!file || !once(`model:${id}`)) return;
+    for (const textureId of modelTextureIds(file.data)) texture(textureId, at);
   };
 
   const base = (fileData: Int8Array, offset: number, chain: string): void => {
@@ -280,6 +318,7 @@ export async function checkRoots(
     const type = decode(LocType, LOC_ARCHIVE, id, at);
     if (!type) return;
     for (const group of type.models ?? []) for (const m of group) model(m, at);
+    for (const id of textureIdsOf(type.retextureTo)) texture(id, `${at} retexture`);
     seq(type.seqId, at);
     for (const s of type.randomSeqIds ?? []) seq(s, at);
   };
@@ -305,7 +344,7 @@ export async function checkRoots(
     // PlayerModelLoader renders part 0 in the item's primary slot and parts 1/2 only in the extra
     // slots its wear positions name.
     const wearPositions = [0, obj.wearPos2, obj.wearPos3];
-    for (const gender of [0, 1] as const) {
+    for (const gender of roots.wornGenders.keys()) {
       for (const part of [0, 1, 2] as const) {
         if (wearPositions[part] >= 0) model(obj.getWornModelId(gender, part), `${at} worn (gender ${gender})`);
       }
@@ -321,19 +360,12 @@ export async function checkRoots(
     const kit = decode(IdentKit, IDK_ARCHIVE, id, at);
     for (const m of kit?.models ?? []) model(m, at);
   }
+  for (const [id, label] of roots.enums) decode(EnumType, ENUM_ARCHIVE, id, `${label} -> enum ${id}`);
 
   for (const [id, label] of roots.sprites) checker.archive(SPRITES, id, `${label} -> sprite ${id}`);
   // Every id here is one the app plays (ALL_SOUND_IDS), so a sound the cache lacks fails like trim loss.
   for (const [id, label] of roots.soundEffects) {
     checker.archive(SOUND_EFFECT_INDEX, id, `${label} -> sound effect ${id}`, true);
-  }
-  if (checker.archive(TEXTURES, 0, 'texture definitions', true)) {
-    const textures = SpriteTextureLoader.load(cache.getIndex(TEXTURES), cache.getIndex(SPRITES));
-    for (const [textureId, definition] of textures.definitions) {
-      for (const spriteId of definition.spriteIds) {
-        checker.archive(SPRITES, spriteId, `texture ${textureId} -> sprite ${spriteId}`);
-      }
-    }
   }
 
   const mapIndex = cache.getIndex(MAPS);
@@ -343,6 +375,7 @@ export async function checkRoots(
     const at = `${label} -> map square ${key}`;
     const terrain = mapLoader.getTerrainArchiveId(x, y);
     if (terrain >= 0) checker.archive(MAPS, terrain, `${at} terrain`);
+    if (!roots.drawnMapSquares.has(key)) continue;
     const locArchive = mapLoader.getLocArchiveId(x, y);
     if (locArchive >= 0 && checker.archive(MAPS, locArchive, `${at} locs`)) {
       const locations = await mapLoader.loadLocations(x, y);
@@ -354,112 +387,100 @@ export async function checkRoots(
       for (const id of new Set((spawns?.spawns ?? []).map((s) => s.id))) npc(id, `${at} npc spawns`);
     }
   }
+
+  for (const [id, label] of collectConfigTextures((archiveId) => configs.get(archiveId), info)) texture(id, label);
+  // The renderer uploads every texture the archive still defines, needed or not.
+  for (const id of textures?.getTextureIds() ?? []) texture(id, 'texture definitions');
+
+  const cutArchives: readonly number[] = CUT_CONFIG_ARCHIVES;
+  for (const [archiveId, archive] of configs) {
+    if (cutArchives.includes(archiveId)) continue;
+    for (const file of archive?.files ?? []) {
+      if (file.data.length === 0) {
+        checker.droppedFile(`config ${archiveId}/${file.id}`, `app config archive ${archiveId}, which ships whole`);
+      }
+    }
+  }
+}
+
+/** The textures a model's faces use. One our decoder cannot read draws nothing at runtime, so it needs none. */
+function modelTextureIds(data: Int8Array): Set<number> {
+  try {
+    return textureIdsOf(ModelData.decode(data).faceTextures);
+  } catch {
+    return new Set();
+  }
 }
 
 interface Manifest {
-  diskZipSha256?: string;
+  packSha256?: string;
   builds?: Array<{ major?: number }>;
-  containerCompressions?: unknown;
 }
 
 export interface ArtifactReport {
   readonly missing: readonly ArtifactProblem[];
-  /** Containers production cannot decode, and a manifest that misdescribes the compressions. */
-  readonly compression: readonly ArtifactProblem[];
   readonly upstream: readonly ArtifactProblem[];
 }
 
 export interface Artifact {
-  /** The `main_file_cache.*` files inside `disk.zip`, by file name. */
-  readonly files: Map<string, ArrayBuffer>;
+  readonly store: PackedCacheStore;
   readonly revision: number;
-  /** `manifest.containerCompressions`, which tells the client whether it must load bzip2. */
-  readonly containerCompressions: unknown;
 }
 
-/** Reads `<dir>/disk.zip`, refusing one whose sha256 is not the one `<dir>/manifest.json` names. */
+/** Reads `<dir>/cache.pack`, refusing one whose sha256 is not the one `<dir>/manifest.json` names. */
 export async function readArtifact(dir: string): Promise<Artifact> {
-  const zipPath = path.join(dir, 'disk.zip');
+  const packPath = path.join(dir, 'cache.pack');
   const manifestPath = path.join(dir, 'manifest.json');
-  if (!existsSync(zipPath) || !existsSync(manifestPath)) {
-    throw new Error(`[check-trimmed-cache] ${zipPath} and ${manifestPath} must both exist.`);
+  if (!existsSync(packPath) || !existsSync(manifestPath)) {
+    throw new Error(`[check-trimmed-cache] ${packPath} and ${manifestPath} must both exist.`);
   }
-  const zipBytes = readFileSync(zipPath);
+  if (existsSync(path.join(dir, 'disk.zip'))) {
+    throw new Error(`[check-trimmed-cache] ${dir} still holds a disk.zip, which nothing downloads. Run npm run setup.`);
+  }
+  const pack = new Uint8Array(readFileSync(packPath));
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf-8')) as Manifest;
-  const sha = createHash('sha256').update(zipBytes).digest('hex');
-  if (manifest.diskZipSha256 !== sha) {
+  const sha = createHash('sha256').update(pack).digest('hex');
+  if (manifest.packSha256 !== sha) {
     // Clients key their stored copy on this hash, so a mismatch ships content under the wrong name.
     throw new Error(
-      `[check-trimmed-cache] manifest diskZipSha256 ${manifest.diskZipSha256 ?? '(none)'} does not match ` +
-        `disk.zip (${sha}).`,
+      `[check-trimmed-cache] manifest packSha256 ${manifest.packSha256 ?? '(none)'} does not match cache.pack (${sha}).`,
     );
   }
   const major = manifest.builds?.[0]?.major;
   const revision = typeof major === 'number' && major > 0 ? major : DEFAULT_REVISION;
-
-  const zip = await JSZip.loadAsync(zipBytes);
-  const files = new Map<string, ArrayBuffer>();
-  for (const [name, entry] of Object.entries(zip.files)) {
-    const base = path.basename(name);
-    if (!entry.dir && base.startsWith('main_file_cache.')) files.set(base, await entry.async('arraybuffer'));
-  }
-  return { files, revision, containerCompressions: manifest.containerCompressions };
+  await Brotli.init();
+  return { store: new PackedCacheStore(pack.buffer), revision };
 }
 
-/**
- * The production mirror must decode without the bzip2 decoder, so every container it can load must
- * be gzip or stored, and the manifest must say so: the client loads the decoder only when
- * `containerCompressions` lists bzip2 or is absent.
- */
-function checkCompressions(artifact: Artifact, store: MemoryStore): ArtifactProblem[] {
+/** Every archive in the pack must read back, so that every chunk decompresses, needed by a root or not. */
+function findUnreadableArchives(store: PackedCacheStore): ArtifactProblem[] {
   const problems: ArtifactProblem[] = [];
-  const found = new Set<string>();
-  for (const indexId of [...MIRROR_INDICES, META_INDEX_ID]) {
-    const indexFile = store.getIndexFile(indexId);
-    if (!indexFile) continue;
-    for (let archiveId = 0; archiveId < indexFile.byteLength / 6; archiveId++) {
-      const container = store.read(indexId, archiveId);
-      if (container.length === 0) continue;
-      const name = COMPRESSION_NAMES[container[0] as CompressionType] ?? `unknown (${container[0]})`;
-      found.add(name);
-      if (name !== 'none' && name !== 'gzip') {
-        problems.push({
-          key: `${indexId}:${archiveId}`,
-          reason: `${name} container; production decodes only stored and gzip containers`,
-          chain: 'artifact container scan',
-        });
+  for (const indexId of [META_INDEX_ID, ...MIRROR_INDICES]) {
+    for (let archiveId = 0; archiveId < store.archiveCount(indexId); archiveId++) {
+      try {
+        store.read(indexId, archiveId);
+      } catch (e) {
+        const reason = `unreadable: ${message(e)}`;
+        problems.push({ key: `${indexId}:${archiveId}`, reason, chain: 'artifact archive scan' });
       }
     }
-  }
-  const declared = artifact.containerCompressions;
-  const foundList = [...found].sort();
-  if (
-    !Array.isArray(declared) ||
-    declared.length !== foundList.length ||
-    [...declared].sort().some((name, i) => name !== foundList[i])
-  ) {
-    problems.push({
-      key: 'manifest.containerCompressions',
-      reason: `declares ${JSON.stringify(declared)} but the artifact holds ${JSON.stringify(foundList)}`,
-      chain: 'manifest.json',
-    });
   }
   return problems;
 }
 
 /**
- * Every app index needs its file and a decodable 255:<index> reference table. The loader would
+ * Every app index must be in the pack with a decodable 255:<index> reference table. The loader would
  * turn an empty table into an empty index, and every archive in it would then look like an
  * upstream omission instead of a failure.
  */
-function loadAppIndices(store: MemoryStore): { indices: CacheIndexDat2[]; problems: ArtifactProblem[] } {
+function loadAppIndices(store: PackedCacheStore): { indices: CacheIndexDat2[]; problems: ArtifactProblem[] } {
   const indices: CacheIndexDat2[] = [];
   const problems: ArtifactProblem[] = [];
   for (const indexId of MIRROR_INDICES) {
     const fail = (reason: string) =>
       problems.push({ key: `${META_INDEX_ID}:${indexId}`, reason, chain: `app index ${indexId}` });
-    if (!store.getIndexFile(indexId)) {
-      fail(`index file main_file_cache.idx${indexId} is missing`);
+    if (!store.hasIndex(indexId)) {
+      fail(`index ${indexId} is not in the pack`);
       continue;
     }
     try {
@@ -475,20 +496,16 @@ function loadAppIndices(store: MemoryStore): { indices: CacheIndexDat2[]; proble
   return { indices, problems };
 }
 
-/**
- * Decodes like production, which never initializes bzip2. An artifact with a compression or
- * reference-table problem is not followed further.
- */
-export async function checkArtifact(artifact: Artifact, roots: CacheRoots): Promise<ArtifactReport> {
-  const store = MemoryStore.fromFiles(artifact.files, [...MIRROR_INDICES]);
-  const compression = checkCompressions(artifact, store);
-  if (compression.length > 0) return { missing: [], compression, upstream: [] };
+/** An artifact with an unreadable archive or a reference-table problem is not followed further. */
+export async function checkArtifact({ store, revision }: Artifact, roots: CacheRoots): Promise<ArtifactReport> {
+  const unreadable = findUnreadableArchives(store);
+  if (unreadable.length > 0) return { missing: unreadable, upstream: [] };
   const { indices, problems } = loadAppIndices(store);
-  if (problems.length > 0) return { missing: problems, compression, upstream: [] };
+  if (problems.length > 0) return { missing: problems, upstream: [] };
   const cache = new CacheSystem(indices);
   const checker = new ArtifactChecker(cache, store);
-  await checkRoots(checker, cache, roots, artifact.revision);
-  return { missing: checker.missing, compression, upstream: checker.upstream };
+  await checkRoots(checker, cache, roots, revision);
+  return { missing: checker.missing, upstream: checker.upstream };
 }
 
 export function formatProblem(problem: ArtifactProblem): string {
@@ -504,24 +521,17 @@ async function main(): Promise<void> {
   const roots = collectCacheRoots(await discoverCacheUsage(REPO_ROOT));
   const report = await checkArtifact(await readArtifact(dir), roots);
   console.log(
-    `[check-trimmed-cache] ${dir}: ${report.missing.length} missing, ${report.compression.length} compression ` +
-      `problem(s), ${report.upstream.length} upstream finding(s) no trim can fix (not failures` +
+    `[check-trimmed-cache] ${dir}: ${report.missing.length} missing, ` +
+      `${report.upstream.length} upstream finding(s) no trim can fix (not failures` +
       `${report.upstream.length > 0 && !listUpstream ? '; --upstream lists them' : ''}).`,
   );
   if (listUpstream) for (const problem of report.upstream) console.log(`  upstream: ${formatProblem(problem)}`);
-  for (const problem of report.compression.slice(0, 20)) console.error(`  COMPRESSION ${formatProblem(problem)}`);
-  if (report.compression.length > 0) {
-    throw new Error(
-      `[check-trimmed-cache] the artifact holds bzip2 containers, which the production mirror must not, or its manifest ` +
-        `misdescribes its compressions. Re-trim from the full cache (delete public/osrs-cache/ and run the build).`,
-    );
-  }
   if (report.missing.length > 0) {
     for (const problem of report.missing) console.error(`  MISSING ${formatProblem(problem)}`);
     throw new Error(
-      `[check-trimmed-cache] ${report.missing.length} archive(s) the app can request are missing from the ` +
-        `artifact. Re-trim from the full cache (delete public/osrs-cache/ and run the build), and if the ` +
-        `archive is still missing, the trim's tracing of that root is broken.`,
+      `[check-trimmed-cache] ${report.missing.length} archive(s) or entries the app can request are missing from the ` +
+        `artifact. Re-trim from the full cache (delete public/osrs-cache/ and run npm run setup), and if the ` +
+        `data is still missing, the trim's tracing of that root is broken.`,
     );
   }
 }

@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setCollisionMap } from '../../core/constants';
+import type { EncounterInput, EncounterLocInteractionTarget } from '../../core/encounters/types';
 import { CollisionFlag } from '../../rs/collision/CollisionFlag';
 import type { CollisionMap } from '../../rs/collision/WalkabilityAnalyzer';
+import { createEmptyInventory } from '../../types/inventory';
 import { setStorageNamespace } from '../../util/storage';
 import { helpOrder } from '../components/stripModel';
 import crashRead from '../content/yama/crash-read.tech';
@@ -17,7 +19,7 @@ import { TrainingDriver } from '../driver';
 import { type MoveFacts, moveFactsOf, projectGroundClick } from '../groundClick';
 import { ONLY_WITH_CTRL } from '../guided';
 import { DEFAULT_HELP, loadHelpToggles } from '../help';
-import type { GroundClickAim, TakeInput, Tile } from '../model';
+import type { GroundClickAim, TakeInput, Tech, Tile } from '../model';
 import { loadTechProgress } from '../progress';
 import {
   answeringTile,
@@ -28,10 +30,10 @@ import {
   stepFrom,
   stepMark,
 } from '../stepMarks';
-import { beforeOffset, decision, tech, variationsOf, walkTo } from '../tech';
+import { beforeOffset, beforeTick, clickObject, decision, onTile, tech, variationsOf, walkTo } from '../tech';
 import columnDodge, { COLUMN_STEPS } from './fixtures/lobby/column-dodge.tech';
 import lineDodge from './fixtures/lobby/line-dodge.tech';
-import { asPlayed, open, SPOT } from './sessionFixtures';
+import { AWAY, asPlayed, lobbyTech, open, SPOT } from './sessionFixtures';
 import { engineFor, saveArena } from './testEngine';
 
 let restoreArena: () => void = () => {};
@@ -447,6 +449,186 @@ describe('step marks in a session, by mode', () => {
       expect(helpOrder(mode)).toContain('stepMarkers');
       expect(helpOrder(mode)).not.toContain('drillStepMarkers');
     }
+  });
+});
+
+describe('object marks in a session, by mode', () => {
+  /** A 3x1 object two tiles north of the spot, used from the tile between. */
+  const SHRINE: EncounterLocInteractionTarget = {
+    key: 'shrine',
+    locId: 1,
+    position: [SX - 1, SY + 3],
+    sizeX: 3,
+    sizeY: 1,
+    name: 'Shrine',
+    option: 'Pray',
+    approachTiles: [[SX, SY + 2]],
+  };
+  const PROMPT = 'Click the shrine.';
+  /** From tick 3: click the shrine on the tell and be beside it within the cycle. */
+  const shrineClick = lobbyTech({
+    id: 'shrine-click',
+    sections: [
+      {
+        id: 'pray',
+        start: { name: 'tick three', within: 5, matches: ({ tick }) => tick === 3 },
+        example: [decision(PROMPT, beforeOffset(1, clickObject('shrine')))],
+        goal: {
+          expect: [],
+          avoid: [],
+          checkpoints: [onTile([SX, SY + 2], [2, 6], 'You did not go to the shrine.')],
+          within: 6,
+          timeout: '',
+        },
+      },
+    ],
+  });
+  /** The tell on tick 3; the click lands on 4. */
+  const MARK = { tellTick: 3, readTick: 4, object: 'shrine' } as const;
+
+  /** The lobby's encounter declaring the shrine and taking clicks on it, as an encounter with objects does. */
+  function openOnShrine(mode?: 'solo' | 'guided' | 'watch') {
+    const opened = open(shrineClick, mode);
+    const { encounter } = opened.host.engine as unknown as { encounter: object };
+    Object.assign(encounter, {
+      getLocInteractionTargets: () => [SHRINE],
+      acceptsInput: (input: EncounterInput) => input.kind === 'locInteraction' && input.key === SHRINE.key,
+      onLocInteraction: () => {},
+    });
+    return opened;
+  }
+
+  it('Watch shows an object decision as an object mark, from its tell through the tick the click lands, and no step mark', async () => {
+    const { host, view } = openOnShrine('watch');
+    await host.settle();
+    host.tickUntil(() => (view().tick ?? 0) >= 3);
+    expect(view().objectMarks).toEqual([expect.objectContaining(MARK)]);
+    expect(view().stepMarks).toEqual([]);
+    // The same object while nothing changes, so a presenter memoized on it keeps its drawing.
+    const marks = view().objectMarks;
+    host.tick();
+    expect(view().objectMarks).toBe(marks);
+    expect(view().objectMarks?.[0]).not.toHaveProperty('stood');
+  });
+
+  it('Guided shows it only while it holds for the click, and drops it once the object is clicked', async () => {
+    const { host, session, view } = openOnShrine('guided');
+    await host.settle();
+    session.start();
+    host.tick();
+    expect(view()).toMatchObject({ phase: 'holding', tick: 3 });
+    expect(view().objectMarks).toEqual([expect.objectContaining(MARK)]);
+    // A ground click beside it is refused; the mark stays with the refusal.
+    host.learner(walkTo([SX, SY + 2]));
+    expect(view().guided?.hold?.wrong).toBeTruthy();
+    expect(view().objectMarks).toHaveLength(1);
+    host.learner(clickObject('shrine'));
+    expect(view()).toMatchObject({ phase: 'live', stepMarks: null, objectMarks: null });
+  });
+
+  it('Drill shows it only with its markers on, which makes the unit assisted', async () => {
+    const { host, session, view } = openOnShrine();
+    await host.settle();
+    session.start();
+    host.tickUntil(() => (view().tick ?? 0) >= 3);
+    expect(view()).toMatchObject({ stepMarks: null, objectMarks: null, assisted: false });
+    session.setHelp('drillStepMarkers', true);
+    expect(view()).toMatchObject({ assisted: true, objectMarks: [expect.objectContaining(MARK)] });
+  });
+
+  it('Review keeps it, with no place the learner stood', async () => {
+    const { host, session, view } = openOnShrine();
+    await host.settle();
+    session.start();
+    // Never clicked: a miss, counted with the drill's markers off.
+    host.tickUntil(() => view().phase === 'verdict');
+    expect(view().stats.attempts).toBe(1);
+    session.review();
+    expect(view().mode).toBe('review');
+    expect(view().objectMarks).toEqual([{ id: expect.any(String), ...MARK }]);
+    expect(view().stepMarks).toEqual([]);
+  });
+});
+
+describe('pile marks in a session, by mode', () => {
+  const ANGLERFISH = 13441;
+  const PROMPT = 'Take the anglerfish.';
+  /** The pile the prefix drops: the first of the run. */
+  const PILE_ID = 'gi-1';
+  const take: TakeInput = { kind: 'action', action: { type: 'pickupGroundItem', groundItemId: PILE_ID } };
+  /** An anglerfish dropped on the spot, the player two tiles away; from tick 7, Take it within the cycle. */
+  const pileTake = (() => {
+    const inventory = createEmptyInventory();
+    inventory[0] = { id: ANGLERFISH };
+    const sections: Tech['sections'] = [
+      {
+        id: 'take',
+        start: { name: 'tick seven', within: 5, matches: ({ tick }) => tick === 7 },
+        example: [decision(PROMPT, beforeOffset(1, take))],
+        goal: {
+          expect: [],
+          avoid: [],
+          checkpoints: [onTile(SPOT, [2, 5], 'You did not go to the anglerfish.')],
+          within: 6,
+          timeout: '',
+        },
+      },
+    ];
+    const { situation } = lobbyTech({ id: 'pile-take', sections });
+    return lobbyTech({
+      id: 'pile-take',
+      sections,
+      situation: {
+        ...situation,
+        baseline: { ...situation.baseline, inventory },
+        prefix: [
+          beforeTick(1, { kind: 'action', action: { type: 'dropItem', inventoryIndex: 0 } }),
+          beforeTick(3, walkTo(AWAY)),
+        ],
+        throughTick: 6,
+      },
+    });
+  })();
+  /** The tell on 7, the Take landing on 8, on the tile the pile lay on. */
+  const MARK = { tellTick: 7, readTick: 8, groundItem: { id: PILE_ID, tile: SPOT } } as const;
+
+  it('Watch marks a Take on the pile’s own tile, from its tell through the tick it lands', async () => {
+    const { host, view } = open(pileTake, 'watch');
+    await host.settle();
+    host.tickUntil(() => (view().tick ?? 0) >= 7);
+    expect(host.engine.getState().groundItems.map(({ id, position }) => [id, position])).toEqual([[PILE_ID, SPOT]]);
+    expect(view().objectMarks).toEqual([expect.objectContaining(MARK)]);
+    expect(view().stepMarks).toEqual([]);
+  });
+
+  it('Guided marks it while it holds for the Take, refuses a walk onto the pile, and drops it once taken', async () => {
+    const { host, session, view } = open(pileTake, 'guided');
+    await host.settle();
+    session.start();
+    host.tickUntil(() => view().phase === 'holding');
+    expect(view()).toMatchObject({ tick: 7, objectMarks: [expect.objectContaining(MARK)] });
+    host.learner(walkTo(SPOT));
+    expect(view().guided?.hold?.wrong).toBe('You clicked the ground, not the anglerfish.');
+    expect(view().objectMarks).toHaveLength(1);
+    host.learner(take);
+    expect(view()).toMatchObject({ phase: 'live', stepMarks: null, objectMarks: null });
+    // The Take is pending in the samples until the pile is picked up.
+    host.tick();
+    expect(host.engine.getPendingItemPickup()).toBe(PILE_ID);
+  });
+
+  it('Review keeps it on the tile the pile lay on, after the pile is gone', async () => {
+    const { host, session, view } = open(pileTake);
+    await host.settle();
+    session.start();
+    host.learner(take);
+    // Taken early, so off the spot on the checkpoint's ticks: a miss with the pile picked up.
+    host.learnerScript.set(9, [walkTo(AWAY)]);
+    host.tickUntil(() => view().phase === 'verdict');
+    expect(host.engine.getState().groundItems).toEqual([]);
+    session.review();
+    expect(view().mode).toBe('review');
+    expect(view().objectMarks).toEqual([{ id: expect.any(String), ...MARK }]);
   });
 });
 

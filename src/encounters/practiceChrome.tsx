@@ -50,6 +50,10 @@ import {
   infernoWaveInfobox,
 } from './inferno/practiceChrome';
 import { infernoWaveChapters } from './inferno/replayChapters';
+import { VERZIK_START_KEY, VERZIK_WEBS_HP_KEY } from './verzik/VerzikEncounter';
+import { VerzikSetup, verzikSetupSummary } from './verzik/VerzikSetup';
+import { XARPUS_START_KEY } from './xarpus/controls';
+import { XarpusSetup, xarpusSetupSummary } from './xarpus/XarpusSetup';
 
 /**
  * The run a setup control can act on, where one is live.
@@ -129,6 +133,12 @@ export interface EncounterSetupControlsProps {
   readonly onChange: (config: MechanicsConfig) => void;
   /** `rail` is the pre-fight encounter card; `practice` is the in-fight pane and mobile window. */
   readonly surface: 'rail' | 'practice';
+  /**
+   * The raid scale to size what the control shows by, already resolved: on the `rail` the next run's, for the
+   * partners and the choice saved, and in `practice` the running fight's own, which an edit of `config` does not
+   * change. Absent for an encounter without one, and in Practice outside a run.
+   */
+  readonly raidScale?: number;
   /** Absent before the fight, where Start Encounter is what applies the setup. */
   readonly run?: EncounterSetupRun;
   /** Selected loadout, not depleted in-fight supplies. Exported only when the player chooses to include gear in a setup link. */
@@ -206,6 +216,20 @@ const SETUP_CONTROLS: Readonly<Record<string, EncounterSetupControls>> = {
       notOwned: colosseumModifiersNotOwned,
     },
   },
+  verzik: {
+    keys: [VERZIK_START_KEY, VERZIK_WEBS_HP_KEY],
+    railSection: 'Fight setup',
+    practiceSection: 'Jump to phase',
+    summary: verzikSetupSummary,
+    render: (props) => <VerzikSetup {...props} />,
+  },
+  xarpus: {
+    keys: [XARPUS_START_KEY],
+    railSection: 'Fight setup',
+    practiceSection: 'Jump to phase',
+    summary: xarpusSetupSummary,
+    render: (props) => <XarpusSetup {...props} />,
+  },
 };
 
 /** The setup control `kind` draws in place of plain toggle rows, where it has one. */
@@ -264,6 +288,7 @@ export function ownedModifierSelection(presentation: EncounterModifierPresentati
  */
 export function encounterSetupStage(snapshot: EncounterSnapshot): number | null {
   if (isSolHereditSnapshot(snapshot)) return colosseumRunState(snapshot.state).wave;
+  if (snapshot.kind === 'verzik' || snapshot.kind === 'xarpus') return snapshot.state.stage ?? null;
   return infernoCurrentWave(snapshot);
 }
 

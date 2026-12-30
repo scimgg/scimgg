@@ -12,6 +12,7 @@ import type { PlayerActor } from '../actors/PlayerActor';
 import { scheduleNpcAction } from '../combat/npcActionClock';
 import { setArenaConfig, setDefaultArenaConfig } from '../constants';
 import type { EncounterOutcome } from '../encounters/outcome';
+import { resolvePrayerActionSteps } from '../prayerInput';
 import { ReplayRecorder } from '../ReplayRecorder';
 import { SimulationEngine } from '../SimulationEngine';
 import { type EngineSnapshot, toSimulationState, WorldState } from '../WorldState';
@@ -97,7 +98,8 @@ function createMockEngineSnapshot(): EngineSnapshot {
   };
   return {
     getFailedCondition: () => null,
-    getPrayerRestoreProjectionRules: () => ({ allowed: true }),
+    resolvePendingPrayerInput: () =>
+      resolvePrayerActionSteps({ protection: null, boost: [], independent: [], quickPrayersActive: false }, []),
     getEncounterSnapshot: () => lobbySnapshot(),
     getEncounterOutcome: () => outcome,
     getDamageHistory: () => [],

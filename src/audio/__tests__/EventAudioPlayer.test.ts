@@ -3,7 +3,7 @@ import type { GameEvent } from '../../core/events/types';
 import { AudioEngine } from '../AudioEngine';
 import { MAX_ATTENUATION_RANGE } from '../constants';
 import type { SoundRules } from '../EventAudioPlayer';
-import { EventAudioPlayer, pass, play, silent } from '../EventAudioPlayer';
+import { EventAudioPlayer, pass, play, ruleSoundIds, silent } from '../EventAudioPlayer';
 
 describe('EventAudioPlayer', () => {
   let mockAudioEngine: {
@@ -53,7 +53,7 @@ describe('EventAudioPlayer', () => {
       player.onEvents([died], [31, 37]);
 
       expect(playedIds()).toEqual([42]);
-      // Preloading still covers both sets.
+      // Both sets still name their sounds.
       expect(player.getAllSoundIds().sort((a, b) => a - b)).toEqual([7, 42]);
     });
   });
@@ -414,17 +414,16 @@ describe('EventAudioPlayer', () => {
     });
   });
 
-  describe('warm', () => {
-    it('warms the dispatching rules first, then every rule set, then the extra ids, without waiting', () => {
-      const scene: SoundRules = { attack_started: { resolve: () => pass, preloadIds: [2727] } };
-      const other: SoundRules = { actor_died: { resolve: 157 } };
+  describe('ruleSoundIds', () => {
+    it('lists each rule set in order, each id once, and the player warms nothing itself', () => {
+      const scene: SoundRules = { attack_started: { resolve: () => pass, preloadIds: [2727, 157] } };
+      const other: SoundRules = { actor_died: { resolve: [157, { id: 9000, delayCycles: 3 }] } };
       const player = createPlayer(other, scene);
       player.setDispatchRules([scene]);
 
-      expect(player.getDispatchSoundIds()).toEqual([2727]);
-      expect(player.warm([9000])).toBeUndefined();
-      expect(mockAudioEngine.warmSounds).toHaveBeenCalledTimes(1);
-      expect(mockAudioEngine.warmSounds.mock.calls[0][0]).toEqual([2727, 157, 2727, 9000]);
+      expect(ruleSoundIds([scene, other])).toEqual([2727, 157, 9000]);
+      expect(player.getAllSoundIds()).toEqual([157, 9000, 2727]);
+      expect(mockAudioEngine.warmSounds).not.toHaveBeenCalled();
     });
   });
 
@@ -436,6 +435,50 @@ describe('EventAudioPlayer', () => {
       player.onEvents([{ type: 'actor_died', eventId: 1, tick: 0, actorId: 'player' }], [31, 37]);
 
       expect(mockAudioEngine.play).toHaveBeenCalledWith(157, { channel: 'sfx', volume: 1 }, 'event:actor_died');
+    });
+  });
+
+  describe("a simulated partner's events", () => {
+    const partners = [{ id: 'partner:1', position: [12, 10] as [number, number] }];
+    const at = (fields: Record<string, unknown>): GameEvent => ({ type: 'thing', eventId: 1, tick: 2, ...fields });
+
+    it('plays an arena sound once when each character has an event for it', () => {
+      const player = createPlayer({ thing: { resolve: 9335 } });
+      player.onEvents([at({ sourceId: 'yama' }), at({ sourceId: 'yama', actorId: 'partner:1' })], [10, 10], partners);
+      expect(mockAudioEngine.play).toHaveBeenCalledExactlyOnceWith(9335, { volume: 1, channel: 'sfx' }, 'event:thing');
+    });
+
+    it('passes over a rule that is the user’s alone to one that hears partners', () => {
+      const player = createPlayer({ thing: { resolve: 1 } }, { thing: { resolve: 2, heardFromPartners: true } });
+      player.onEvents([at({ actorId: 'partner:1' })], [10, 10], partners);
+      expect(mockAudioEngine.play).toHaveBeenCalledExactlyOnceWith(
+        2,
+        { volume: (MAX_ATTENUATION_RANGE - 1) / MAX_ATTENUATION_RANGE, channel: 'area' },
+        'event:thing',
+      );
+    });
+
+    it('is as loud in a replay, due on the same cycle, as live', () => {
+      const engine = {
+        ...mockAudioEngine,
+        getMasterVolume: () => 1,
+        getAreaVolume: () => 1,
+        getSfxVolume: () => 1,
+        isFocusSuspended: () => false,
+      };
+      const rules: SoundRules = { thing: { resolve: { id: 5, delayCycles: 30 }, heardFromPartners: true } };
+      const player = new EventAudioPlayer(engine as unknown as AudioEngine, rules);
+      player.onEvents([at({ actorId: 'partner:1' })], [10, 10], partners);
+      const { delayMs, ...live } = mockAudioEngine.play.mock.calls[0][1];
+      expect(delayMs).toBe(600);
+
+      mockAudioEngine.play.mockClear();
+      player.updateReplayClock(1200);
+      player.onEvents([at({ actorId: 'partner:1' })], [10, 10], partners);
+      player.updateReplayClock(1799);
+      expect(mockAudioEngine.play).not.toHaveBeenCalled();
+      player.updateReplayClock(1800);
+      expect(mockAudioEngine.play).toHaveBeenCalledExactlyOnceWith(5, live, 'event:thing');
     });
   });
 });

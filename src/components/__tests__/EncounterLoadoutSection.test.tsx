@@ -19,6 +19,7 @@ import { DEFAULT_PLAYER_CONFIG, type EncounterPreset } from '../../types/player'
 import { createDefaultStats, createStatsFromBaseLevels, type PlayerStats } from '../../types/playerState';
 import { installInputModality } from '../../util/inputModality';
 import { EncounterLoadoutSection } from '../EncounterLoadoutSection';
+import { getByLabel, queryByLabel } from './byLabel';
 
 const maxMage = EQUIPMENT_PRESETS.yama_p3['max-mage'];
 const melee = EQUIPMENT_PRESETS.yama_p3.melee;
@@ -119,7 +120,10 @@ function inventorySetupString(): string {
 }
 
 function showPresets() {
-  const change = screen.getByRole('button', { name: /^(Change|Done)$/ });
+  // Within its summary row: a name match on every button in the panel is the slow part.
+  const summary = document.querySelector<HTMLElement>('.loadout-phone-summary');
+  if (!summary) throw new Error('loadout summary not found');
+  const change = within(summary).getByRole('button', { name: /^(Change|Done)$/ });
   if (change.getAttribute('aria-expanded') !== 'true') fireEvent.click(change);
 }
 
@@ -130,7 +134,7 @@ function listbox(): HTMLElement {
 
 function presetOption(name: string | RegExp) {
   showPresets();
-  return screen.getByRole('option', { name });
+  return getByLabel('[role="option"]', name);
 }
 
 describe('EncounterLoadoutSection — current loadout first', () => {
@@ -336,7 +340,7 @@ describe('EncounterLoadoutSection — gear editing is direct', () => {
 
   /** The diagram cell for a slot. Its label names the slot AND what is worn in it. */
   function slotCell(label: string): HTMLElement {
-    return screen.getByRole('button', { name: new RegExp(`^${label}: `) });
+    return getByLabel('[aria-label="Equipment"] button', new RegExp(`^${label}: `));
   }
 
   /** Strip the head slot: the shortest way to a loadout that matches no set. */
@@ -857,7 +861,7 @@ describe('EncounterLoadoutSection — the picker opens on the slot', () => {
   }
 
   function cell(name: RegExp | string): HTMLElement {
-    return screen.getByRole('button', { name });
+    return getByLabel('button', name);
   }
 
   function picker(): HTMLElement {
@@ -1038,7 +1042,7 @@ describe('EncounterLoadoutSection — the loadout is buildable from the keyboard
   }
 
   function cell(name: RegExp | string): HTMLElement {
-    return screen.getByRole('button', { name });
+    return getByLabel('button', name);
   }
 
   function grid(label: string): HTMLElement {
@@ -1373,10 +1377,10 @@ describe('EncounterLoadoutSection — the quiver ammunition cell', () => {
   };
 
   function cell(name: RegExp | string): HTMLElement {
-    return screen.getByRole('button', { name });
+    return getByLabel('button', name);
   }
 
-  const quiverCell = () => screen.queryByRole('button', { name: /^Quiver: / });
+  const quiverCell = () => queryByLabel('button', /^Quiver: /);
 
   function grid(label: string): HTMLElement {
     return screen.getByRole('group', { name: label });
@@ -1665,7 +1669,7 @@ describe('EncounterLoadoutSection — the rune pouch is editable', () => {
   }
 
   function runeSlot(index: number): HTMLElement {
-    return screen.getByRole('button', { name: new RegExp(`^Rune pouch slot ${index}: `) });
+    return getByLabel('button', new RegExp(`^Rune pouch slot ${index}: `), row());
   }
 
   function packedRunes(loadout: EncounterLoadout | undefined): (number | null)[] {
@@ -2548,7 +2552,13 @@ describe('EncounterLoadoutSection — Inventory Setup import', () => {
     const cudgelSlot = screen.getByRole('button', { name: 'Inventory slot 2: Sarachnis cudgel' });
     expect(cudgelSlot.querySelector('.loadout-slot-note, .loadout-slot-unverified')).toBeNull();
 
-    act(() => weaponSlot.focus());
+    // The note turns on the cell's open-on-focus, whose listener an effect attaches after the renamed
+    // cell is already in the DOM, so a slow runner can focus it first: refocus until the card opens.
+    await waitFor(() => {
+      weaponSlot.blur();
+      weaponSlot.focus();
+      expect(screen.getByRole('tooltip')).toBeInTheDocument();
+    });
     expect([...screen.getByRole('tooltip').querySelectorAll('strong, li')].map((line) => line.textContent)).toEqual([
       'Eclipse atlatl',
       'Special attack unavailable.',
@@ -2603,7 +2613,7 @@ describe('EncounterLoadoutSection — the blowpipe darts are editable', () => {
   }
 
   function dartCell(): HTMLElement {
-    return screen.getByRole('button', { name: /(?:Weapon|Inventory slot \d+): .*blowpipe\. Using/ });
+    return getByLabel('button', /(?:Weapon|Inventory slot \d+): .*blowpipe\. Using/);
   }
 
   function openDartPicker() {

@@ -45,11 +45,16 @@ export function clampOpacity(opacity: number): number {
  * Coordinates are validated with the replay format's own leaf schema rather than a local
  * rule: a marker outside that range can be neither drawn nor recorded, and stating the
  * bound twice is how the two come to disagree.
+ *
+ * `regions` are the arena's (`markerRegions`): a marker of any other is refused, as nothing would ever draw it. An
+ * arena without them gives its markers no region.
  */
-function normalizeMarker(marker: Partial<TileMarker>): TileMarker | null {
+function normalizeMarker(marker: Partial<TileMarker>, regions?: readonly number[]): TileMarker | null {
   const x = ReplayMarkerCoordinateSchema.safeParse(marker.x);
   const y = ReplayMarkerCoordinateSchema.safeParse(marker.y);
   if (!x.success || !y.success) return null;
+  const regionId = regions && marker.regionId;
+  if (regionId !== undefined && !regions?.includes(regionId)) return null;
   return {
     x: x.data,
     y: y.data,
@@ -57,16 +62,34 @@ function normalizeMarker(marker: Partial<TileMarker>): TileMarker | null {
     opacity: clampOpacity(typeof marker.opacity === 'number' ? marker.opacity : DEFAULT_MARKER_OPACITY),
     ...(typeof marker.fillOpacity === 'number' ? { fillOpacity: clampOpacity(marker.fillOpacity) } : {}),
     ...(typeof marker.label === 'string' ? { label: marker.label } : {}),
+    ...(regionId === undefined ? {} : { regionId }),
   };
 }
 
 export function dedupeMarkers(markers: TileMarker[]): TileMarker[] {
   const byTile = new Map<string, TileMarker>();
-  for (const marker of markers) byTile.set(tileMarkerKey(marker.x, marker.y), marker);
+  for (const marker of markers) byTile.set(tileMarkerKey(marker.x, marker.y, marker.regionId), marker);
   return [...byTile.values()];
 }
 
-export function normalizeMarkerArray(raw: unknown): TileMarker[] {
+/**
+ * The `markers` that no `taken` one would be drawn on the same tile as. A marker without a region is drawn in every one,
+ * so it meets any other on its tile; two of different regions never meet.
+ */
+export function markersClearOf(markers: TileMarker[], taken: readonly TileMarker[]): TileMarker[] {
+  const takenKeys = new Set<string>();
+  for (const { x, y, regionId } of taken) {
+    takenKeys.add(tileMarkerKey(x, y, regionId));
+    takenKeys.add(`any:${tileMarkerKey(x, y)}`);
+  }
+  return markers.filter(({ x, y, regionId }) =>
+    regionId === undefined
+      ? !takenKeys.has(`any:${tileMarkerKey(x, y)}`)
+      : !takenKeys.has(tileMarkerKey(x, y)) && !takenKeys.has(tileMarkerKey(x, y, regionId)),
+  );
+}
+
+export function normalizeMarkerArray(raw: unknown, regions?: readonly number[]): TileMarker[] {
   if (!Array.isArray(raw)) return [];
-  return dedupeMarkers(raw.map(normalizeMarker).filter((m): m is TileMarker => m !== null));
+  return dedupeMarkers(raw.map((marker) => normalizeMarker(marker, regions)).filter((m) => m !== null));
 }

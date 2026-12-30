@@ -52,23 +52,58 @@ Licensed under [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3
   [below](#spellsjson). [`docs/legal/data-provenance.md`](./docs/legal/data-provenance.md) records
   each file's fields and the changes made to them.
 - **`src/data/playerPresets.ts`**: the loadouts that follow the Wiki's Inferno, Fortis Colosseum,
-  Yama, Duke Sucellus, Zulrah and Great Olm strategy guides, each citing its page. The Zulrah sets keep the
-  Wiki's Inventory Setups slot for slot, with the substitutions listed beside them. The file's other
-  Inferno presets copy community players' published setups, each cited by screenshot and date, and
-  are not Wiki-derived.
+  Yama, Duke Sucellus, Vardorvis, The Leviathan, Zulrah, Great Olm, General Graardor, Theatre of
+  Blood, Tombs of Amascut and Doom of Mokhaiotl strategy guides, each citing its page. The Zulrah
+  sets keep the Wiki's Inventory Setups slot for slot, with the substitutions listed beside them.
+  The file's other presets are not Wiki-derived: the Inferno replicas copy community players'
+  published setups, each cited by screenshot and date, and the Colosseum's `Max (Shadow)` and the
+  Leviathan's `Max (Twisted bow / Ascension crossbows)` copy RuneLite Inventory Setups exports, from
+  the maintainers and a contributor, with no public source.
 - **`src/encounters/zulrah/rotation.ts`**: Zulrah's four rotation tables (form, spot, attack count
   and special order per phase), transcribed from the Wiki's Zulrah/Strategies page. Values that
   were later corrected from gameplay captures are marked as such beside them.
 - **`src/data/tilePackPresets.ts`**: the Donofly and Yama Mage Contract tile packs, taken from the
-  Wiki's Yama strategy page and its tile-marker module, and the Fortis Colosseum tile pack, taken
+  Wiki's Yama strategy page and its tile-marker module; the RoboSpear tile pack, all 37 markers of
+  [Module:Tile_markers/Yama_RoboSpear.json](https://oldschool.runescape.wiki/w/Module:Tile_markers/Yama_RoboSpear.json?oldid=15109750)
+  (revision 15109750); and the Fortis Colosseum tile pack, taken
   from the Wiki's
   [Guide:Colosseum tile markers](https://oldschool.runescape.wiki/w/Guide:Colosseum_tile_markers?oldid=14689691)
-  (revision 14689691).
+  (revision 14689691). The two General Graardor altar-door packs are the middle row and all twelve
+  markers of
+  [Module:Tile markers/General Graardor altar-door.json](https://oldschool.runescape.wiki/w/Module:Tile_markers/General_Graardor_altar-door.json?oldid=14994143)
+  (revision 14994143), as shown on the Wiki's General Graardor strategy page on 2026-12-11 and
+  2026-12-14.
+- **`src/npcs/bandos/constants.ts`**: General Graardor's and his three sergeants' attack speeds,
+  maximum hits and attack-style weights, transcribed from their Wiki pages, and
+  **`src/encounters/bandos/constants.ts`**: the altar-door marker tiles and their roles, from the
+  Wiki's General Graardor strategy page. Each cites its page. Their hitpoints, levels and bonuses
+  are the four infobox rows in `src/data/osrs/monsters.json`
+  ([data provenance](./docs/legal/data-provenance.md)).
+- **`src/encounters/doom/constants.ts`**: the Doom of Mokhaiotl's delve 8 hitpoints, attack
+  speed, maximum hits, beam damage, shockwave and Rock Throw projectile counts, trample damage
+  and Demonic Charge, larva and shockwave damage values, transcribed from the Wiki's
+  [Doom of Mokhaiotl](https://oldschool.runescape.wiki/w/Doom_of_Mokhaiotl?oldid=15432060)
+  (revision 15432060) and
+  [Doom of Mokhaiotl/Strategies](https://oldschool.runescape.wiki/w/Doom_of_Mokhaiotl/Strategies?oldid=15434940)
+  (revision 15434940) pages and its acid blood, earthen shield, volatile earth and demonic larva
+  pages. Each value cites its source key in
+  [`docs/encounters/doom-facts-spec.md`](./docs/encounters/doom-facts-spec.md); the timings measured
+  from recorded runs are not Wiki-derived. The Doom's hitpoints, levels and bonuses are the three
+  infobox rows in `src/data/osrs/monsters.json` ([data provenance](./docs/legal/data-provenance.md)).
 - **The values transcribed from Wiki tables** in `src/data/spellRunes.ts` (rune costs),
   `src/data/itemEffects.ts` (food and potion effects), `src/types/simulation.ts` (the prayer
   table's drain effects and stat boosts, and its conflict groups) and the test fixture
   `src/types/__tests__/fixtures/wikiPrayerTable.ts` (the same prayer table, transcribed separately to
   check against), each citing its article.
+- **The Normal Mode combat stats** in `src/encounters/verzik/constants.ts` (her solo HP),
+  `src/encounters/verzik/PhaseTwoCombat.ts`, `src/encounters/verzik/phaseThree.ts` and
+  `src/npcs/verzik/actors.ts` come from the [Verzik Vitur](https://oldschool.runescape.wiki/w/Verzik_Vitur),
+  [Nylocas Athanatos](https://oldschool.runescape.wiki/w/Nylocas_Athanatos),
+  [Nylocas Matomenos](https://oldschool.runescape.wiki/w/Nylocas_Matomenos?oldid=15434131),
+  [Nylocas Ischyros](https://oldschool.runescape.wiki/w/Nylocas_Ischyros?oldid=15359977),
+  [Nylocas Toxobolos](https://oldschool.runescape.wiki/w/Nylocas_Toxobolos?oldid=15359978) and
+  [Nylocas Hagios](https://oldschool.runescape.wiki/w/Nylocas_Hagios?oldid=15372974) infoboxes, as detailed in the
+  [Verzik facts spec](./docs/encounters/verzik-facts-spec.md#normal-mode-combat-stats).
 
 Elsewhere, Wiki articles are cited as evidence beside the code that implements individual mechanics.
 The published bolt damage caps in the [Duke capture analysis](./docs/encounters/duke-capture-analysis.md#magic-bolt-damage-rolls)
@@ -107,8 +142,9 @@ notice to accompany copies. Each adapted file names its upstream in a comment.
 | [weapon-animation-replacer](https://github.com/geheur/weapon-animation-replacer/tree/0312d8c5b9738b9774e8c7101c1ca1a2d1c1eaaf) (geheur) | BSD-2-Clause | `src/data/weaponCombatVisuals.generated.ts`: the per-weapon animation sets and projectiles, from its `data.json`. |
 | [kotori-plugins](https://github.com/OreoCupcakes/kotori-plugins/tree/0e7c60f6dac45e6a68e673a45950c06c5891f393) `PlayerAttackAnimations.java` (Matsyir, Mazhar) | BSD-2-Clause (the file's own header) | The attack-animation names in the same generated file. |
 | [Compact Orbs](https://github.com/its-cue/compact-orbs/tree/fd3678bc9ef569b5912bb707cfe1c38e012f2f0c) (cue) | BSD-2-Clause; its files' headers: (c) 2025, cue; its `LICENSE`: (c) 2025, its-cue | `src/types/compactOrbs.ts` and `minimapOrbGeometry.ts`: the compact orb layouts' names and the column-major slot order. Pinned at the last upstream commit before our file was written. |
-| [Tile Packs](https://github.com/TrevorMDev/tile-packs/tree/3f3f87c7d7b96e20cec644294314d732fdb01b77) (TrevorMDev) | BSD-2-Clause, Copyright (c) 2022, TrevorMDev | `src/data/tilePackPresets.ts`: the "Yama No Fly" pack (id 66 in its `tilePacks.jsonc`), recolored, and the six "CoX Olm" Great Olm packs (ids 6, 33, 87, 88, 92 and 93) in their own colors. |
-| [RuneMarkers](https://github.com/jamiegyoung/runemarkers/tree/b6fb9d0b3aa5706662267c2bdf0b00d4113dd158) (Jamie Young) | MIT, Copyright (c) 2024 Jamie Young | `src/data/tilePackPresets.ts`: the Zuk Inferno pack, from its `entities/inferno.json`, recolored. RuneMarkers credits those tiles to the We Do Raids community's `!infernotiles` command, and the UNSAFE label to Brew Time. |
+| [Tile Packs](https://github.com/TrevorMDev/tile-packs/tree/3f3f87c7d7b96e20cec644294314d732fdb01b77) (TrevorMDev) | BSD-2-Clause, Copyright (c) 2022, TrevorMDev | `src/data/tilePackPresets.ts`: the "Yama No Fly" pack (id 66 in its `tilePacks.jsonc`), recolored, and the six "CoX Olm" Great Olm packs (ids 6, 33, 87, 88, 92 and 93), the "Awakened Whisperer" pack (id 54) and the "Doom deep delve" pack (id 89) in their own colors. |
+| [ToB Mistake Tracker](https://github.com/QuestingPet/TobMistakeTracker/tree/8db1f59e1855bc96137e216521cf2ce7b5e29e28) (Questing Pet) | BSD-2-Clause, Copyright (c) 2021, Questing Pet | `src/encounters/verzik/mistakes.ts`: the six overhead messages, verbatim from its `TobMistake.java`. |
+| [RuneMarkers](https://github.com/jamiegyoung/runemarkers/tree/a28088087d1bae5e0600ff1473d2e2d836a0824c) (Jamie Young) | MIT, Copyright (c) 2024 Jamie Young | `src/data/tilePackPresets.ts`: the Zuk Inferno pack, from its `entities/inferno.json`, recolored. RuneMarkers credits those tiles to the We Do Raids community's `!infernotiles` command, and the UNSAFE label to Brew Time. Also the Doom of Mokhaiotl Double Park pack, from its `entities/doom (double park).json`, in its own colors; RuneMarkers credits it to Real Mango's guide. |
 | [bryc/code `PRNGs.md`](https://github.com/bryc/code/blob/88c1317ea6f9b25c153afa9c369c365fed11b482/jshash/PRNGs.md#mulberry32) (Tommy Ettinger's Mulberry32) | Public domain (`PRNGs.md`); the original C is CC0 1.0 | `src/core/rng.ts`: `mulberry32`, hand-vendored. Both dedications are reproduced in `licenses.txt`. |
 | [Simple Icons](https://github.com/simple-icons/simple-icons/tree/801eaab5b70f4933137069397ebbd2ce5f9ad56e) | CC0 1.0 | `src/components/launcher/launcherIcons.tsx`: the GitHub mark, reduced to a monochrome pixel grid for the community links. |
 
@@ -141,8 +177,8 @@ RuneLite's `SpotanimID.java`.
 Both tile packs were checked tile for tile against the upstream file at the pinned revision, and
 each license was read at that revision. The remaining packs in `tilePackPresets.ts` are the two
 Wiki packs [above](#osrs-wiki-derived-data), a tutorial lane of this project's own, community
-packs credited beside each pack to the video and paste they were published in, and the Duke pack, a
-user-supplied RuneLite export with no public source.
+packs credited beside each pack to the video and paste they were published in, and the Duke and
+Leviathan packs, user-supplied RuneLite exports with no public source.
 
 ## Committed binaries
 
@@ -175,6 +211,14 @@ No production dependency is under GPL, AGPL or LGPL. Notes:
   `licenses.txt`.
 - **pako** is `MIT AND Zlib`. Both bind, and both texts are reproduced: the zlib notice is read from
   the package's `lib/zlib/README`.
+- **brotli-dec-wasm** is `MIT OR Apache-2.0`, and this project elects MIT. Its license covers only the
+  wrapper: the WebAssembly file a build ships also contains Dropbox's Brotli decoder and allocator
+  crates (BSD-3-Clause), Google's Brotli dictionary (MIT), wasm-bindgen, dlmalloc, cfg-if,
+  console_error_panic_hook and the Rust standard library (MIT or Apache-2.0; this project takes MIT),
+  and Unicode data tables (Unicode-3.0). The crates were read from the paths in the 2.3.2 binary, so
+  the version is locked and another one needs them checked again.
+- **brotli** declares MIT and ships no license file. A build ships only its JavaScript decoder, whose
+  files carry Google's Apache-2.0 headers; that notice and license are reproduced.
 - **isarray** ships no license file. Its MIT notice (Copyright (c) 2013 Julian Gruber) is in its
   README's License section, which is where `licenses.txt` reads it from. A package with neither
   gets a pointer to its repository instead. On Linux x64 those are only the platform binaries of

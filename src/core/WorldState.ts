@@ -1,5 +1,6 @@
 import { cloneCombatSupplies } from '../types/encounterLoadout';
 import type { GroundItem } from '../types/groundItems';
+import { RAID_SUPPLY_EFFECT_TYPES } from '../types/playerState';
 import type {
   Coordinate,
   DamageHistoryEntry,
@@ -16,22 +17,29 @@ import type { ActorBase } from './actors/ActorBase';
 import { isOwnedNpc, type NpcActor } from './actors/NpcActor';
 import type { PlayerActor } from './actors/PlayerActor';
 import type { ActorId, DamageType } from './actors/types';
-import type { PrayerCheckTiming, SourceDeathPolicy } from './combat/CombatSystem';
+import type { PrayerCheckTiming, PrayerReduction, SourceDeathPolicy } from './combat/CombatSystem';
+import { initializeNpcHitpointRegen } from './combat/npcRegeneration';
 import type { EquipmentHitEffectsSnapshot } from './combat/player/equipmentHitEffects';
 import type { OnKillEffect, SpecialAttackEffect } from './combat/player/specialAttacks/types';
 import type { EncounterOutcome } from './encounters/outcome';
 import type { EncounterSnapshot } from './encounters/snapshot';
 import type { AttackKind } from './events/types';
-import {
-  buildPendingPrayerProjection,
-  type PendingInputOp,
-  type PrayerRestoreProjectionRules,
-  projectPendingPrayerInput,
-} from './inputOps';
+import type { PendingInputOp } from './inputOps';
 import { TileOccupancy } from './npcOccupancy';
+import { PLAYER_ACTOR_ID } from './players/playerIds';
+import type { PrayerInputOutcome } from './prayerInput';
 
 function countPendingOps(player: PlayerActor, type: PendingInputOp['type']): number {
   return player.pendingInputOps.filter((op) => op.type === type).length;
+}
+
+/** The timed Tombs of Amascut supplies still running, left out of the state when none is. */
+function raidSupplyTicks(player: PlayerActor): Pick<SimulationState, 'raidSupplyTicksRemaining'> {
+  const running = RAID_SUPPLY_EFFECT_TYPES.flatMap((type) => {
+    const ticks = player.activeEffects?.find((effect) => effect.type === type)?.ticksRemaining ?? 0;
+    return ticks > 0 ? [[type, ticks] as const] : [];
+  });
+  return running.length === 0 ? {} : { raidSupplyTicksRemaining: Object.fromEntries(running) };
 }
 
 /**
@@ -67,8 +75,14 @@ export interface PendingHit {
   /** Tick the damage resolves on the target — may be several ticks after launchTick */
   impactTick: number;
   rolledDamage: number;
+  /** See `AttackResolution.maxDamage`. */
+  readonly maxDamage?: number;
   readonly damageCapAtCalculation?: number;
+  /** Sample the HP cap on the impact tick. */
+  readonly capAtImpact?: true;
   accuracySucceeded: boolean;
+  /** See `AttackResolution.dealsDamageOnMiss`. */
+  readonly dealsDamageOnMiss?: true;
   /**
    * Groups multiple hits from the same multi-hit spec (e.g., dragon claws 4-hit) for presentation
    * only. Each splat is its own entry, so ordering comes from {@link enqueueSequence}, never this.
@@ -90,9 +104,12 @@ export interface PendingHit {
   damageBonusPercent?: number;
   /** See {@link PendingHitDamageMultipliers}. Absent means identity. */
   launchDamageMultipliers?: PendingHitDamageMultipliers;
+  /** Presentation only: a failed roll on the player shows no splat (`AttackResolution.splashesOnMiss`). */
+  readonly splashesOnMiss?: true;
   /**
-   * A recoil ring's reflection of a hit the player took, queued by `CombatSystem.queueRecoil`, not
-   * an attack: it lands on a living attacker only, never as a 0 on a dead one.
+   * A recoil ring's or Echo boots' reflection of a hit the player took, queued by
+   * `CombatSystem.queueRecoil`, not an attack: it lands on a living attacker only, never as a 0 on a
+   * dead one.
    */
   readonly recoil?: true;
   /**
@@ -102,6 +119,11 @@ export interface PendingHit {
    * attack is made, and switching mid-flight cannot un-protect the player.
    */
   judgedProtectionPrayer?: PrayerType | null;
+  /**
+   * Set on the prayer-check tick when the encounter overrides how the judged prayer reduces this hit
+   * (`EncounterEngineRules.npcHitProtectionOverride`).
+   */
+  protectionOverride?: PrayerReduction;
   /** See `AttackResolution.creditedToId`; copied from the request at enqueue. */
   readonly creditedToId?: ActorId;
 }
@@ -170,6 +192,7 @@ export class WorldState {
    * object is a new registration and takes a fresh order.
    */
   registerNpc(npc: NpcActor): void {
+    initializeNpcHitpointRegen(npc, npc.hitpointRegenAddedTick ?? this.tick);
     // The single writer of the otherwise read-only field.
     (npc as { processingOrder?: number }).processingOrder = this.nextNpcProcessingOrder;
     this.nextNpcProcessingOrder += 1;
@@ -183,13 +206,20 @@ export class WorldState {
     if (!actor) return;
     this.actors.delete(id);
     this.occupancy.remove(actor);
+    // A later NPC registered under the same id is a different NPC no player has interacted with.
+    for (const player of this.getPlayers()) {
+      if (player.lastInteractedNpcId === id) player.lastInteractedNpcId = undefined;
+    }
   }
 
+  /** The character the user plays, whoever else is in the world. */
   getPlayer(): PlayerActor | null {
-    for (const actor of this.actors.values()) {
-      if (actor.kind === 'player') return actor as PlayerActor;
-    }
-    return null;
+    return this.getPlayerById(PLAYER_ACTOR_ID);
+  }
+
+  getPlayerById(id: ActorId): PlayerActor | null {
+    const actor = this.actors.get(id);
+    return actor?.kind === 'player' ? (actor as PlayerActor) : null;
   }
 
   getPlayers(): PlayerActor[] {
@@ -249,8 +279,8 @@ export interface EngineSnapshot {
    */
   getNpcAttackTimer(npcId: string): NpcAttackTimer | null;
   getIntroActive(): boolean;
-  /** See {@link PrayerRestoreProjectionRules}. */
-  getPrayerRestoreProjectionRules(): PrayerRestoreProjectionRules;
+  /** What the queued prayer clicks will do once the tick drains them (`SimulationEngine`). */
+  resolvePendingPrayerInput(): PrayerInputOutcome;
 }
 
 /**
@@ -355,7 +385,12 @@ export function toSimulationState(world: WorldState, engineSnapshot: EngineSnaps
       ...(npc.untargetable ? { untargetable: true } : {}),
       ...(npc.hidden ? { hidden: true } : {}),
       ...(npc.despawnTimerLeadTicks === undefined ? {} : { despawnTimerLeadTicks: npc.despawnTimerLeadTicks }),
+      ...(npc.chargeBar === undefined ? {} : { chargeBar: { ...npc.chargeBar } }),
+      ...(npc.headIcon === undefined ? {} : { headIcon: npc.headIcon }),
+      ...(npc.hudName === undefined ? {} : { hudName: npc.hudName }),
+      ...(npc.hudShieldBar ? { hudShieldBar: true } : {}),
       ...(npc.alwaysShowHealthBar ? { alwaysShowHealthBar: true } : {}),
+      ...(npc.modelVariant ? { modelVariant: npc.modelVariant } : {}),
       ...(npc.healthBarVitals ? { healthBarVitals: npc.healthBarVitals } : {}),
       ...(npc.healthBarWhenUntargetable ? { healthBarWhenUntargetable: true } : {}),
       ...(npc.spawnOrigin === undefined ? {} : { spawnOrigin: npc.spawnOrigin }),
@@ -371,17 +406,22 @@ export function toSimulationState(world: WorldState, engineSnapshot: EngineSnaps
   const primaryNpcFacingAngle = primary?.facingAngle ?? 0;
   const primaryNpcSize = primary?.size ?? 1;
 
-  // Predicted from the SAME FIFO walk the engine commits, so a restore dose queued earlier in
-  // this tick is visible to a prayer clicked after it. See `projectPendingPrayerInput`.
-  const pendingPrayer = projectPendingPrayerInput(
-    buildPendingPrayerProjection(player, world.tick, engineSnapshot.getPrayerRestoreProjectionRules()),
-  );
+  const pendingPrayer = engineSnapshot.resolvePendingPrayerInput();
 
   return {
     currentTick: world.tick,
     playerPosition: player.position,
     playerPreviousPosition: player.previousPosition,
     playerMovementPath: player.movementPath,
+    ...(player.forcedMove?.tick === world.tick
+      ? {
+          playerForcedMove: {
+            from: player.forcedMove.from,
+            to: player.forcedMove.to,
+            ...(player.forcedMove.stumble ? { stumble: true as const } : {}),
+          },
+        }
+      : {}),
     playerFacingAngle: player.facing,
     playerIsMoving: player.isMoving,
     playerIsRunning: player.isRunning,
@@ -419,6 +459,7 @@ export function toSimulationState(world: WorldState, engineSnapshot: EngineSnaps
       const enhance = player.activeEffects?.find((effect) => effect.type === 'prayer_enhance');
       return enhance && enhance.ticksRemaining > 0 ? { prayerEnhanceTicksRemaining: enhance.ticksRemaining } : {};
     })(),
+    ...raidSupplyTicks(player),
     combatTimers: player.combatTimers,
     inventory: player.inventory,
     groundItems: world.groundItems.map((item) => ({ ...item, position: [...item.position] as Coordinate })),

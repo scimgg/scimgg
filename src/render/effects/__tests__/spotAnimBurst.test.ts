@@ -14,14 +14,14 @@ import {
   type NpcMesh3DCommand,
   type RenderQueue,
 } from '../../core/commands';
-import { instanceAtlasBoundBytes } from '../../core/meshSource';
+import { type ImmutableMeshSource, instanceAtlasBoundBytes, type MeshUploadData } from '../../core/meshSource';
 import { ReplayEffectIndex } from '../../core/replayEffectIndex';
+import { writeViewProjection } from '../../core/viewRejection';
 import { createProjection3D } from '../../projections/Projection3D';
 import { colosseumGraphicStyle } from '../../scene/ColosseumSceneCompositor';
 import { type EncounterCueFrame, EncounterCuePlayer } from '../EncounterCuePlayer';
 import { SpotAnimRenderer } from '../SpotAnimRenderer';
 import type { SpotAnimTransform } from '../spotAnimTypes';
-import { writeViewProjection } from '../spotAnimViewRejection';
 
 /**
  * A ripple-sized burst of Sol's real ground effects, drawn frame by frame at 60 fps from emission to
@@ -266,8 +266,8 @@ describe.skipIf(skipWithoutRealCache('pinned'))('a ripple-sized spotanim burst',
   );
 
   it.each([
-    { skipSort: true, digest: 'e5a48c315365c4c8', visible: '2729bfc275131081' },
-    { skipSort: false, digest: 'e9f2571888cde18c', visible: 'e6b4f386aa210e58' },
+    { skipSort: true, digest: '684b7791f5d1569d', visible: 'bcb8652d66d5b0cf' },
+    { skipSort: false, digest: 'ba2e03e473cb3fc3', visible: '0caea83a6a460d55' },
   ])(
     'queues the pinned commands live, skip-sort $skipSort',
     async ({ skipSort, digest: expected, visible }) => {
@@ -304,8 +304,8 @@ describe.skipIf(skipWithoutRealCache('pinned'))('a ripple-sized spotanim burst',
   );
 
   it.each([
-    { skipSort: true, digest: 'efa6d619519d76da', visible: '0f66aa0285a02351' },
-    { skipSort: false, digest: '9067a76d5985847e', visible: 'd8c034ce8f0a349a' },
+    { skipSort: true, digest: '9688e24908f3265e', visible: 'd622493562b676ac' },
+    { skipSort: false, digest: '86a9d12978499bb1', visible: 'a0dead463391d9c4' },
   ])(
     'queues the pinned commands in replay, through a seek back, skip-sort $skipSort',
     async ({ skipSort, digest: expected, visible }) => {
@@ -351,9 +351,20 @@ describe.skipIf(skipWithoutRealCache('pinned'))('a ripple-sized spotanim burst',
       const camera = createProjection3D(viewport, { pitch: (-181 * 360) / 2048, yaw, targetX: 30.5, targetY: 30.5 });
       const viewProjection = new Float64Array(16);
       writeViewProjection(camera, viewProjection);
+      // Sources are immutable, so one build per source serves every rejected draw of this test;
+      // rebuilding per draw cost most of its time. A retired source still throws.
+      const builds = new WeakMap<ImmutableMeshSource, readonly MeshUploadData[]>();
+      const partsOf = (source: ImmutableMeshSource): readonly MeshUploadData[] => {
+        let parts = builds.get(source);
+        if (!parts || source.retired) {
+          parts = source.materialize();
+          builds.set(source, parts);
+        }
+        return parts;
+      };
       const positionsOf = (command: Mesh3DCommand): Float32Array =>
         isResidentMesh3DCommand(command)
-          ? command.meshSource.materialize()[command.meshSourcePart].positions
+          ? partsOf(command.meshSource)[command.meshSourcePart].positions
           : (command as NpcMesh3DCommand).positions;
       /** Every vertex lies past one side plane (x < -w, x > w, y < -w, y > w): no viewport coverage. */
       const provablyUnseen = (command: Mesh3DCommand): boolean => {
@@ -475,8 +486,8 @@ describe.skipIf(skipWithoutRealCache('pinned'))('a ripple-sized spotanim burst',
       expect(melee).toBeGreaterThan(169 * 40);
       // The commands are the pinned skip-sort ones: the atlas is carried beside them, not instead.
       expect(digest.commands).toBe(21088);
-      expect(digest.visibleDigest()).toBe('2729bfc275131081');
-      expect(digest.digest()).toBe('e5a48c315365c4c8');
+      expect(digest.visibleDigest()).toBe('bcb8652d66d5b0cf');
+      expect(digest.digest()).toBe('684b7791f5d1569d');
 
       // Opting out again drops it from the next frame's draws, and retires it.
       renderer.setBatchableSpotAnimFamilies([]);

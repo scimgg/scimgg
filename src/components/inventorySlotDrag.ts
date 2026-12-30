@@ -1,6 +1,7 @@
 import type React from 'react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useRafDrag } from '../hooks/useRafDrag';
+import { isLayoutKeyHeld } from '../input/holdKeys';
 import { suppressKeyUntilRelease } from '../input/keyState';
 import {
   type CompatMouseSwallow,
@@ -333,7 +334,7 @@ export function useInventorySlotDrag({
           touchPressOwnsMouseDownRef.current = false;
           return;
         }
-        if (event.button !== 0 || event.altKey) return;
+        if (event.button !== 0 || isLayoutKeyHeld(event)) return;
         if (!beginPress(index, event.clientX, event.clientY, false)) return;
         // No preventDefault: the cell is a roving-focus tab stop and a press is how the pointer
         // hands it the stop. Text selection is held off by the grid's own `user-select`.

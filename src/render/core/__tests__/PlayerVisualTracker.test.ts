@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Coordinate } from '../../../types/simulation';
-import { PlayerVisualTracker } from '../interpolation';
+import { forcedMoveLocomotion, PlayerVisualTracker } from '../interpolation';
 
 const CLIENT_CYCLE_MS = 20;
 
@@ -982,5 +982,176 @@ describe('PlayerVisualTracker - placement without walking (teleport)', () => {
     expect(feedTick(tracker, 2, [], [12, 10])).toBe(false);
     expect(tracker.advance(20, 1).position[0]).toBeGreaterThanOrEqual(midRun[0]);
     expect(tracker.advance(2000, 1).position).toEqual([12, 10]);
+  });
+});
+
+describe('PlayerVisualTracker scripted two-tile walk (EncounterContext.walkPlayerTo)', () => {
+  const CYCLES_PER_TICK = 30;
+  const FROM: Coordinate = [32, 32];
+  const LANDING: Coordinate = [32, 34];
+  /** The facing the Great Olm's barrier gives on the tick after the crossing. */
+  const BACK = 1897;
+
+  /** The viewport's per-tick feed, returning the state after each cycle of the tick. */
+  function playTick(
+    tracker: PlayerVisualTracker,
+    tick: number,
+    path: Coordinate[],
+    position: Coordinate,
+    facing: number,
+    isRunning = false,
+  ) {
+    tracker.enqueueTickMovement(tick, path, isRunning);
+    expect(tracker.snapToUnwalkedPlacement(position, facing)).toBe(false);
+    if (path.length === 0) tracker.setTargetAngle(facing);
+    tracker.setInteracting(false);
+    tracker.setForcedFacingAngle(null);
+    return Array.from({ length: CYCLES_PER_TICK }, () => tracker.advance(CLIENT_CYCLE_MS, 1));
+  }
+
+  function startCrossing() {
+    const tracker = new PlayerVisualTracker(...FROM);
+    tracker.facingAngle = 1024;
+    return { tracker, crossing: playTick(tracker, 1, [LANDING], LANDING, 1024) };
+  }
+
+  it('walks both tiles at walking pace over 64 cycles, then turns to the facing given meanwhile', () => {
+    const { tracker, crossing } = startCrossing();
+    const cycles = [
+      ...crossing,
+      ...playTick(tracker, 2, [], LANDING, BACK),
+      ...playTick(tracker, 3, [], LANDING, BACK),
+      ...playTick(tracker, 4, [], LANDING, BACK),
+    ];
+    cycles.slice(0, 63).forEach((state, index) => {
+      expect(state.position).toEqual([32, 32 + ((index + 1) * 4) / 128]);
+      expect(state).toMatchObject({
+        isVisuallyMoving: true,
+        isRunning: false,
+        locomotionState: 'walk',
+        facingAngle: 1024,
+      });
+    });
+    expect(cycles[63]).toMatchObject({ position: LANDING, isVisuallyMoving: false, targetAngle: BACK });
+    expect(cycles[64].facingAngle).not.toBe(1024);
+    expect(cycles[cycles.length - 1]).toMatchObject({ position: LANDING, facingAngle: BACK, isTurning: false });
+  });
+
+  it('hands over to a run two ticks later without a snap, a stall or the turn back', () => {
+    const { tracker, crossing } = startCrossing();
+    const north = (y: number): Coordinate => [32, y];
+    const cycles = [
+      ...crossing,
+      ...playTick(tracker, 2, [], LANDING, BACK),
+      ...playTick(tracker, 3, [north(35), north(36)], north(36), 1024, true),
+      ...playTick(tracker, 4, [north(37), north(38)], north(38), 1024, true),
+      ...playTick(tracker, 5, [], north(38), 1024),
+    ];
+    let y = FROM[1];
+    for (const state of cycles) {
+      expect(state.facingAngle).toBe(1024);
+      const moved = (state.position[1] - y) * 128;
+      y = state.position[1];
+      // Never faster than a catch-up run, and never still before the route is done.
+      expect(moved).toBeLessThanOrEqual(16);
+      if (y < 38) expect(moved).toBeGreaterThanOrEqual(4);
+    }
+    expect(y).toBe(38);
+  });
+
+  it.each(['reset', 'snap', 'forced move'] as const)('drops the waiting facing on a %s', (kind) => {
+    const { tracker } = startCrossing();
+    tracker.setTargetAngle(BACK);
+    if (kind === 'reset') tracker.reset(...FROM);
+    else if (kind === 'snap') tracker.snapToUnwalkedPlacement([20, 20], 0);
+    else tracker.startForcedMove(FROM, 20);
+    const [x, y] = tracker.advance(600, 1).position;
+    tracker.enqueueTickMovement(9, [[x, y + 1]], false);
+    expect(tracker.advance(1600, 1)).toMatchObject({ isVisuallyMoving: false, targetAngle: 1024 });
+  });
+});
+
+describe('PlayerVisualTracker forced move', () => {
+  it('glides straight onto the tile over the given time on the standing pose, holding its facing', () => {
+    const tracker = new PlayerVisualTracker(10, 10);
+    tracker.facingAngle = 1024;
+    tracker.enqueueTickMovement(1, [], false);
+    tracker.startForcedMove([11, 9], 600);
+    // The sim tile is where the glide ends, so nothing snaps.
+    expect(tracker.snapToUnwalkedPlacement([11, 9], 1024)).toBe(false);
+
+    const half = tracker.advance(300, 1);
+    expect(half.position).toEqual([10.5, 9.5]);
+    expect(half).toMatchObject({
+      isVisuallyMoving: false,
+      simIsMoving: false,
+      locomotionState: null,
+      isRunning: false,
+      facingAngle: 1024,
+    });
+    expect(tracker.advance(300, 1).position).toEqual([11, 9]);
+  });
+
+  it('runs on animation time: twice as fast at double speed', () => {
+    const tracker = new PlayerVisualTracker(10, 10);
+    tracker.startForcedMove([12, 10], 600);
+    expect(tracker.advance(150, 2).position).toEqual([11, 10]);
+  });
+
+  it('is not held back by a primary animation that blocks walking', () => {
+    const tracker = new PlayerVisualTracker(10, 10);
+    tracker.setPrimaryAnimBlocking(true, true);
+    tracker.startForcedMove([11, 10], 600);
+    expect(tracker.advance(600, 1).position).toEqual([11, 10]);
+  });
+
+  it('finishes a route still queued before gliding, and a later walk starts where the glide ends', () => {
+    const tracker = new PlayerVisualTracker(10, 10);
+    tracker.enqueueTickMovement(1, [[11, 10]], false);
+    tracker.advance(60, 1);
+    tracker.startForcedMove([12, 10], 600);
+    expect(tracker.advance(300, 1).position).toEqual([11.5, 10]);
+
+    tracker.enqueueTickMovement(2, [[13, 10]], false);
+    expect(tracker.advance(1, 1).position[0]).toBeGreaterThanOrEqual(12);
+    expect(tracker.advance(2000, 1).position).toEqual([13, 10]);
+  });
+
+  it('glides only the part of the tick still to be drawn from where a seek left the actor', () => {
+    const tracker = new PlayerVisualTracker(10.5, 10);
+    tracker.startForcedMove([11, 10], 300);
+    expect(tracker.advance(150, 1).position).toEqual([10.75, 10]);
+    expect(tracker.advance(150, 1).position).toEqual([11, 10]);
+  });
+
+  it('is dropped by a reset', () => {
+    const tracker = new PlayerVisualTracker(10, 10);
+    tracker.startForcedMove([11, 10], 600);
+    tracker.reset(20, 20);
+    expect(tracker.advance(600, 1).position).toEqual([20, 20]);
+  });
+
+  it('slides a stumble in the walk pose for its direction against the kept facing, without turning', () => {
+    const tracker = new PlayerVisualTracker(28, 35);
+    tracker.facingAngle = 1280; // north-east, towards the boss
+    tracker.setPrimaryAnimBlocking(true, true);
+    tracker.startForcedMove([27, 34], 600, true);
+    expect(tracker.advance(300, 1)).toMatchObject({
+      position: [27.5, 34.5],
+      isVisuallyMoving: true,
+      simIsMoving: true,
+      locomotionState: 'walkBack',
+      facingAngle: 1280,
+      isRunning: false,
+    });
+    expect(tracker.advance(300, 1)).toMatchObject({ position: [27, 34], simIsMoving: false, locomotionState: null });
+  });
+
+  it('picks the directional pose from the slide against the facing (recorded 823 for a push away from the boss)', () => {
+    expect(forcedMoveLocomotion([28, 35], [27, 34], 1280)).toBe('walkBack');
+    expect(forcedMoveLocomotion([28, 35], [27, 34], 256)).toBe('walk');
+    // Facing north (1024), a step west (512) is to the left: 512 - 1024 = -512.
+    expect(forcedMoveLocomotion([28, 35], [27, 35], 1024)).toBe('turnLeft');
+    expect(forcedMoveLocomotion([28, 35], [29, 35], 1024)).toBe('turnRight');
   });
 });

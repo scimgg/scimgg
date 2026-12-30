@@ -540,6 +540,13 @@ export function computeTileLights(mapData: MapSquareData, level: number): Int32A
 /**
  * Each overlay id's (1-based, as map squares store them) minimap HSL: a texture's average where the
  * texture loader has it, else its color, its secondary color winning; -1 where it draws nothing.
+ * The secondary color wins even over the magenta "no color" base, as in RuneLite's MapImageDumper
+ * (cache/src/main/java/net/runelite/cache/MapImageDumper.java at e30376689b): Verzik's floor,
+ * overlay 100, is magenta with a secondary color. A color whose hue comes out negative (red-purples
+ * such as her carpet, overlay 103) wraps within the 16-bit HSL, as the 3D terrain's
+ * `adjustOverlayLight` mask and RuneLite's `JagexColor.packHSL`
+ * (cache/src/main/java/net/runelite/cache/models/JagexColor.java at e30376689b) do, instead of
+ * reading as no color.
  */
 export function buildOverlayMinimapHsls(
   overlayLoader: OverlayTypeLoader,
@@ -554,18 +561,14 @@ export function buildOverlayMinimapHsls(
 
     if (type.texture !== -1 && textureLoader && textureLoader.isSd(type.texture)) {
       overlayMinimapHsl = textureLoader.getAverageHsl(type.texture);
-    } else if (type.texture !== -1 && !textureLoader) {
-      hsls.set(i + 1, -1);
-      continue;
-    } else if (type.color === 0xff00ff) {
-      hsls.set(i + 1, -1);
-      continue;
+    } else if ((type.texture !== -1 && !textureLoader) || type.color === 0xff00ff) {
+      overlayMinimapHsl = -1;
     } else {
-      overlayMinimapHsl = packHsl(type.hue, type.saturation, type.lightness);
+      overlayMinimapHsl = packHsl(type.hue, type.saturation, type.lightness) & 0xffff;
     }
 
     if (type.secondaryColor !== -1) {
-      overlayMinimapHsl = packHsl(type.secondaryHue, type.secondarySaturation, type.secondaryLightness);
+      overlayMinimapHsl = packHsl(type.secondaryHue, type.secondarySaturation, type.secondaryLightness) & 0xffff;
     }
 
     hsls.set(i + 1, overlayMinimapHsl);

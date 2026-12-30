@@ -84,6 +84,7 @@ export function suppressKeyUntilRelease(event: KeyboardEvent): void {
     heldByCode.delete(code);
     releaseKeyName(held.key);
     if (heldByCode.size === 0) stopSweep();
+    notifyHeldKeys();
   }
 }
 
@@ -122,10 +123,10 @@ interface HeldKeyRecord {
 }
 
 /**
- * Non-modifier keys are PULL-only (`isKeyHeld`, polled by the camera each frame).
- * Do not add a key-level subscribe API without a consumer that genuinely cannot
- * poll: subscribed components re-render the whole simulator tree on every camera
- * keypress.
+ * Non-modifier keys are PULL-only (`isKeyHeld`, polled by the camera each frame) for
+ * components: one subscribed here would re-render on every camera keypress. The Adjust
+ * layout key can be an ordinary key and its outlines cannot poll, so `holdKeys.ts` alone
+ * takes `subscribeHeldKeys` and tells components only when that one key's state flips.
  *
  * Keyed by physical `code` so a release always finds its own press. `heldKeyNames`
  * is the lookup index for `isKeyHeld`, counted rather than a set because two codes
@@ -133,6 +134,12 @@ interface HeldKeyRecord {
  */
 const heldByCode = new Map<string, HeldKeyRecord>();
 const heldKeyNames = new Map<string, number>();
+
+const heldKeyListeners = new Set<() => void>();
+
+function notifyHeldKeys(): void {
+  for (const listener of heldKeyListeners) listener();
+}
 
 let modifierBits = 0;
 /** Replaced only when a bit actually flips, so a mousemove burst allocates nothing. */
@@ -142,7 +149,7 @@ const listeners = new Set<ModifierListener>();
 /**
  * Held buttons ride their own snapshot and listener set rather than joining
  * {@link ModifierState}. Merged, every press would wake the modifier subscribers —
- * DraggablePanel's Alt tracking and the replay recorder's modifier track — for a signal
+ * the layout key's tracking (`holdKeys.ts`) and the replay recorder's modifier track — for a signal
  * none of them read, and the replay track's mask is a 4-bit field the replay schema rejects
  * above 15.
  */
@@ -273,6 +280,7 @@ function onKeyEvent(event: Event): void {
     heldByCode.delete(code);
     releaseKeyName(existing.key);
     if (heldByCode.size === 0) stopSweep();
+    notifyHeldKeys();
     return;
   }
 
@@ -286,6 +294,7 @@ function onKeyEvent(event: Event): void {
   heldByCode.set(code, { key, lastSeenMs: Date.now(), sawRepeat: keyboardEvent.repeat === true });
   retainKeyName(key);
   startSweep();
+  notifyHeldKeys();
 }
 
 function clear(): void {
@@ -296,6 +305,7 @@ function clear(): void {
   stopSweep();
   setModifierBits(0);
   setMouseButtonBits(0);
+  notifyHeldKeys();
 }
 
 /**
@@ -317,6 +327,7 @@ function sweepStuckKeys(): void {
     releaseKeyName(record.key);
   }
   if (heldByCode.size === 0) stopSweep();
+  notifyHeldKeys();
 }
 
 function startSweep(): void {
@@ -380,6 +391,15 @@ export function getModifiers(): ModifierState {
 export function isKeyHeld(key: string): boolean {
   ensureTracking();
   return !isCapturingKeybind() && !suppressedKeyNames.has(key.toLowerCase()) && heldKeyNames.has(key.toLowerCase());
+}
+
+/** Called after the set of held non-modifier keys may have changed. For `holdKeys.ts` only; see {@link heldByCode}. */
+export function subscribeHeldKeys(listener: () => void): () => void {
+  ensureTracking();
+  heldKeyListeners.add(listener);
+  return () => {
+    heldKeyListeners.delete(listener);
+  };
 }
 
 export function subscribeModifiers(listener: ModifierListener): () => void {
@@ -473,6 +493,7 @@ export function __resetKeyStateForTest(): void {
     tracking = false;
   }
   listeners.clear();
+  heldKeyListeners.clear();
   mouseButtonListeners.clear();
   suppressedByCode.clear();
   suppressedKeyNames.clear();

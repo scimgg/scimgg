@@ -2,24 +2,24 @@
  * The affordance is always mounted; visibility is driven by [data-visible] so
  * enter/exit can transition. Curves and durations mirror HintBar.css (180ms
  * out-quint enter, 140ms in-quart exit) because both surfaces appear on the same
- * Alt keypress and must read as one mode.
+ * keypress and must read as one mode.
  */
 
-/* The whole panel is one grab surface in Alt mode (mousedown is captured
+/* The whole panel is one grab surface in layout mode (mousedown is captured
    before descendant controls), so the cursor must read "grab" uniformly —
    including over buttons that set their own cursor. During an actual drag,
    useRafDrag's injected :root:root:root:root rule (higher specificity,
    also !important) takes over with "grabbing".
 
    The last selector is load-bearing: the panel cursor policy in index.css sets
-   `cursor: default !important` on `.panel-surface *`, which ties `.dp-alt-move *`
+   `cursor: default !important` on `.panel-surface *`, which ties `.dp-layout-move *`
    on specificity and would win on source order. Naming the panel surface
-   explicitly puts Alt-to-move back on top. */
-.dp-alt-move,
-.dp-alt-move *,
-.dp-alt-move .panel-surface * {
+   explicitly puts layout-key move back on top. */
+.dp-layout-move,
+.dp-layout-move *,
+.dp-layout-move .panel-surface * {
   /* biome-ignore lint/complexity/noImportantStyles: this rule exists to override
-     per-control cursors during Alt-to-move; that is only possible with !important. */
+     per-control cursors during layout-key move; that is only possible with !important. */
   cursor: grab !important;
 }
 
@@ -73,7 +73,7 @@
    dragged panel passes over siblings the pointer hit-tests through to
    them, and without the gate they would light up as if they were grab
    candidates. */
-html:not([data-panel-dragging]) .dp-alt-move:hover .dp-move-affordance[data-visible] {
+html:not([data-panel-dragging]) .dp-layout-move:hover .dp-move-affordance[data-visible] {
   border-color: color-mix(in srgb, var(--color-text-body) 55%, transparent);
   background: color-mix(in srgb, var(--color-bg-solid) 35%, transparent);
   color: var(--color-text-body);

@@ -7,7 +7,7 @@ const CAPTURE_LABELS: Readonly<Record<ReplayCaptureTrack, string>> = {
   menuEvents: 'Menus',
   presentationSamples: 'Layout',
   modifierSamples: 'Held keys/buttons',
-  overlays: 'Tile/line markers',
+  overlays: 'Markers and plugin settings',
 };
 
 export function replayCaptureNotice(capture: ReplayCapture | undefined): string | null {

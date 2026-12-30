@@ -1,9 +1,10 @@
 /**
  * Runtime cache coverage: drives production simulation and render-loading code against the
  * trimmed artifact that ships, records every archive it reads, and fails on any read the artifact
- * serves empty or in a container the production mirror may not use (stored and gzip only, no bzip2).
+ * serves empty or undecodable, any config entry it requests that is zero-length, and any texture it draws with that is not loaded.
  * Independent of the trimmer's root discovery by design; see `cacheRuntimeFixture.ts`. Run with
- * `npm run check:cache-runtime` (`CACHE_RUNTIME_TRIMMED_DIR=dist/osrs-cache` checks a built artifact). */
+ * `npm run check:cache-runtime` (`CACHE_RUNTIME_TRIMMED_DIR=dist/osrs-cache` checks a built artifact).
+ */
 // biome-ignore-all lint/complexity/useLiteralKeys: the check reads private engine and renderer state, which TypeScript allows only through bracket access.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -32,23 +33,81 @@ import { type GameEvent, isCoreEvent } from '../src/core/events/types';
 import { mulberry32 } from '../src/core/rng';
 import type { SimulationEngine } from '../src/core/SimulationEngine';
 import { CUSTOMIZABLE_GEAR_SLOTS, getAmmoCatalog, getGearCatalog } from '../src/data/customEquipmentPresets';
+import { encounterPluginOptions } from '../src/data/encounterPlugins';
 import { findEquipmentCatalogItem } from '../src/data/equipmentCatalog';
 import { getItemAction, ITEM_ACTIONS, type ItemActionOption } from '../src/data/itemEffects';
 import { collectItemIconIds } from '../src/data/itemIconIds';
+import { WATERING_CAN_DOSE_ITEM_IDS } from '../src/data/itemIds';
 import { EQUIPMENT_PRESETS } from '../src/data/playerPresets';
+import { weaponHasSimulatedSpecialAttack } from '../src/data/specialAttacks';
 import { getAutocastableSpells } from '../src/data/spellCatalog';
-import { DEATH_CHARGE_SPELL, getSpellRuneRequirement } from '../src/data/spellRunes';
+import { DEATH_CHARGE_SPELL, getSpellRuneRequirement, RUNE } from '../src/data/spellRunes';
 import { getMeleeSweep, getWeaponCombatVisuals } from '../src/data/weaponCombatVisuals';
-import { DUKE_KIND, isRetiredEncounterKind, VARDORVIS_KIND } from '../src/encounters/catalog';
+import {
+  DOOM_KIND,
+  DUKE_KIND,
+  isRetiredEncounterKind,
+  LEVIATHAN_KIND,
+  VARDORVIS_KIND,
+  WARDENS_KIND,
+  WHISPERER_KIND,
+} from '../src/encounters/catalog';
 import { DUKE_BILE_POOL_LOC_ID } from '../src/encounters/duke/constants';
 import { ENRAGE_HP } from '../src/encounters/duke/controls';
+import {
+  hasOlmFlameWallRoom,
+  OLM_BARRIER_KEY,
+  OLM_DOUSE_ITEM_METHOD,
+  OLM_FIRE_DOUSED_EVENT,
+  OLM_FLAME_WALL_MAX_CORRIDOR_Y,
+  OLM_FLAME_WALL_MIN_CORRIDOR_Y,
+} from '../src/encounters/greatOlm/constants';
+import { OLM_START_PHASE_KEY } from '../src/encounters/greatOlm/controls';
+import { LEVIATHAN_START_PHASE_KEY } from '../src/encounters/leviathan/controls';
+import { PATHFINDER_ID } from '../src/encounters/leviathan/pathfinder';
+import { TORNADO_ID } from '../src/encounters/leviathan/tornado';
 import { LOBBY_BOSS_NPCS } from '../src/encounters/lobby/metadata';
 import { encounterControlsForKind, encounterEnablesIntro, resolveEncounterEntry } from '../src/encounters/modules';
 import { encounterDefaultCamera, encounterPresentationModuleForKind } from '../src/encounters/presentationModules';
 import { ALL_ENCOUNTER_KINDS, encounterRegistry } from '../src/encounters/registry';
 import { createSimulationEngineForNewRun } from '../src/encounters/simulationEngineFactory';
+import {
+  VERZIK_BOUNCE_PLAYER_SEQ_ID,
+  VERZIK_MATOMENOS_SPAWNS,
+  VERZIK_PHASE_THREE_NPC_ID,
+  VERZIK_PHASE_THREE_SEQS,
+  VERZIK_PHASE_TWO_NPC_ID,
+  VERZIK_PHASE_TWO_SEQS,
+  VERZIK_PHASE_TWO_SPOTS,
+  VERZIK_TRANSITION_NPC_ID,
+  VERZIK_URNBOMB_PROJECTILE_ID,
+  VERZIK_WEB_PUSH_SEQ_ID,
+} from '../src/encounters/verzik/constants';
+import {
+  VERZIK_FALLING_PILLAR,
+  VERZIK_PILLAR_RUBBLE,
+  VERZIK_THRONE_DEPARTURE,
+} from '../src/encounters/verzik/phaseTwoOpening';
+import { VERZIK_START_KEY } from '../src/encounters/verzik/VerzikEncounter';
+import { WARDENS_START_KEY } from '../src/encounters/wardens/controls';
+import { WHISPERER_START_PHASE_KEY } from '../src/encounters/whisperer/controls';
+import { isFragment } from '../src/encounters/whisperer/fragment';
+import {
+  XARPUS_CENTER,
+  XARPUS_DEATH_FORM_NPC_ID,
+  XARPUS_FEEDING_NPC_ID,
+  XARPUS_HIT_SOUND,
+  XARPUS_ID,
+  XARPUS_KIND,
+  XARPUS_NPC_ID,
+  XARPUS_POOL_LOC_ID,
+  XARPUS_SOUNDS,
+  type XarpusSound,
+} from '../src/encounters/xarpus/constants';
 import { COLOSSEUM_SPOTANIMS } from '../src/npcs/colosseum/constants';
 import { DUKE_NPC_ID, WARDEN_ID } from '../src/npcs/duke/duke';
+import { OLM_CRYSTAL_BOMB_LOC_ID, OLM_FIRE_WALL_NPC_ID, OLM_HEAD_ACTOR_ID } from '../src/npcs/olm/constants';
+import { ODD_FIGURE_NPC_ID, WHISPERER_ID, WHISPERER_NPC_ID } from '../src/npcs/whisperer/whisperer';
 import type { AnimationSequence } from '../src/render/core/animation';
 import type { RenderQueue } from '../src/render/core/commands';
 import { sharedModelTextureIndex } from '../src/render/core/modelTextures';
@@ -70,12 +129,14 @@ import { createEmptyCombatSupplies } from '../src/types/encounterLoadout';
 import { createEmptyInventory, type Inventory } from '../src/types/inventory';
 import { DEFAULT_PLAYER_CONFIG } from '../src/types/player';
 import { createDefaultStats } from '../src/types/playerState';
+import type { Raid } from '../src/types/raid';
 import type { MechanicsConfig } from '../src/types/simulation';
 import { ALL_SPELLBOOKS, type SpellbookType } from '../src/types/spellbook';
 import { log } from '../src/util/Logger';
 import {
   type ArchiveProblem,
   ArchiveReadRecorder,
+  CONFIG_INDEX,
   DEFAULT_TRIMMED_DIR,
   findArchiveProblems,
   findUncoveredEncounterKinds,
@@ -84,8 +145,10 @@ import {
   installArchiveReadTracing,
   LocalCacheTransport,
   readTrimmedManifest,
+  recordingTextureMapper,
   type ScenarioContext,
   ScenarioRunner,
+  TEXTURE_INDEX,
 } from './cacheRuntimeFixture';
 
 const TRIMMED_DIR = path.resolve(process.env.CACHE_RUNTIME_TRIMMED_DIR ?? DEFAULT_TRIMMED_DIR);
@@ -127,7 +190,21 @@ const ENCOUNTER_DYNAMIC_COVERAGE: Readonly<Record<string, readonly string[]>> = 
     'sol modifier quartet seer',
   ],
   zulrah: fightAndDeath('zulrah'),
-  great_olm: [...fightAndDeath('great_olm'), 'great_olm commands'],
+  // The fight from the opening, then a run started at the enrage for the tornado and the pathfinder.
+  [LEVIATHAN_KIND]: [...fightAndDeath(LEVIATHAN_KIND), 'leviathan enrage start'],
+  great_olm: [...fightAndDeath('great_olm'), 'great_olm commands', 'great_olm douse'],
+  // The respawn preset: Graardor appears after the lead-in and the sergeants attack within the fight.
+  bandos: fightAndDeath('bandos'),
+  [WHISPERER_KIND]: [...fightAndDeath(WHISPERER_KIND), 'whisperer specials'],
+  verzik: ['startup verzik', 'verzik phase transition and forced movement', ...fightAndDeath('verzik')],
+  // From the enrage, so the run brings his heal, the collapse and every phantom.
+  [WARDENS_KIND]: ['wardens enrage start', ...fightAndDeath(WARDENS_KIND)],
+  // Delve 8 from its opening (his plain form and the hole after the death), then a start taken through the
+  // demonic shield into the burrow: the shielded and burrowed forms, the rocks that fall, the dashes and slams,
+  // the giant larvae and the volatile earth after it.
+  [DOOM_KIND]: [...fightAndDeath(DOOM_KIND), 'doom delve 8 phases'],
+  // Every form, the acid pools as cache LOCs, the droppings, the stare's answer and the death.
+  [XARPUS_KIND]: ['xarpus acid, stare and death'],
 };
 
 const recorder = new ArchiveReadRecorder();
@@ -209,6 +286,7 @@ interface EncounterSession {
   readonly scene: SceneBuilderLike;
   readonly compositor: SceneCompositor;
   readonly projection: Projection3D;
+  readonly options: RenderContext['options'];
   events: GameEvent[];
   lastQueue: RenderQueue | null;
 }
@@ -336,7 +414,8 @@ async function openEncounter(
     attackStylePerCategory: {},
   });
   const state = engine.getState();
-  const camera = encounterDefaultCamera(kind);
+  // The run's own setup, encounter defaults included, as Grid reads it at scene entry.
+  const camera = encounterDefaultCamera(kind, state.mechanicsConfig);
   const projection = createProjection3D(VIEWPORT, {
     pitch: camera.pitch,
     yaw: camera.yaw,
@@ -344,11 +423,24 @@ async function openEncounter(
     targetX: state.playerPosition[0] + 0.5,
     targetY: state.playerPosition[1] + 0.5,
   });
-  return { kind, engine, scene, compositor, projection, events: engine.getLastTickEvents(), lastQueue: null };
+  // The overhead text plugins on, where they apply, as the app passes them with the toggle on.
+  const overheadTextPlugins = encounterPluginOptions('tobMistakes', kind, true, ['tobMistakes'] as const);
+  const sceneOptions = overheadTextPlugins ? { ...OPTIONS_3D, overheadTextPlugins } : OPTIONS_3D;
+  return {
+    kind,
+    engine,
+    scene,
+    compositor,
+    projection,
+    options: sceneOptions,
+    events: engine.getLastTickEvents(),
+    lastQueue: null,
+  };
 }
 
-let textureLayers = new Map<number, number>();
-const textureLayerOf = (textureId: number): number => textureLayers.get(textureId) ?? -1;
+/** Loaded texture ids by layer, filled by the renderer texture scenario before any mesh is built. */
+const textureLayers = new Map<number, number>();
+const textureLayerOf = recordingTextureMapper(recorder, textureLayers);
 
 function drawFrame(session: EncounterSession, interpolatedTick: number): RenderQueue {
   virtualNowMs += TICK_MS / FRAMES_PER_TICK;
@@ -357,7 +449,7 @@ function drawFrame(session: EncounterSession, interpolatedTick: number): RenderQ
     {
       simulationState: state,
       events: session.events,
-      options: OPTIONS_3D,
+      options: session.options,
       interaction: { hoveredTile: null, targetTile: null },
       interpolatedTick,
       frameDeltaMs: TICK_MS / FRAMES_PER_TICK,
@@ -397,15 +489,12 @@ function playerOf(engine: SimulationEngine) {
   return engine['player']();
 }
 
-it('serves every archive the production runtime reads from the trimmed cache', async () => {
+it('serves every archive, config entry and texture the production runtime asks the trimmed cache for', async () => {
   // ---- Bootstrap: the real CacheManager over the trimmed artifact, as the mirror serves it. ----
   const manifest = readTrimmedManifest(TRIMMED_DIR);
   cacheId = manifest.id;
-  const zip = readFileSync(path.join(TRIMMED_DIR, 'disk.zip'));
-  cacheManager = new CacheManager(
-    new InMemoryCacheStorage(),
-    new LocalCacheTransport(manifest, zip.buffer.slice(zip.byteOffset, zip.byteOffset + zip.byteLength) as ArrayBuffer),
-  );
+  const pack = new Uint8Array(readFileSync(path.join(TRIMMED_DIR, 'cache.pack')));
+  cacheManager = new CacheManager(new InMemoryCacheStorage(), new LocalCacheTransport(manifest, pack.buffer));
   // A scenario stops at the first asset the artifact lacks; the archive report below still names it.
   let workloadError: unknown;
   try {
@@ -419,7 +508,9 @@ it('serves every archive the production runtime reads from the trimmed cache', a
       const textureLoader = need(cacheManager.getTextureLoader(), 'texture loader');
       const ids = textureLoader.getTextureIds();
       // PicoGLRenderer.loadTextures decodes every cache texture into its layer array at 128px.
-      textureLayers = new Map(ids.map((id, index) => [id, index + 1]));
+      ids.forEach((id, index) => {
+        textureLayers.set(id, index + 1);
+      });
       let decoded = 0;
       for (const id of ids) {
         if (textureLoader.getPixelsArgb(id, 128, true, 1).length > 0) decoded++;
@@ -431,6 +522,13 @@ it('serves every archive the production runtime reads from the trimmed cache', a
 
     await runEncounterStartups();
     await runDuke();
+    await runXarpus();
+    await runOlmDouse();
+    await runDoomDeepDelve();
+    await runLeviathanEnrage();
+    await runWhispererSpecials();
+    await runWardensEnrage();
+    await runVerzik();
     await runItemActions();
     await runEquipment();
     await runGroundItems();
@@ -445,7 +543,7 @@ it('serves every archive the production runtime reads from the trimmed cache', a
   // ---- Every recorded read, re-read from the artifact the way production decodes it. ----
   const observed = recorder.entries();
   const traced = tracing.sources[0];
-  const archiveProblems = traced ? findArchiveProblems(observed, traced) : [];
+  const archiveProblems = [...(traced ? findArchiveProblems(observed, traced) : []), ...recorder.fileProblems];
 
   report(archiveProblems, observed.length);
 
@@ -468,13 +566,16 @@ it('serves every archive the production runtime reads from the trimmed cache', a
     if (![...playedSounds.values()].some((trigger) => trigger.startsWith('frame:'))) {
       problems.push('no animation frame sound was played');
     }
+    // Likewise the config entries and textures: with none recorded, the hooks are off the production path.
+    if (recorder.filesRequested(CONFIG_INDEX) === 0) problems.push('no config entry request was recorded');
+    if (recorder.filesRequested(TEXTURE_INDEX) === 0) problems.push('no texture request was recorded');
   }
   for (const [soundId, trigger] of notInCacheSounds) {
     problems.push(`sound ${soundId} (${trigger}) is not in the trimmed cache`);
   }
   if (archiveProblems.length > 0) {
     problems.push(
-      `${archiveProblems.length} archive(s) the runtime read are not served by the trimmed cache:\n${formatArchiveProblems(archiveProblems)}`,
+      `${archiveProblems.length} archive(s), config entries or textures the runtime requested are not served by the trimmed cache:\n${formatArchiveProblems(archiveProblems)}`,
     );
   }
   expect(problems, problems.join('\n')).toEqual([]);
@@ -483,7 +584,11 @@ it('serves every archive the production runtime reads from the trimmed cache', a
 function report(archiveProblems: readonly ArchiveProblem[], observed: number): void {
   const lines = [
     `[cache-runtime] cache ${cacheId}, trimmed artifact ${TRIMMED_DIR}`,
-    `[cache-runtime] ${runner.results.length} scenarios, ${observed} archives read, ${archiveProblems.length} failing`,
+    `[cache-runtime] ${runner.results.length} scenarios, ${observed} archives read, ` +
+      `${recorder.filesRequested(CONFIG_INDEX)} config entries and ${recorder.filesRequested(TEXTURE_INDEX)} textures ` +
+      `requested, ${archiveProblems.length} failing`,
+    `[cache-runtime] ${tracing.chunks.decodes} chunk decodes (${tracing.chunks.distinct.size} distinct chunks) in ` +
+      `${tracing.chunks.totalMs.toFixed(0)} ms, slowest ${tracing.chunks.slowestMs.toFixed(1)} ms`,
     `[cache-runtime] peak rss ${(process.resourceUsage().maxRSS / 1024).toFixed(0)} MiB`,
   ];
   const byFamily = new Map<string, { scenarios: number; reads: number; ms: number }>();
@@ -501,7 +606,7 @@ function report(archiveProblems: readonly ArchiveProblem[], observed: number): v
   for (const { read } of archiveProblems) {
     failuresByScenario.set(read.scenario, (failuresByScenario.get(read.scenario) ?? 0) + 1);
   }
-  for (const [scenario, count] of failuresByScenario) lines.push(`  FAIL ${scenario}: ${count} archive(s)`);
+  for (const [scenario, count] of failuresByScenario) lines.push(`  FAIL ${scenario}: ${count} lost`);
   if (refusedSpecials.size > 0) {
     lines.push(
       `  note: ${refusedSpecials.size} registered specials the engine refuses to launch: ${[...refusedSpecials].join(', ')}`,
@@ -533,6 +638,13 @@ async function runEncounterStartups(): Promise<void> {
       const introPlays = engine.getState().introActive;
       play(session, introPlays ? 40 : 12);
       if (introPlays) scenario.require(!engine.getState().introActive, 'intro animation played to completion');
+      if (kind === 'great_olm') {
+        // The default start waits outside the Mystical Barrier, and Olm rises only once the player is through it.
+        const approach = need(engine.getLocInteractionDestination(OLM_BARRIER_KEY), 'Mystical Barrier approach');
+        engine.applyAction({ type: 'locInteraction', key: OLM_BARRIER_KEY });
+        engine.advanceTick([...approach]);
+        play(session, 20);
+      }
       if (kind === 'lobby') {
         for (const boss of LOBBY_BOSS_NPCS) {
           scenario.require(session.compositor.isNpcTypeLoaded(boss.npcTypeId), `lobby boss ${boss.npcTypeId} loaded`);
@@ -552,14 +664,23 @@ async function runEncounterStartups(): Promise<void> {
 // ---------------------------------------------------------------------------------------------
 // Family 4: item actions.
 
+/** Raid-only supplies and specials are refused elsewhere, so each is used in an encounter of its raid. */
+const RAID_ENCOUNTERS: ReadonlyMap<Raid, string> = new Map([['tombs_of_amascut', WARDENS_KIND]]);
+
 async function runItemActions(): Promise<void> {
-  const session = await openEncounter('lobby');
+  await runItemActionsIn('lobby', undefined);
+  for (const [raid, kind] of RAID_ENCOUNTERS) await runItemActionsIn(kind, raid);
+}
+
+/** Uses every item that needs `raid`, or needs none, in one run of `kind`. */
+async function runItemActionsIn(kind: string, raid: Raid | undefined): Promise<void> {
+  const session = await openEncounter(kind, {}, { mechanics: { infiniteHealth: raid !== undefined } });
   play(session, 2);
   const options: ItemActionOption[] = ['default', 'guzzle'];
   for (const itemId of Object.keys(ITEM_ACTIONS).map(Number)) {
     for (const option of options) {
       const def = getItemAction(itemId, option);
-      if (!def) continue;
+      if (!def || def.raid !== raid) continue;
       // An item with nothing to apply (an empty vial's "Drink") has no runtime assets to cover.
       if (def.effects.length === 0 && def.playerGraphic === undefined) continue;
       const label = option === 'default' ? `item action ${itemId}` : `item action ${itemId} ${option}`;
@@ -672,6 +793,13 @@ async function runEquipment(): Promise<void> {
   const playerModelLoader = need(cacheManager.getPlayerModelLoader(), 'player model loader');
   const played = new Set<number>();
 
+  // The special-attack control reads its costs from a cache enum. The report names a lost one.
+  await runner.run('equipment', 'special attack controls', (scenario) => {
+    const enumTypeLoader = need(cacheManager.getEnumTypeLoader(), 'enum type loader');
+    const offered = getGearCatalog('weapon').filter((item) => weaponHasSimulatedSpecialAttack(item.id, enumTypeLoader));
+    scenario.confirm(`${offered.length} weapons offer a special attack`);
+  });
+
   for (const slot of CUSTOMIZABLE_GEAR_SLOTS) {
     const ids = [
       ...new Set([
@@ -688,20 +816,16 @@ async function runEquipment(): Promise<void> {
       let models = 0;
       let poses = 0;
       for (const id of ids) {
-        for (const gender of [0, 1] as const) {
-          const model = playerModelLoader.loadPlayerModel(
-            { ...DEFAULT_PLAYER_CONFIG.appearance, gender },
-            { [slot]: id },
-          );
-          if (model && model.mergedModel.faceCount > 0) models++;
-        }
+        // Every player and ghost has the default appearance, so only its gender's worn models are read.
+        const model = playerModelLoader.loadPlayerModel(DEFAULT_PLAYER_CONFIG.appearance, { [slot]: id });
+        if (model && model.mergedModel.faceCount > 0) models++;
         if (posed) {
           const result = await wearAndPose(session, { [slot]: id }, played);
           scenario.require(result.loaded, `${slot} ${id} worn by the scene player`);
           poses += result.posesPlayed;
         }
       }
-      scenario.require(models === ids.length * 2, `${models}/${ids.length * 2} ${slot} player models (both genders)`);
+      scenario.require(models === ids.length, `${models}/${ids.length} ${slot} player models`);
       if (posed) scenario.confirm(`${poses} new poses played`);
     });
   }
@@ -769,6 +893,8 @@ async function runGroundItems(): Promise<void> {
 const FIGHT_MECHANICS: Partial<MechanicsConfig> = {
   infiniteHealth: true,
   infiniteSpecialAttack: true,
+  // Some specials cost prayer points too, and one run fires many.
+  infinitePrayer: true,
   yamaMageRange: false,
   yamaMelee: false,
   waves: false,
@@ -828,13 +954,19 @@ async function fightBoss(
   let specialQueued = false;
   let specialArmed = false;
   let specialRefused = false;
-  const instantBefore = player.powerOfDeathUntilTick;
+  // An instant special launches no attack: it shows in its own graphic, or in the state it sets.
+  const powerOfDeathBefore = player.powerOfDeathUntilTick;
+  let castShown = false;
   for (let tick = 0; tick < (fight.ticks ?? 48) && !attack && !specialRefused; tick++) {
     const toggle = fight.special === true && !specialQueued && seen.length > 0 && !player.isSpecialAttackActive;
     if (toggle) specialQueued = true;
     play(session, 1, () => {
       if (toggle) engine.queueSpecialAttackToggle();
     });
+    const castGraphic = weaponId === undefined ? undefined : getSpecialAttackDef(weaponId)?.graphicId;
+    castShown ||=
+      toggle &&
+      session.events.some((event) => isCoreEvent(event, 'player_graphic_applied') && event.spotAnimId === castGraphic);
     for (const event of session.events) {
       if (isCoreEvent(event, 'attack_started') && event.sourceId === 'player') {
         seen.push(`${event.weaponId}${event.usingSpecialAttack ? '(spec)' : ''}`);
@@ -855,7 +987,8 @@ async function fightBoss(
   }
   if (fight.special && !attack && weaponId !== undefined) {
     if (getSpecialAttackDef(weaponId)?.instantEffect !== undefined) {
-      scenario.require(player.powerOfDeathUntilTick !== instantBefore, `${what}: instant special applied`);
+      const applied = castShown || player.powerOfDeathUntilTick !== powerOfDeathBefore;
+      scenario.require(applied, `${what}: instant special applied`);
       return;
     }
     // Only an unsupported special (no `profile`) may be refused; a supported one must launch.
@@ -928,9 +1061,18 @@ function freeConsumableSlot(engine: SimulationEngine): void {
  * the loadout can make actually launches.
  */
 async function runPresetFights(): Promise<void> {
-  const session = await openEncounter('yama_p3', {}, { enableIntro: false, mechanics: FIGHT_MECHANICS });
+  const raidKinds = [...RAID_ENCOUNTERS.values()];
+  await runPresetFightsIn('yama_p3', (kind) => !raidKinds.includes(kind));
+  // A raid encounter's sets carry supplies and specials that work only there.
+  for (const raidKind of raidKinds) await runPresetFightsIn(raidKind, (kind) => kind === raidKind);
+}
+
+/** The presets of every kind `includes` accepts, fought in one run of `host`. */
+async function runPresetFightsIn(host: string, includes: (kind: string) => boolean): Promise<void> {
+  const session = await openEncounter(host, {}, { enableIntro: false, mechanics: FIGHT_MECHANICS });
   const { engine } = session;
   for (const [kind, presets] of Object.entries(EQUIPMENT_PRESETS)) {
+    if (!includes(kind)) continue;
     // A retired kind (the `zuk` alias) maps to its owning encounter's presets, fought under that kind.
     if (isRetiredEncounterKind(kind)) continue;
     if (!ALL_ENCOUNTER_KINDS.includes(kind)) throw new Error(`[cache-runtime] presets for unknown encounter ${kind}`);
@@ -1100,9 +1242,19 @@ async function runWeaponCatalogFights(): Promise<void> {
     if (!representatives.has(signature)) representatives.set(signature, weaponId);
   }
 
-  const session = await openEncounter('yama_p3', {}, { enableIntro: false, mechanics: FIGHT_MECHANICS });
+  const fightWith = async (kind: string, raid: Raid | undefined): Promise<void> => {
+    const weapons = [...representatives.values()].filter((id) => getSpecialAttackDef(id)?.raid === raid);
+    await runWeaponFights(kind, weapons, ammoIds);
+  };
+  await fightWith('yama_p3', undefined);
+  for (const [raid, kind] of RAID_ENCOUNTERS) await fightWith(kind, raid);
+}
+
+/** Each of `weaponIds` in every style, with its special and each ammo appearance, in one run of `kind`. */
+async function runWeaponFights(kind: string, weaponIds: readonly number[], ammoIds: readonly number[]): Promise<void> {
+  const session = await openEncounter(kind, {}, { enableIntro: false, mechanics: FIGHT_MECHANICS });
   const { engine } = session;
-  for (const weaponId of representatives.values()) {
+  for (const weaponId of weaponIds) {
     await runner.run('weapons and spells', `weapon ${weaponId} attacks`, async (scenario) => {
       // One compatible ammo per distinct ammo appearance; none for weapons that carry their own.
       const ammoChoices = new Map<string, number>();
@@ -1164,6 +1316,11 @@ async function fightSpecial(
     refusedSpecials.add(weaponId);
     scenario.confirm(`${what}: no style for the unsupported special to ride on, so it never launches`);
     return;
+  }
+  // A special that needs worn gear (Break Shackles' moon armour) makes an ordinary attack without it.
+  const required = Object.entries(special.requiredEquipment ?? {}).map(([slot, ids]) => [slot, ids?.[0]]);
+  if (required.length > 0) {
+    session.engine.setEquipment({ ...session.engine.getState().playerEquipment, ...Object.fromEntries(required) });
   }
   await fightBoss(session, { special: true, styleIndex }, scenario, what);
 }
@@ -1246,6 +1403,8 @@ interface CommandCase {
   /** What the command must visibly produce. */
   readonly outcome: string;
   readonly produced: (session: EncounterSession, countBefore: (archetype: string) => number) => boolean;
+  /** A state the command needs before it is queued, checked so a shifted run fails here rather than as a missing outcome. */
+  readonly requires?: { readonly met: (session: EncounterSession) => boolean; readonly evidence: string };
 }
 
 const archetypeAdded =
@@ -1308,9 +1467,75 @@ const ENCOUNTER_COMMANDS: Readonly<Record<string, readonly CommandCase[]>> = {
   ],
   great_olm: [
     {
+      command: { encounter: 'great_olm', type: 'trigger-crystal-burst' },
+      outcome: 'crystal burst spawned',
+      produced: (session) => {
+        const snap = session.engine.getEncounterSnapshot();
+        return isGreatOlmSnapshot(snap) && snap.state.crystalBursts.length > 0;
+      },
+    },
+    {
+      command: { encounter: 'great_olm', type: 'trigger-lightning' },
+      outcome: 'lightning bolts spawned',
+      produced: (session) => {
+        const snap = session.engine.getEncounterSnapshot();
+        return isGreatOlmSnapshot(snap) && snap.state.lightningBolts.length > 0;
+      },
+    },
+    // Before the portal, the one command that moves the player: on a row outside the corridor range the
+    // wall is a Flame Skip and spawns nothing.
+    {
+      command: { encounter: 'great_olm', type: 'trigger-flame-wall' },
+      outcome: 'flame wall fire NPCs spawned',
+      produced: archetypeAdded('olm_fire_wall'),
+      requires: {
+        met: (session) => hasOlmFlameWallRoom(session.engine.getState().playerPosition),
+        evidence: `player on rows ${OLM_FLAME_WALL_MIN_CORRIDOR_Y}-${OLM_FLAME_WALL_MAX_CORRIDOR_Y}, where a Flame Wall fits`,
+      },
+    },
+    {
+      command: { encounter: 'great_olm', type: 'trigger-portal' },
+      outcome: 'teleport portal spawned',
+      produced: (session) => {
+        const snap = session.engine.getEncounterSnapshot();
+        return isGreatOlmSnapshot(snap) && snap.state.portals.length > 0;
+      },
+    },
+    {
       command: { encounter: 'great_olm', type: 'trigger-prayer-sphere', sphere: 'magic' },
       outcome: 'prayer sphere emitted',
       produced: (session) => hasEvent(session, 'encounter_visual'),
+    },
+    {
+      command: { encounter: 'great_olm', type: 'trigger-acid-drip' },
+      outcome: 'acid pool spawned',
+      produced: (session) => {
+        const snap = session.engine.getEncounterSnapshot();
+        return isGreatOlmSnapshot(snap) && (snap.state.acidPools?.length ?? 0) > 0;
+      },
+    },
+    {
+      command: { encounter: 'great_olm', type: 'trigger-crystal-bomb' },
+      outcome: 'crystal bomb landed and its LOC drawn',
+      produced: (session) => {
+        const snap = session.engine.getEncounterSnapshot();
+        return (
+          isGreatOlmSnapshot(snap) &&
+          (snap.state.crystalBombs ?? []).length > 0 &&
+          (session.lastQueue?.commands ?? []).some(
+            (command) =>
+              command.kind === 'mesh3d' && command.meshId.startsWith(`scene-object-loc:${OLM_CRYSTAL_BOMB_LOC_ID}:`),
+          )
+        );
+      },
+    },
+    {
+      command: { encounter: 'great_olm', type: 'trigger-life-siphon' },
+      outcome: 'life siphon pools spawned',
+      produced: (session) => {
+        const snap = session.engine.getEncounterSnapshot();
+        return isGreatOlmSnapshot(snap) && snap.state.lifeSiphons.length > 0;
+      },
     },
     {
       command: { encounter: 'great_olm', type: 'jump-phase', phase: 'head' },
@@ -1326,10 +1551,56 @@ const ENCOUNTER_COMMANDS: Readonly<Record<string, readonly CommandCase[]>> = {
 /** Natural mechanics switched off while commands run, so each outcome is the command's own. */
 const QUIET_FOR_COMMANDS: Readonly<Record<string, Partial<MechanicsConfig>>> = {
   yama_p3: { fireballs: false, voidFlares: false },
+  // The debug triggers ignore it; Olm's own specials and elemental casts (a Crystal Bomb among them) stop.
+  great_olm: { olmSpecials: false },
 };
 
 /** The retired kind whose entry an encounter's dynamics start from: the Inferno's boss is on Zuk's wave. */
 const DYNAMICS_ENTRY_KIND: Readonly<Record<string, string>> = { inferno: 'zuk' };
+
+/**
+ * The start an encounter's ordinary fight and boss death run from, where it is not the default:
+ * Verzik's default is the Phase 2 entry (which has its own scenario), and Great Olm's default opens
+ * outside the Mystical Barrier in the anteroom, so their ordinary fight checks start already inside.
+ */
+const DYNAMICS_START: Readonly<Record<string, Partial<MechanicsConfig>>> = {
+  great_olm: { [OLM_START_PHASE_KEY]: '2' },
+  verzik: { [VERZIK_START_KEY]: 'phase-three' },
+};
+
+type DynamicsStep = (session: EncounterSession, scenario: ScenarioContext) => void;
+
+/** What the player does to begin an encounter's ordinary fight, where its boss waits for more than an attack. */
+const DYNAMICS_OPENING: Readonly<Record<string, DynamicsStep>> = {
+  [WHISPERER_KIND]: (session, scenario) => {
+    const { engine } = session;
+    scenario.require(livingBoss(engine)?.npcTypeId === ODD_FIGURE_NPC_ID, 'she waits as the Odd Figure');
+    scenario.require(
+      playUntil(
+        session,
+        30,
+        () => livingBoss(engine)?.npcTypeId === WHISPERER_NPC_ID,
+        () => engine.applyAction({ type: 'npcInteraction', targetId: WHISPERER_ID }),
+      ),
+      'disturbing the Odd Figure raised the Whisperer',
+    );
+  },
+};
+
+/** How a boss that survives its first 0 hitpoints comes back, checked before the kill that ends the fight. */
+const DYNAMICS_REVIVAL: Readonly<Record<string, DynamicsStep>> = {
+  [WHISPERER_KIND]: (session, scenario) => {
+    const { engine } = session;
+    const enraged = () => {
+      const { encounter } = engine.getState();
+      return encounter.kind === WHISPERER_KIND && encounter.state.enraged;
+    };
+    scenario.require(!enraged(), 'she is not yet enraged');
+    engine.setBossHp(0);
+    play(session, 20);
+    scenario.require(livingBoss(engine) && enraged(), 'she healed from 0 hitpoints into her enrage');
+  },
+};
 
 async function openArmed(kind: string, options: EncounterOptions = {}): Promise<EncounterSession> {
   const preset = Object.values(EQUIPMENT_PRESETS[kind] ?? {}).find((entry) => entry.equipment.weapon !== undefined);
@@ -1340,16 +1611,227 @@ async function openArmed(kind: string, options: EncounterOptions = {}): Promise<
   );
 }
 
+async function runVerzik(): Promise<void> {
+  await runner.run('encounter dynamics', 'verzik phase transition and forced movement', async (scenario) => {
+    const session = await openArmed('verzik', {
+      mechanics: { ...fightMechanicsFor('verzik'), [VERZIK_START_KEY]: 'phase-two-entry' },
+    });
+    const { engine, scene, compositor } = session;
+    const sequencePlaying = (id: number) => compositor['getPlayerAnimationFrameState']()?.seqId === id;
+    const departureFrame = () =>
+      compositor['npcInstanceManager']
+        .getInstanceFrameStates()
+        .find(({ actorId }) => actorId === VERZIK_THRONE_DEPARTURE.id)
+        ?.animController?.getFrameState()?.currentFrameIndex ?? -1;
+    const npcSequences = (id: number) =>
+      compositor['npcInstanceManager']
+        .getInstanceFrameStates()
+        .filter(({ animController }) => animController?.getFrameState()?.seqId === id).length;
+    try {
+      const rules = need(encounterPresentationModuleForKind(session.kind)?.audioRules, 'Verzik sound rules');
+      compositor.setEventAudioPlayer(new EventAudioPlayer(soundReadingEngine, rules));
+      const spinSounds: number[] = [];
+      compositor.setFrameSoundTracker(
+        new FrameSoundTracker({
+          play(...args: Parameters<AudioEngine['play']>) {
+            if (args[2]?.startsWith(`frame:seq=${VERZIK_PHASE_THREE_SEQS.web},`)) spinSounds.push(args[0]);
+            soundReadingEngine.play(...args);
+          },
+        } as AudioEngine),
+      );
+
+      const opening = drawFrame(session, 0);
+      const openingLine = opening.overheadTexts?.find((entry) => entry.key === `actor:${VERZIK_THRONE_DEPARTURE.id}`);
+      scenario.require(
+        openingLine?.text === 'You think you can defeat me?' && openingLine.screenY > openingLine.fontSize,
+        'Verzik’s opening dialogue appears inside the viewport before the fight advances',
+      );
+      play(session, 1);
+      scenario.require(npcSequences(VERZIK_THRONE_DEPARTURE.pose) === 1, 'Verzik renders the throne departure pose');
+      scenario.require(npcSequences(VERZIK_FALLING_PILLAR.sequenceId) === 6, 'six pillars play the collapse sequence');
+      play(session, 3);
+      scenario.require(npcSequences(VERZIK_PILLAR_RUBBLE.sequenceId) === 6, 'six pillars play the rubble sequence');
+      scenario.require(
+        session.lastQueue?.commands.some(
+          (command) => command.kind === 'mesh3d' && command.meshId.startsWith('scene-object-loc:32686:'),
+        ),
+        'the cache throne replaces the NPC on the bridge after the departure',
+      );
+      play(session, 6);
+      const beforeArrival = departureFrame();
+      play(session, 2);
+      scenario.require(
+        departureFrame() > beforeArrival,
+        'Verzik’s departure pose keeps advancing after she reaches the arena',
+      );
+      play(session, 1);
+      scenario.require(livingBoss(engine)?.npcTypeId === VERZIK_PHASE_TWO_NPC_ID, 'opening creates Phase 2');
+
+      // Stand next to the west edge to exercise the bounce and its player animation.
+      const player = playerOf(engine);
+      player.position = [30, 25];
+      scenario.require(
+        playUntil(session, 8, () => sequencePlaying(VERZIK_BOUNCE_PLAYER_SEQ_ID)),
+        'Phase 2 bounce plays the player knockback sequence',
+      );
+
+      player.position = [32, 20];
+      const projectiles = new Set<number>();
+      for (let tick = 0; tick < 60 && !projectiles.has(VERZIK_PHASE_TWO_SPOTS.lightning); tick++) {
+        play(session, 1);
+        for (const event of session.events) {
+          if (!isEncounterVisualEvent(event)) continue;
+          for (const projectile of event.projectiles) projectiles.add(projectile.spotAnimId);
+        }
+      }
+      scenario.require(projectiles.has(VERZIK_URNBOMB_PROJECTILE_ID), 'Phase 2 urn projectile launched');
+      scenario.require(projectiles.has(VERZIK_PHASE_TWO_SPOTS.lightning), 'Phase 2 lightning launched');
+      play(session, 8);
+
+      engine.setBossHp(0);
+      play(session, 2);
+      scenario.require(
+        engine.getState().npcs.some((npc) => npc.npcTypeId === VERZIK_TRANSITION_NPC_ID),
+        'Phase 2 defeat creates the transition form',
+      );
+      play(session, 4);
+      scenario.require(livingBoss(engine)?.npcTypeId === VERZIK_PHASE_THREE_NPC_ID, 'transition creates Phase 3');
+
+      // Cardinal to her south side without stepping under. Her first Phase 3 attack after a natural
+      // transition has no melee option and draws no warning, so play through her second.
+      player.position = [32, 22];
+      play(session, 13);
+      scenario.require(
+        session.lastQueue?.overheadTexts?.some(({ text }) => text === 'Was I lucky?' || text === "I'm PKing my team!"),
+        'a missed tank step-under draws the warning over the player',
+      );
+
+      // This tile overlaps the footprint when Verzik starts spinning at the center.
+      player.position = [32, 21];
+      scenario.require(
+        playUntil(session, 100, () => sequencePlaying(VERZIK_WEB_PUSH_SEQ_ID)),
+        'Phase 3 web spin plays the player push sequence',
+      );
+      play(session, 10);
+      scenario.require(
+        session.lastQueue?.commands.some(
+          (command) => command.kind === 'mesh3d' && command.meshId.startsWith('verzik-web-tile-'),
+        ),
+        'landed webs draw the floor LOC from the trimmed cache',
+      );
+      play(session, 20);
+      scenario.require(spinSounds.filter((id) => id === 3973).length === 1, 'the web spin plays one opening sound');
+      scenario.require(spinSounds.includes(3979), 'the web spin still plays its movement sounds');
+    } finally {
+      scene.dispose?.();
+    }
+  });
+
+  for (const start of ['phase-two-combat', 'phase-three']) {
+    await runner.run('encounter dynamics', `verzik P3 shortcut from ${start}`, async (scenario) => {
+      const session = await openArmed('verzik', {
+        mechanics: { ...fightMechanicsFor('verzik'), [VERZIK_START_KEY]: start },
+      });
+      const { compositor, engine, scene } = session;
+      const plays = (sequenceId: number) =>
+        compositor['npcInstanceManager']
+          .getInstanceFrameStates()
+          .some(({ animController }) => animController?.getFrameState()?.seqId === sequenceId);
+      try {
+        engine.setBossHp(640);
+        engine.queueEncounterCommand({ encounter: 'verzik', type: 'jump-to-phase', phase: 'phase-three' });
+        play(session, 1);
+        const boss = livingBoss(engine);
+        scenario.require(
+          boss?.npcTypeId === VERZIK_PHASE_THREE_NPC_ID && boss.vitals.hp === boss.vitals.maxHp,
+          'the shortcut replaces the fight with Phase 3 at full HP at once',
+        );
+        // The shortcut skips Phase 2's exit and the transition form.
+        let replayedTransition = false;
+        for (let tick = 0; tick < 6; tick++) {
+          replayedTransition ||= plays(VERZIK_PHASE_TWO_SEQS.death) || plays(VERZIK_PHASE_TWO_SEQS.transition);
+          play(session, 1);
+        }
+        scenario.require(!replayedTransition, 'the shortcut draws no Phase 2 exit or transition animation');
+      } finally {
+        scene.dispose?.();
+      }
+    });
+  }
+
+  await runner.run('encounter dynamics', 'verzik Phase 2 mistake overheads', async (scenario) => {
+    const session = await openArmed('verzik', {
+      mechanics: { ...fightMechanicsFor('verzik'), [VERZIK_START_KEY]: 'phase-two-combat' },
+    });
+    const { engine, scene } = session;
+    try {
+      engine['combatRandom'] = () => 0.99;
+      playerOf(engine).position = [30, 25];
+      play(session, 4);
+      scenario.require(
+        session.lastQueue?.overheadTexts?.some(({ text }) => text === 'Bye!'),
+        'the Phase 2 knockback displays the bounce message even on a miss',
+      );
+      play(session, 6);
+      scenario.require(
+        session.lastQueue?.overheadTexts?.some(({ text }) => text === "I'm eating cabbages!"),
+        'the cabbage landing on the player displays the bomb message',
+      );
+    } finally {
+      scene.dispose?.();
+    }
+  });
+
+  await runner.run('encounter dynamics', 'verzik red summon audio', async (scenario) => {
+    const session = await openArmed('verzik', {
+      mechanics: { ...fightMechanicsFor('verzik'), [VERZIK_START_KEY]: 'phase-two-combat' },
+    });
+    const { compositor, engine, scene } = session;
+    const sounds: number[] = [];
+    const audio = {
+      play(...args: Parameters<AudioEngine['play']>) {
+        sounds.push(args[0]);
+        soundReadingEngine.play(...args);
+      },
+    } as AudioEngine;
+    try {
+      const rules = need(encounterPresentationModuleForKind(session.kind)?.audioRules, 'Verzik sound rules');
+      compositor.setEventAudioPlayer(new EventAudioPlayer(audio, rules));
+      compositor.setFrameSoundTracker(new FrameSoundTracker(audio));
+      playerOf(engine).position = [...VERZIK_MATOMENOS_SPAWNS[0]];
+      engine.setBossHp(Math.floor(bossOf(engine).vitals.maxHp * 0.35));
+      scenario.require(
+        playUntil(session, 6, () =>
+          session.events.some(
+            (event) => isEncounterVisualEvent(event) && event.animations.some(({ clipId }) => clipId === 'reds'),
+          ),
+        ),
+        'red summon cast',
+      );
+      play(session, 1);
+      scenario.require(
+        sounds.join(',') === '684,3543,4013',
+        `red summon plays one appearance cue and the two casting sounds (heard ${sounds.join(',')})`,
+      );
+    } finally {
+      scene.dispose?.();
+    }
+  });
+}
+
 /** Each encounter's ordinary fight, its asset-producing commands, and the boss's death. */
 async function runEncounterDynamics(): Promise<void> {
   for (const kind of ALL_ENCOUNTER_KINDS) {
     if (!ENCOUNTER_DYNAMIC_COVERAGE[kind]?.includes(`${kind} fight`)) continue;
     const entry = need(resolveEncounterEntry(DYNAMICS_ENTRY_KIND[kind] ?? kind), `entry for ${kind}`);
     if (entry.kind !== kind) throw new Error(`[cache-runtime] ${kind} dynamics enter ${entry.kind}`);
-    const session = await openArmed(kind, { mechanics: { ...fightMechanicsFor(kind), ...entry.mechanics } });
+    const session = await openArmed(kind, {
+      mechanics: { ...fightMechanicsFor(kind), ...entry.mechanics, ...DYNAMICS_START[kind] },
+    });
     const { engine } = session;
 
     await runner.run('encounter dynamics', `${kind} fight`, (scenario) => {
+      DYNAMICS_OPENING[kind]?.(session, scenario);
       const npcAttacks = fightFor(session, 120);
       scenario.require(npcAttacks > 0, `${npcAttacks} NPC attacks or hits on the player over 120 ticks`);
     });
@@ -1358,8 +1840,9 @@ async function runEncounterDynamics(): Promise<void> {
     if (commands) {
       await runner.run('encounter dynamics', `${kind} commands`, (scenario) => {
         engine.setMechanicsConfig({ ...engine.getMechanicsConfig(), ...QUIET_FOR_COMMANDS[kind] });
-        for (const { command, outcome, produced } of commands) {
+        for (const { command, outcome, produced, requires } of commands) {
           scenario.require(livingBoss(engine), `${command.type} on a live boss`);
+          if (requires) scenario.require(requires.met(session), `${command.type}: ${requires.evidence}`);
           const counts = new Map<string, number>();
           for (const npc of engine.getState().npcs) counts.set(npc.archetypeId, (counts.get(npc.archetypeId) ?? 0) + 1);
           const before = (archetype: string) => counts.get(archetype) ?? 0;
@@ -1376,6 +1859,7 @@ async function runEncounterDynamics(): Promise<void> {
 
     await runner.run('encounter dynamics', `${kind} boss death`, (scenario) => {
       const boss = bossOf(engine);
+      DYNAMICS_REVIVAL[kind]?.(session, scenario);
       engine.setBossHp(0);
       play(session, 20);
       scenario.require(!boss.alive, `${boss.id} died and its death played for 20 ticks`);
@@ -1383,6 +1867,48 @@ async function runEncounterDynamics(): Promise<void> {
     session.scene.dispose?.();
   }
   await runSolModifiers();
+}
+
+/** The Doom of Mokhaiotl on delve 8, taken through the shield and the burrow with the boss-HP tool. */
+async function runDoomDeepDelve(): Promise<void> {
+  await runner.run('encounter dynamics', 'doom delve 8 phases', async (scenario) => {
+    const session = await openArmed(DOOM_KIND, { mechanics: fightMechanicsFor(DOOM_KIND) });
+    const { engine } = session;
+    const form = () => livingBoss(engine)?.npcTypeId;
+    try {
+      fightFor(session, 20);
+      // Under three quarters of 675: the shield comes up on his next attack turn.
+      engine.setBossHp(450);
+      let shielded = false;
+      for (let tick = 0; tick < 40 && !shielded; tick++) {
+        fightFor(session, 1);
+        shielded = form() === 14708;
+      }
+      scenario.require(shielded, 'the demonic shield came up');
+      // The shield's last points: the next demonbane hit breaks it and he burrows.
+      engine.setBossHp(2);
+      let burrowed = false;
+      for (let tick = 0; tick < 40 && !burrowed; tick++) {
+        fightFor(session, 1);
+        burrowed = form() === 14709;
+      }
+      scenario.require(burrowed, 'the shield broke and he burrowed');
+      let surfaced = false;
+      let earth = 0;
+      for (let tick = 0; tick < 90; tick++) {
+        fightFor(session, 1);
+        surfaced ||= form() === 14707;
+        earth = Math.max(
+          earth,
+          npcCount(session, (npc) => npc.archetypeId === 'doom_volatile_earth'),
+        );
+      }
+      scenario.require(surfaced, 'he came up after his dashes and slams');
+      scenario.require(earth > 0, `${earth} volatile earth after the burrow`);
+    } finally {
+      session.scene.dispose?.();
+    }
+  });
 }
 
 /** Exercise Duke's Feed interaction, captured sound rules, and the renderable enrage hazards. */
@@ -1421,6 +1947,178 @@ async function runDuke(): Promise<void> {
       scenario.require(engine.getState().encounterOutcome.phase === 'victory', 'the fight resolved after Duke died');
     } finally {
       scene.dispose?.();
+    }
+  });
+}
+
+/** Xarpus from before he gets up: his acid pools and droppings, then the stare he answers from, and his death. */
+async function runXarpus(): Promise<void> {
+  await runner.run('encounter dynamics', 'xarpus acid, stare and death', async (scenario) => {
+    const session = await openArmed(XARPUS_KIND);
+    const { engine, scene, compositor } = session;
+    try {
+      const rules = need(encounterPresentationModuleForKind(session.kind)?.audioRules, 'Xarpus sound rules');
+      compositor.setEventAudioPlayer(new EventAudioPlayer(soundReadingEngine, rules));
+      const forms = new Set<number>();
+      let sawPool = false;
+      const watch = (ticks: number, until: () => boolean = () => false) => {
+        for (let tick = 0; tick < ticks && !until(); tick++) {
+          play(session, 1);
+          for (const npc of engine.getState().npcs) forms.add(npc.npcTypeId);
+          sawPool ||= !!session.lastQueue?.commands.some(
+            (command) =>
+              command.kind === 'mesh3d' && command.meshId.startsWith(`scene-object-loc:${XARPUS_POOL_LOC_ID}:`),
+          );
+        }
+      };
+      const played = (sound: XarpusSound) => playedSounds.has(XARPUS_SOUNDS[sound].id);
+      watch(60);
+      scenario.require(sawPool, 'an acid pool rendered from a cache LOC');
+      scenario.require(played('pool') && played('splash'), 'the acid sounds on fresh floor and on a pool');
+      playerOf(engine).position = [...XARPUS_CENTER];
+      watch(4);
+      scenario.require(played('guano'), 'the droppings under him');
+
+      engine.queueEncounterCommand({ encounter: 'xarpus', type: 'jump-to-phase', phase: 'enrage' });
+      watch(160, () => {
+        if (played('retaliation')) return true;
+        const boss = livingBoss(engine);
+        if (boss) engine.setBossHp(boss.vitals.maxHp);
+        engine.applyAction({ type: 'attackTarget', targetId: XARPUS_ID });
+        return false;
+      });
+      scenario.require(played('screech') && played('retaliation'), 'the screech and an answered attack');
+      scenario.require(playedSounds.has(XARPUS_HIT_SOUND), 'his hit sound');
+
+      engine.setBossHp(0);
+      watch(8);
+      scenario.require(played('death'), 'his death sound');
+      for (const id of [XARPUS_FEEDING_NPC_ID, XARPUS_NPC_ID, XARPUS_DEATH_FORM_NPC_ID])
+        scenario.require(forms.has(id), `form ${id} appeared`);
+      scenario.require(engine.getState().encounterOutcome.phase === 'victory', 'the fight ended after his death form');
+    } finally {
+      scene.dispose?.();
+    }
+  });
+}
+
+/**
+ * Great Olm Fires doused from the in-room start tile, once with Water Strike and once with a watering can: each
+ * method's cast seq, graphics, projectile and sounds, read through the Olm sound rules.
+ */
+async function runOlmDouse(): Promise<void> {
+  await runner.run('encounter dynamics', 'great_olm douse', async (scenario) => {
+    const session = await openArmed('great_olm', {
+      mechanics: { ...fightMechanicsFor('great_olm'), ...DYNAMICS_START.great_olm, olmAttacks: false },
+    });
+    const { engine, scene, compositor } = session;
+    try {
+      const rules = need(encounterPresentationModuleForKind(session.kind)?.audioRules, 'Great Olm sound rules');
+      compositor.setEventAudioPlayer(new EventAudioPlayer(soundReadingEngine, rules));
+      const [x, y] = engine.getState().playerPosition;
+      scenario.require(
+        hasOlmFlameWallRoom([x, y]),
+        `player on rows ${OLM_FLAME_WALL_MIN_CORRIDOR_Y}-${OLM_FLAME_WALL_MAX_CORRIDOR_Y}`,
+      );
+      const fireOn = (row: number) =>
+        engine
+          .getState()
+          .npcs.find(
+            (npc) => npc.npcTypeId === OLM_FIRE_WALL_NPC_ID && npc.position[0] === x && npc.position[1] === row,
+          );
+      // Flame Wall needs the head up.
+      const headUp = () => engine.getState().npcs.some((npc) => npc.id === OLM_HEAD_ACTOR_ID);
+      for (let tick = 0; tick < 10 && !headUp(); tick++) play(session, 1);
+      scenario.require(headUp(), 'the Great Olm rose');
+      engine.queueEncounterCommand({ encounter: 'great_olm', type: 'trigger-flame-wall' });
+      for (let tick = 0; tick < 10 && !fireOn(y + 1); tick++) play(session, 1);
+      // The walls stand on the rows either side of the player: one Fire each way.
+      const douse = (row: number, inventory: readonly number[], spellbook: SpellbookType, method: string): boolean => {
+        const fire = fireOn(row);
+        if (!fire) return false;
+        const carried = createEmptyInventory();
+        inventory.forEach((id, slot) => {
+          carried[slot] = { id };
+        });
+        engine.setInventory(carried);
+        engine.setCombatSupplies({ ...engine.getCombatSupplies(), spellbook });
+        // Both Fires go with their wall: the second douse follows the first without playing it out.
+        engine.applyAction({ type: 'npcInteraction', targetId: fire.id });
+        for (let tick = 0; tick < 4; tick++) {
+          play(session, 1);
+          if (session.events.some((event) => event.type === OLM_FIRE_DOUSED_EVENT && event.method === method)) {
+            return true;
+          }
+        }
+        return false;
+      };
+      scenario.require(
+        douse(y + 1, [RUNE.air, RUNE.water, RUNE.mind], 'standard', 'Water Strike'),
+        'a Fire doused with Water Strike',
+      );
+      scenario.require(
+        douse(y - 1, [WATERING_CAN_DOSE_ITEM_IDS[7]], 'arceuus', OLM_DOUSE_ITEM_METHOD),
+        'a Fire doused with a watering can',
+      );
+      play(session, 10);
+      for (const id of [211, 212, 2401, 1876]) scenario.require(playedSounds.has(id), `douse sound ${id} played`);
+    } finally {
+      scene.dispose?.();
+    }
+  });
+}
+
+/** A run started at the Leviathan's enrage: its tornado, its pathfinder and the enraged orbs. */
+async function runLeviathanEnrage(): Promise<void> {
+  await runner.run('encounter dynamics', 'leviathan enrage start', async (scenario) => {
+    const session = await openArmed(LEVIATHAN_KIND, {
+      mechanics: { ...fightMechanicsFor(LEVIATHAN_KIND), [LEVIATHAN_START_PHASE_KEY]: 'enrage' },
+    });
+    try {
+      const npcAttacks = fightFor(session, 30);
+      const ids = new Set(session.engine.getState().npcs.map((npc) => npc.id));
+      scenario.require(ids.has(TORNADO_ID), 'the tornado is up');
+      scenario.require(ids.has(PATHFINDER_ID), 'the pathfinder is up');
+      scenario.require(npcAttacks > 0, `${npcAttacks} enraged attacks or hits on the player over 30 ticks`);
+    } finally {
+      session.scene.dispose?.();
+    }
+  });
+}
+
+/** Each of the Whisperer's specials, started at once: columns, souls, seeds and the bind after. */
+async function runWhispererSpecials(): Promise<void> {
+  await runner.run('encounter dynamics', 'whisperer specials', async (scenario) => {
+    for (const phase of ['screech', 'souls', 'seeds'] as const) {
+      const session = await openArmed(WHISPERER_KIND, {
+        mechanics: { ...fightMechanicsFor(WHISPERER_KIND), [WHISPERER_START_PHASE_KEY]: phase },
+      });
+      try {
+        play(session, 16);
+        const { encounter, inventory } = session.engine.getState();
+        scenario.require(encounter.kind === WHISPERER_KIND && encounter.state.special === phase, `${phase} is running`);
+        session.engine.queueItemAction(inventory.findIndex((item) => item !== null && isFragment(item.id)));
+        play(session, 50);
+      } finally {
+        session.scene.dispose?.();
+      }
+    }
+  });
+}
+
+/** A run started at the Warden's enrage: his heal, a row falling and both phantoms' attacks. */
+async function runWardensEnrage(): Promise<void> {
+  await runner.run('encounter dynamics', 'wardens enrage start', async (scenario) => {
+    const session = await openArmed(WARDENS_KIND, {
+      mechanics: { ...fightMechanicsFor(WARDENS_KIND), [WARDENS_START_KEY]: 'enrage' },
+    });
+    try {
+      const npcAttacks = fightFor(session, 30);
+      const { encounter } = session.engine.getState();
+      scenario.require(encounter.kind === 'wardens' && encounter.state.rowsStanding <= 8, 'a row has fallen');
+      scenario.require(npcAttacks > 0, `${npcAttacks} attacks or hits on the player over 30 ticks`);
+    } finally {
+      session.scene.dispose?.();
     }
   });
 }

@@ -258,6 +258,377 @@
   color: var(--color-secondary);
   font-family: "RuneScape Plain 12", sans-serif;
 }
+.encounter-panel-card .configurer-partner {
+  --partner-column: 96px;
+  --partner-figure: 120px;
+  --partner-caption: 24px;
+  --partner-control: 32px;
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+  gap: 4px;
+}
+.encounter-panel-card .configurer-partner:has(.mechanics-settings) {
+  --partner-figure: 104px;
+  --partner-caption: 20px;
+}
+/* The title and slot navigation trade places. Neither a full party nor
+   a missing Add button should pull the switch up into that row. */
+.configurer-partner .configurer-section-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(var(--partner-control), auto);
+  gap: 2px 12px;
+}
+.configurer-partner .configurer-section-head > .mechanics-settings {
+  grid-column: 1 / -1;
+}
+.configurer-count {
+  margin-left: 8px;
+  white-space: nowrap;
+}
+.configurer-partner .osrs-btn {
+  flex-shrink: 0;
+  min-height: var(--partner-control);
+  padding: 4px 10px;
+  font-family: "RuneScape Plain 12", sans-serif;
+}
+.configurer-partner fieldset {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.partner-solo,
+.partner-lineup button,
+.partner-nav button,
+.partner-picker button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--color-secondary);
+  font:
+    16px / 20px "RuneScape Bold 12",
+    sans-serif;
+  cursor: pointer;
+}
+.partner-nav > button {
+  min-height: var(--partner-control);
+}
+.partner-nav,
+.partner-numbers {
+  display: flex;
+}
+.partner-nav {
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.partner-nav > button .disclosure-chevron {
+  transform: rotate(180deg);
+}
+.partner-numbers button {
+  justify-content: center;
+  min-width: var(--partner-control);
+  min-height: var(--partner-control);
+  border: 1px solid var(--color-border);
+}
+.partner-lineup {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+}
+.partner-lineup button {
+  min-width: 0;
+  flex: 0 1 144px;
+  flex-direction: column;
+  gap: 0;
+}
+.partner-caption {
+  display: flex;
+  align-items: center;
+  min-height: var(--partner-caption);
+  gap: 4px;
+  padding-inline: 4px;
+}
+.partner-caption > :first-child {
+  color: var(--color-heading);
+}
+.partner-lineup button:only-child {
+  flex: 1;
+}
+.partner-edit-label {
+  margin-left: 8px;
+  font-family: "RuneScape Plain 12", sans-serif;
+}
+/* Reserve the same space for gear and for the full figure. Fit the entire
+   canvas even when four partners share a narrow phone rail. */
+.partner-portrait {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  place-items: center;
+  width: var(--partner-column);
+  height: var(--partner-figure);
+  flex: none;
+}
+.partner-portrait > canvas {
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.partner-lineup .partner-portrait {
+  width: 100%;
+}
+.partner-kit {
+  display: grid;
+  grid-template-columns: repeat(2, 36px);
+  gap: 1px;
+}
+.partner-kit:has(> :only-child) {
+  grid-template-columns: 36px;
+}
+.partner-kit > span {
+  display: grid;
+  place-items: center;
+  height: 32px;
+}
+.partner-solo,
+.partner-picker button {
+  padding-right: 12px;
+  gap: 12px;
+  text-align: left;
+  font-family: "RuneScape Plain 12", sans-serif;
+}
+.partner-solo .partner-name {
+  margin-right: auto;
+}
+/* On narrow rails the preview pair can scale down, not the invitation. */
+.partner-solo > :not(.partner-preview) {
+  flex-shrink: 0;
+}
+.partner-preview {
+  display: flex;
+  min-width: 0;
+}
+.partner-preview .partner-portrait {
+  flex-shrink: 1;
+  min-width: 0;
+  height: calc(var(--partner-figure) + var(--partner-caption));
+}
+.partner-picker .partner-portrait {
+  height: 96px;
+}
+.partner-picker {
+  display: grid;
+  gap: 4px;
+}
+.partner-picker button {
+  border-top: 1px solid var(--color-border);
+}
+.partner-picker .partner-identity {
+  padding-block: 8px;
+}
+.partner-picker .partner-name {
+  margin-bottom: 4px;
+}
+.partner-picker button > svg {
+  width: 12px;
+  flex: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .partner-solo:hover,
+  .partner-picker button:hover,
+  .partner-lineup button:hover .partner-caption,
+  .partner-nav button:hover {
+    background: var(--color-surface-hover);
+    color: var(--color-heading);
+  }
+  .partner-options > button:hover {
+    color: var(--color-heading);
+  }
+}
+.partner-solo:active,
+.partner-picker button:active,
+.partner-lineup button:active .partner-caption,
+.partner-nav button:active {
+  background: var(--color-surface-inset);
+}
+.partner-numbers button[aria-pressed="true"] {
+  background: var(--primary-dim);
+  color: var(--color-accent-text);
+  border-color: var(--color-primary);
+}
+.partner-picker button[aria-pressed="true"],
+.partner-picker button[aria-pressed="true"] .partner-name {
+  color: var(--color-accent-text);
+}
+.partner-slot {
+  display: grid;
+  min-height: calc(var(--partner-figure) + var(--partner-caption));
+  grid-template-columns: var(--partner-column) minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: 12px;
+}
+.partner-slot .partner-portrait {
+  grid-row: 1 / 3;
+  align-self: start;
+  /* Keep the canvases' paint layer out of the adjacent text. */
+  contain: paint;
+}
+.partner-slot:not(:has(.partner-options)) {
+  grid-template-rows: 1fr 0;
+}
+.partner-slot:has(.partner-options) .partner-identity {
+  align-self: end;
+}
+.partner-current {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  margin-bottom: 2px;
+}
+.partner-actions {
+  display: flex;
+  flex: none;
+  white-space: nowrap;
+  gap: 4px;
+}
+.partner-actions .osrs-btn {
+  padding-inline: 8px;
+  text-shadow: none;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.partner-identity,
+.configurer-restart {
+  min-width: 0;
+  margin: 0;
+  font:
+    16px / 20px "RuneScape Plain 12",
+    sans-serif;
+}
+.partner-identity {
+  flex: 1;
+  color: var(--color-text-body);
+}
+.partner-name {
+  display: block;
+  color: var(--color-heading);
+  font-family: "RuneScape Bold 12", sans-serif;
+}
+.partner-slot .partner-name {
+  color: var(--color-accent-text);
+  padding-block: 6px;
+}
+.configurer-restart {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 12px;
+  flex: 0 1 auto;
+  color: var(--color-accent-text);
+}
+.partner-hint,
+.raid-scale-hint,
+.partner-aids-note {
+  color: var(--color-text-muted);
+  font:
+    16px / 18px "RuneScape Plain 11",
+    sans-serif;
+}
+.raid-scale-hint {
+  margin: 0;
+}
+.raid-scale-hint > span {
+  display: block;
+  color: var(--color-secondary);
+}
+.partner-hint {
+  margin: 0 0 0 26px;
+}
+.partner-aids-note {
+  margin: 0 0 0 12px;
+}
+.partner-options .partner-hint {
+  color: var(--color-secondary);
+}
+.partner-options {
+  align-self: start;
+}
+.partner-duties {
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--color-primary-structure);
+  padding: 4px 0;
+}
+.partner-slot .osrs-checkbox {
+  min-height: var(--partner-control);
+  width: 100%;
+}
+.partner-options > button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: var(--partner-control);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-secondary);
+  font:
+    16px / 20px "RuneScape Bold 12",
+    sans-serif;
+  cursor: pointer;
+}
+.partner-options > button[aria-expanded="true"],
+.partner-options > button[aria-expanded="true"]:hover {
+  color: var(--color-text-body);
+}
+.partner-options > button:active {
+  color: var(--color-accent-text);
+}
+.partner-options > button > span {
+  color: var(--color-secondary);
+  font-family: "RuneScape Plain 12", sans-serif;
+}
+@media (pointer: coarse), (max-width: 720px), (max-height: 540px) {
+  .encounter-panel-card .configurer-partner {
+    --partner-control: 44px;
+    --partner-figure: 128px;
+    --partner-caption: 32px;
+  }
+  .encounter-panel-card .configurer-partner button,
+  .encounter-panel-card .configurer-partner .osrs-checkbox {
+    min-width: var(--partner-control);
+    min-height: var(--partner-control);
+  }
+  .partner-hint {
+    margin-top: -6px;
+    pointer-events: none;
+  }
+}
+@container (max-width: 390px) {
+  .partner-caption {
+    gap: 2px;
+    padding-inline: 0;
+  }
+  .partner-slot,
+  .partner-picker button,
+  .partner-solo {
+    --partner-column: 88px;
+    column-gap: 8px;
+  }
+  .partner-actions .osrs-btn {
+    padding-inline: 4px;
+  }
+  .partner-options .partner-hint {
+    margin-left: 0;
+  }
+}
 /*
  * One idiom for every single-choice group in this card: contracts, Practice As, Fireball
  * Orientation, Attack Style, Starting Shield Direction. Each option is a chip that carries its
@@ -284,6 +655,10 @@
   cursor: pointer;
 }
 .configurer-contract-options button {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   border-color: var(--color-border);
   border-radius: 2px;
 }
@@ -319,6 +694,14 @@
   border-color: transparent;
   border-radius: 0;
 }
+.configurer-raid-scale .mechanics-choice-segment:disabled {
+  cursor: default;
+}
+.configurer-raid-scale .mechanics-choice-segment:disabled:not(.is-active) {
+  color: color-mix(in srgb, var(--color-text-muted) 58%, var(--color-text-dim));
+  border-color: transparent;
+  background: var(--color-surface);
+}
 /* Icon beside the label rather than stacked above it: stacked, Fireball Orientation stood 59px
    tall next to 36px contract chips asking the same kind of question. */
 .encounter-panel-card .mechanics-choice-segmented.has-icons .mechanics-choice-segment {
@@ -338,11 +721,20 @@
 /* The contracts and modifiers blocks are the rail's first section, so they need the same seam
    every later section draws. Without it the rail's only break was a gap, and the gap had to be
    large enough to do a rule's job. */
-.encounter-panel-card :is(.configurer-contracts, .configurer-modifiers, .configurer-encounter-setup) + .rail-section,
+.encounter-panel-card :is(
+    .configurer-contracts,
+    .configurer-modifiers,
+    .configurer-encounter-setup,
+    .configurer-partner
+  )
+  + .rail-section,
 .encounter-panel-card .configurer-encounter-setup + .configurer-modifiers {
   padding-top: 16px;
   margin-top: 0;
   border-top: 1px solid var(--color-border);
+}
+.encounter-panel-card .configurer-encounter-setup + .configurer-partner {
+  padding-top: 8px;
 }
 .configurer-contract-terms summary {
   color: var(--color-secondary);
@@ -959,16 +1351,6 @@
 }
 .encounter-panel-card .encounter-panel-header-badges:empty {
   display: none;
-}
-/* The tutorial chip takes no accent fill or edge, which would put the header's loudest
-   element on a fact the footer's own Train button already states. It is also the
-   longest string in the title row, so a framed box would make it outweigh the name. Quiet
-   annotation instead; the accent in this card belongs to the choices. */
-.encounter-panel-card .encounter-badge--tutorial {
-  color: var(--color-text-muted);
-  background: transparent;
-  border-color: transparent;
-  padding-left: 0;
 }
 .encounter-panel-card--loadout .encounter-panel-rail {
   display: none;

@@ -65,10 +65,16 @@ export const SHORT_FAST_TRIPLE_COOLDOWN_TICKS = 11;
 
 /**
  * A failed hit refuses a same-tick retry (A:5248 "You've been injured and can't use that prayer!").
- * The engine's exclusive upper bound H+1 blocks H only. The longer lockout after Sol drops an early
- * prayer lives in sol.ts and is an UNVERIFIED model.
+ * The engine's exclusive upper bound H+1 blocks H only.
  */
 export const TRIPLE_PRAYER_LOCKOUT_TICKS = 1;
+
+/**
+ * POLICY, longer than recorded: a prayer Sol drops before the first or second hit is refused on that hit
+ * and the two ticks after it, so the next hit can still be blocked. Recorded players had it back one
+ * tick after the hit (capture analysis §16).
+ */
+export const EARLY_PRAYER_LOCKOUT_TICKS = 3;
 
 // --- Grapple ---------------------------------------------------------------------------------
 
@@ -150,6 +156,8 @@ export const WARBAND_BERSERKER_NPC_ID = 12816; // COLOSSEUM_WARBANDER_MELEE_MALE
 
 /** Every charge and fire batch is exactly 13 tiles running inward from the crystal. */
 export const BEAM_LINE_LENGTH = 13;
+/** CAPTURE-FIT: a crystal spawns on one of its edge's three lowest tiles, evenly (386 Blert spawns, analysis §16). */
+export const CRYSTAL_SPAWN_TILES = 3;
 
 /** VERIFIED: one tile every two ticks; warning/charge/fire holds replay across all three captures. */
 export const CRYSTAL_STEP_INTERVAL_TICKS = 2;

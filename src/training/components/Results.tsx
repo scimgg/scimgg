@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { CloseButton } from '../../components/ui/CloseButton';
 import { cycleName, type PracticeOffer, type ResultReceipt, type TrainingSessionView } from '../sessionView';
 import { reminderTotals, reportModel } from './stripModel';
-import type { TrainingControls } from './TrainingStrip';
+import type { TrainingControls, TrainingStripProps } from './TrainingStrip';
 
 export function receiptTitle(r: ResultReceipt, names: TrainingSessionView['sectionNames']): string {
   if (r.sectionId !== null && r.cycle !== null) return cycleName(names, r.sectionId, r.cycle) ?? `Cycle ${r.cycle}`;
@@ -12,7 +12,7 @@ export function receiptTitle(r: ResultReceipt, names: TrainingSessionView['secti
 const OUTCOME = { clean: 'Clean', miss: 'Miss', interrupted: 'Interrupted' } as const;
 
 /** The selected receipt is a frozen object, not an index into a changing history.
- * Only the availability of navigation and its exact replay can change beneath this reader. */
+ * Navigation, the exact replay and the current fight's exits follow the live session. */
 export function Results({
   receipt,
   view,
@@ -21,6 +21,7 @@ export function Results({
   close,
   offers,
   onWatchLesson,
+  destinations,
 }: {
   receipt: ResultReceipt;
   view: TrainingSessionView;
@@ -29,9 +30,12 @@ export function Results({
   close: () => void;
   offers?: readonly PracticeOffer[];
   onWatchLesson?: (id: string) => void;
+  destinations?: TrainingStripProps['destinations'];
 }) {
   const [detail, setDetail] = useState(false);
   const latest = view.receipts.at(-1);
+  const finished =
+    view.awaitsRestart && view.stats.unit === 'attempt' && latest?.id === receipt.id && view.mode === receipt.mode;
   const earlier = [...view.receipts].reverse().find((r) => r.id < receipt.id);
   const models = receipt.reports.map((r) =>
     reportModel(r, view.stats.unit, receipt.reports.length > 1, view.sectionNames),
@@ -163,6 +167,16 @@ export function Results({
           </div>
         )}
       </div>
+      {finished && destinations && (
+        <footer className="ts-rail ts-result-exits">
+          <button type="button" tabIndex={-1} className="ts-text-btn" onClick={destinations.onReturn}>
+            {destinations.returnLabel}
+          </button>
+          <button type="button" tabIndex={-1} className="ts-btn ts-btn--primary" onClick={controls.exit}>
+            Fight {destinations.fightName}
+          </button>
+        </footer>
+      )}
     </div>
   );
 }

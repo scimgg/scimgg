@@ -9,7 +9,7 @@ import type { Sample, Take, TakeInput, Tech, TickInput, Tile, Verdict } from './
 import { TrainingError } from './tech';
 
 /** Bump when a frame's shape or meaning changes, so cached performances are rebuilt. */
-const PERFORMANCE_FORMAT = 3;
+const PERFORMANCE_FORMAT = 4;
 
 /** An event about the player's own body or controls, without its engine-lifetime id. */
 export type PlayerCue = Omit<GameEvent, 'eventId'>;
@@ -20,6 +20,8 @@ export interface ActorFrame {
   readonly previousTile: Tile;
   readonly tile: Tile;
   readonly path: readonly Tile[];
+  /** A forced move this tick (`SimulationState.playerForcedMove`): glided from `from`, not walked. */
+  readonly forcedMove?: { readonly from: Tile; readonly to: Tile };
   readonly facing: number;
   readonly moving: boolean;
   readonly running: boolean;
@@ -178,6 +180,9 @@ export function actorFrameOf(sample: Sample, intents: readonly TakeInput[]): Act
     previousTile: tile(state.playerPreviousPosition),
     tile: tile(state.playerPosition),
     path: state.playerMovementPath.map(tile),
+    ...(state.playerForcedMove
+      ? { forcedMove: { from: tile(state.playerForcedMove.from), to: tile(state.playerForcedMove.to) } }
+      : {}),
     facing: state.playerFacingAngle,
     moving: state.playerIsMoving,
     running: state.playerIsRunning,
@@ -210,6 +215,7 @@ function isPlayerCue(event: GameEvent): boolean {
     event.type === 'item_equipped' ||
     event.type === 'item_consumed' ||
     event.type === 'spell_self_cast' ||
+    event.type === 'player_forced_move' ||
     event.type === 'player_graphic_applied'
   );
 }

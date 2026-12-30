@@ -10,6 +10,7 @@ import {
   hasEncounterRouteQuery,
 } from '../routeQuery';
 import { VARDORVIS_CONTROLS, vardorvisStartHp } from '../vardorvis/controls';
+import { VERZIK_START_KEY, VERZIK_WEBS_HP_KEY } from '../verzik/VerzikEncounter';
 
 const codec = VARDORVIS_CONTROLS.routeQuery;
 const read = (search: string) => codec?.read(new URLSearchParams(search)) ?? null;
@@ -67,6 +68,52 @@ describe('Vardorvis start query', () => {
       const query = codec?.write({ [VARDORVIS_START_PHASE_KEY]: value }) ?? '';
       expect(phaseOf(`?${query}`)).toBe(value);
     }
+  });
+});
+
+describe('Verzik start query', () => {
+  it('keeps an unqualified address on Phase 2 even if Phase 3 was saved', () => {
+    const search = '?popout=1';
+    const savedMechanics = { [VERZIK_START_KEY]: 'phase-three', zealPrayer: false };
+    const mechanics = { ...savedMechanics, ...encounterRouteMechanics('verzik', search) };
+    expect(mechanics).toEqual({ [VERZIK_START_KEY]: 'phase-two-entry', zealPrayer: false });
+
+    const query = composeRouteQuery('verzik', mechanics, { params: [], query: '' });
+    expect(replaceRouteQuery('', query)).toBe('');
+    expect(replaceRouteQuery(search, query)).toBe(search);
+  });
+
+  it.each([
+    ['phase-two-entry', 'phase-two-entry', ''],
+    ['phase-three', 'phase-three', 'phase=phase-three'],
+    ['enrage', 'enrage', 'phase=enrage'],
+    // The test-only combat start opens the entry, which writes back as the plain address.
+    ['phase-two-combat', 'phase-two-entry', ''],
+    ['phase-four', 'phase-two-entry', ''],
+  ])('reads ?phase=%s as the %s start and writes it back as %j', (value, phase, query) => {
+    const mechanics = encounterRouteMechanics('verzik', `?phase=${value}`);
+    expect(mechanics).toEqual({ [VERZIK_START_KEY]: phase });
+    expect(composeRouteQuery('verzik', mechanics!, { params: [], query: '' }).query).toBe(query);
+  });
+});
+
+describe('Verzik Webs health query', () => {
+  it.each([
+    ['?phase=webs', '27', 'phase=webs'],
+    ['?phase=webs&hp=27', '27', 'phase=webs'],
+    ['?phase=webs&hp=40', '40', 'phase=webs&hp=40'],
+    ['?phase=webs&hp=0', '27', 'phase=webs'],
+    ['?phase=webs&hp=low', '27', 'phase=webs'],
+  ])('reads %s as %s%% and writes it back as %j', (search, hp, query) => {
+    const mechanics = encounterRouteMechanics('verzik', search);
+    expect(mechanics).toEqual({ [VERZIK_START_KEY]: 'webs', [VERZIK_WEBS_HP_KEY]: hp });
+    expect(composeRouteQuery('verzik', mechanics!, { params: [], query: '' }).query).toBe(query);
+  });
+
+  it('leaves the saved Webs health alone and unwritten on every other phase', () => {
+    expect(encounterRouteMechanics('verzik', '?phase=enrage&hp=40')).toEqual({ [VERZIK_START_KEY]: 'enrage' });
+    const saved = { [VERZIK_START_KEY]: 'enrage', [VERZIK_WEBS_HP_KEY]: '40' };
+    expect(composeRouteQuery('verzik', saved, { params: [], query: '' }).query).toBe('phase=enrage');
   });
 });
 

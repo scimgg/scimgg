@@ -141,8 +141,10 @@ export const beesDefinition = createNpcDefinition<BeeState, undefined>({
       // No `recoilTargetId`: bees are immune to recoil (/w/Category:Monsters_immune_to_recoil, read 2026-11-27).
       // Existing ordinary-poison scale: ceil(severity/5); severity 5 starts at one damage.
       ...(!protectedByAntipoison ? { applyPoison: 5 } : {}),
+      // Each sting is hitsplat 65, the green poison splat (cache 2772 definition 65 shows as 68, sprite
+      // 1360) and silent, as Duke's bile pools.
+      hitsplatType: 'poison',
     };
-    // Cache hitsplat 65 has no mapped HitsplatType; use the existing ordinary damage splat.
     return [damage];
   },
 });

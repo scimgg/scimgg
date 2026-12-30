@@ -3,11 +3,13 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { useReplayPresentation } from '../contexts/ReplayPresentationContext';
 import type { UIPosition } from '../hooks/usePersistedSettings';
 import { useRafDrag } from '../hooks/useRafDrag';
+import { isLayoutKeyHeld, useLayoutKeyHeld } from '../input/holdKeys';
 import { subscribeModifiers } from '../input/keyState';
+import { pressedMouseButton } from '../input/mouseButton';
 import { isTouchPointer } from '../input/touchHold';
 import { framePaintScale } from '../util/viewportBounds';
-import { useAltHeld, useAltWheelResize } from './altWheelResize';
 import { CHROME_RESIZE_TIMING, unscaledPxVars } from './chromeZoom';
+import { useLayoutWheelResize } from './layoutWheelResize';
 import { PanelContentScaleProvider } from './panelContentScale';
 import { projectPlacement } from './panelPlacement';
 import { PANEL_SCALE_STOPS } from './panelScale';
@@ -52,7 +54,7 @@ interface DraggablePanelProps {
   viewportHeight?: number;
   onPositionChange?: (position: UIPosition) => void;
   /**
-   * Alt+right-click's "back to default", for an owner that derives its default rather than
+   * A layout right-click's "back to default", for an owner that derives its default rather than
    * holding a 1x design one: the owner clears its saved position instead of this panel
    * saving a projected copy of `defaultPosition`.
    */
@@ -60,7 +62,7 @@ interface DraggablePanelProps {
   onScaleChange?: (scale: number) => void;
   /**
    * Adds a resize lock to the shared fixed-layout/replay lock; never overrides it. A locked
-   * panel swallows Alt+wheel over it but never takes the burst from a panel that can resize.
+   * panel swallows the wheel resize over it but never takes the burst from a panel that can resize.
    */
   scaleLocked?: boolean;
   dataTutorial?: string;
@@ -80,30 +82,30 @@ interface DraggablePanelProps {
    * minimap keeps its orbs and compass clickable while the transparent corners of its
    * bounding rect pass clicks to the world.
    *
-   * Alt suspends it: while the modifier is held the layer goes hit-testable again so
-   * the whole rect is grabbable for Alt+drag and targetable for Alt+wheel resize. This
+   * The Adjust layout key suspends it: while it is held the layer goes hit-testable again so
+   * the whole rect is grabbable for a drag and targetable for a wheel resize. This
    * is the only thing that makes a fully-transparent panel movable at all, so a panel
-   * here that also opts out of Alt gestures becomes unreachable by the mouse entirely.
+   * here that also opts out of layout gestures becomes unreachable by the mouse entirely.
    */
   pointerPassthrough?: boolean;
-  /** Whether Alt+wheel may change this panel's scale. */
+  /** Whether the wheel resize may change this panel's scale. */
   scaleEnabled?: boolean;
   /**
-   * When true, all pointer-driven gestures (Alt-drag, Alt+right-click reset,
-   * Alt+middle-click scale reset) are suppressed at `handleMouseDown`. The
-   * panel still renders, still consumes Alt+wheel resize (intentional — the
+   * When true, all pointer-driven gestures (layout drag, right-click reset,
+   * middle-click scale reset) are suppressed at `handleMouseDown`. The
+   * panel still renders, still consumes the wheel resize (intentional — the
    * UI-scale control is global), and still emits its rect to the snap
    * registry, but it cannot be moved by direct manipulation.
    */
   locked?: boolean;
   /**
    * A layout edit mode is on (the Mobile layout's "Edit layout"): a plain press, by touch or
-   * mouse, drags the panel with no Alt key, and the movability affordance shows throughout.
+   * mouse, drags the panel with no key held, and the movability affordance shows throughout.
    * Ignored while `locked` or while a recorded layout is on screen.
    */
   editDrag?: boolean;
-  /** Optional name rendered inside the Alt-held movability affordance. */
-  altHintLabel?: string;
+  /** Optional name rendered inside the movability affordance. */
+  layoutHintLabel?: string;
   /**
    * Set when this panel's position is written straight to the DOM every frame
    * by its owner (the infobox strip mirrors the chatbox / GamePanel anchor from an
@@ -219,7 +221,7 @@ function samePosition(a: UIPosition, b: UIPosition): boolean {
 }
 
 /**
- * `steps` is a NET count (+N up / -N down): coalesced Alt+wheel bursts pass the
+ * `steps` is a NET count (+N up / -N down): coalesced wheel bursts pass the
  * accumulated step count, so many notches collapse into one jump.
  *
  * If the current scale sits exactly on a stop, we index off it directly. If it
@@ -274,7 +276,7 @@ export const DraggablePanel: React.FC<DraggablePanelProps> = ({
   scaleEnabled = true,
   locked = false,
   editDrag = false,
-  altHintLabel,
+  layoutHintLabel,
   externallyPositioned = false,
   physicalSize,
 }) => {
@@ -301,10 +303,10 @@ export const DraggablePanel: React.FC<DraggablePanelProps> = ({
   // re-subscribing (see the wheel effect below).
   const isHoveringRef = useRef(isHovering);
   isHoveringRef.current = isHovering;
-  // Movability affordance state: ambient while Alt is held, full-strength on
-  // the panel actually being dragged (drag may outlive the Alt press).
-  const altHeld = useAltHeld();
-  const [isAltDragging, setIsAltDragging] = useState(false);
+  // Movability affordance state: ambient while the Adjust layout key is held, full-strength on
+  // the panel actually being dragged (drag may outlive the key press).
+  const layoutHeld = useLayoutKeyHeld();
+  const [isLayoutDragging, setIsLayoutDragging] = useState(false);
   // Read through a ref because the layout effect that uses it runs outside render.
   const replaySnapRef = useRef(false);
   replaySnapRef.current = useReplayPresentation() !== null;
@@ -587,11 +589,11 @@ export const DraggablePanel: React.FC<DraggablePanelProps> = ({
         top: renderedDragScreenPosRef.current.top,
       };
       setPosition(finalPos);
-      // Clear hover so Alt+Scroll can't resize from outside the panel.
+      // Clear hover so the wheel can't resize from outside the panel.
       setIsHovering(false);
       requestAnimationFrame(() => {
         // Re-check hover: if the cursor is still over the panel after
-        // dragging, restore isHovering so Alt+Scroll continues to work.
+        // dragging, restore isHovering so the wheel resize continues to work.
         // onMouseEnter won't re-fire because the cursor never left.
         const elUnderCursor = document.elementFromPoint(clientX, clientY);
         if (elUnderCursor && innerScaleRef.current?.contains(elUnderCursor)) {
@@ -600,7 +602,7 @@ export const DraggablePanel: React.FC<DraggablePanelProps> = ({
       });
       snapRegistry?.setSnapState({ active: false, engagement: null });
       prevEngagementRef.current = null;
-      setIsAltDragging(false);
+      setIsLayoutDragging(false);
       dragActiveRef.current = false;
       notifyDragEnd();
     },
@@ -612,17 +614,17 @@ export const DraggablePanel: React.FC<DraggablePanelProps> = ({
       }
       snapRegistry?.setSnapState({ active: false, engagement: null });
       prevEngagementRef.current = null;
-      setIsAltDragging(false);
+      setIsLayoutDragging(false);
       dragActiveRef.current = false;
       notifyDragEnd();
     },
   });
 
-  // Read lazily by the Alt overlap guide and other panels' drag snap targets, which run
+  // Read lazily by the overlap guide and other panels' drag snap targets, which run
   // outside this panel's render: the size must be the one just rendered, not the one the
   // registration effect last closed over.
-  const stackMetaRef = useRef({ locked, altHintLabel });
-  stackMetaRef.current = { locked, altHintLabel };
+  const stackMetaRef = useRef({ locked, layoutHintLabel });
+  stackMetaRef.current = { locked, layoutHintLabel };
   const panelSizeRef = useRef({ width: panelW, height: panelH });
   panelSizeRef.current = { width: panelW, height: panelH };
 
@@ -645,7 +647,7 @@ export const DraggablePanel: React.FC<DraggablePanelProps> = ({
     };
     return snapRegistry.registerPanel(reactPanelId, getRect, {
       getElement: () => panelRef.current,
-      getLabel: () => stackMetaRef.current.altHintLabel,
+      getLabel: () => stackMetaRef.current.layoutHintLabel,
       isMovable: () => !stackMetaRef.current.locked,
     });
     // Refs are read lazily inside getRect; no need to depend on them.
@@ -828,7 +830,7 @@ export const DraggablePanel: React.FC<DraggablePanelProps> = ({
     }
   }, []);
 
-  // Alt+right-click: back to the 1x default as it projects at this size (or, placed in frame, the
+  // Layout right-click: back to the 1x default as it projects at this size (or, placed in frame, the
   // default as it is now), saved like any other move. Read through a ref so the mouse handler does
   // not rebind every render.
   const resetToDefaultRef = useRef(() => {});
@@ -872,7 +874,7 @@ export const DraggablePanel: React.FC<DraggablePanelProps> = ({
       // A new drag starts with no sticky engagement — the panel can find
       // a fresh snap target if the user moves into one.
       prevEngagementRef.current = null;
-      setIsAltDragging(true);
+      setIsLayoutDragging(true);
       dragActiveRef.current = true;
       notifyDragStart();
       startDrag(e, touchPointerId);
@@ -888,24 +890,26 @@ export const DraggablePanel: React.FC<DraggablePanelProps> = ({
       // viewer's own saved position on release.
       if (replaySnapRef.current) return;
 
-      if (e.ctrlKey && !e.altKey && !editDrag && e.button === 0) {
+      const layoutKey = isLayoutKeyHeld(e);
+      const button = pressedMouseButton(e);
+      if (e.ctrlKey && !layoutKey && !editDrag && button === 0) {
         /**
-         * Emitted when users attempt panel dragging with Ctrl instead of Alt.
+         * Emitted when users attempt panel dragging with Ctrl instead of the Adjust layout key.
          * App listens and shows an onboarding hint toast for the correct shortcut.
          */
         window.dispatchEvent(new CustomEvent('shortcut-hint:ctrl-drag'));
       }
 
       // Edit mode drags on a plain press too; a finger's press is handled in handlePointerDown.
-      if ((e.altKey || editDrag) && e.button === 0) {
+      if ((layoutKey || editDrag) && button === 0) {
         e.preventDefault();
         e.stopPropagation();
         beginDrag(e);
-      } else if (e.altKey && e.button === 2) {
+      } else if (layoutKey && button === 2) {
         e.preventDefault();
         e.stopPropagation();
         resetToDefaultRef.current();
-      } else if (e.altKey && e.button === 1) {
+      } else if (layoutKey && button === 1) {
         e.preventDefault();
         e.stopPropagation();
         setScale(defaultScale);
@@ -933,10 +937,10 @@ export const DraggablePanel: React.FC<DraggablePanelProps> = ({
   );
 
   const handleContextMenu = useCallback((e: React.MouseEvent) => {
-    if (e.altKey) {
-      // Alt+right-click is a panel-level reset (handled in handleMouseDown).
+    if (isLayoutKeyHeld(e)) {
+      // A right-click with the key held is a panel-level reset (handled in handleMouseDown).
       // stopPropagation here keeps descendant context-menus (e.g. orb right-click
-      // menus, inventory item right-click menus) from opening on alt-gestures.
+      // menus, inventory item right-click menus) from opening on layout gestures.
       e.preventDefault();
       e.stopPropagation();
     }
@@ -944,10 +948,10 @@ export const DraggablePanel: React.FC<DraggablePanelProps> = ({
 
   // When pointerPassthrough is true, isHovering is never updated (the inner-scale
   // layer is `pointer-events: none`, so mouseenter/leave can't fire on it).
-  // Instead, hit-test via elementFromPoint at wheel time so Alt+scroll only
+  // Instead, hit-test via elementFromPoint at wheel time so the gesture only
   // resizes when the cursor is over actual interactive content. `isHovering` is read
   // through a ref so the shared wheel listener subscribes once per mount.
-  useAltWheelResize({
+  useLayoutWheelResize({
     id: reactPanelId,
     enabled: scaleEnabled,
     // The same conditions under which setScale ignores a step.
@@ -995,21 +999,21 @@ export const DraggablePanel: React.FC<DraggablePanelProps> = ({
     : `${snapOffset(paintedPos.left)}px ${snapOffset(paintedPos.top)}px`;
 
   // Deliberately NOT gated on `locked`, unlike the affordance below it: a locked panel
-  // still consumes Alt+wheel (the UI scale is global), and that path hit-tests with
+  // still consumes the wheel resize (the UI scale is global), and that path hit-tests with
   // elementFromPoint, which cannot see through a layer left `pointer-events: none`.
-  // Sharing showAffordance would make the pinned infobox strip the one panel Alt+scroll
+  // Sharing showAffordance would make the pinned infobox strip the one panel the wheel
   // cannot resize while the cursor is over it.
   const editing = editDrag && !locked;
-  const altInteractive = altHeld || isAltDragging || editing;
+  const layoutInteractive = layoutHeld || isLayoutDragging || editing;
 
-  const showAffordance = altInteractive && !locked;
+  const showAffordance = layoutInteractive && !locked;
 
   return (
     // eslint-disable-next-line jsx-a11y/no-static-element-interactions
     <div
       ref={panelRef}
       role="presentation"
-      className={showAffordance ? 'dp-alt-move' : undefined}
+      className={showAffordance ? 'dp-layout-move' : undefined}
       style={{
         position: 'absolute',
         left: 0,
@@ -1035,9 +1039,9 @@ export const DraggablePanel: React.FC<DraggablePanelProps> = ({
       // What the player cannot do to this panel, so a tour skips the step that asks them to.
       data-locked={locked || undefined}
       data-scale-locked={!scaleEnabled || scaleLockedRef.current || undefined}
-      // Capture-phase listeners so alt-modified mousedown / contextmenu are
+      // Capture-phase listeners so layout-key mousedown / contextmenu are
       // intercepted BEFORE descendant buttons (orbs, compass, inventory slots,
-      // etc.) see them. Holding Alt should JUST be a panel gesture (drag /
+      // etc.) see them. Holding the Adjust layout key should JUST be a panel gesture (drag /
       // reset / scale-reset) and never activate the underlying control.
       onMouseDownCapture={handleMouseDown}
       onPointerDownCapture={editing ? handlePointerDown : undefined}
@@ -1071,9 +1075,9 @@ export const DraggablePanel: React.FC<DraggablePanelProps> = ({
               // No `will-change: transform` here: it is a hard Blink LCD-text veto that
               // would force this panel's text into blurry grayscale AA at rest. The layer
               // is `transform: none` at rest and a running WAAPI transform self-composites.
-              // Passthrough panels hand the mouse to the world — except while Alt is held,
+              // Passthrough panels hand the mouse to the world — except while the layout key is held,
               // where the whole rect must be grabbable.
-              pointerEvents: pointerPassthrough && !altInteractive ? 'none' : 'auto',
+              pointerEvents: pointerPassthrough && !layoutInteractive ? 'none' : 'auto',
               // A finger dragging the panel must not scroll or zoom the page instead.
               touchAction: editing ? 'none' : undefined,
             }}
@@ -1088,16 +1092,16 @@ export const DraggablePanel: React.FC<DraggablePanelProps> = ({
           </div>
         </div>
       </PanelContentScaleProvider>
-      {/* Always mounted so the exit transition can play on Alt release;
+      {/* Always mounted so the exit transition can play on key release;
           visibility is driven by [data-visible] in DraggablePanel.css. */}
-      <MoveAffordance visible={showAffordance} active={isAltDragging} label={altHintLabel} />
+      <MoveAffordance visible={showAffordance} active={isLayoutDragging} label={layoutHintLabel} />
     </div>
   );
 };
 
 /**
- * The Alt-held outline and nameplate. Always mounted so the exit transition can play on
- * Alt release; visibility is driven by [data-visible] in DraggablePanel.css. Its host
+ * The movable outline and nameplate. Always mounted so the exit transition can play on
+ * key release; visibility is driven by [data-visible] in DraggablePanel.css. Its host
  * must be a positioned box it can cover (`inset: -1px`).
  */
 export function MoveAffordance({

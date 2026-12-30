@@ -10,8 +10,8 @@
  *
  * It moves as a hand moves a mouse: it rests on what it last pressed until it has to leave, travels
  * for a time that grows with the distance (Fitts's law), on a minimum-jerk curve (the bell-shaped
- * speed of a human reach), and settles on the target shortly before the press, so the press is seen
- * to land. A short gap squeezes the settle and then the travel; the press itself never moves, so
+ * speed of a human reach), and settles on the target before the press, long enough to raise its hover
+ * text, so the press is seen to land. A short gap squeezes the settle and then the travel; the press itself never moves, so
  * the pointer is never late.
  *
  * A control on a side-panel tab is reached the way a player reaches it: when the panel is not the
@@ -41,8 +41,15 @@ export const PRESS_TICKS = 0.6;
 const DRAG_TICKS = 0.45;
 /** How long the pointer stays on a target after pressing it before it may leave for the next. */
 const HOLD_TICKS = 0.15;
-/** How long before its press the pointer settles on the target, and the most of a gap it may take. */
-const SETTLE_TICKS = 0.2;
+/** The shortest rest on a target that raises its hover text: a shorter one would be gone before it is read. */
+export const HOVER_MIN_REST_TICKS = 0.5;
+/**
+ * How long before its press the pointer settles on the target, and the most of a gap it may take. A
+ * player reads the hover text ("Attack …") before clicking, so the settle and the hold after the
+ * press make a rest that raises it (`HOVER_MIN_REST_TICKS`) even when the next press follows a tick
+ * later, whenever the gap before the press leaves room for it.
+ */
+const SETTLE_TICKS = 0.45;
 const SETTLE_SHARE = 0.3;
 /** A tab click comes this long before the press it opens the panel for, or half the gap if less. */
 const TAB_LEAD_TICKS = 0.5;
@@ -220,12 +227,20 @@ function releaseOf(step: PointerStep): number {
   return step.pressAt + (step.target.kind === 'inventory-drag' ? DRAG_TICKS : 0) + HOLD_TICKS;
 }
 
+/**
+ * When the pointer settles on a step's press point, having left for it at `leaveAt`: `SETTLE_TICKS`
+ * before the press, squeezed to its share of a short gap. The one rule for both the travel and the
+ * rest measured after it, so a rest reads the same before and after the pointer's next step begins.
+ */
+function settledAt(step: PointerStep, leaveAt: number): number {
+  const room = Math.max(0, step.pressAt - leaveAt);
+  return step.pressAt - Math.min(SETTLE_TICKS, room * SETTLE_SHARE);
+}
+
 /** When the pointer starts traveling to a step's press point from `from`, and when it arrives. */
 function travel(step: PointerStep, leaveAt: number, from: Point, to: Point): { start: number; arrive: number } {
-  const room = Math.max(0, step.pressAt - leaveAt);
-  const settle = Math.min(SETTLE_TICKS, room * SETTLE_SHARE);
-  const moving = Math.min(travelTicks(Math.hypot(to.x - from.x, to.y - from.y)), room - settle);
-  const arrive = step.pressAt - settle;
+  const arrive = settledAt(step, leaveAt);
+  const moving = Math.min(travelTicks(Math.hypot(to.x - from.x, to.y - from.y)), Math.max(0, arrive - leaveAt));
   return { start: arrive - moving, arrive };
 }
 
@@ -319,8 +334,10 @@ export function pointerFrameAt({
   }
   let rest: number | null = null;
   if (progress === 0 && from.step !== null) {
-    // Still on what it pressed before, until it sets off.
-    rest = start - arrivedAt(schedule[from.step]);
+    // Still on what it pressed before, until it sets off: since it arrived there, as it left for it.
+    const before = taken[taken.indexOf(from.step) - 1];
+    const previous = schedule[from.step];
+    rest = start - arrivedAt(previous, leaveTime(schedule, before, previous));
   } else if (progress === 1 && !dragging) {
     rest = restLength(schedule, active, next, pressPoint, resolve) - arrive;
   }
@@ -334,9 +351,12 @@ function leaveTime(schedule: readonly PointerStep[], previous: number | undefine
     : Math.min(releaseOf(schedule[previous]), step.pressAt);
 }
 
-/** When the pointer came to rest on a step's target: settled before the press, or a drag's end. */
-function arrivedAt(step: PointerStep): number {
-  return step.target.kind === 'inventory-drag' ? step.pressAt + DRAG_TICKS : step.pressAt - SETTLE_TICKS;
+/**
+ * When the pointer came to rest on a step's target, having left for it at `leaveAt`: settled before
+ * the press ({@link settledAt}), or a drag's end.
+ */
+function arrivedAt(step: PointerStep, leaveAt: number): number {
+  return step.target.kind === 'inventory-drag' ? step.pressAt + DRAG_TICKS : settledAt(step, leaveAt);
 }
 
 /**

@@ -1,6 +1,6 @@
 import type { PrayerReduction } from '../../core/combat/CombatSystem';
 import type { DamageValue } from '../../core/combat/damageCalculation';
-import type { EncounterEngineRules, MechanicsToggleInfo } from '../../core/encounters/types';
+import type { EncounterEngineRules } from '../../core/encounters/types';
 import { DEFAULT_YAMA_ATTACK_PATTERN, type ResolvedYamaAttackPattern } from '../../npcs/yama/timing';
 import type { VoidFlareExplosionDamage } from '../../npcs/yama/voidFlare';
 import { wretchedMinimumHit } from '../../npcs/yama/wretchedStrength';
@@ -48,14 +48,13 @@ export const MELEE_VOID_FLARE_CHARGE_TICKS = 17;
 export const DIVINE_CONTINUOUS_FLARE_INTERVAL = 20;
 
 /**
- * `'lethal'` is the instant kill Divine Severance and Sensory Clouding carry. A bare pair is a
- * flat roll. The object form rolls `atZeroHp` and adds `floor(perRemainingHp * hp)`, where `hp`
- * is the flare's hitpoints AT DETONATION: "the amount of damage dealt, along with health
- * restored to Yama, scales on their remaining health at the time of explosion"
- * (https://oldschool.runescape.wiki/w/Yama/Strategies, § Void Flares). Do not collapse a scaled
- * entry back to a flat pair — two flares detonating on the SAME tick in the bloodied blows
- * capture dealt 45 and 10, which no flat band produces. Derivation: `docs/encounters/yama-facts-spec.md`,
- * "Void flare explosions".
+ * `'lethal'` is the instant kill Divine Severance and Sensory Clouding carry. Every other explosion
+ * rolls `atZeroHp` and adds `floor(perRemainingHp * hp)`, where `hp` is the flare's hitpoints AT
+ * DETONATION: "the amount of damage dealt, along with health restored to Yama, scales on their
+ * remaining health at the time of explosion"
+ * (https://oldschool.runescape.wiki/w/Yama/Strategies, § Void Flares). The base fight and the
+ * contracts share the rule and differ only in its numbers, both fitted bands and not known
+ * formulas. Derivation: `docs/encounters/yama-facts-spec.md`, "Void flare explosions".
  *
  * Keep `perRemainingHp` dyadic. On a repeating binary fraction `Math.floor` lands a point low at
  * some hitpoint values, and the fitted band has no slack to absorb that.
@@ -300,13 +299,11 @@ export function resolveEncounterConfig(partial?: YamaEncounterConfig): ResolvedY
       spawnCount: partial?.voidFlares?.spawnCount ?? 2,
       maxActive: partial?.voidFlares?.maxActive ?? 4,
       chargeTicks: partial?.voidFlares?.chargeTicks ?? VOID_FLARE_CHARGE_TICKS,
-      // Span of the four phase-3 explosions the non-contract captures contain, not a measured
-      // support: both ends are open. Do NOT "correct" this back to the wiki's flat 23-25, which
-      // those four samples falsify. It stays FLAT rather than taking the sigil contracts' scaled
-      // form because four samples at two hitpoint values cannot fit a slope, not because the
-      // scaling is absent here — the wiki states it for every flare. Derivation:
-      // `docs/encounters/yama-facts-spec.md`, "Void flare explosions".
-      explosionDamage: partial?.voidFlares?.explosionDamage ?? [10, 27],
+      // The least width that holds all 62 recorded rolls: 23-27 untouched, 6-10 at the last hitpoint. Any
+      // slope from 17/71 to just under 1/4 fits them; 31/128 is the simplest dyadic one. Phase 3
+      // only: the flares of phases 1 and 2, which spawn on 140, hit harder than this gives. Do NOT
+      // "correct" it to the wiki's flat 23-25. `docs/encounters/yama-facts-spec.md`, "Void flare explosions".
+      explosionDamage: partial?.voidFlares?.explosionDamage ?? { atZeroHp: [6, 10], perRemainingHp: 31 / 128 },
       continuous: partial?.voidFlares?.continuous ?? false,
       // Clamped: a 0 would make `tick % interval` NaN and silently stop all spawning.
       continuousIntervalTicks: Math.max(
@@ -356,8 +353,6 @@ export interface YamaContractConfig {
   contractId: string | null;
   encounter: YamaEncounterConfig;
   engineRules?: EncounterEngineRules;
-  /** Additional mechanics toggles shown in the settings UI for this contract. */
-  mechanicsToggles?: MechanicsToggleInfo[];
   /** Mechanics config defaults specific to this contract (merged over base defaults). */
   defaultMechanicsConfig?: Record<string, boolean>;
 }
@@ -471,10 +466,9 @@ export const FORFEIT_BREATH_CONFIG: YamaContractConfig = {
       };
     },
   },
-  mechanicsToggles: [{ key: 'infiniteStamina', label: 'Infinite Stamina' }],
-  // Off, unlike the practice aid it looks like: run energy IS this contract. The engine
-  // suppresses both the drain and the StaminaDepleted loss while it is on, so defaulting it
-  // true left the fight with no passive drain, no drain on damage, and no way to lose.
+  // Pinned off here as well as in the global defaults: run energy IS this contract. While Infinite
+  // Run Energy is on, the engine keeps the energy full and suppresses the StaminaDepleted loss, so
+  // defaulting it true left the fight with no passive drain, no drain on damage, and no way to lose.
   defaultMechanicsConfig: { infiniteStamina: false },
 };
 
@@ -567,6 +561,13 @@ export const GLYPHIC_ATTENUATION_CONFIG: YamaContractConfig = {
       modifyDrainResistance: ({ prayerBonus }) => Math.max(GLYPHIC_MIN_DRAIN_RESISTANCE, 60 - 2 * prayerBonus),
     },
     outgoingDamageMultiplier: ({ player }) => 1 + GLYPHIC_DAMAGE_PER_PRAYER_BONUS * player.equipmentStats.prayer,
+    /**
+     * "The effects of the enchanted ruby and diamond bolts no longer trigger during this contract"
+     * (/w/Contract_of_Glyphic_Attenuation § Changes, 11 June 2025, rev 15387161). No source names
+     * another gem, so theirs still work. "Both in their adamantite and dragon variants" predates the
+     * diamond ascension bolts (e), which are assumed disabled too.
+     */
+    disabledBoltEffects: ['ruby', 'diamond'],
     /**
      * "Yama is now weak to crush, and nothing else" is a RESTAT, not a rule: the contract
      * drops his crush defence and pushes everything else to +666, so crush is the only

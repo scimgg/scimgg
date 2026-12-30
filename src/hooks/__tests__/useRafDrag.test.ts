@@ -95,7 +95,7 @@ describe('useRafDrag', () => {
     });
 
     expect(onMove).toHaveBeenCalledWith(12, 14, 1040);
-    expect(onEnd).toHaveBeenCalledWith(12, 14, 1050);
+    expect(onEnd).toHaveBeenCalledWith(12, 14, 1050, true);
   });
 
   it('injects a high-specificity global cursor override on drag start and removes it on drag end', () => {
@@ -129,7 +129,7 @@ describe('useRafDrag', () => {
 
     expect(cancelAnimationFrame).toHaveBeenCalledTimes(1);
     expect(onMove).toHaveBeenCalledWith(50, 60, expect.any(Number));
-    expect(onEnd).toHaveBeenCalledWith(50, 60, expect.any(Number));
+    expect(onEnd).toHaveBeenCalledWith(50, 60, expect.any(Number), true);
     expect(result.current.isDraggingRef.current).toBe(false);
     expect(document.head.querySelector('style[data-use-raf-drag-cursor]')).toBeNull();
     expect(document.body.style.cursor).toBe(preExistingBodyCursor);
@@ -150,44 +150,95 @@ describe('useRafDrag', () => {
     expect(document.head.querySelector('style[data-use-raf-drag-cursor]')).toBeNull();
   });
 
-  it('hands an unfinished press to onUnmount rather than onEnd', () => {
+  it('drops an unfinished press on unmount', () => {
     const onMove = vi.fn();
     const onEnd = vi.fn();
-    const onUnmount = vi.fn();
-    const { result, unmount } = renderHook(() => useRafDrag({ onMove, onEnd, onUnmount }));
+    const { result, unmount } = renderHook(() => useRafDrag({ onMove, onEnd }));
 
     act(() => {
       result.current.startDrag({ clientX: 10, clientY: 20 });
+      window.dispatchEvent(new MouseEvent('mousemove', { clientX: 15, clientY: 25, buttons: 1 }));
     });
     unmount();
+    flushRaf();
 
-    expect(onUnmount).toHaveBeenCalledTimes(1);
-    // onEnd takes a release position, and there is none: the button is still down.
+    expect(onMove).not.toHaveBeenCalled();
     expect(onEnd).not.toHaveBeenCalled();
   });
 
-  it('does not report an unmount that interrupted nothing', () => {
-    const onUnmount = vi.fn();
-    const { unmount } = renderHook(() => useRafDrag({ onMove: vi.fn(), onUnmount }));
+  describe('interruptDrag', () => {
+    it('delivers the waiting move, then stops tracking without ending the drag', () => {
+      const onMove = vi.fn();
+      const onEnd = vi.fn();
+      const { result } = renderHook(() => useRafDrag({ onMove, onEnd, cursor: 'grabbing' }));
 
-    unmount();
+      act(() => {
+        result.current.startDrag({ clientX: 10, clientY: 20 });
+        window.dispatchEvent(withTimeStamp(new MouseEvent('mousemove', { clientX: 15, clientY: 25, buttons: 1 }), 40));
+      });
+      expect(onMove).not.toHaveBeenCalled();
 
-    expect(onUnmount).not.toHaveBeenCalled();
+      act(() => expect(result.current.interruptDrag()).toBe(true));
+      expect(onMove).toHaveBeenCalledExactlyOnceWith(15, 25, 40);
+      expect(result.current.isDraggingRef.current).toBe(false);
+      expect(document.head.querySelector('style[data-use-raf-drag-cursor]')).toBeNull();
+
+      act(() => {
+        flushRaf();
+        window.dispatchEvent(new MouseEvent('mousemove', { clientX: 50, clientY: 50, buttons: 1 }));
+        window.dispatchEvent(new MouseEvent('mouseup', { clientX: 50, clientY: 50 }));
+        flushRaf();
+      });
+      expect(onMove).toHaveBeenCalledOnce();
+      expect(onEnd).not.toHaveBeenCalled();
+    });
+
+    it('reports nothing to interrupt once the drag has ended', () => {
+      const onMove = vi.fn();
+      const { result } = renderHook(() => useRafDrag({ onMove }));
+      act(() => {
+        result.current.startDrag({ clientX: 10, clientY: 20 });
+        window.dispatchEvent(new MouseEvent('mouseup', { clientX: 10, clientY: 20 }));
+      });
+      expect(result.current.interruptDrag()).toBe(false);
+      expect(onMove).not.toHaveBeenCalled();
+    });
   });
 
-  it('leaves onUnmount alone when the press ended normally first', () => {
-    const onEnd = vi.fn();
-    const onUnmount = vi.fn();
-    const { result, unmount } = renderHook(() => useRafDrag({ onMove: vi.fn(), onEnd, onUnmount }));
+  describe('with a second mouse button', () => {
+    const mouseup = (init: MouseEventInit) => act(() => window.dispatchEvent(new MouseEvent('mouseup', init)));
 
-    act(() => {
-      result.current.startDrag({ clientX: 10, clientY: 20 });
-      window.dispatchEvent(new MouseEvent('mouseup', { clientX: 10, clientY: 20 }));
+    it('goes on while the left button is held, and ends on its release with the other still down', () => {
+      const onEnd = vi.fn();
+      const { result } = renderHook(() => useRafDrag({ onMove: vi.fn(), onEnd }));
+      act(() => result.current.startDrag({ clientX: 0, clientY: 0 }));
+
+      mouseup({ button: 2, buttons: 1, clientX: 5, clientY: 5 });
+      mouseup({ button: 1, buttons: 1, clientX: 6, clientY: 6 });
+      expect(result.current.isDraggingRef.current).toBe(true);
+      expect(onEnd).not.toHaveBeenCalled();
+
+      mouseup({ button: 0, buttons: 2, clientX: 7, clientY: 7 });
+      expect(onEnd).toHaveBeenCalledExactlyOnceWith(7, 7, expect.any(Number), true);
     });
-    unmount();
 
-    expect(onEnd).toHaveBeenCalledTimes(1);
-    expect(onUnmount).not.toHaveBeenCalled();
+    it('ends on a macOS Firefox Ctrl+left release, reported as button 2', () => {
+      const onEnd = vi.fn();
+      const { result } = renderHook(() => useRafDrag({ onMove: vi.fn(), onEnd }));
+      act(() => result.current.startDrag({ clientX: 0, clientY: 0 }));
+      mouseup({ button: 2, buttons: 0, ctrlKey: true, clientX: 7, clientY: 7 });
+      expect(onEnd).toHaveBeenCalledOnce();
+    });
+
+    it('ends at the last held position when the left release was missed', () => {
+      const onEnd = vi.fn();
+      const { result } = renderHook(() => useRafDrag({ onMove: vi.fn(), onEnd }));
+      act(() => {
+        result.current.startDrag({ clientX: 3, clientY: 4 });
+        window.dispatchEvent(new MouseEvent('mousemove', { clientX: 90, clientY: 90, buttons: 2 }));
+      });
+      expect(onEnd).toHaveBeenCalledExactlyOnceWith(3, 4, expect.any(Number), false);
+    });
   });
 
   it('is a no-op for move/up events when not dragging', () => {
@@ -225,7 +276,7 @@ describe('useRafDrag', () => {
 
     expect(result.current.isDraggingRef.current).toBe(false);
     expect(document.head.querySelector('style[data-use-raf-drag-cursor]')).toBeNull();
-    expect(onEnd).toHaveBeenCalledWith(111, 222, expect.any(Number));
+    expect(onEnd).toHaveBeenCalledWith(111, 222, expect.any(Number), false);
   });
 
   it('ends the drag when the document becomes hidden', () => {
@@ -246,7 +297,7 @@ describe('useRafDrag', () => {
 
     expect(result.current.isDraggingRef.current).toBe(false);
     expect(document.head.querySelector('style[data-use-raf-drag-cursor]')).toBeNull();
-    expect(onEnd).toHaveBeenCalledWith(77, 88, expect.any(Number));
+    expect(onEnd).toHaveBeenCalledWith(77, 88, expect.any(Number), false);
 
     Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
   });
@@ -289,7 +340,7 @@ describe('useRafDrag', () => {
     // re-entry position (999, 888), so panels land where the user actually
     // released rather than where the pointer happened to return.
     expect(result.current.isDraggingRef.current).toBe(false);
-    expect(onEnd).toHaveBeenCalledWith(50, 60, expect.any(Number));
+    expect(onEnd).toHaveBeenCalledWith(50, 60, expect.any(Number), false);
     expect(document.head.querySelector('style[data-use-raf-drag-cursor]')).toBeNull();
   });
 
@@ -338,7 +389,7 @@ describe('useRafDrag', () => {
       expect(onEnd).not.toHaveBeenCalled();
 
       act(() => window.dispatchEvent(pointer('pointerup', 40)));
-      expect(onEnd).toHaveBeenCalledExactlyOnceWith(40, 0, expect.any(Number));
+      expect(onEnd).toHaveBeenCalledExactlyOnceWith(40, 0, expect.any(Number), true);
       expect(result.current.isDraggingRef.current).toBe(false);
     });
 

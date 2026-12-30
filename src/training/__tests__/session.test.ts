@@ -886,12 +886,14 @@ describe('views for the UI', () => {
     expect(listTechs([prayerSwitch, holdTheSpot, waveLane], 'yama_p3')).toEqual([
       {
         id: 'yama-prayer-switch',
+        encounter: 'yama_p3',
         title: 'Switch prayers on the tell',
         summary: 'Yama starts a ranged attack: switch to Protect from Missiles before it lands.',
         unit: 'attempt',
         progress: { goalVersion: 1, attempts: 1, successes: 0 },
         purpose: null,
         topic: null,
+        topicLine: null,
         about: null,
         buildsOn: null,
       },
@@ -936,6 +938,13 @@ describe('views for the UI', () => {
     expect(topicOrder(techs, 'lobby')).toEqual(['Standing', 'Stepping', 'Turning', 'Extras']);
     expect(topicOrder(techs, 'yama_p3')).toEqual([]);
     expect(Object.isFrozen(topicOrder(techs, 'lobby'))).toBe(true);
+    // Each listing carries its exact kind and its own binding's line for its topic.
+    expect(listTechs(techs, 'lobby').map((t) => [t.encounter, t.topicLine])).toEqual([
+      ['lobby', 'Turn.'],
+      ['lobby', 'Step.'],
+      ['lobby', null],
+      ['lobby', 'Stand still.'],
+    ]);
   });
 });
 
@@ -1640,6 +1649,116 @@ describe('open-ended practice the boss’s death ends', () => {
     await host.settle();
     expect(host.prepares).toBe(2);
     expect(view()).toMatchObject({ phase: 'ready', mode: 'guided', ending: null, guided: { playedThrough: true } });
+  });
+
+  describe('when the fight goes on after the ending', () => {
+    const goesOn = (kill: number) => {
+      const subject = toTheKill(kill);
+      const [loop] = subject.sections;
+      return { ...subject, sections: [{ ...loop, endsWhen: { ...loop.endsWhen!, fightGoesOn: true as const } }] };
+    };
+
+    it('in Guided, leaves the fight running and the learner in control, judged no further, until they restart', async () => {
+      const { host, session, view } = open(goesOn(21), 'guided');
+      await host.settle();
+      session.start();
+      host.tickUntil(() => view().tick === 21);
+      expect(view()).toMatchObject({ phase: 'live', ending: ENDING, guided: { state: 'done', playedThrough: true } });
+      host.elapse(verdictWait(view) * 4);
+      await host.settle();
+      expect(host.prepares).toBe(1);
+      expect(host).toMatchObject({ clock: 'running', input: 'allowed' });
+      // Their own clicks land, and nothing more is said.
+      host.learner(walkTo(AWAY));
+      expect(host.ticks(12)).toBe(12);
+      expect(host.engine.getState().playerPosition).toEqual(AWAY);
+      expect(view()).toMatchObject({ phase: 'live', ending: ENDING, note: null, guided: { state: 'done' } });
+      // The usual restart sets it up again.
+      session.restart();
+      await host.settle();
+      expect(host.prepares).toBe(2);
+      expect(view()).toMatchObject({ phase: 'live', ending: null });
+    });
+
+    it('in Guided, retires a note said before the handoff once read, and the ending once the fight ends too', async () => {
+      const { host, session, view } = open(goesOn(21), 'guided');
+      let over = false;
+      const canAdvance = host.engine.canAdvance.bind(host.engine);
+      vi.spyOn(host.engine, 'canAdvance').mockImplementation(() => !over && canAdvance());
+      await host.settle();
+      session.start();
+      host.tickUntil(() => view().tick === 18);
+      host.learner(walkTo(AWAY));
+      host.tickUntil(() => view().tick === 21);
+      const note = view().note!;
+      expect(note).toMatchObject({ kind: 'miss', text: 'Off the spot.' });
+      expect(view()).toMatchObject({ phase: 'live', ending: ENDING, guided: { state: 'done', handedOver: true } });
+      // The fight is the learner's; the note is read out and gives way, as it would before the handoff.
+      host.ticks(readingTicks(note.text) + 1);
+      expect(view()).toMatchObject({ phase: 'live', note: null, ending: ENDING, guided: { handedOver: true } });
+      expect(view().tick).toBeGreaterThan(21);
+      // The fight ends too: what said it goes on is withdrawn, and stays in the results.
+      over = true;
+      host.tick();
+      expect(view()).toMatchObject({ ending: null, note: null, guided: { state: 'done', handedOver: false } });
+      expect(view().receipts.at(-1)).toMatchObject({ ending: ENDING });
+    });
+
+    it('in Guided, withdraws why the ghost is the example only once the handed-over fight ends', async () => {
+      const REFERENCE = 'Out of step. Restart to practice again.';
+      const subject = {
+        ...goesOn(21),
+        comparability: {
+          diverged: () => null,
+          matchAt: ({ sample }: { readonly sample: Sample }) =>
+            sample.tick >= 20 ? { kind: 'reference' as const, reason: REFERENCE } : { kind: 'aligned' as const },
+        },
+      };
+      const { host, session, view } = open(subject, 'guided');
+      const canAdvance = host.engine.canAdvance.bind(host.engine);
+      vi.spyOn(host.engine, 'canAdvance').mockImplementation(() => host.engine.currentTick < 22 && canAdvance());
+      await host.settle();
+      session.setHelp('ghost', true);
+      session.start();
+      host.tickUntil(() => view().tick === 20);
+      expect(view().referenceNote).toBe(REFERENCE);
+      host.tick();
+      // Handed over on 21, still being read.
+      expect(view()).toMatchObject({ tick: 21, referenceNote: REFERENCE, guided: { handedOver: true } });
+      // The fight ends on 22: nothing on the finished rail says what no longer runs.
+      host.tick();
+      expect(view()).toMatchObject({ tick: 22, phase: 'live', ending: null, note: null, referenceNote: null });
+    });
+
+    it('in a Drill, still repeats after the verdict', async () => {
+      const { host, session, view } = open(goesOn(21));
+      await host.settle();
+      session.start();
+      host.tickUntil(() => view().phase === 'verdict');
+      expect(view()).toMatchObject({ ending: ENDING });
+      host.elapse(verdictWait(view));
+      await host.settle();
+      expect(host.prepares).toBe(2);
+      expect(view()).toMatchObject({ phase: 'live', ending: null });
+    });
+
+    it('is refused without an ending to say so', () => {
+      const [loop] = toTheKill(21).sections;
+      expect(() =>
+        lobbyTech({
+          id: 'goes-on-unsaid',
+          sections: [{ ...loop, endsWhen: { signal: loop.endsWhen!.signal, fightGoesOn: true } }],
+        }),
+      ).toThrow(/expected an ending on an endsWhen whose fight goes on/);
+    });
+
+    it('is refused on a whole fight, which rests on its ending', () => {
+      const subject = goesOn(21);
+      expect(() => lobbyTech({ ...subject, id: 'goes-on-fight', purpose: 'fight' })).toThrow(
+        "goes-on-fight / loop: expected no fightGoesOn on a Tech with purpose 'fight', which rests on its ending. Inspect sections[0].endsWhen.fightGoesOn.",
+      );
+      expect(() => lobbyTech({ ...subject, id: 'goes-on-drill', purpose: 'drill' })).not.toThrow();
+    });
   });
 });
 

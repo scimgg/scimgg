@@ -145,7 +145,7 @@ export const ZukSetTimerOverlay: React.FC<ZukSetTimerOverlayProps> = ({
       width={PANEL_WIDTH}
       height={PANEL_HEIGHT}
       scale={overlayScale}
-      // Sized by Auto alone: Alt+scroll over it is taken and does nothing, so it never
+      // Sized by Auto alone: the wheel resize over it is taken and does nothing, so it never
       // reaches the camera or a panel underneath.
       scaleLocked
       onPositionChange={onPositionChange}
@@ -155,7 +155,7 @@ export const ZukSetTimerOverlay: React.FC<ZukSetTimerOverlayProps> = ({
       viewportHeight={viewportHeight}
       exclusionRects={exclusionRects}
       pointerPassthrough
-      altHintLabel="Set Timer"
+      layoutHintLabel="Set Timer"
       dataTutorial="zuk-set-timer-overlay"
     >
       <div

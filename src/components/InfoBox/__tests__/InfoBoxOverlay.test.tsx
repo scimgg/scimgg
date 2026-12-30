@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runSyntheticInput } from '../../../input/inputProvenance';
 import { stubMaxTouchPoints } from '../../../test/helpers/maxTouchPoints';
@@ -98,6 +98,9 @@ describe('InfoBoxOverlay', () => {
   });
 
   afterEach(() => {
+    // Unmount first: an overlay still hovering releases its tile on unmount, and the setup file's
+    // cleanup runs after this hook, which would leave that hide call for the next test.
+    cleanup();
     tooltipMocks.showVirtualTooltip.mockClear();
     tooltipMocks.showTapTooltip.mockClear();
     tooltipMocks.hideVirtualTooltip.mockClear();

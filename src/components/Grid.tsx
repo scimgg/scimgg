@@ -1,5 +1,5 @@
 import type React from 'react';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { EventAudioPlayer, FrameSoundTracker } from '../audio';
 import type { CacheManager, LocWithType } from '../cache/CacheManager';
@@ -12,17 +12,20 @@ import { isNpcTargetable } from '../core/actors/NpcActor';
 import { soulreaperDisplayedStacks } from '../core/combat/player/soulreaper';
 import { getArenaBounds, SIMULATION_START_TICK } from '../core/constants';
 import type { EncounterCommand } from '../core/encounters/commands';
-import type { AmmoSlot, DebugActionInfo, MechanicsToggleInfo } from '../core/encounters/types';
+import type { AmmoSlot, ApplyBossHpPreset, DebugActionInfo, MechanicsToggleInfo } from '../core/encounters/types';
 import type { GameEvent } from '../core/events/types';
 import type { ReplayClickType, ReplayCursorTrack, ReplayViewportState } from '../core/ReplayRecorder';
 import { resolveReplayMobileChromeScale, resolveReplaySafeAreaInsets } from '../core/replayPresentation';
 import type { SimulationEngine } from '../core/SimulationEngine';
+import type { EncounterPluginKey } from '../data/encounterPlugins';
 import type { ItemActionOption } from '../data/itemEffects';
-import { weaponHasSpecialAttack } from '../data/specialAttacks';
+import { weaponHasSimulatedSpecialAttack } from '../data/specialAttacks';
 import { withProfile } from '../debug/renderProfiler';
-import { LOBBY_BOSS_NPCS } from '../encounters/lobby/metadata';
+import { LOBBY_BOSS_NPCS, LOBBY_NPC_ENCOUNTERS } from '../encounters/lobby/metadata';
 import { type EncounterCameraConfig, encounterDefaultCamera } from '../encounters/presentationModules';
+import { loadUnifiedKeybindStore } from '../hooks/keybindStore';
 import { type CameraKeybindMap, DEFAULT_CAMERA_KEYBINDS } from '../hooks/useCameraKeybinds';
+import { ESC_PRIORITY, useEscapeLayer } from '../hooks/useEscapeLayer';
 import type { GamePanelTab } from '../hooks/useGamePanelShortcuts';
 import {
   type InfoboxPinTarget,
@@ -31,13 +34,18 @@ import {
   type UIPosition,
 } from '../hooks/usePersistedSettings';
 import { type SafeAreaInsets, useSafeAreaInsets } from '../hooks/useSafeAreaInsets';
-import {
-  committedPrayerPresentation,
-  type InputPresentation,
-  type PrayerPresentation,
-} from '../hooks/useSimulationWiring';
+import { committedPrayerPresentation, type LiveInputPresentation } from '../hooks/useSimulationWiring';
+import { useTickCycleOrigin } from '../hooks/useTickCycleOrigin';
 import type { ZukSetTimerControls } from '../hooks/useZukSetTimer';
-import { getModifiers, subscribeModifiers } from '../input/keyState';
+import { isLayoutKeyHeld } from '../input/holdKeys';
+import { isCapturingKeybind } from '../input/keybindCapture';
+import {
+  getModifiers,
+  isEditableTarget,
+  MOUSE_BUTTON_BIT,
+  subscribeModifiers,
+  suppressKeyUntilRelease,
+} from '../input/keyState';
 import { REPLAY_CLICK_OWNER_ATTRIBUTE, REPLAY_CLICK_OWNERS } from '../input/replayClickFeedback';
 import { chatboxClearance, chatboxPlacement } from '../layout/chatboxLayout';
 import { isNarrowWindow } from '../layout/chromeBreakpoints';
@@ -82,6 +90,7 @@ import type { StepMarksInput } from '../render/ghost/stepMarksInput';
 import { isNpcStandingAt } from '../render/npc/npcStanding';
 import type { PlayerSpeechInput } from '../render/overlay/overheadSpeech';
 import type { OverheadNumberPlacement, PlayerOverheadNumbers } from '../render/overlay/UIOverlayRenderer';
+import { XpDropAnchorStore } from '../render/overlay/xpDropAnchorStore';
 import {
   createProjection3D,
   INNER_ZOOM_LEVEL_MIN,
@@ -92,8 +101,13 @@ import {
 } from '../render/projections/Projection3D';
 import { replayViewportStateOf } from '../render/projections/replayViewportMapper';
 import { resolveEncounterLocRenderOptions } from '../render/scene/encounterLocRenderOptions';
-import type { EncounterRenderConfig } from '../render/scene/encounterRenderConfig';
+import {
+  type EncounterRenderConfig,
+  markersInShownRegion,
+  shownMarkerRegion,
+} from '../render/scene/encounterRenderConfig';
 import { pickGroundItemsAtScreen } from '../render/scene/groundItemPick';
+import type { LobbyExploreView } from '../render/scene/lobby/lobbyExploreCamera';
 import { type PickedNpc, pickNpcsAtScreen } from '../render/scene/npcPick';
 import { isNpcModelHidden, type NpcHidingPlugins } from '../render/scene/npcPluginVisibility';
 import { PLAYER_ACTOR_ID } from '../render/scene/SceneCompositor';
@@ -121,7 +135,12 @@ import { type GroundItem, groundItemsAtTile } from '../types/groundItems';
 import type { Inventory } from '../types/inventory';
 import type { LineMarker, TileEdgeRef } from '../types/lineMarkers';
 import { DEFAULT_LINE_MARKER_WIDTH } from '../types/lineMarkers';
-import { getNpcHighlightMenuColor, type NpcHighlightEntry, type NpcHighlightMode } from '../types/npcHighlight';
+import {
+  getNpcHighlightMenuColor,
+  type NpcHighlightEntry,
+  type NpcHighlightMode,
+  type SceneNpcHighlight,
+} from '../types/npcHighlight';
 import { hiddenPillarLocIds, type PillarAdditionsPlugins } from '../types/pillarAdditions';
 import type { PlayerConfig } from '../types/player';
 import type { PracticeSessionState } from '../types/practiceSession';
@@ -138,7 +157,9 @@ import {
   type TileMarker,
 } from '../types/tileMarkers';
 import { type TzhaarHpTrackerOptions, tzhaarMenuColor } from '../types/tzhaarHpTracker';
+import { DEFAULT_VISUAL_TICKS_OPTIONS, layoutVisualTicks, type VisualTicksOptions } from '../types/visualTicks';
 import { readActualZukSetCountdown } from '../types/zukSetTimer';
+import { matchesKeyboardKey } from '../util/hotkey';
 import { equipmentEqual } from '../util/loadoutUtils';
 import type { TickColorOverrides } from '../util/tickColor';
 import { toElementLocalPoint } from '../util/viewportBounds';
@@ -149,12 +170,15 @@ import { Chatbox } from './Chatbox';
 import {
   ContextMenuOverlay,
   ContextMenuProvider,
+  filterInteractiveSceneryLocs,
   type Ray3D,
   rayFindInteractiveLoc,
   rayFindInteractiveLocWithCoord,
+  rayFindLocInteraction,
   rayHitsNpc,
   useContextMenu,
   type ViewportEntityContext,
+  type ViewportGroundZ,
 } from './ContextMenu';
 import {
   type GroundItemMenuContext,
@@ -168,15 +192,22 @@ import { chromeZoomStyle, useZoomTransition } from './chromeZoom';
 import { DETAILED_DPS_SEED_HEIGHT, DetailedDpsOverlay } from './DetailedDpsOverlay';
 import { EncounterInterfaceOverlaySlot, encounterInterfaceBlocksGameView } from './EncounterInterfaceOverlaySlot';
 import { GamePanel as GamePanelBase } from './GamePanel';
-import { getEncounterMapFootprint } from './gridEncounterMapSquare';
+import { getEncounterLocInteractions, getEncounterMapFootprint } from './gridEncounterMapSquare';
 import { HintBar } from './HintBar';
 import { InfoBoxOverlay, InfoBoxPanel } from './InfoBox';
 import { selectInfoboxes } from './InfoBox/selectInfoboxes';
+import { LobbyExplore, type LobbyExploreProps } from './LobbyExplore';
 import { TopChrome, type TopChromeProps } from './launcher/TopChrome';
-import { Minimap, type MinimapHandle } from './Minimap';
+import { Minimap as MinimapBase, type MinimapHandle } from './Minimap';
 import { MobileLayoutEditBar } from './MobileLayoutEditBar';
 import { MobileToolWindow } from './MobileToolWindow';
-import { hasNpcClickAction, type NpcClickAction, resolveInteractiveNpcPick } from './npcInteraction';
+import {
+  hasNpcClickAction,
+  type NpcClickAction,
+  type NpcOwnOption,
+  ordinaryNpcClickAction,
+  resolveInteractiveNpcPick,
+} from './npcInteraction';
 import { PixelComposedLayer, tileFill } from './PixelComposedLayer';
 import { PRAYER_FLICK_PANEL_HEIGHT, PrayerFlickOverlay } from './PrayerFlickOverlay';
 import { ReplayControls, type ReplayControlsProps } from './ReplayControls';
@@ -186,6 +217,7 @@ import { TileMarkerColorPicker } from './TileMarkerColorPicker';
 import { TileMarkerLabelEditor } from './TileMarkerLabelEditor';
 import {
   buildGroundItemTooltip,
+  buildLocInteractionTooltip,
   buildLocTooltip,
   buildMenuEntryTooltip,
   buildNpcTooltip,
@@ -197,7 +229,9 @@ import {
 import type { TooltipProbe } from './Tooltip/tooltipTypes';
 import { useLayoutMeasure } from './useLayoutMeasure';
 import { ViewportStatusOverlay } from './ViewportStatusOverlay';
+import { VisualTicksOverlay } from './VisualTicksOverlay';
 import { XP_DROP_PANEL, XpDropOverlay } from './XpDropOverlay';
+import { XpDropTargetLayer } from './XpDropTargetLayer';
 import type { HintToastAnchor } from './ZoomHintToast';
 import { ZUK_SET_TIMER_PANEL_HEIGHT, ZukSetTimerOverlay } from './ZukSetTimerOverlay';
 
@@ -206,17 +240,106 @@ import { ZUK_SET_TIMER_PANEL_HEIGHT, ZukSetTimerOverlay } from './ZukSetTimerOve
 // localStorage.renderProfile === '1'.
 const RenderViewport3D = withProfile('viewport-3d', RenderViewport3DBase);
 const GamePanelProfiled = withProfile('game-panel', GamePanelBase);
+
 /**
- * Subscribes to the live tab HERE rather than in Grid, so a tab switch commits
- * only this subtree. `activeTab` from context is the replay-only override and
- * wins when present; outside a provider both are undefined and GamePanel falls
- * back to its own uncontrolled state (isolated tests).
+ * The player's input as the side panel and the orbs show it: the live previews over `state`, the state
+ * the caller renders, or `state` alone without them (a replay). Used HERE, directly above those two,
+ * rather than in Grid, so a click that only changes a preview commits only their subtrees.
  */
-const GamePanel: typeof GamePanelBase = (props) => {
+function useDisplayedInput(live: LiveInputPresentation | undefined, state: SimulationState) {
+  // Ordinary state, not useSyncExternalStore: a tick retires previews in the same turn that it publishes
+  // the state answering them, and both must land in one commit, or a prayer goes dark (or an orb reverts)
+  // for a frame between the two. Only ordinary updates are sure to share the publish's lane and batch.
+  // `live` itself is new with every render above; these are not.
+  const { subscribe, getRevision } = live ?? {};
+  const [, setRevision] = useState(() => getRevision?.());
+  useLayoutEffect(() => {
+    if (!subscribe || !getRevision) return;
+    const update = () => setRevision(getRevision());
+    // A change since the render, before there was anyone to tell.
+    update();
+    return subscribe(update);
+  }, [subscribe, getRevision]);
+
+  const shown = live?.resolve(state);
+  const projectedSpecialAttack = shown?.specialAttackActive ?? state.pendingSpecialAttackActive;
+  return {
+    prayers: shown?.prayers ?? committedPrayerPresentation(state),
+    quickPrayersActive: shown?.quickPrayersActive ?? state.quickPrayersActive,
+    isRunEnabled: shown?.runEnabled ?? state.isRunEnabled,
+    isSpecialAttackActive: projectedSpecialAttack ?? state.isSpecialAttackActive,
+    pendingSpecialAttackToggles: projectedSpecialAttack === undefined ? state.pendingSpecialAttackToggles : 0,
+    selectedAttackStyleIndex: shown?.selectedAttackStyleIndex ?? state.selectedAttackStyleIndex,
+    selectedSpell: shown?.selectedSpell !== undefined ? shown.selectedSpell : state.playerCombatSupplies.selectedSpell,
+  };
+}
+
+type SharedDisplayedInput = 'isRunEnabled' | 'isSpecialAttackActive' | 'pendingSpecialAttackToggles';
+
+/**
+ * Subscribes to the live tab and the live input HERE rather than in Grid, so a tab
+ * switch or a previewed click commits only this subtree. `activeTab` from context is
+ * the replay-only override and wins when present; outside a provider both are
+ * undefined and GamePanel falls back to its own uncontrolled state (isolated tests).
+ */
+function GamePanel({
+  inputPresentation,
+  ...props
+}: Omit<
+  React.ComponentProps<typeof GamePanelBase>,
+  | SharedDisplayedInput
+  | 'simulationState'
+  | 'activePrayer'
+  | 'boostPrayers'
+  | 'independentPrayers'
+  | 'prayerVisualOverrides'
+  | 'anyPrayerActive'
+  | 'quickPrayersActive'
+  | 'selectedAttackStyleIndex'
+  | 'selectedSpell'
+> & { simulationState: SimulationState; inputPresentation: LiveInputPresentation | undefined }) {
   const liveTab = useGamePanelTab();
   const showRequest = useGamePanelShowRequest();
-  return <GamePanelProfiled {...props} activeTab={props.activeTab ?? liveTab} showTabRequest={showRequest} />;
-};
+  const { prayers, ...input } = useDisplayedInput(inputPresentation, props.simulationState);
+  return (
+    <GamePanelProfiled
+      {...props}
+      {...input}
+      activePrayer={prayers.protection}
+      boostPrayers={prayers.boost}
+      independentPrayers={prayers.independent}
+      prayerVisualOverrides={prayers.visualOverrides}
+      anyPrayerActive={prayers.anyLit}
+      activeTab={props.activeTab ?? liveTab}
+      showTabRequest={showRequest}
+    />
+  );
+}
+
+/** Memoized for a click that only its adapter below renders for: most (a protection switch) leave the orbs as they are. */
+const MinimapMemo = memo(MinimapBase);
+
+/** Subscribes to the live input HERE, as {@link GamePanel} does. The orbs show `hudState`, never a training frame. */
+function Minimap({
+  inputPresentation,
+  hudState,
+  ...props
+}: Omit<
+  React.ComponentProps<typeof MinimapBase>,
+  SharedDisplayedInput | 'isQuickPrayerActive' | 'hasPredictedPrayer'
+> & { hudState: SimulationState; inputPresentation: LiveInputPresentation | undefined }) {
+  const input = useDisplayedInput(inputPresentation, hudState);
+  return (
+    <MinimapMemo
+      {...props}
+      isQuickPrayerActive={input.quickPrayersActive}
+      hasPredictedPrayer={input.prayers.anyLit}
+      isRunEnabled={input.isRunEnabled}
+      isSpecialAttackActive={input.isSpecialAttackActive}
+      pendingSpecialAttackToggles={input.pendingSpecialAttackToggles}
+    />
+  );
+}
 
 /** A stable empty list, so a hidden plugin does not hand the viewport a new array every render. */
 const NO_NPC_HIGHLIGHTS: NpcHighlightEntry[] = [];
@@ -256,7 +379,7 @@ const ENCOUNTER_INTERFACE_Z = 15;
  * overlay, but it must stay below the layer the centered transport claims.
  */
 const REPLAY_STACK_Z = 30;
-/** The Alt overlap guide: over every panel and the tool window, under the replay stack it never shows with. */
+/** The layout key's overlap guide: over every panel and the tool window, under the replay stack it never shows with. */
 const OVERLAP_GUIDE_Z = 25;
 /**
  * The 3D view's status notice is the one layer above the HUD, at 24 in ViewportStatusOverlay.css.
@@ -266,11 +389,67 @@ const OVERLAP_GUIDE_Z = 25;
  */
 const RENDER_STATUS_OK: RenderStatus = { kind: 'ok' };
 
+/**
+ * The lobby's Explore view, which App hands over only while it is open. Grid lays it out over the
+ * scene and passes the scene its camera view; everything else is App's.
+ */
+export type GridLobbyExplore = Omit<LobbyExploreProps, 'width' | 'height' | 'mobile' | 'webgl' | 'onViewChange'>;
+
+/**
+ * Keeps the game's keys (side-panel tabs, camera) from acting out of sight while Explore covers the
+ * game. Typing, the Close overlay key and Ctrl/Cmd chords (the quick search, the browser's own) go on.
+ * Window capture, before every hotkey listener; the camera polls held keys instead, so a held-back key
+ * is also dropped from that store.
+ *
+ * An encounter's setup open over Explore (`configuring`) has keys of its own, so there they reach it
+ * first and act as over any lobby. Only the side-panel tabs' keys stop, at `document`: past the setup,
+ * short of the tabs' window listener. The camera takes no keys while the scene holds Explore's view.
+ */
+function useGameKeysHeldBack(active: boolean, configuring: boolean): void {
+  useEffect(() => {
+    if (!active) return;
+    const isGameKey = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || ['Control', 'Alt', 'Meta'].includes(event.key)) return false;
+      if (event.isComposing || isCapturingKeybind() || isEditableTarget(event.target)) return false;
+      return !matchesKeyboardKey(event.key, loadUnifiedKeybindStore().ui.closeOverlay);
+    };
+    if (configuring) {
+      const holdBackTabs = (event: KeyboardEvent) => {
+        const tabKeys = Object.values(loadUnifiedKeybindStore().gamePanel);
+        if (!isGameKey(event) || !tabKeys.some((key) => key && matchesKeyboardKey(event.key, key))) return;
+        event.preventDefault();
+        event.stopPropagation();
+      };
+      document.addEventListener('keydown', holdBackTabs);
+      return () => document.removeEventListener('keydown', holdBackTabs);
+    }
+    const holdBack = (event: KeyboardEvent) => {
+      if (!isGameKey(event)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      suppressKeyUntilRelease(event);
+    };
+    // The store listens first, so it has recorded the press this drops.
+    getModifiers();
+    window.addEventListener('keydown', holdBack, true);
+    return () => window.removeEventListener('keydown', holdBack, true);
+  }, [active, configuring]);
+}
+
 /** The side panel the Mobile tool window keeps clear of during playback: open, on the right. */
 
 const LOBBY_BOSS_BY_ACTOR_ID: Record<string, (typeof LOBBY_BOSS_NPCS)[number]> = Object.fromEntries(
   LOBBY_BOSS_NPCS.map((boss) => [boss.actorId, boss]),
 );
+
+/** What pressing each lobby statue does, by actor id: open its encounter's setup, at the setup it stands for. */
+const LOBBY_STATUE_OPTIONS = new Map<string, NpcOwnOption>(
+  Object.entries(LOBBY_NPC_ENCOUNTERS).map(([actorId, { displayName, setupLabel }]) => [
+    actorId,
+    { action: 'Configure', target: setupLabel ? `${displayName} (${setupLabel})` : displayName },
+  ]),
+);
+const lobbyStatueOption = (actorId: string) => LOBBY_STATUE_OPTIONS.get(actorId);
 
 const SCENE_BUILDER_LIFECYCLE_DELIMITER = '@';
 
@@ -418,9 +597,8 @@ export interface GridProps {
   saturation?: number;
   renderScale?: number;
   fpsCap?: number;
-  /** What the prayer book renders, composed by `useSimulationWiring`. Absent while replaying recorded state. */
-  prayerPresentation?: PrayerPresentation;
-  inputPresentation?: InputPresentation;
+  /** The live player's input, from `useSimulationWiring`. Absent while replaying recorded state. */
+  inputPresentation?: LiveInputPresentation;
   onPrayerChange: (prayer: PrayerType | null) => void;
   onBoostPrayerChange?: (prayer: PrayerType | null) => void;
   onIndependentPrayerChange?: (prayer: PrayerType) => void;
@@ -451,6 +629,8 @@ export interface GridProps {
   /** Monotonic scene-instance token; changes even when the encounter kind is reloaded in place. */
   sceneLoadId?: number;
   onReturnToLobby?: () => void;
+  /** The lobby's Explore view, present only while it is open (`GridLobbyExplore`). */
+  lobbyExplore?: GridLobbyExplore;
   cacheManager: CacheManager;
   eventAudioPlayer?: EventAudioPlayer;
   frameSoundTracker?: FrameSoundTracker;
@@ -490,6 +670,8 @@ export interface GridProps {
   onDropItem?: (inventoryIndex: number) => void;
   /** Right-click "Take" on a pile in the viewport. */
   onTakeGroundItem?: (groundItemId: string) => void;
+  /** A click on one of the encounter's usable scenery objects, by its key. */
+  onLocInteraction?: (key: string) => void;
   onSwapInventorySlots?: (fromIndex: number, toIndex: number) => void;
   inventoryTags?: Record<string, string>;
   showInventoryTags?: boolean;
@@ -517,6 +699,10 @@ export interface GridProps {
   xpDropsShowPredictedHit?: boolean;
   xpDropsGrouped?: boolean;
   xpDropsShowIcons?: boolean;
+  xpDropsOnTarget?: boolean;
+  xpDropsOffsetX?: number;
+  xpDropsOffsetY?: number;
+  xpDropsFontSize?: number;
   xpDropsSpeed?: number;
   xpDropsPosition?: UIPosition | null;
   onXpDropsPositionChange?: (position: UIPosition) => void;
@@ -532,6 +718,10 @@ export interface GridProps {
   prayerFlickEnabled?: boolean;
   prayerFlickPosition?: UIPosition | null;
   onPrayerFlickPositionChange?: (position: UIPosition) => void;
+  /** Visual Ticks' options; null while the plugin is off. */
+  visualTicks?: VisualTicksOptions | null;
+  visualTicksPosition?: UIPosition | null;
+  onVisualTicksPositionChange?: (position: UIPosition) => void;
   showDetailedDps?: boolean;
   dpsOverlayShowDetails?: boolean;
   detailedDpsPosition?: UIPosition | null;
@@ -632,10 +822,13 @@ export interface GridProps {
   /** Attack Timer Metronome's cooldown number; null when hidden. */
   attackCooldownTicks?: OverheadNumberPlacement | null;
   showNpcAttackTimerMetronome?: boolean;
+  /** The Animation Smoothing plugin is on. */
+  animationSmoothing?: boolean;
   /** Entity Hider plugin's options; null while it is off. */
   entityHider?: EntityHiderOptions | null;
   /** TzHaar HP Tracker plugin's options; null while it is off. */
   tzhaarHpTracker?: TzhaarHpTrackerOptions | null;
+  overheadTextPlugins?: readonly EncounterPluginKey[];
   /** Inferno and Colosseum Additions plugins' options, each null while it is off; null for neither. */
   pillarAdditions?: PillarAdditionsPlugins | null;
   /** The loaded encounter's plugin's drawing edits; null for none. */
@@ -650,6 +843,8 @@ export interface GridProps {
   chatboxTransparent?: boolean;
   /** The client's "Click through transparent chatbox". Read only while the chatbox is transparent. */
   chatboxClickThrough?: boolean;
+  /** Draws the chatbox's scrollbar left of the messages, in every desktop layout. */
+  chatboxScrollbarLeft?: boolean;
   /**
    * The desktop top chrome's app-owned parts (launcher/TopChrome.tsx): the menu's buttons, Plugins,
    * the Modifiers launcher, the FPS readout, whether a drawer tucks the row, and whether a combat tutorial hides Replay.
@@ -657,7 +852,7 @@ export interface GridProps {
    */
   topChrome?: Pick<
     TopChromeProps,
-    'menu' | 'settings' | 'plugins' | 'modifiers' | 'showFps' | 'elevated' | 'replaySuppressed'
+    'menu' | 'settings' | 'plugins' | 'explore' | 'modifiers' | 'training' | 'showFps' | 'elevated' | 'replaySuppressed'
   >;
   /** Compact Orbs plugin: hide the minimap and pack the orbs into a block. */
   compactOrbs?: boolean;
@@ -702,7 +897,6 @@ export interface GridProps {
   quickPrayerSetupOpen?: boolean;
   /** Bumped on every request to set up quick prayers (see GamePanel). */
   quickPrayerSetupRequest?: number;
-  quickPrayersActive?: boolean;
   tileMarkers?: TileMarker[];
   showTileMarkers?: boolean;
   /** Teaching tiles (a training Tech's places): drawn with `tileMarkers`, never part of the editable list. */
@@ -710,7 +904,9 @@ export interface GridProps {
   npcHighlights?: NpcHighlightEntry[];
   showNpcHighlights?: boolean;
   /** The highlights the scene draws (`sceneNpcHighlights`): the player's while their plugin is on, plus the encounter's declared ones. Absent, the scene draws the player's while `showNpcHighlights`. The menu and panel read only `npcHighlights`. */
-  sceneNpcHighlights?: NpcHighlightEntry[];
+  sceneNpcHighlights?: SceneNpcHighlight[];
+  /** In a replay whose encounter declares its own, `sceneNpcHighlights` for the frame a viewport draws. */
+  getReplayNpcHighlights?: (state: SimulationState) => SceneNpcHighlight[];
   /** NPC Highlights plugin: paint a highlighted NPC's menu entries in its color. */
   npcHighlightColorMenuEntries?: boolean;
   customMenuSwapsEnabled?: boolean;
@@ -718,8 +914,9 @@ export interface GridProps {
   customMenuSwaps?: string;
   showTileMarkerLabels?: boolean;
   tileMarkerWidth?: number;
-  onMarkTile?: (tile: Coordinate) => void;
-  onUnmarkTile?: (tile: Coordinate) => void;
+  /** `regionId`: the marker's own region (`TileMarker.regionId`), as in the marker edits below. */
+  onMarkTile?: (tile: Coordinate, regionId?: number) => void;
+  onUnmarkTile?: (tile: Coordinate, regionId?: number) => void;
   lineMarkers?: LineMarker[];
   showLineMarkers?: boolean;
   showLineMarkerLabels?: boolean;
@@ -731,8 +928,14 @@ export interface GridProps {
   onToggleNpcHighlight?: (npcName: string, npcTypeId: number, mode: NpcHighlightMode) => void;
   onSetNpcHighlightColor?: (npcName: string, npcTypeId: number, mode: NpcHighlightMode, color: string) => void;
   onRemoveNpcHighlight?: (npcTypeId: number, mode: NpcHighlightMode) => void;
-  onUpdateTileColor?: (tile: Coordinate, color: string, opacity: number, fillOpacity: number) => void;
-  onUpdateMarkerLabel?: (tile: Coordinate, label: string | undefined) => void;
+  onUpdateTileColor?: (
+    tile: Coordinate,
+    color: string,
+    opacity: number,
+    fillOpacity: number,
+    regionId?: number,
+  ) => void;
+  onUpdateMarkerLabel?: (tile: Coordinate, label: string | undefined, regionId?: number) => void;
   tileMarkerLastColor?: string;
   tileMarkerLastOpacity?: number;
   masterVolume?: number;
@@ -764,7 +967,7 @@ export interface GridProps {
    */
   loadout?: TopChromeProps['loadout'];
   /** Practice tool: apply a named boss-HP preset as a phase jump (may rebuild phase actors). */
-  onApplyBossHpPreset: (hp: number) => void;
+  onApplyBossHpPreset: ApplyBossHpPreset;
   tileIndicatorConfig?: TileIndicatorConfig;
   cameraPluginEnabled?: boolean;
   cameraVerticalCamera?: boolean;
@@ -806,6 +1009,8 @@ const ViewportContextMenuBridge: React.FC<{
   onOpenNpcTagColorPicker?: (npcName: string, npcTypeId: number, mode: NpcHighlightMode, currentColor: string) => void;
   customMenuSwaps?: readonly CustomMenuSwap[];
   rightClickMovesCamera: boolean;
+  /** Another view covers the game: a menu left open over it closes. */
+  covered: boolean;
   projection3D: Projection3D;
   children: (
     handler: (
@@ -842,10 +1047,14 @@ const ViewportContextMenuBridge: React.FC<{
   onOpenNpcTagColorPicker,
   customMenuSwaps,
   rightClickMovesCamera,
+  covered,
   projection3D,
   children,
 }) => {
-  const { showContextMenu } = useContextMenu();
+  const { showContextMenu, hideContextMenu, visible } = useContextMenu();
+  useEffect(() => {
+    if (covered && visible) hideContextMenu();
+  }, [covered, visible, hideContextMenu]);
   const hasMarker = useCallback(
     (tile: Coordinate) => {
       return tileMarkers.some((marker) => marker.x === tile[0] && marker.y === tile[1]);
@@ -991,7 +1200,10 @@ interface ViewportHover {
   readonly key: string;
   readonly tooltip: TooltipContent | null;
   readonly clickType: 'red' | 'yellow';
+  /** The NPC a plain click acts on; null for a menu swap, whose entry carries its own target. */
   readonly npcId: string | null;
+  /** The NPC whose own option (`npcOwnOption`) the tooltip names, swapped or not. */
+  readonly optionNpcId: string | null;
 }
 
 const ViewportEntityBridge: React.FC<{
@@ -1009,7 +1221,7 @@ const ViewportEntityBridge: React.FC<{
   /** Receives the hover-text probe while mounted, and null after (training's pointer). */
   onTooltipProbeChange?: (probe: TooltipProbe | null) => void;
   children: (
-    onHoveredTileChange: (tile: Coordinate | null, screenPx: { x: number; y: number }) => void,
+    onHoveredTileChange: (tile: Coordinate | null, screenPx: { x: number; y: number }) => string | null,
     leftClickType: 'yellow' | 'red',
   ) => React.ReactNode;
 }> = ({
@@ -1050,7 +1262,8 @@ const ViewportEntityBridge: React.FC<{
         tooltip: TooltipContent | null,
         clickType: 'red' | 'yellow',
         npcId: string | null,
-      ): ViewportHover => ({ key, tooltip, clickType, npcId });
+        optionNpcId: string | null = null,
+      ): ViewportHover => ({ key, tooltip, clickType, npcId, optionNpcId });
 
       if (screenPx.x < 0) {
         return hover('none', null, 'yellow', null);
@@ -1092,21 +1305,26 @@ const ViewportEntityBridge: React.FC<{
           return hover('swap:walk', null, 'yellow', null);
         }
         if (swapped) {
-          const { action, target, targetColor } = swapped.entry;
+          const { action, target, targetColor, ownOptionActorId } = swapped.entry;
           return hover(
             `swap:${action}:${target ?? ''}:${targetColor ?? ''}`,
             buildMenuEntryTooltip(swapped.entry),
             'red',
             null,
+            ownOptionActorId,
           );
         }
       }
 
       // Every NPC under the cursor, nearest first, reduced to the one that owns the
       // menu - op-less NPCs like the Zuk shield are see-through.
-      const resolved = resolveInteractiveNpcPick(picks, entityContext.npcTypeLoader);
+      const resolved = resolveInteractiveNpcPick(picks, entityContext.npcTypeLoader, entityContext.npcOwnOption);
       if (resolved) {
-        const { picked, npcType } = resolved;
+        const { picked, npcType, ownOption } = resolved;
+        if (ownOption) {
+          const { actorId } = picked;
+          return hover(`npc-option:${actorId}`, buildMenuEntryTooltip(ownOption), 'red', actorId, actorId);
+        }
         if (!npcType) {
           // NPC hit but its type failed to load - still mark it as the hovered target.
           return hover(`npc-no-tooltip:${picked.actorId}`, null, 'yellow', picked.actorId);
@@ -1139,9 +1357,13 @@ const ViewportEntityBridge: React.FC<{
       }
 
       if (!isLobby) {
+        const interaction = rayFindLocInteraction(ray, entityContext.locInteractions, entityContext.locGroundZ);
+        if (interaction) {
+          return hover(`loc-interaction:${interaction.key}`, buildLocInteractionTooltip(interaction), 'red', null);
+        }
         const { locs } = entityContext;
         if (locs && locs.length > 0) {
-          const locType = rayFindInteractiveLoc(ray, locs);
+          const locType = rayFindInteractiveLoc(ray, locs, entityContext.locGroundZ);
           if (locType) {
             const tooltip = buildLocTooltip(locType);
             if (tooltip) {
@@ -1164,11 +1386,12 @@ const ViewportEntityBridge: React.FC<{
     ],
   );
 
+  /** Applies the hover, and returns its `optionNpcId` for the scene to light. */
   const handleHoveredTileChange = useCallback(
-    (tile: Coordinate | null, screenPx: { x: number; y: number }) => {
+    (tile: Coordinate | null, screenPx: { x: number; y: number }): string | null => {
       lastHoverScreenPxRef.current = screenPx;
-      const { key, tooltip, clickType, npcId } = resolveHover(tile, screenPx, getModifiers().shift);
-      if (lastHoverKeyRef.current === key) return;
+      const { key, tooltip, clickType, npcId, optionNpcId } = resolveHover(tile, screenPx, getModifiers().shift);
+      if (lastHoverKeyRef.current === key) return optionNpcId;
       lastHoverKeyRef.current = key;
       if (tooltip) {
         showTooltip(tooltip);
@@ -1177,6 +1400,7 @@ const ViewportEntityBridge: React.FC<{
       }
       setLeftClickType(clickType);
       onHoveredNpcChange(npcId);
+      return optionNpcId;
     },
     [resolveHover, showTooltip, hideTooltip, onHoveredNpcChange],
   );
@@ -1247,7 +1471,6 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     saturation = 1.0,
     renderScale = 1,
     fpsCap = 0,
-    prayerPresentation,
     inputPresentation,
     onPrayerChange,
     onBoostPrayerChange,
@@ -1270,6 +1493,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     encounterKind,
     sceneLoadId = 0,
     onReturnToLobby,
+    lobbyExplore,
     cacheManager,
     eventAudioPlayer,
     frameSoundTracker,
@@ -1304,6 +1528,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     onUseItem,
     onDropItem,
     onTakeGroundItem,
+    onLocInteraction,
     onSwapInventorySlots,
     inventoryTags,
     showInventoryTags,
@@ -1331,6 +1556,10 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     xpDropsShowPredictedHit = true,
     xpDropsGrouped = true,
     xpDropsShowIcons = true,
+    xpDropsOnTarget = false,
+    xpDropsOffsetX = 0,
+    xpDropsOffsetY = 0,
+    xpDropsFontSize = 16,
     xpDropsSpeed = 44,
     xpDropsPosition,
     onXpDropsPositionChange,
@@ -1346,6 +1575,9 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     prayerFlickEnabled = false,
     prayerFlickPosition,
     onPrayerFlickPositionChange,
+    visualTicks = null,
+    visualTicksPosition,
+    onVisualTicksPositionChange,
     showDetailedDps = false,
     dpsOverlayShowDetails = false,
     detailedDpsPosition,
@@ -1396,14 +1628,17 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     showAttackTimerMetronome,
     attackCooldownTicks = null,
     showNpcAttackTimerMetronome,
+    animationSmoothing = false,
     entityHider = null,
     tzhaarHpTracker = null,
+    overheadTextPlugins,
     pillarAdditions = null,
     displayEdits = null,
     chatboxVisible = true,
     onChatboxVisibleChange,
     chatboxTransparent = PERSISTED_SETTINGS_DEFAULTS.transparentChatbox,
     chatboxClickThrough = PERSISTED_SETTINGS_DEFAULTS.clickThroughTransparentChatbox,
+    chatboxScrollbarLeft = PERSISTED_SETTINGS_DEFAULTS.chatboxScrollbarLeft,
     topChrome,
     compactOrbs,
     compactOrbsLayout,
@@ -1429,13 +1664,13 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     onIntroTimingGetterChange,
     quickPrayerSetupOpen,
     quickPrayerSetupRequest,
-    quickPrayersActive,
     tileMarkers = [],
     teachingTileMarkers = NO_TEACHING_MARKERS,
     showTileMarkers = true,
     npcHighlights = [],
     showNpcHighlights = true,
     sceneNpcHighlights,
+    getReplayNpcHighlights,
     npcHighlightColorMenuEntries = true,
     customMenuSwapsEnabled = false,
     customMenuSwaps = '',
@@ -1510,9 +1745,15 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     () => drawnTileMarkers(tileMarkers, teachingTileMarkers, showTileMarkers),
     [tileMarkers, teachingTileMarkers, showTileMarkers],
   );
+  // What the scene draws of the player's list, by its own memoized rule, so a hidden region's marker is not offered.
+  // The scene still gets the whole list: it filters for the snapshot it draws, and a replay scrub never commits that here.
+  const shownTileMarkers = markersInShownRegion(tileMarkers, encounterRenderConfig, worldState.encounter);
+  const shownRegion = shownMarkerRegion(encounterRenderConfig, worldState.encounter);
   const containerRef = useRef<HTMLDivElement>(null);
   /** The scene's box, holding the viewport whose wheel is the camera zoom. */
   const sceneRef = useRef<HTMLDivElement>(null);
+  const [xpDropAnchors] = useState(() => new XpDropAnchorStore());
+  const drawnXpDropAnchors = xpDropsEnabled && xpDropsOnTarget ? xpDropAnchors : null;
   const replayPresentation = useReplayPresentation();
   const effectiveOverlayScale = replayPresentation ? (replayPresentation.overlayScale ?? 1) : overlayScale;
   /**
@@ -1784,6 +2025,13 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
         size: { width: aidWidth, height: ZUK_SET_TIMER_PANEL_HEIGHT * effectiveOverlayScale },
       });
     }
+    if (visualTicks) {
+      const { width, height } = layoutVisualTicks(visualTicks);
+      aids.push({
+        id: 'visualTicks',
+        size: { width: width * effectiveOverlayScale, height: height * effectiveOverlayScale },
+      });
+    }
     const tools = toolsInWindow
       ? mobileToolsRects.map((rect) => windowToFrame(rect, framePlacement))
       : mobileToolsRects;
@@ -1834,6 +2082,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     detailedDpsHeight,
     prayerFlickEnabled,
     zukSetTimer?.timer,
+    visualTicks,
     effectiveOverlayScale,
     mobileToolsRects,
     toolsInWindow,
@@ -1927,6 +2176,9 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
   // The minimap with its orbs (or the Compact Orbs block), where it is now, in window pixels: the
   // boss bar's default keeps clear of it. Set only on a change.
   const [minimapInWindow, setMinimapInWindow] = useState<Rect | null>(null);
+  // The boss HP bar where it is now on screen, in window pixels, null while it is not drawn (turned
+  // off, or no boss): the encounter interface's content keeps clear of it. Set only on a change.
+  const [bossBarInWindow, setBossBarInWindow] = useState<Rect | null>(null);
   // The frame's place in the window, the minimap, the Chatbox infobox rows and the readouts on them,
   // measured when any may have moved (useLayoutMeasure: panel solves, the window, the frame's place
   // and these inputs), never on a tick.
@@ -1946,6 +2198,14 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     const box = minimap?.getBoundingClientRect();
     const next = box && box.width > 0 ? { x: box.left, y: box.top, width: box.width, height: box.height } : null;
     setMinimapInWindow((previous) => sameRect(previous, next));
+    // Its mounting, unmounting and moves are panel solves, which measure again.
+    const bossBar = container.querySelector('[data-tutorial="boss-health-bar-panel"]');
+    const bossBox = bossBar?.getBoundingClientRect();
+    const bossNext =
+      bossBox && bossBox.width > 0
+        ? { x: bossBox.left, y: bossBox.top, width: bossBox.width, height: bossBox.height }
+        : null;
+    setBossBarInWindow((previous) => sameRect(previous, bossNext));
     const strip = infoboxesAtChatbox ? container.querySelector('[data-tutorial="infobox-panel"]') : null;
     const stripBox = strip?.getBoundingClientRect();
     // Measured on screen, used in frame pixels: a transform on the frame (Stretch to Window, a
@@ -1956,7 +2216,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     const readouts = bottomLeftReadoutsRef.current;
     const readoutsHeight = readouts?.offsetHeight ?? 0;
     setBottomLeftReadoutsHeight((previous) => (previous === readoutsHeight ? previous : readoutsHeight));
-    return [container, minimap, strip, readouts];
+    return [container, minimap, strip, readouts, bossBar];
   }, [
     size.width,
     size.height,
@@ -1995,9 +2255,48 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
   // When Auto changes, the transport grows from the bottom center of its available room.
   useZoomTransition(transportZoomRef, chromeScale, 'center bottom');
 
+  // Explore takes the whole frame, over the same live scene, and puts the HUD out of sight and reach
+  // until it closes. The HUD stays mounted and laid out, so every panel comes back as it was.
+  const explore = encounterKind === 'lobby' && viewportMeasured && !graphicsHeld ? lobbyExplore : undefined;
+  const exploring = explore !== undefined;
+  const [exploreView, setExploreView] = useState<LobbyExploreView | undefined>(undefined);
+  // A view outlives no Explore: opened again, the scene waits for the new one's.
+  if (!exploring && exploreView !== undefined) setExploreView(undefined);
+  // An encounter's setup, open over Explore, which stays as it was under it. App's own Escape closes
+  // the setup, from a lower layer than this one's.
+  const configuring = explore?.configuringKind !== undefined;
+  useEscapeLayer(ESC_PRIORITY.ENCOUNTER_PICKER, exploring && !configuring, () => explore?.onClose());
+  useGameKeysHeldBack(exploring, configuring);
+  const exploreLayerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // The setup over Explore is App's, outside this layer.
+    const layer = configuring ? document.documentElement : exploreLayerRef.current;
+    if (!exploring || !layer) return;
+    // Two gestures the game takes from anywhere in the window: a middle drag turns the player's
+    // camera, and the wheel with the Adjust layout key resizes the panel last hovered.
+    const holdDrag = (event: MouseEvent) => {
+      if (event.buttons & MOUSE_BUTTON_BIT.middle) event.stopPropagation();
+    };
+    const holdWheel = (event: WheelEvent) => {
+      if (!isLayoutKeyHeld(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    layer.addEventListener('mousemove', holdDrag);
+    layer.addEventListener('wheel', holdWheel, { passive: false });
+    return () => {
+      layer.removeEventListener('mousemove', holdDrag);
+      layer.removeEventListener('wheel', holdWheel);
+    };
+  }, [exploring, configuring]);
+  // Hidden twice over: a panel's move outline sets its own `visibility`, which only opacity covers.
+  const hudHiddenStyle: React.CSSProperties | undefined = exploring ? { visibility: 'hidden', opacity: 0 } : undefined;
+
+  // Null where the scene is the whole frame: the resizable layouts, Mobile, and Fixed under Explore,
+  // whose stone chrome is hidden with the rest.
   const fixedSceneRect = useMemo(
-    () => (isFixedLayout ? scaleRect(fixedScene, fixedStretchScale) : null),
-    [isFixedLayout, fixedScene, fixedStretchScale],
+    () => (isFixedLayout && !exploring ? scaleRect(fixedScene, fixedStretchScale) : null),
+    [isFixedLayout, exploring, fixedScene, fixedStretchScale],
   );
   // The part of the scene the sidebars leave visible, in frame pixels: what the scene's
   // centered overlays (the boss bar's default slot) center on, as the scene's own offset keeps
@@ -2011,6 +2310,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
   // Where the encounter interface's interactive content may sit in that rectangle (the Strangle's
   // spores): the whole of it on desktop; in Mobile, where the native chrome is drawn over the
   // scene, the gameframe less that chrome, so a portrait phone's side panel never hides a spore.
+  // In both, less the boss HP bar while it is shown, wherever it is dragged and at its scale.
   const encounterInterfaceClearArea = useMemo(
     () =>
       interfaceClearArea(
@@ -2023,8 +2323,17 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
               minimapHidden: mobileMinimapHidden,
             }
           : null,
+        bossBarInWindow ? [windowToFrame(bossBarInWindow, framePlacement)] : [],
       ),
-    [visibleSceneRect, mobileFrame, mobileSide, mobilePanelModes.hotkeysCollapsed, mobileMinimapHidden],
+    [
+      visibleSceneRect,
+      mobileFrame,
+      mobileSide,
+      mobilePanelModes.hotkeysCollapsed,
+      mobileMinimapHidden,
+      bossBarInWindow,
+      framePlacement,
+    ],
   );
   // Reported in window pixels through the frame's measured placement, not measured again.
   useEffect(() => {
@@ -2045,9 +2354,10 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     width: fixedSceneRect ? fixedSceneRect.width : '100%',
     height: fixedSceneRect ? fixedSceneRect.height : '100%',
     // Fixed is pinned to the stone frame; resizable scenes retain their sidebar shift.
-    transform: !fixedSceneRect && viewportOffsetX ? `translateX(${viewportOffsetX}px)` : undefined,
+    transform: !isFixedLayout && viewportOffsetX ? `translateX(${viewportOffsetX}px)` : undefined,
     transition: layoutTransition('transform'),
-    willChange: !fixedSceneRect && viewportOffsetX ? 'transform' : undefined,
+    // Not under Explore, whose text a promoted layer would cost its LCD antialiasing.
+    willChange: !isFixedLayout && viewportOffsetX && !exploring ? 'transform' : undefined,
   };
   const fixedFrameChrome = useMemo(
     () =>
@@ -2114,7 +2424,19 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
 
   const webglRenderer = useMemo(() => createPicoGLRenderer(), []);
   const canvas2DRenderer = useMemo(() => createCanvas2DRenderer(), []);
-  const defaultCamera = encounterDefaultCamera(encounterKind, simulationState.mechanicsConfig);
+  // What an opening view is framed for: the scene the player sees and, where Fixed magnifies it, the
+  // client height its camera distance follows, as the viewport is given below.
+  const fixedLogicalHeight = fixedSceneRect ? fixedScene.height : undefined;
+  const cameraScene = useMemo(
+    () => ({ width: visibleSceneRect.width, height: visibleSceneRect.height, logicalHeight: fixedLogicalHeight }),
+    [visibleSceneRect, fixedLogicalHeight],
+  );
+  const defaultCamera = encounterDefaultCamera(
+    encounterKind,
+    simulationState.mechanicsConfig,
+    simulationState.encounter,
+    cameraScene,
+  );
   const sceneBuilderLifecycleKey = getSceneBuilderLifecycleKey(encounterKind, sceneLoadId);
   const sceneBuilder = useMemo(() => {
     const builderEncounterKind = sceneBuilderLifecycleKey.slice(
@@ -2174,22 +2496,6 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
   // Measured, never guessed from the device or a media query: this is the box the notice is laid
   // out in, and a tall one takes the banner form rather than a card lost in the middle.
   const renderStatusPortrait = visibleSceneRect.height > visibleSceneRect.width;
-  const displayedPrayers = prayerPresentation ?? committedPrayerPresentation(simulationState);
-  const displayedRunEnabled = inputPresentation?.runEnabled ?? simulationState.isRunEnabled;
-  const displayedSpecialAttackActive =
-    inputPresentation?.specialAttackActive ??
-    simulationState.pendingSpecialAttackActive ??
-    simulationState.isSpecialAttackActive;
-  const displayedPendingSpecialAttackToggles =
-    inputPresentation?.specialAttackActive === undefined && simulationState.pendingSpecialAttackActive === undefined
-      ? simulationState.pendingSpecialAttackToggles
-      : 0;
-  const displayedAttackStyleIndex =
-    inputPresentation?.selectedAttackStyleIndex ?? simulationState.selectedAttackStyleIndex;
-  const displayedSelectedSpell =
-    inputPresentation?.selectedSpell !== undefined
-      ? inputPresentation.selectedSpell
-      : simulationState.playerCombatSupplies.selectedSpell;
   const getLiveTargetTile = inputPresentation?.getTargetTile;
   const getStartPositionPreparation = inputPresentation?.getStartPositionPreparation;
 
@@ -2198,13 +2504,23 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
 
   const previousEncounterKindRef = useRef(encounterKind);
   const openingCameraRef = useRef(defaultCamera);
+  const openingViewportRef = useRef<typeof cameraScene | null>(null);
   // Present only while the live engine is one adopted from a replay (Take Over), which its next
   // fresh run replaces (GridProviders).
   const restoredBoundary = simulationContext?.restoredPresentation !== undefined;
   useEffect(() => {
-    // The run's setup is the new encounter's here: the kind and mechanics arrive in one snapshot.
-    const cam = encounterDefaultCamera(encounterKind, simulationState.mechanicsConfig);
+    // The run's setup is the new encounter's here: the kind, mechanics and encounter state arrive in one
+    // snapshot (the state carries what the run drew, such as Olm's Random wall).
     const kindChanged = previousEncounterKindRef.current !== encounterKind;
+    // The first measured scene replaces the window-size estimate. Freeze it on entry: resizing
+    // the frame or opening a sidebar isn't a new camera setup, even while still on tick zero.
+    if (viewportMeasured && (kindChanged || !openingViewportRef.current)) openingViewportRef.current = cameraScene;
+    const cam = encounterDefaultCamera(
+      encounterKind,
+      simulationState.mechanicsConfig,
+      simulationState.encounter,
+      openingViewportRef.current ?? cameraScene,
+    );
     // Within one encounter the player's camera carries over restarts, unless the new run opens on a
     // different view (a restart into or out of the Inferno's wave 1 or 69). Only an unstarted live run
     // counts: a setting changed mid-fight applies from the next attempt, and a replay owns its view.
@@ -2240,7 +2556,10 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     encounterKind,
     replaying,
     restoredBoundary,
+    viewportMeasured,
+    cameraScene,
     simulationState.currentTick,
+    simulationState.encounter,
     simulationState.mechanicsConfig,
     simulationState.playerPosition,
   ]);
@@ -2419,10 +2738,24 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     return resolveEffectiveLocs(mapLocs, resolveEncounterLocRenderOptions(encounterRenderConfig), locModelLoader);
   }, [mapLocs, locModelLoader, encounterRenderConfig]);
   const hiddenLocIds = hiddenSceneLocIds(hiddenPillarLocIds(pillarAdditions), displayEdits);
+  // The encounter's usable objects, and the ground they stand on: the arena's own level
+  // (`EncounterDescriptor.mapLevel`), so a click box sits on its object and not at level 0 beneath
+  // it. The heights are read at pick time: the terrain loads after this first renders.
+  const locInteractions = useMemo(() => getEncounterLocInteractions(encounterKind), [encounterKind]);
+  const nonInteractiveLocIds = encounterRenderConfig?.nonInteractiveLocIds;
   const interactionLocs = useMemo(
-    () =>
-      hiddenLocIds.size === 0 ? renderedLocs : renderedLocs?.filter(({ location }) => !hiddenLocIds.has(location.id)),
-    [renderedLocs, hiddenLocIds],
+    () => filterInteractiveSceneryLocs(renderedLocs, hiddenLocIds, nonInteractiveLocIds, locInteractions),
+    [renderedLocs, hiddenLocIds, nonInteractiveLocIds, locInteractions],
+  );
+  const locGroundZ = useCallback<ViewportGroundZ>(
+    (x, y) => -getTerrainHeightInterpolated(sceneBuilder.getTerrainHeights?.() ?? null, x, y) / 128,
+    [sceneBuilder],
+  );
+
+  // The menu's own click on a lobby statue: the same click on it a left press makes.
+  const handleNpcOwnOption = useCallback(
+    (actorId: string, position: Coordinate) => onTileClick(position, getModifiers().ctrl, actorId),
+    [onTileClick],
   );
 
   const entityContext = useMemo(
@@ -2434,21 +2767,31 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
       npcId: fallbackPrimaryNpc?.npcTypeId,
       npcActorId: fallbackPrimaryNpc?.id,
       locs: interactionLocs,
+      locInteractions,
+      locGroundZ,
+      onLocInteraction,
       pickNpcs,
       attackTargetActorId: simulationState.attackTarget,
       pickGroundItems,
       objTypeLoader,
       npcMenuColor,
+      npcOwnOption: encounterKind === 'lobby' ? lobbyStatueOption : undefined,
+      onNpcOwnOption: handleNpcOwnOption,
     }),
     [
       fallbackPrimaryNpc,
       npcTypeLoader,
       interactionLocs,
+      locInteractions,
+      locGroundZ,
+      onLocInteraction,
       pickNpcs,
       simulationState.attackTarget,
       pickGroundItems,
       objTypeLoader,
       npcMenuColor,
+      encounterKind,
+      handleNpcOwnOption,
     ],
   );
 
@@ -2458,17 +2801,36 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
   }, []);
 
   // An encounter interface open over the game view blocks it: the scene takes no click, menu or hover until it closes.
-  const sceneInputBlocked = encounterInterfaceBlocksGameView(simulationState.encounter);
+  // So does Explore, which covers it: its hover text and outline end as it opens.
+  const sceneInputBlocked = exploring || encounterInterfaceBlocksGameView(simulationState.encounter);
+
+  // An ordinary click on an NPC carries the action its type binds a left click to, as its menu entry would.
+  const ordinaryNpcActionOf = useCallback(
+    (actorId: string): NpcClickAction | undefined => {
+      const npc = latestNpcsRef.current.find((candidate) => candidate.id === actorId);
+      if (!npc || !npcTypeLoader) return undefined;
+      try {
+        return ordinaryNpcClickAction(npcTypeLoader.load(npc.npcTypeId));
+      } catch (error) {
+        if (!(error instanceof Error)) throw error;
+        return undefined;
+      }
+    },
+    [npcTypeLoader],
+  );
 
   const wrappedOnTileClick = useCallback(
     (coord: Coordinate, ctrlKey?: boolean, actorIdOverride?: string | null) => {
       if (getModifiers().shift) {
         onTileClick(coord, ctrlKey, null);
-      } else {
-        onTileClick(coord, ctrlKey, actorIdOverride !== undefined ? actorIdOverride : hoveredNpcActorIdRef.current);
+        return;
       }
+      const actorId = actorIdOverride !== undefined ? actorIdOverride : hoveredNpcActorIdRef.current;
+      const npcAction = actorId ? ordinaryNpcActionOf(actorId) : undefined;
+      if (npcAction) onTileClick(coord, ctrlKey, actorId, npcAction);
+      else onTileClick(coord, ctrlKey, actorId);
     },
-    [onTileClick],
+    [onTileClick, ordinaryNpcActionOf],
   );
 
   const handleNpcAction = useCallback(
@@ -2527,8 +2889,8 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
         }
       }
 
-      const resolved = resolveInteractiveNpcPick(pickNpcs(ray, screenPx), npcTypeLoader);
-      if (resolved?.npcType && hasNpcClickAction(resolved.npcType)) {
+      const resolved = resolveInteractiveNpcPick(pickNpcs(ray, screenPx), npcTypeLoader, entityContext.npcOwnOption);
+      if (resolved && (resolved.ownOption || (resolved.npcType && hasNpcClickAction(resolved.npcType)))) {
         wrappedOnTileClick(resolved.picked.position, ctrlKey, resolved.picked.actorId);
         return true;
       }
@@ -2547,8 +2909,17 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
         }
       }
 
+      // A usable object: the click is the interaction itself (a red X), never a walk to its tile.
+      const interaction = entityContext.onLocInteraction
+        ? rayFindLocInteraction(ray, entityContext.locInteractions, entityContext.locGroundZ)
+        : null;
+      if (interaction) {
+        entityContext.onLocInteraction?.(interaction.key);
+        return true;
+      }
+
       if (entityContext.locs && entityContext.locs.length > 0) {
-        const result = rayFindInteractiveLocWithCoord(ray, entityContext.locs);
+        const result = rayFindInteractiveLocWithCoord(ray, entityContext.locs, entityContext.locGroundZ);
         if (result) {
           wrappedOnTileClick(result.coord, ctrlKey, null);
           return true;
@@ -2574,13 +2945,28 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
 
   const getTileMarker = useCallback(
     (tile: Coordinate): TileMarker | undefined => {
-      return tileMarkers.find((marker) => marker.x === tile[0] && marker.y === tile[1]);
+      return shownTileMarkers.find((marker) => marker.x === tile[0] && marker.y === tile[1]);
     },
-    [tileMarkers],
+    [shownTileMarkers],
+  );
+
+  const handleMarkTile = useCallback(
+    (tile: Coordinate) => {
+      // Offered on a tile showing no marker, so one here is another region's: the new one keeps to its own beside it.
+      const hidden = tileMarkers.some((marker) => marker.x === tile[0] && marker.y === tile[1]);
+      onMarkTile?.(tile, hidden ? shownRegion : undefined);
+    },
+    [tileMarkers, shownRegion, onMarkTile],
+  );
+  const handleUnmarkTile = useCallback(
+    (tile: Coordinate) => onUnmarkTile?.(tile, getTileMarker(tile)?.regionId),
+    [getTileMarker, onUnmarkTile],
   );
 
   const [colorPickerState, setColorPickerState] = useState<{
     tile: Coordinate;
+    /** The region of the marker it opened on, which stays the one edited if the arena changes under the picker. */
+    regionId?: number;
     anchor: { x: number; y: number };
     initialColor: string;
     initialOpacity: number;
@@ -2592,6 +2978,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
       const marker = getTileMarker(tile);
       setColorPickerState({
         tile,
+        regionId: marker?.regionId,
         anchor: { x: clientX + 6, y: clientY + 6 },
         initialColor: marker?.color ?? tileMarkerLastColor,
         initialOpacity: marker?.opacity ?? tileMarkerLastOpacity,
@@ -2607,7 +2994,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
         setColorPickerState(null);
         return;
       }
-      onUpdateTileColor(colorPickerState.tile, color, opacity, fillOpacity);
+      onUpdateTileColor(colorPickerState.tile, color, opacity, fillOpacity, colorPickerState.regionId);
       setColorPickerState(null);
     },
     [colorPickerState, onUpdateTileColor],
@@ -2746,6 +3133,8 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
 
   const [labelEditorState, setLabelEditorState] = useState<{
     tile: Coordinate;
+    /** As the color picker's. */
+    regionId?: number;
     anchor: { x: number; y: number };
     initialLabel: string | undefined;
   } | null>(null);
@@ -2755,6 +3144,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
       const marker = getTileMarker(tile);
       setLabelEditorState({
         tile,
+        regionId: marker?.regionId,
         anchor: { x: clientX + 6, y: clientY + 6 },
         initialLabel: marker?.label,
       });
@@ -2768,7 +3158,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
         setLabelEditorState(null);
         return;
       }
-      onUpdateMarkerLabel(labelEditorState.tile, label);
+      onUpdateMarkerLabel(labelEditorState.tile, label, labelEditorState.regionId);
       setLabelEditorState(null);
     },
     [labelEditorState, onUpdateMarkerLabel],
@@ -2818,11 +3208,17 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
   const introActiveRef = useRef(simulationState.introActive);
   introActiveRef.current = simulationState.introActive;
   const effectiveShowTickCounterOverhead = (showTickCounter ?? true) && (showTickCounterOverhead ?? true);
+  const tickCycleOrigin = useTickCycleOrigin(
+    (showTickCounter ?? true) || visualTicks !== null,
+    simulationState.currentTick,
+    replayTimelineKey,
+  );
   const playerOverheadNumbers = useMemo<PlayerOverheadNumbers>(
     () => ({
       tickCounter: effectiveShowTickCounterOverhead
         ? {
             max: tickCounterMax ?? 4,
+            origin: tickCycleOrigin,
             fontSize: tickCounterFontSize ?? 24,
             abovePrayerIcon: tickCounterAbovePrayerIcon ?? false,
             offsetX: tickCounterOffsetX ?? 0,
@@ -2835,6 +3231,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     [
       effectiveShowTickCounterOverhead,
       tickCounterMax,
+      tickCycleOrigin,
       tickCounterFontSize,
       tickCounterAbovePrayerIcon,
       tickCounterOffsetX,
@@ -2891,9 +3288,9 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
       // once by `useState` at mount, and this provider is already mounted when playback
       // starts, so the recorder's scale would never reach the panels — they would keep the
       // viewer's, under a cursor recorded against the recorder's. Forcing also makes the
-      // viewer's Alt+wheel inert for the duration, which it must be: resizing mid-playback
+      // viewer's wheel resize inert for the duration, which it must be: resizing mid-playback
       // moves every hit target out from under the recorded cursor.
-      // The Stretched Mode plugin being off pins 100% the same way, so Alt+wheel is inert and
+      // The Stretched Mode plugin being off pins 100% the same way, so the wheel resize is inert and
       // the user's own scale waits in the provider until the plugin is back on.
       forcedScale={
         isFixedLayout
@@ -2922,10 +3319,10 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
               onTileClick={wrappedOnTileClick}
               onNpcAction={handleNpcAction}
               onNpcActionByTarget={handleNpcActionByTarget}
-              tileMarkers={tileMarkers}
+              tileMarkers={shownTileMarkers}
               showTileMarkers={showTileMarkers}
-              onMarkTile={onMarkTile}
-              onUnmarkTile={onUnmarkTile}
+              onMarkTile={onMarkTile && handleMarkTile}
+              onUnmarkTile={onUnmarkTile && handleUnmarkTile}
               onLabelTile={handleLabelTile}
               onColorTile={handleOpenTileColorPicker}
               lineMarkers={lineMarkers}
@@ -2944,6 +3341,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
               onOpenNpcTagColorPicker={handleOpenNpcTagColorPicker}
               customMenuSwaps={activeMenuSwaps}
               rightClickMovesCamera={is3D && cameraPluginEnabled && cameraRightClickMovesCamera}
+              covered={exploring}
               projection3D={projection3DRef.current}
             >
               {(handleViewportContextMenu) => (
@@ -2982,6 +3380,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                         tileIndicatorConfig={tileIndicatorConfig}
                         showNpcHighlights={drawnNpcHighlights.length > 0}
                         npcHighlights={drawnNpcHighlights}
+                        getReplayNpcHighlights={getReplayNpcHighlights}
                         showTileMarkerLabels={showTileMarkerLabels}
                         tileMarkerWidth={tileMarkerWidth}
                         showLineMarkers={showLineMarkers}
@@ -3015,17 +3414,21 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                         cameraKeybinds={cameraKeybinds}
                         width={fixedSceneRect ? fixedSceneRect.width : size.width}
                         height={fixedSceneRect ? fixedSceneRect.height : size.height}
-                        logicalHeight={fixedSceneRect ? fixedScene.height : undefined}
+                        logicalHeight={fixedLogicalHeight}
                         paintScale={framePaintScale}
                         onCameraChange={handleCameraChange}
                         speedMultiplier={speedMultiplier}
                         playerOverheadNumbers={playerOverheadNumbers}
                         showAttackTimerMetronome={showAttackTimerMetronome}
                         showNpcAttackTimerMetronome={showNpcAttackTimerMetronome}
+                        animationSmoothing={animationSmoothing}
                         entityHider={entityHider}
                         tzhaarHpTracker={tzhaarHpTracker}
+                        xpDropAnchors={drawnXpDropAnchors}
+                        overheadTextPlugins={overheadTextPlugins}
                         pillarAdditions={pillarAdditions}
                         displayEdits={displayEdits}
+                        lobbyExplore={exploring ? exploreView : undefined}
                         onContextMenu={handleViewportContextMenu}
                         onHoveredTileChange={handleHoveredTileChange}
                         sceneInputBlocked={sceneInputBlocked}
@@ -3075,6 +3478,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                         tileIndicatorConfig={tileIndicatorConfig}
                         showNpcHighlights={drawnNpcHighlights.length > 0}
                         npcHighlights={drawnNpcHighlights}
+                        getReplayNpcHighlights={getReplayNpcHighlights}
                         showTileMarkerLabels={showTileMarkerLabels}
                         tileMarkerWidth={tileMarkerWidth}
                         showLineMarkers={showLineMarkers}
@@ -3098,8 +3502,11 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                         playerOverheadNumbers={playerOverheadNumbers}
                         showAttackTimerMetronome={showAttackTimerMetronome}
                         showNpcAttackTimerMetronome={showNpcAttackTimerMetronome}
+                        animationSmoothing={animationSmoothing}
                         entityHider={entityHider}
                         tzhaarHpTracker={tzhaarHpTracker}
+                        xpDropAnchors={drawnXpDropAnchors}
+                        overheadTextPlugins={overheadTextPlugins}
                         pillarAdditions={pillarAdditions}
                         displayEdits={displayEdits}
                         leftClickType={leftClickType}
@@ -3112,6 +3519,18 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                         playerSpeech={playerSpeech}
                         onWorldToClientChange={onWorldToClientChange}
                         onSceneReady={onSceneReady}
+                      />
+                    )}
+                    {drawnXpDropAnchors && (
+                      <XpDropTargetLayer
+                        anchors={drawnXpDropAnchors}
+                        showPredictedHit={xpDropsShowPredictedHit}
+                        grouped={xpDropsGrouped}
+                        showIcons={xpDropsShowIcons}
+                        fontSize={xpDropsFontSize}
+                        speed={xpDropsSpeed}
+                        offsetX={xpDropsOffsetX}
+                        offsetY={xpDropsOffsetY}
                       />
                     )}
                   </div>
@@ -3145,6 +3564,27 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                     />
                   )}
 
+                  {explore && (
+                    // biome-ignore lint/a11y/noStaticElementInteractions: only keeps the browser's menu off the gallery, as over the scene.
+                    <div
+                      ref={exploreLayerRef}
+                      className="lobby-explore-layer"
+                      style={{ ...sceneViewportStyle, zIndex: ENCOUNTER_INTERFACE_Z }}
+                      onContextMenu={(event) => {
+                        if (!isEditableTarget(event.target)) event.preventDefault();
+                      }}
+                    >
+                      <LobbyExplore
+                        {...explore}
+                        width={size.width}
+                        height={size.height}
+                        mobile={isMobileLayout}
+                        webgl={is3D}
+                        onViewChange={setExploreView}
+                      />
+                    </div>
+                  )}
+
                   {sceneOverlay && (
                     <div
                       className="scene-presentation"
@@ -3168,6 +3608,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                       height: '100%',
                       pointerEvents: 'none',
                       zIndex: 20,
+                      ...hudHiddenStyle,
                     }}
                   >
                     <TooltipOverlay />
@@ -3248,6 +3689,8 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                       <Minimap
                         ref={minimapRef}
                         simulationState={worldState}
+                        hudState={simulationState}
+                        inputPresentation={inputPresentation}
                         initialCameraYaw={projection3DRef.current.getCameraState().yaw}
                         mapLoader={mapLoader}
                         underlayLoader={underlayLoader}
@@ -3257,18 +3700,14 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                         minimapNpcDotUrl={minimapNpcDotUrl}
                         mapSquare={mapFootprint?.origin}
                         arenaBlock={arenaBlock}
+                        mapLevel={encounterRenderConfig?.arenaLevel}
                         speedMultiplier={speedMultiplier}
                         arenaBounds={getArenaBounds()}
-                        hasSpecialAttack={weaponHasSpecialAttack(playerEquipment?.weapon, enumTypeLoader)}
+                        hasSpecialAttack={weaponHasSimulatedSpecialAttack(playerEquipment?.weapon, enumTypeLoader)}
                         soulreaperStacks={soulreaperDisplayedStacks(
                           playerEquipment?.weapon,
                           simulationState.soulreaperStacks,
                         )}
-                        isQuickPrayerActive={quickPrayersActive}
-                        hasPredictedPrayer={displayedPrayers.anyLit}
-                        isRunEnabled={displayedRunEnabled}
-                        isSpecialAttackActive={displayedSpecialAttackActive}
-                        pendingSpecialAttackToggles={displayedPendingSpecialAttackToggles}
                         prayerEnabled={prayerEnabled}
                         prayerFlickOrbEnabled={prayerFlickOrbEnabled}
                         prayerFlickAlwaysOn={prayerFlickAlwaysOn}
@@ -3370,6 +3809,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                         visible={chatboxVisible}
                         transparent={chatboxTransparent && !isFixedLayout}
                         clickThrough={chatboxClickThrough}
+                        scrollbarLeft={chatboxScrollbarLeft}
                         sceneRef={sceneRef}
                         onToggle={toggleChatbox}
                       />
@@ -3401,13 +3841,17 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                           onRestart={onRestart}
                           frameRef={containerRef}
                           fixed={isFixedLayout}
+                          chatboxVisible={chatboxVisible}
                           zoom={chromeScale}
                           layoutKey={topChromeLayoutKey}
                           settings={topChrome.settings}
                           elevated={topChrome.elevated}
+                          hidden={exploring}
+                          explore={topChrome.explore}
                           menu={topChrome.menu}
                           plugins={topChrome.plugins}
                           modifiers={topChrome.modifiers}
+                          training={topChrome.training}
                           loadout={loadout}
                           showFps={topChrome.showFps}
                           replaySuppressed={topChrome.replaySuppressed}
@@ -3475,10 +3919,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                     {viewportMeasured && (
                       <GamePanel
                         simulationState={simulationState}
-                        activePrayer={displayedPrayers.protection}
-                        boostPrayers={displayedPrayers.boost}
-                        independentPrayers={displayedPrayers.independent}
-                        prayerVisualOverrides={displayedPrayers.visualOverrides}
+                        inputPresentation={inputPresentation}
                         onPrayerChange={onPrayerChange}
                         onBoostPrayerChange={onBoostPrayerChange}
                         onIndependentPrayerChange={onIndependentPrayerChange}
@@ -3519,21 +3960,15 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                           playerEquipment?.weapon,
                           simulationState.soulreaperStacks,
                         )}
-                        isSpecialAttackActive={displayedSpecialAttackActive}
-                        pendingSpecialAttackToggles={displayedPendingSpecialAttackToggles}
                         onSpecialAttackToggle={onSpecialAttackToggle}
-                        hasSpecialAttack={weaponHasSpecialAttack(playerEquipment?.weapon, enumTypeLoader)}
-                        quickPrayersActive={quickPrayersActive}
+                        hasSpecialAttack={weaponHasSimulatedSpecialAttack(playerEquipment?.weapon, enumTypeLoader)}
                         onQuickPrayerToggle={onQuickPrayerToggle}
                         onQuickPrayerSetup={onQuickPrayerSetup}
-                        isRunEnabled={displayedRunEnabled}
                         onRunToggle={onRunToggle}
                         mobileHotkeys={mobileHotkeys}
                         mobileHotkeysOpenOnLeft={mobileHotkeysOpenOnLeft}
-                        selectedAttackStyleIndex={displayedAttackStyleIndex}
                         onAttackStyleChange={onAttackStyleChange}
                         spellbook={simulationState.playerCombatSupplies.spellbook}
-                        selectedSpell={displayedSelectedSpell}
                         onSelectedSpellChange={onSelectedSpellChange}
                         armedSpell={armedSpell}
                         onArmSpell={onArmSpell}
@@ -3561,7 +3996,6 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                         locked={isFixedLayout}
                         statusBarsEnabled={statusBarsEnabled}
                         statusBarsShowValues={statusBarsShowValues}
-                        anyPrayerActive={displayedPrayers.anyLit}
                         masterVolume={masterVolume}
                         sfxVolume={sfxVolume}
                         areaVolume={areaVolume}
@@ -3587,6 +4021,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                           infoBoxSettings={{
                             showTickCounterInfobox: effectiveShowTickCounterInfobox,
                             tickCounterMax,
+                            tickCounterOrigin: tickCycleOrigin,
                             tickCounterColors,
                             infoboxTextOutlineColor,
                             infoboxTextOutlineEnabled,
@@ -3598,7 +4033,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                         survive a recording's layout coming and going under it. In the window it is
                         viewer chrome: its hints escape the workspace beneath it, as the transport's do. */}
                     <WorkspacePortal surface="transport">
-                      <div data-replay-viewer-chrome={toolsInWindow ? '' : undefined}>
+                      <div data-replay-viewer-chrome={toolsInWindow ? '' : undefined} style={hudHiddenStyle}>
                         {toolsFrame && (
                           <MobileToolWindow
                             onRestart={onRestart}
@@ -3639,6 +4074,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                         infoBoxSettings={{
                           showTickCounterInfobox: effectiveShowTickCounterInfobox,
                           tickCounterMax,
+                          tickCounterOrigin: tickCycleOrigin,
                           tickCounterColors,
                           infoboxTextOutlineColor,
                           infoboxTextOutlineEnabled,
@@ -3661,7 +4097,9 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                       showPredictedHit={xpDropsShowPredictedHit}
                       grouped={xpDropsGrouped}
                       showIcons={xpDropsShowIcons}
+                      fontSize={xpDropsFontSize}
                       speed={xpDropsSpeed}
+                      onTarget={xpDropsOnTarget}
                       position={mobileHud?.xpDrops ?? xpDropsPosition}
                       onPositionChange={mobileHud ? undefined : onXpDropsPositionChange}
                       locked={mobileHud !== null}
@@ -3723,6 +4161,22 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                         enabled={prayerFlickEnabled}
                         position={prayerFlickPosition ?? mobileHud?.aid('prayerFlick')}
                         onPositionChange={mobileHud && !mobileLayoutEditing ? undefined : onPrayerFlickPositionChange}
+                        locked={mobileHud !== null && !mobileLayoutEditing}
+                        editDrag={mobileLayoutEditing}
+                        viewportWidth={size.width}
+                        viewportHeight={size.height}
+                        exclusionRects={mobileHud?.aidExclusions ?? allExclusionRects}
+                      />
+                    )}
+                    {viewportMeasured && (
+                      <VisualTicksOverlay
+                        overlayScale={effectiveOverlayScale}
+                        enabled={visualTicks !== null}
+                        options={visualTicks ?? DEFAULT_VISUAL_TICKS_OPTIONS}
+                        currentTick={simulationState.currentTick}
+                        origin={tickCycleOrigin}
+                        position={visualTicksPosition ?? mobileHud?.aid('visualTicks')}
+                        onPositionChange={mobileHud && !mobileLayoutEditing ? undefined : onVisualTicksPositionChange}
                         locked={mobileHud !== null && !mobileLayoutEditing}
                         editDrag={mobileLayoutEditing}
                         viewportWidth={size.width}

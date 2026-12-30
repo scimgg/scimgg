@@ -1,17 +1,21 @@
 // @vitest-environment happy-dom
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { GameEvent } from '../../core/events/types';
+import { SimulationEngine } from '../../core/SimulationEngine';
 import { getPlayerBlockAnimations } from '../../data/weaponAnimations';
+import { LobbyEncounter } from '../../encounters/lobby/LobbyEncounter';
+import { sampleGhostPose } from '../../render/ghost/ghostSampling';
 import { type FakeFrame, FakeHost } from '../../training/__tests__/fakeHost';
 import { open, prayerSwitch, waveLane } from '../../training/__tests__/sessionFixtures';
 import { engineFor, saveArena } from '../../training/__tests__/testEngine';
 import { createAuthoring } from '../../training/authoring';
-import type { ActorFrame, PlayerCue } from '../../training/performance';
+import { type ActorFrame, actorFrameOf, type PlayerCue } from '../../training/performance';
 import { spokenTicks } from '../../training/reading';
 import { TrainingSession } from '../../training/session';
 import { walkTo } from '../../training/tech';
 import { type ExampleTrack, upcomingFootprints } from '../../training/track';
-import { PrayerType } from '../../types/simulation';
+import { PrayerType, type SimulationState } from '../../types/simulation';
 import { setStorageNamespace } from '../../util/storage';
 import { GHOST_LABEL, GhostInputSource, ghostFrame, ghostFrames } from '../trainingGhost';
 
@@ -187,6 +191,43 @@ describe("the ghost from a session's example track", () => {
     expect(scrubbed).toMatchObject({ identity: reviewed.identity, visible: true });
     expect(scrubbed.footprints).toEqual(upcomingFootprints(session.getExampleTrack()!, view().tick!));
   });
+
+  it('hides a ghost whose example has run out rather than holding it on its last frame', async () => {
+    const { session } = await ghostedSolo(prayerSwitch);
+    const track = session.getExampleTrack()!;
+    const last = track.frames[track.frames.length - 1].tick;
+    const atLast = last - (track.alignment.exampleTick - track.alignment.learnerTick);
+    expect(new GhostInputSource('s').next(track, atLast)?.visible).toBe(true);
+    expect(new GhostInputSource('s').next(track, atLast + 1)).toMatchObject({
+      visible: false,
+      footprints: [],
+      speech: [],
+    });
+    // Bounded by a per-sample match: nothing past the tick before the example's next cycle.
+    const bounded: ExampleTrack = { ...track, alignment: { ...track.alignment, through: last - 5 } };
+    expect(new GhostInputSource('s').next(bounded, atLast - 5)?.visible).toBe(true);
+    expect(new GhostInputSource('s').next(bounded, atLast - 4)?.visible).toBe(false);
+  });
+
+  it('follows a moved alignment, and keeps its input across alignments of the same offset', async () => {
+    const { session, view } = await ghostedSolo();
+    const track = session.getExampleTrack()!;
+    const tick = view().tick!;
+    const source = new GhostInputSource('s');
+    const shifted: ExampleTrack = {
+      ...track,
+      alignment: { learnerTick: tick, exampleTick: tick - 1, sectionId: 'cross-and-return', cycle: 1 },
+    };
+    const behind = source.next(shifted, tick)!;
+    expect(behind).toMatchObject({ tickOffset: -1, visible: true });
+    // The same offset, anchored a tick later: a new track, the same ghost.
+    const later: ExampleTrack = {
+      ...shifted,
+      alignment: { ...shifted.alignment, learnerTick: tick + 1, exampleTick: tick },
+    };
+    expect(source.next(later, tick)).toBe(behind);
+    expect(source.next({ ...track, ghost: true }, tick)).toMatchObject({ identity: behind.identity, tickOffset: 0 });
+  });
 });
 
 describe('frame mapping', () => {
@@ -228,6 +269,36 @@ describe('frame mapping', () => {
       clicks: [{ tile: [10, 12] }],
     });
     expect(ghostFrame({ ...base, prayers: { ...base.prayers, protection: null } }).overheadPrayer).toBeNull();
+  });
+
+  it('glides a forced move and plays its sequence, as the replay draws the player', () => {
+    const state = {
+      ...new SimulationEngine({ encounter: new LobbyEncounter() }).getState(),
+      currentTick: 40,
+      playerPreviousPosition: [33, 25],
+      playerPosition: [33, 25],
+      playerMovementPath: [],
+      playerForcedMove: { from: [31, 25], to: [33, 25] },
+    } satisfies SimulationState;
+    const shove = { type: 'player_forced_move', eventId: 7, tick: 40, from: [31, 25], to: [33, 25], sequenceId: 1114 };
+    const frame = ghostFrame(
+      actorFrameOf(
+        {
+          tick: 40,
+          state,
+          events: [shove as GameEvent],
+          walkHeld: false,
+          walkTarget: null,
+          pendingLocInteraction: null,
+          usableLocInteractions: [],
+          pendingItemPickup: null,
+          attacking: false,
+        },
+        [],
+      ),
+    );
+    expect(sampleGhostPose([frame], 40, 0.5)?.visual).toMatchObject({ position: [32, 25], isVisuallyMoving: false });
+    expect(frame.cues).toEqual([{ kind: 'forced_move', sequenceIds: [1114] }]);
   });
 
   it('carries a gear change, and flinches with the gear worn after the tick', () => {

@@ -1,6 +1,9 @@
 import { ArchiveFileReference } from './ArchiveFileReference';
 
 export class ArchiveReference {
+  /** Built on the first file lookup: most references are read only for their counts and ids. */
+  private _fileIdIndexMap: Map<number, number> | undefined;
+
   constructor(
     readonly id: number,
     readonly nameHash: number,
@@ -9,13 +12,20 @@ export class ArchiveReference {
     readonly revision: number,
     readonly fileCount: number,
     readonly lastFileId: number,
-    private readonly _fileIdIndexMap: Map<number, number>,
     readonly fileIds: Int32Array,
     readonly fileNameHashes: Int32Array,
   ) {}
 
   getFileReference(id: number): ArchiveFileReference | undefined {
-    const i = this._fileIdIndexMap.get(id);
+    let fileIdIndexMap = this._fileIdIndexMap;
+    if (fileIdIndexMap === undefined) {
+      fileIdIndexMap = new Map();
+      for (let fileIdx = 0; fileIdx < this.fileCount; fileIdx++) {
+        fileIdIndexMap.set(this.fileIds[fileIdx], fileIdx);
+      }
+      this._fileIdIndexMap = fileIdIndexMap;
+    }
+    const i = fileIdIndexMap.get(id);
     if (i === undefined) {
       return undefined;
     }

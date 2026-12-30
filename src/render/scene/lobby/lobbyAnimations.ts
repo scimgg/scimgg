@@ -1,21 +1,21 @@
 import { LOBBY_BOSS_NPCS } from '../../../encounters/lobby/metadata';
+import { DUKE_NPC_ID } from '../../../npcs/duke/duke';
 import type { NpcModelLoader } from '../../../rs/model/NpcModelLoader';
 import { YAMA_NPC_ID } from '../../../rs/model/NpcModelLoader';
 import type { NpcSnapshot, NpcState } from '../../../types/simulation';
 import type { AnimationSystem } from '../../core/animation';
 import type { RenderQueue } from '../../core/commands';
+import { type LocFigureModelLoaders, locFigureModelLoader } from '../../npc/locFigureModelLoader';
 import { PRIMARY_NPC_ACTOR_ID } from '../../npc/NpcInstanceManager';
+import { getLobbyEffectDefaults } from '../lobbyEffectConfig';
 import type { RenderContext } from '../types';
+import { lobbyDukeModelLoader } from './lobbyDukeModel';
 import type { EmbeddedMeshCommand } from './lobbyShared';
 import { LOBBY_DISPLAY_SIZE } from './lobbyShared';
 
 export interface LobbyEffectState {
   disabledEffects: Set<string>;
   effectAlphas: Map<string, number>;
-}
-
-export interface LobbyAnimatedEffectOptions extends LobbyEffectState {
-  nativeMaxAlphas: Map<string, number>;
 }
 
 export interface LobbyNpcSyncTarget {
@@ -79,10 +79,15 @@ export function syncLobbyNpcInstances(target: LobbyNpcSyncTarget, npcs: NpcSnaps
 
 export async function loadLobbyBossNpcTypes(
   target: LobbyNpcLoadTarget,
-  npcModelLoader: NpcModelLoader,
+  loaders: LocFigureModelLoaders,
   animSystem?: AnimationSystem,
 ): Promise<void> {
   for (const boss of LOBBY_BOSS_NPCS) {
+    const npcModelLoader = boss.locFigure
+      ? locFigureModelLoader(boss.npcTypeId, boss.locFigure, loaders, animSystem)
+      : boss.npcTypeId === DUKE_NPC_ID
+        ? lobbyDukeModelLoader(loaders)
+        : loaders.npcModels;
     await target.loadNpcType(boss.npcTypeId, npcModelLoader, animSystem);
   }
 }
@@ -104,11 +109,17 @@ export function parseLobbyEffectState(flags: Record<string, boolean | number>): 
   return { disabledEffects, effectAlphas };
 }
 
+const DEFAULT_ALPHAS = getLobbyEffectDefaults();
+
+/**
+ * Draws an effect at its setting. The default means the mesh as built, whatever its own peak: a short scene's
+ * floor dims its brightest lines, and must not be raised back to them.
+ */
 export function pushAnimatedLobbyEffect(
   queue: RenderQueue,
   key: string,
   cmd: EmbeddedMeshCommand | null,
-  options: LobbyAnimatedEffectOptions,
+  options: LobbyEffectState,
 ): void {
   if (!cmd || options.disabledEffects.has(key)) return;
   const alpha = options.effectAlphas.get(key);
@@ -117,28 +128,15 @@ export function pushAnimatedLobbyEffect(
     return;
   }
 
-  let nativeMax = options.nativeMaxAlphas.get(cmd.meshId);
-  if (nativeMax === undefined) {
-    nativeMax = 1.0;
-    if (cmd.perVertexAlphas && cmd.perVertexAlphas.length > 0) {
-      nativeMax = 0;
-      for (let i = 0; i < cmd.perVertexAlphas.length; i++) {
-        if (cmd.perVertexAlphas[i] > nativeMax) {
-          nativeMax = cmd.perVertexAlphas[i];
-        }
-      }
-    }
-    options.nativeMaxAlphas.set(cmd.meshId, nativeMax);
-  }
-
-  if (Math.abs(alpha - nativeMax) < 0.005) {
+  const defaultAlpha = DEFAULT_ALPHAS[key];
+  if (Math.abs(alpha - defaultAlpha) < 0.005) {
     queue.commands.push(cmd);
     return;
   }
 
   const cloned: EmbeddedMeshCommand = { ...cmd };
-  if (cloned.perVertexAlphas && nativeMax > 0) {
-    const scale = alpha / nativeMax;
+  if (cloned.perVertexAlphas) {
+    const scale = alpha / defaultAlpha;
     const alphas = new Float32Array(cloned.perVertexAlphas);
     for (let i = 0; i < alphas.length; i++) {
       alphas[i] = Math.min(1.0, alphas[i] * scale);

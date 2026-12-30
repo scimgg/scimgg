@@ -263,7 +263,7 @@ describe('the scene’s ghost slot', () => {
   it('draws its click cross and footprints as world marks, in 3D and 2D', async () => {
     const { scene } = await loadedScene();
     const input = ghostInput({
-      frames: [ghostFrame(10, { clicks: [{ tile: [22, 23] }] })],
+      frames: [ghostFrame(10, { clicks: [{ tile: [31, 24] }] })],
       footprints: [
         [21, 20],
         [22, 20],
@@ -271,7 +271,7 @@ describe('the scene’s ghost slot', () => {
     });
     const three = scene.build(context({ ghost: input, interpolatedTick: 10.1 }), projection, viewport);
     const ids = ghostCommands(three).map((command) => (command as NpcMesh3DCommand).meshId);
-    expect(ids).toContainEqual(expect.stringMatching(/^ghost-click-22-23-0-/));
+    expect(ids).toContainEqual(expect.stringMatching(/^ghost-click-31-24-0-/));
     expect(ids).toContainEqual(expect.stringMatching(/^ghost-footprints-21,20;22,20-/));
     const gone = scene.build(context({ ghost: input, interpolatedTick: 10.9 }), projection, viewport);
     expect(ghostCommands(gone).some((c) => (c as NpcMesh3DCommand).meshId.startsWith('ghost-click-'))).toBe(false);
@@ -281,12 +281,12 @@ describe('the scene’s ghost slot', () => {
       projection,
       viewport,
     );
-    // The cross: four arms, each a dark edge under the ghost-colored stroke, around tile (22, 23).
+    // The cross: four arms, each a dark edge under the ghost-colored stroke, around tile (31, 24).
     const arms = twoD.commands.filter(
       (command) =>
         command.kind === 'poly2d' &&
         command.closePath === false &&
-        command.points.every((p) => Math.abs(p.x - 225) <= 5.5 && Math.abs(p.y - 235) <= 5.5),
+        command.points.every((p) => Math.abs(p.x - 315) <= 5.5 && Math.abs(p.y - 245) <= 5.5),
     );
     expect(arms).toHaveLength(8);
     expect(new Set(arms.map((arm) => (arm.kind === 'poly2d' ? arm.stroke?.widthPx : 0)))).toEqual(new Set([5, 3]));
@@ -295,6 +295,29 @@ describe('the scene’s ghost slot', () => {
       (command) => command.kind === 'poly2d' && command.fill && command.points.every((p) => p.y >= 200 && p.y <= 210),
     );
     expect(marks.length).toBeGreaterThanOrEqual(2);
+    scene.dispose();
+  });
+
+  it('draws no click cross for a body shown for reference, in 3D and 2D', async () => {
+    const { scene } = await loadedScene();
+    const input = ghostInput({ frames: [ghostFrame(10, { clicks: [{ tile: [31, 24] }] })], clickCrosses: false });
+    const three = scene.build(context({ ghost: input, interpolatedTick: 10.1 }), projection, viewport);
+    const ids = ghostCommands(three).map((command) => (command as NpcMesh3DCommand).meshId);
+    expect(ids.some((id) => id.startsWith('ghost-click-'))).toBe(false);
+    expect(ids.length).toBeGreaterThan(0);
+    const twoD = scene.build(
+      context({ ghost: input, interpolatedTick: 10.1, options: { ...context().options, renderMode: '2d' } }),
+      projection,
+      viewport,
+    );
+    const arms = twoD.commands.filter(
+      (command) =>
+        command.kind === 'poly2d' &&
+        command.closePath === false &&
+        command.points.every((p) => Math.abs(p.x - 315) <= 5.5 && Math.abs(p.y - 245) <= 5.5),
+    );
+    expect(arms).toEqual([]);
+    expect(twoD.commands.some((command) => command.kind === 'circle2d' && command.stroke?.dash)).toBe(true);
     scene.dispose();
   });
 
@@ -445,7 +468,8 @@ describe('the scene’s ghost slot', () => {
   });
 
   describe('speech', () => {
-    const frames = [10, 11, 12, 13, 14].map((tick) => ghostFrame(tick));
+    // Through tick 17: an example that has run out draws nothing, its speech included.
+    const frames = [10, 11, 12, 13, 14, 15, 16, 17].map((tick) => ghostFrame(tick));
     const speech = [
       { tick: 11, ticks: 2, text: 'Ranged tell: switch to Protect from Missiles.' },
       { tick: 14, ticks: 3, text: 'Now attack.' },
@@ -591,7 +615,7 @@ describe('the scene’s ghost slot', () => {
           tick: 11,
           anchor: { actorId: 'boss' },
           overheadText: 'Boss line',
-          overheadCycle: 5,
+          durationCycles: 150,
         },
         {
           type: 'overhead_text',
@@ -599,7 +623,7 @@ describe('the scene’s ghost slot', () => {
           tick: 11,
           anchor: { actorId: 'player' },
           overheadText: 'Player line',
-          overheadCycle: 5,
+          durationCycles: 150,
         },
       ] as GameEvent[];
       const withNpc = (overrides: Partial<RenderContext>) =>
@@ -883,6 +907,81 @@ describe('the scene’s step marks slot', () => {
     scene.dispose();
   });
 
+  describe('on an object', () => {
+    /** A 3x3 object whose footprint's centre is the centre of tile [32, 31], shown 9 through 10. */
+    const onObject: StepMarksInput = {
+      marks: [],
+      objects: [{ id: 'object', tellTick: 9, readTick: 10, footprint: { tile: [31, 30], sizeX: 3, sizeY: 3 } }],
+    };
+
+    it("in 3D draws the arrow over the footprint's centre and nothing on the floor, even with the player beside it", async () => {
+      const { scene } = await loadedScene();
+      flatTerrain(scene);
+      const standing = { ...baseState, playerPosition: [32, 31] as [number, number] };
+      const queue = scene.build(context({ stepMarks: onObject, simulationState: standing }), camera, viewport);
+      const [, raised] = stepArrow3D(VIEW, [32.5, 31.5, 2], wallMs, 0.4, LAYERS_3D);
+      expect(arrows(queue)).toEqual([raised]);
+      expect(meshesIn(scene, queue, STEP_TILE_HEX)).toEqual([]);
+      expect(meshesIn(scene, queue, STOOD_TILE_HEX)).toEqual([]);
+      scene.dispose();
+    });
+
+    it('bounces above a one-tile object on raised terrain, without a floor shadow', async () => {
+      const { scene } = await loadedScene();
+      scene['terrainHeights'] = Array.from({ length: 65 }, () => new Int32Array(65).fill(-64));
+      const side = new Float32Array([1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1]);
+      const sideways = { ...camera, viewMatrix: () => side };
+      const stepMarks: StepMarksInput = {
+        marks: [],
+        objects: [{ id: 'object', tellTick: 9, readTick: 10, footprint: { tile: [47, 42], sizeX: 1, sizeY: 1 } }],
+      };
+      for (wallMs of [0, 150, 300, 450]) {
+        const queue = scene.build(context({ stepMarks, frameDeltaMs: 0 }), sideways, viewport);
+        expect(arrows(queue)).toHaveLength(1);
+        expect(tipOf(sprite(queue)!)).toEqual([47.5, 42.5, expect.closeTo(0.5 + 2 + stepArrowRaise(wallMs))]);
+      }
+      scene.dispose();
+    });
+
+    it("in 2D draws the arrow over the footprint's centre and no tile, for an even footprint too", async () => {
+      const { scene } = await loadedScene();
+      const queue = scene.build(twoD({ stepMarks: onObject }), projection, viewport);
+      const center = projection.tileToScreen({ x: 32, y: 31 })!;
+      const tilePx = scene['getTileSize'](projection, [32, 31]);
+      expect(arrows2D(queue)).toEqual(
+        stepArrow2D(center, tilePx, (delta) => projection.tileDeltaToScreen(delta), wallMs, 0.4, LAYERS_2D),
+      );
+      expect(outlined(queue, STEP_TILE_HEX)).toEqual([]);
+      // A 2x2 footprint's centre is the corner its four tiles share.
+      const even: StepMarksInput = {
+        marks: [],
+        objects: [{ id: 'even', tellTick: 9, readTick: 10, footprint: { tile: [31, 30], sizeX: 2, sizeY: 2 } }],
+      };
+      const corner = projection.tileToScreen({ x: 31.5, y: 30.5 })!;
+      const [shadow] = arrows2D(scene.build(twoD({ stepMarks: even }), projection, viewport));
+      const middle = (points: readonly { x: number; y: number }[]) => ({
+        x: points.reduce((sum, point) => sum + point.x, 0) / points.length,
+        y: points.reduce((sum, point) => sum + point.y, 0) / points.length,
+      });
+      expect(middle(shadow.points).x).toBeCloseTo(corner.x);
+      expect(middle(shadow.points).y).toBeCloseTo(corner.y);
+      scene.dispose();
+    });
+
+    it('draws nothing outside its tell and read tick', async () => {
+      const { scene } = await loadedScene();
+      for (const currentTick of [8, 11]) {
+        const queue = scene.build(
+          twoD({ stepMarks: onObject, simulationState: { ...baseState, currentTick } }),
+          projection,
+          viewport,
+        );
+        expect(arrows2D(queue)).toEqual([]);
+      }
+      scene.dispose();
+    });
+  });
+
   it('leaves the rest of the scene and the state exactly as without it', async () => {
     const plain = await loadedScene();
     const marked = await loadedScene();
@@ -906,5 +1005,51 @@ describe('the scene’s step marks slot', () => {
     expect(baseState).toEqual(state);
     plain.scene.dispose();
     marked.scene.dispose();
+  });
+});
+
+describe('the scene’s animation smoothing', () => {
+  it('reaches every renderer that poses models', () => {
+    const scene = new SceneCompositor();
+    scene['setSceneObjectLocModelLoader']({} as Parameters<(typeof scene)['setSceneObjectLocModelLoader']>[0]);
+    const setters = [
+      scene['npcInstanceManager'],
+      scene['locRenderer'],
+      scene['sceneObjectRenderer']!,
+      scene['spotAnimRenderer'],
+    ].map((renderer) => vi.spyOn(renderer, 'setAnimationSmoothing'));
+    scene.build(context({ options: { ...context().options, animationSmoothing: true } }), projection, viewport);
+    scene.build(context(), projection, viewport);
+    for (const setter of setters) expect(setter.mock.calls).toEqual([[true], [false]]);
+    scene.dispose();
+  });
+
+  it('shows a toggle on the live player and the ghost while paused', async () => {
+    const { scene } = await loadedScene();
+    const loadFrame = vi.spyOn(scene['playerAnimationSystem']!, 'loadFrame');
+    const build = (paused: boolean, animationSmoothing: boolean) =>
+      scene.build(
+        context({
+          ghost: ghostInput(),
+          frameDeltaMs: 100,
+          timeline: { timelineKey: 'live', paused },
+          options: { ...context().options, animationSmoothing },
+        }),
+        projection,
+        viewport,
+      );
+    build(false, false);
+    await settleGhostLoads();
+    build(false, false);
+    const intervals = (animationSmoothing: boolean) => {
+      loadFrame.mockClear();
+      build(true, animationSmoothing);
+      return loadFrame.mock.calls.map(([, tween]) => tween?.interval);
+    };
+    // The live player is ten cycles into its frame, the later-loaded ghost five.
+    expect(intervals(true)).toEqual([10, 5]);
+    expect(intervals(true)).toEqual([]);
+    expect(intervals(false)).toEqual([undefined, undefined]);
+    scene.dispose();
   });
 });

@@ -2,9 +2,12 @@
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ReplayFrameProvider } from '../../contexts/ReplayFrameContext';
+import { ReplayFrameStore } from '../../core/replayFrameStore';
 import { SimulationEngine } from '../../core/SimulationEngine';
 import { LobbyEncounter } from '../../encounters/lobby/LobbyEncounter';
 import { PlayerVisualTracker } from '../../render/core/interpolation';
+import { moved, partnerState, stood } from '../../render/partner/__tests__/partnerFixtures';
 import { MINIMAP, MOBILE } from '../../resourcePack';
 import type { CacheInfo } from '../../rs/cache/CacheInfo';
 import { OverlayType } from '../../rs/config/flotype/FloType';
@@ -13,7 +16,7 @@ import { NpcType } from '../../rs/config/npctype/NpcType';
 import type { NpcTypeLoader } from '../../rs/config/npctype/NpcTypeLoader';
 import type { MapLoader, MapSquareData } from '../../rs/map/MapLoader';
 import { getMapSquareBlock, type MapSquareBlockEntry } from '../../rs/map/mapSquareBlock';
-import { type NpcState, PrayerType, type SimulationState } from '../../types/simulation';
+import { type NpcState, type PartnerState, PrayerType, type SimulationState } from '../../types/simulation';
 import { animationFrames } from '../../util/animationFrames';
 import { ContextMenuProvider } from '../ContextMenu';
 import { getEncounterMapFootprint } from '../gridEncounterMapSquare';
@@ -365,6 +368,252 @@ describe('Minimap NPC dots', () => {
 
     expect(container.querySelectorAll('img[src="/npc-dot.png"]')).toHaveLength(2);
     expect(load).toHaveBeenCalledTimes(5);
+  });
+});
+
+describe('Minimap players', () => {
+  afterEach(() => {
+    cleanup();
+    animationFrames.clock.reset();
+    vi.restoreAllMocks();
+  });
+
+  const PLAYER_DOTS = '[data-minimap-dot="player"]';
+
+  /** Mounts the minimap on a hand-run clock. `spriteUrl` absent is the map before the cache's dot has loaded. */
+  function mount(
+    state: SimulationState,
+    {
+      speed = 1,
+      spriteUrl,
+      replay = new ReplayFrameStore(),
+    }: { speed?: number; spriteUrl?: string; replay?: ReplayFrameStore } = {},
+  ) {
+    let nowMs = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => nowMs);
+    let frame: FrameRequestCallback | undefined;
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      frame = callback;
+      return 1;
+    });
+    const tree = (simulationState: SimulationState) => (
+      <ReplayFrameProvider store={replay}>
+        <TooltipProvider>
+          <ContextMenuProvider>
+            <Minimap
+              simulationState={simulationState}
+              speedMultiplier={speed}
+              minimapNpcDotUrl={spriteUrl}
+              hasSpecialAttack
+              onRunToggle={() => {}}
+              onSpecialAttackToggle={() => {}}
+            />
+          </ContextMenuProvider>
+        </TooltipProvider>
+      </ReplayFrameProvider>
+    );
+    const { container, rerender } = render(tree(state));
+    /** The tile the map is centered on, read back from the canvas transform (4 px a tile on a 256 px square). */
+    const centeredOn = () => {
+      const [x, y] = (minimapParts(container).canvas?.style.transformOrigin ?? '')
+        .split(' ')
+        .map((part) => (Number.parseFloat(part) / 100) * 256);
+      return [(x - 2) / 4, 63 - (y - 2) / 4];
+    };
+    /** A dot's tile offset from the user, at the default zoom and the default south-up yaw. */
+    const offsetOf = (dot: HTMLElement) => [
+      -(Number.parseFloat(dot.style.left) - 77) / 4,
+      (Number.parseFloat(dot.style.top) - 77) / 4,
+    ];
+    return {
+      container,
+      centeredOn,
+      dots: () => [...container.querySelectorAll<HTMLElement>(PLAYER_DOTS)],
+      offsets: () =>
+        [...container.querySelectorAll<HTMLElement>(PLAYER_DOTS)]
+          .filter(({ style }) => style.display !== 'none')
+          .map((dot) => offsetOf(dot).map((value) => Math.round(value * 1000) / 1000 + 0)),
+      show: (next: SimulationState) => rerender(tree(next)),
+      run: (ms: number) => {
+        for (const end = nowMs + ms; nowMs < end; ) {
+          nowMs = Math.min(end, nowMs + 20);
+          act(() => frame?.(nowMs));
+        }
+      },
+    };
+  }
+
+  /** The user standing, walking or placed as `actor` is, beside `partners`. */
+  function beside(tick: number, actor: PartnerState, partners?: readonly PartnerState[]): SimulationState {
+    return {
+      ...simulationStateWithNpcs([]),
+      currentTick: tick,
+      playerPosition: actor.position,
+      playerPreviousPosition: actor.previousPosition,
+      playerMovementPath: [...actor.movementPath] as [number, number][],
+      playerForcedMove: actor.forcedMove,
+      playerFacingAngle: actor.facingAngle,
+      playerIsRunning: actor.isRunning,
+      attackTarget: null,
+      partners,
+    };
+  }
+
+  const start = partnerState({ position: [30, 30], facingAngle: 1024 });
+
+  it.each([1, 2])('walks the map under the user at %i times speed, and places a skipped or restarted tick', (speed) => {
+    const map = mount(beside(10, start), { speed });
+    map.run(40);
+    expect(map.centeredOn()).toEqual([30, 30]);
+    const north = moved(start, [[30, 31]], 1024);
+    map.show(beside(11, north));
+    // Ten client cycles at four of a tile's 128 units each.
+    map.run(200 / speed);
+    expect(map.centeredOn()[1]).toBeCloseTo(30 + 40 / 128);
+    map.show(beside(14, moved(north, [[30, 34]], 1024)));
+    map.run(20);
+    expect(map.centeredOn()).toEqual([30, 34]);
+    map.show(beside(0, start));
+    map.run(20);
+    expect(map.centeredOn()).toEqual([30, 30]);
+    // A countdown step moves the state while the tick stays 0.
+    map.show(beside(0, moved(start, [[31, 30]], 1536)));
+    map.run(20);
+    expect(map.centeredOn()).toEqual([31, 30]);
+  });
+
+  it('gives each partner a white dot under the user’s marker that walks with it', () => {
+    const near = partnerState({ position: [33, 30], facingAngle: 1024 });
+    const far = partnerState({ id: 'partner:2', position: [28, 25] });
+    const map = mount(beside(10, start, [near, far]), { spriteUrl: '/npc-dot.png' });
+    map.run(20);
+    expect(map.offsets()).toEqual([
+      [3, 0],
+      [-2, -5],
+    ]);
+    const marker = map.container.querySelector<HTMLElement>(
+      '[data-tutorial="minimap-circle"] > div:not([data-minimap-dot])',
+    );
+    for (const dot of map.dots()) {
+      expect(dot.getAttribute('src')).toBe('/npc-dot.png');
+      expect(dot.style.filter).toContain('grayscale');
+      expect(Number(dot.style.zIndex)).toBeLessThan(Number(marker?.style.zIndex));
+    }
+
+    map.show(beside(11, stood(start), [moved(near, [[33, 31]], 1024), stood(far)]));
+    map.run(200);
+    expect(map.offsets()).toEqual([
+      [3, 0.313],
+      [-2, -5],
+    ]);
+    // Both step together: the dot keeps its distance on every frame.
+    map.run(1000);
+    map.show(beside(12, moved(start, [[30, 31]], 1024), [moved(near, [[33, 32]], 1024), stood(far)]));
+    for (let ms = 0; ms < 600; ms += 100) {
+      map.run(100);
+      expect(map.offsets()[0]).toEqual([3, 1]);
+    }
+  });
+
+  it('drops a partner’s dot with its body, or when the fight no longer has it', () => {
+    const dead = partnerState({ position: [33, 30], alive: false, diedTick: 11 });
+    const other = partnerState({ id: 'partner:2', position: [30, 33] });
+    const map = mount(beside(17, start, [dead, other]));
+    expect(map.dots().map(({ style }) => style.backgroundColor)).toEqual(['#ffffff', '#ffffff']);
+    map.show(beside(18, start, [dead, other]));
+    map.run(20);
+    expect(map.offsets()).toEqual([[0, 3]]);
+    map.show(beside(19, start));
+    map.run(20);
+    expect(map.dots()).toEqual([]);
+  });
+
+  it('shows the dots of the tick scrubbed to, not of the tick the page is still on', () => {
+    const boss = { ...npcSnapshot('boss', 1), position: [30, 33] } as NpcState;
+    const ally = partnerState({ position: [33, 30] });
+    const alive = { ...beside(10, start, [ally]), npcs: [boss] };
+    const states = [alive, { ...beside(30, start), npcs: [] }];
+    const replay = new ReplayFrameStore();
+    replay.setHistory(states.map((state) => ({ state, events: [] })));
+    replay.set(600, undefined);
+    const map = mount(states[1], { replay });
+    const shown = () =>
+      [...map.container.querySelectorAll<HTMLElement>('[data-minimap-dot]')]
+        .filter(({ style }) => style.display !== 'none')
+        .map(({ dataset }) => dataset.minimapDot);
+    map.run(20);
+    expect(shown()).toEqual([]);
+    act(() => replay.setPreview({ frameIndex: 0, state: states[0], events: [] }));
+    map.run(20);
+    expect(shown()).toEqual(['player', 'npc']);
+    expect(map.offsets()).toEqual([[3, 0]]);
+    act(() => replay.setPreview({ frameIndex: 1, state: states[1], events: [] }));
+    map.run(20);
+    expect(shown()).toEqual([]);
+  });
+
+  it('drops the dots of a tick shown at its end as the scene drops the bodies', () => {
+    const boss = { ...npcSnapshot('boss', 1, false), position: [30, 33], deathAnimationTick: 18 } as NpcState;
+    const dead = partnerState({ position: [33, 30], alive: false, diedTick: 11 });
+    const state = { ...beside(17, start, [dead]), npcs: [boss] };
+    const replay = new ReplayFrameStore();
+    replay.setHistory([{ state, events: [] }]);
+    const map = mount(state, { replay });
+    const shown = () =>
+      [...map.container.querySelectorAll<HTMLElement>('[data-minimap-dot]')].filter(
+        ({ style }) => style.display !== 'none',
+      ).length;
+    map.run(20);
+    expect(shown()).toBe(2);
+    act(() => replay.setPreview({ frameIndex: 0, state, events: [], completedBoundary: true }));
+    map.run(20);
+    expect(shown()).toBe(0);
+  });
+
+  it('follows a replay’s playhead: held with it, moved by it, and live again after it', () => {
+    const ally = partnerState({ position: [33, 30], facingAngle: 1024 });
+    const north = moved(start, [[30, 31]], 1024);
+    const allyNorth = moved(ally, [[33, 31]], 1024);
+    const states = [
+      beside(10, start, [ally]),
+      beside(11, north, [allyNorth]),
+      beside(12, moved(north, [[30, 32]], 1024), [stood(allyNorth)]),
+    ];
+    const replay = new ReplayFrameStore();
+    const map = mount(states[0], { replay });
+    replay.setHistory(states.map((state) => ({ state, events: [] })));
+    map.run(20);
+    for (let ms = 0; ms < 800; ms += 20) {
+      replay.set(ms, undefined);
+      map.run(20);
+    }
+    map.show(states[1]);
+    // Ten frames of one cycle each into the walk, at four of a tile's 128 units each, however long the replay is held there.
+    for (const heldMs of [20, 2000]) {
+      map.run(heldMs);
+      expect(map.centeredOn()[0]).toBeCloseTo(30);
+      expect(map.centeredOn()[1]).toBeCloseTo(30 + 40 / 128);
+      expect(map.offsets()).toEqual([[3, 0]]);
+    }
+
+    // Stepped on, then dragged back with the page still on the later tick.
+    replay.markSeek();
+    replay.set(1200, undefined);
+    map.show(states[2]);
+    map.run(500);
+    expect(map.centeredOn()).toEqual([30, 31]);
+    replay.setPreview({ frameIndex: 0, state: states[0], events: [] });
+    map.run(500);
+    expect(map.centeredOn()).toEqual([30, 30]);
+    expect(map.offsets()).toEqual([[3, 0]]);
+
+    replay.setHistory(undefined);
+    map.show(states[1]);
+    map.run(20);
+    expect(map.centeredOn()).toEqual([30, 31]);
+    map.show(states[2]);
+    map.run(200);
+    expect(map.centeredOn()[1]).toBeCloseTo(31 + 40 / 128);
   });
 });
 

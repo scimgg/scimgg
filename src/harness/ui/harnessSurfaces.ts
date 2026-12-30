@@ -62,7 +62,8 @@ export const HARNESS_SURFACES = {
   clip: { kind: 'live', find: css('.replay-clip-selector'), conflicts: ['mobile'], hidesTerminal: true },
 
   // Modals, from their menu items and launchers.
-  'encounter-picker': { kind: 'live', find: css('.picker-overlay') },
+  // The modal picker over a fight; in the lobby, Explore over its own scene instead.
+  'encounter-picker': { kind: 'live', find: css('.picker-overlay, .lobby-explore'), arg: 'encounter kind' },
   'encounter-panel': { kind: 'live', find: css('.encounter-panel-overlay'), arg: 'encounter kind' },
   modifiers: { kind: 'live', find: css('.modifiers-modal-overlay') },
   'quick-search': { kind: 'live', find: css('.quick-search-overlay') },

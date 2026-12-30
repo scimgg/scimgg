@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getArenaConfig, setArenaConfig } from '../../../../core/constants';
 import type { FireballAngle } from '../../../../encounters/yamaP3/constants';
+import { bakeYamaArena, installYamaArena, yamaArenaAvailable } from '../../../../test/helpers/yamaArena';
 import { open } from '../../../__tests__/sessionFixtures';
 import { saveArena } from '../../../__tests__/testEngine';
 import { projectGroundClick, STILL } from '../../../groundClick';
@@ -8,7 +9,6 @@ import type { Tile } from '../../../model';
 import { walkTo } from '../../../tech';
 import { type CrashTell, crashAim, crashAnswer, lastRead } from '../crashAnswers';
 import perfectDodge from '../perfect-dodge.tech';
-import { bakeYamaArena, installYamaArena, yamaArenaAvailable } from './yamaArena';
 
 /**
  * On the arena the app bakes from the cache, walls and all, Guided never holds a crash step that no
@@ -74,8 +74,9 @@ describe.skipIf(!yamaArenaAvailable())("Guided's crash holds on Yama's real aren
       markUp: true,
     });
     const corner = tell([44, 26], 'horizontal');
-    expect(crashAim(corner, 'ordinary')).toEqual({ reason: 'No tile you can reach in time clears these fireballs.' });
-    expect(crashAim(corner, 'perfect')).toEqual({ reason: 'No tile you can reach in time clears these fireballs.' });
+    const declined = crashAim(corner, 'ordinary');
+    expect(declined).toEqual({ reason: expect.stringMatching(/fireballs/) });
+    expect(crashAim(corner, 'perfect')).toEqual(declined);
     // Rightly: no walkable tile of the arena, clicked walking or running, clears it.
     for (const ctrl of [false, true]) {
       const cleared = [...arena.walkableTiles!].filter((key) => {

@@ -1,11 +1,10 @@
 /**
  * Molten sand: the sunfire lightning strikes and the persistent pools they leave.
  *
- * Placement follows the Wiki's documented rule (six candidates in the 9x9 centered on the player,
- * one of them always the player's own tile, an already-covered tile yielding nothing) which the
- * captures corroborate on every batch: all ten multi-tile batches contain the player's tile, the
- * observed maximum distance is exactly 4, and the batch sizes of 4-6 are what rolling six
- * candidates against existing pools produces.
+ * Placement follows the Wiki's documented rule: six candidates in the 9x9 centered on the player,
+ * one of them always the player's own tile, an already-covered tile yielding nothing. Recorded fights
+ * show the others are drawn from the arena's tiles around the player, so none is lost to its edge
+ * (docs/encounters/sol-heredit-capture-analysis.md#15-molten-sand-placement-recount).
  */
 import type { EncounterContext, EnvironmentalDamage } from '../../core/encounters/types';
 import { isInsideArena } from '../../npcs/colosseum/solAttacks';
@@ -20,6 +19,17 @@ import {
 } from './constants';
 
 const tileKey = (tile: Readonly<Coordinate>): string => `${tile[0]},${tile[1]}`;
+
+/** The arena's tiles in the 9x9 centered on the player, without the player's own. */
+function tilesAround([playerX, playerY]: Readonly<Coordinate>): Coordinate[] {
+  const tiles: Coordinate[] = [];
+  for (let x = playerX - SAND_PLACEMENT_RADIUS; x <= playerX + SAND_PLACEMENT_RADIUS; x++) {
+    for (let y = playerY - SAND_PLACEMENT_RADIUS; y <= playerY + SAND_PLACEMENT_RADIUS; y++) {
+      if ((x !== playerX || y !== playerY) && isInsideArena([x, y], SOL_ARENA)) tiles.push([x, y]);
+    }
+  }
+  return tiles;
+}
 
 export interface SandStrike {
   readonly tiles: readonly Coordinate[];
@@ -77,14 +87,13 @@ export class MoltenSand {
   /**
    * Rolls one batch of strikes around the player and schedules their pools.
    *
-   * Candidates are rolled against the whole 9x9 INCLUDING covered tiles and discarded afterwards,
-   * which is what makes a batch smaller than `count` as the floor fills up — the reason observed
-   * transition batches are 4-6 rather than always 6.
+   * Candidates are drawn independently from the tiles around the player INCLUDING covered ones, and a
+   * covered or repeated one is discarded afterwards, which is what makes a batch smaller than `count`
+   * as the floor fills up.
    *
    * `forcePlayerTile` matches the Wiki's rule that one candidate is always underfoot. It holds for
    * every observed transition and enrage-opening batch, but NOT for the enrage drip, whose singles
-   * land 1-4 tiles away (K:4207..4219; none of L's 20 was underfoot). The drip takes one roll per
-   * slot, which over-produces empty slots against L (see `ENRAGE_SAND_INTERVAL_TICKS`).
+   * land 1-4 tiles away (K:4207..4219; none of L's 20 or Blert's 296 was underfoot).
    */
   strike(
     playerPos: Readonly<Coordinate>,
@@ -93,29 +102,23 @@ export class MoltenSand {
     random: () => number,
     forcePlayerTile = true,
   ): SandStrike {
+    const candidates = tilesAround(playerPos);
     const chosen: Coordinate[] = [];
     const seen = new Set<string>();
     const consider = (tile: Coordinate): void => {
       const key = tileKey(tile);
       // Burning includes every pool. A struck tile not yet burning (E+1/E+2) can be chosen again:
       // no permitted source settles that case.
-      if (seen.has(key) || this.burning.has(key) || !isInsideArena(tile, SOL_ARENA) || this.isCoveredElsewhere(tile))
-        return;
+      if (seen.has(key) || this.burning.has(key) || this.isCoveredElsewhere(tile)) return;
       seen.add(key);
       chosen.push(tile);
     };
-    const span = SAND_PLACEMENT_RADIUS * 2 + 1;
     let rolls = count;
     if (forcePlayerTile) {
       consider([playerPos[0], playerPos[1]]);
       rolls--;
     }
-    for (let roll = 0; roll < rolls; roll++) {
-      consider([
-        playerPos[0] - SAND_PLACEMENT_RADIUS + Math.floor(random() * span),
-        playerPos[1] - SAND_PLACEMENT_RADIUS + Math.floor(random() * span),
-      ]);
-    }
+    for (let roll = 0; roll < rolls; roll++) consider(candidates[Math.floor(random() * candidates.length)]);
     for (const tile of chosen) this.pending.push({ key: tileKey(tile), strikeTick: tick });
     return { tiles: chosen, tick };
   }

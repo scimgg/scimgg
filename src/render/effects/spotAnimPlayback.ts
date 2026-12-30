@@ -10,6 +10,8 @@ export type OneShotSpotAnimRequest = {
   readonly transformSource: TransformSource;
   readonly style?: SpotAnimStyle;
   readonly heightOffsetMode: NonNullable<SpotAnimSpawnRequest['heightOffsetMode']>;
+  /** See {@link SpotAnimSpawnRequest.onActor}. */
+  readonly onActor?: boolean;
   readonly fallbackDurationCycles: number;
 };
 
@@ -40,6 +42,7 @@ function spawnRequestOf(request: OneShotSpotAnimRequest): OneShotSpawnRequest {
     lifecycle: { kind: 'oneShot', startTick: 0, durationTicks: 0 },
     style: request.style,
     heightOffsetMode: request.heightOffsetMode,
+    onActor: request.onActor,
   };
 }
 

@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { DUKE_ASLEEP_NPC_ID, DUKE_NPC_ID, WARDEN_ID } from '../../../npcs/duke/duke';
+import { GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS } from '../../../render/effects/spotAnimRenderPolicy';
 import type { SceneObjectLocData } from '../../../render/graphics/SceneObjectRenderer';
 import type { SceneObjectSpec } from '../../../render/graphics/sceneObjectTypes';
 import { LocModelLoader } from '../../../rs/config/loctype/LocModelLoader';
@@ -195,6 +196,8 @@ describe('Duke acid pools', () => {
       ['duke-bile-pool-31-50', 'groundDecal', DUKE_BILE_POOL_LOC_ID, bilePoolRotation([31, 50], 63)],
       ['duke-bile-pool-30-49', 'groundDecal', DUKE_BILE_POOL_LOC_ID, bilePoolRotation([30, 49], 64)],
     ]);
+    // The same tie-break as Olm's pools of this LOC (floorDepthBias.cache.test.ts).
+    for (const { style } of pools) expect(style).toEqual({ depthBias: GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS });
     expect(
       update(stateWith(DUKE_NPC_ID, undefined, hazards), 70).filter(({ id }) => id.startsWith('duke-bile-')),
     ).toEqual(pools);

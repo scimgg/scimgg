@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type LocMeshData, PositiveModelHeight } from '../../../rs/config/loctype/LocModelLoader';
-import { bakeLocFrameGeometry, placeLocFrameGeometry } from '../locMeshBaker';
+import { bakeLocFrameGeometry, locFrameGeometryBounds, placeLocFrameGeometry } from '../locMeshBaker';
 import { buildLocModelMatrix, type LocFootprint, resolveLocPlacement } from '../locPlacement';
 
 function makeTerrainHeights(): Int32Array[] {
@@ -174,5 +174,34 @@ describe('bakeLocFrameGeometry', () => {
     const positions = bakeContourFrame(makeContourFrame([-128, 0, -128], 128), terrainHeights, 2, 2, 0);
 
     expect(positions[1]).toBe(-256);
+  });
+});
+
+describe('locFrameGeometryBounds', () => {
+  it('bounds every part of every frame together, in model space', () => {
+    const wide = makeContourFrame([300, -40, -500], 128);
+    const geometry = bakeLocFrameGeometry({ frames: [makeMixedFrame(), wide], locKey: 'bounds' });
+
+    expect(geometry[0]).toHaveLength(2);
+    expect(locFrameGeometryBounds(geometry)).toEqual({
+      minX: -64,
+      minY: -40,
+      minZ: -500,
+      maxX: 300,
+      maxY: 0,
+      maxZ: 64,
+    });
+  });
+
+  it('is null without a vertex or with any non-finite coordinate', () => {
+    expect(locFrameGeometryBounds([])).toBeNull();
+    expect(locFrameGeometryBounds([[]])).toBeNull();
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      const geometry = bakeLocFrameGeometry({
+        frames: [makeMixedFrame(), makeContourFrame([0, bad, 0], 128)],
+        locKey: 'bad',
+      });
+      expect(locFrameGeometryBounds(geometry)).toBeNull();
+    }
   });
 });

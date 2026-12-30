@@ -311,6 +311,15 @@ describe('AnimationSystem', () => {
       const frame = animationSystem.loadFrame(100);
       expect(frame).toBeUndefined();
     });
+
+    it('tweens toward the next frame without caching the result as the frame', () => {
+      const base = new SeqBase(1, 1, [SeqTransformType.TRANSLATE], [true], new Uint16Array([0]), [[0]]);
+      const load = (id: number) => new SeqFrame(id, base, 1, [0], [id], [0], [0], [-1], false);
+      animationSystem['seqFrameLoader'] = { load, clearCache() {} };
+      const tween = { nextFrameId: 20, interval: 1, intervalCount: 2 };
+      expect(animationSystem.loadFrame(10, tween)?.transformX).toEqual([15]);
+      expect(animationSystem.loadFrame(10)?.transformX).toEqual([10]);
+    });
   });
 
   describe('clearCache', () => {

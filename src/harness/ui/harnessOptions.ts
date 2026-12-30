@@ -2,6 +2,7 @@ import type { GamePanelTab } from '../../hooks/keybindStore';
 import type { RenderStatus } from '../../render/core/renderer';
 import type { HarnessOutcome } from '../devHarnessTypes';
 import { isTerminalSurface } from './harnessSurfaces';
+import { HARNESS_VERZIK_STARTS } from './harnessVerzikFixture';
 import { isReplayChapterFixture, type ReplayChapterFixture } from './replayChapterFixture';
 import { isStepMarkMoment, isStepMarkSide, type StepMarkMomentName, type StepMarkSide } from './stepMarksFixtures';
 import type { CatalogPage } from './TrainingCatalogPreview';
@@ -99,6 +100,12 @@ export interface HarnessOptions {
    * `null` for anything but a whole wave 1-12 in `sol_heredit`.
    */
   colosseumStartWave: number | null;
+  /**
+   * Verzik's Start (`?encounter=verzik&verzikStart=phase-three`), saved before the app mounts like a
+   * player's Start choice: `phase-two-entry`, `phase-three`, `webs` or `enrage`. `null` for anything
+   * else, or another encounter.
+   */
+  verzikStart: string | null;
 }
 
 /**
@@ -175,6 +182,7 @@ export const HARNESS_DEFAULT_OPTIONS: HarnessOptions = {
   stepMarksIso: false,
   stepMarksStep: 'east',
   colosseumStartWave: null,
+  verzikStart: null,
 };
 
 /**
@@ -212,6 +220,7 @@ export function parseHarnessOptions(search: string): HarnessOptions {
   const catalogPage = params.get('trainingCatalogPage');
   const rawTrainingPointer = params.get('trainingPointer');
   const rawStartWave = params.get('colosseumStartWave');
+  const rawVerzikStart = params.get('verzikStart');
   const startWave = rawStartWave !== null && /^\d+$/.test(rawStartWave) ? Number(rawStartWave) : Number.NaN;
 
   return {
@@ -249,6 +258,7 @@ export function parseHarnessOptions(search: string): HarnessOptions {
     stepMarksIso: boolParam(params, 'stepMarksIso', false),
     stepMarksStep: isStepMarkSide(params.get('stepMarksStep')) ? (params.get('stepMarksStep') as StepMarkSide) : 'east',
     colosseumStartWave: encounter === 'sol_heredit' && startWave >= 1 && startWave <= 12 ? startWave : null,
+    verzikStart: encounter === 'verzik' && HARNESS_VERZIK_STARTS.includes(rawVerzikStart ?? '') ? rawVerzikStart : null,
   };
 }
 

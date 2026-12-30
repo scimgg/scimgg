@@ -2,14 +2,19 @@ import type { GamePanelTab } from '../hooks/keybindStore';
 import type { ReplayClickType } from '../input/replayClickFeedback';
 import type { ReplayEffectContextFrame } from '../render/core/replayEffectContext';
 import { freshReplayCapture, type ReplayCapture, type ReplayCaptureLimits } from '../replay/format/capture';
-import { MAX_REPLAY_FRAME_TIMING_MS } from '../replay/format/limits';
+import { MAX_REPLAY_FRAME_TIMING_MS, MAX_REPLAY_NPC_HIGHLIGHTS } from '../replay/format/limits';
+import { ReplayPluginSettingsSchema } from '../replay/format/presentationFormat';
 import { type Coordinate, type DamageHistoryEntry, OSRS_TICK_MS, type SimulationState } from '../types/simulation';
 import { BackgroundClock } from '../util/BackgroundClock';
+import { log } from '../util/Logger';
 import { type GameFrameRect, toReplayCursorPoint } from '../util/viewportBounds';
+import type { ActorId } from './actors/types';
+import { PLAYER_ACTOR_ID } from './combat/CombatSystem';
 import type { FirstPartyPlayerAttackProjectionSummary } from './combat/player/firstPartyPlayerAttack';
-import type { GameEvent } from './events/types';
+import { type GameEvent, isCoreEvent } from './events/types';
 import { decodeLegacyReplayFrames } from './legacyReplayEvents';
 import { decodeLegacyPrayerState } from './legacyReplayState';
+import { isPartnerActorId } from './players/playerIds';
 import { ReplayCaptureBudget } from './ReplayCaptureBudget';
 import { replayCursorTailUpdate } from './replayCursorSampling';
 import {
@@ -41,6 +46,8 @@ export type {
 
 export interface ReplayUiState {
   readonly activeGamePanelTab: GamePanelTab;
+  /** The destination tile on screen that tick; absent or null means none was. */
+  readonly destinationTile?: Coordinate | null;
 }
 
 export const DEFAULT_REPLAY_UI_STATE: ReplayUiState = {
@@ -122,10 +129,13 @@ interface LiveClockAnchor {
   readonly speed: number;
 }
 
-/** A recorded frame is one: `actions` is optional so a hand-built display frame need not carry any. */
+/**
+ * A recorded frame is one: `actions` and `uiState` are optional so a hand-built display frame need
+ * not carry any.
+ */
 export type ReplayDisplayFrame = Readonly<
   Pick<ReplayFrame, 'state' | 'events' | 'dpsProjection' | 'effectContext' | 'startMs' | 'timing'> &
-    Partial<Pick<ReplayFrame, 'actions'>>
+    Partial<Pick<ReplayFrame, 'actions' | 'uiState'>>
 >;
 
 /** Where an unadvanced fresh run actually starts; see {@link ReplayRecorder.finalizeUnadvancedStart}. */
@@ -344,16 +354,20 @@ export class ReplayRecorder {
   /** Cached identity-stable wrappers returned by getCursorTrack / getViewportTrack. */
   private cursorTrackCache: ReplayCursorTrack | null = null;
   private viewportTrackCache: ReplayViewportTrack | null = null;
-  /** Run-start snapshot; see `ReplayOverlays` for why this is not a track. */
+  /** One snapshot for the whole run; see `ReplayOverlays` for why this is not a track. */
   private overlays: ReplayOverlays | null = null;
+  /**
+   * The fight has started (see {@link startsFight}), so the overlays no longer follow the player's
+   * edits. Latched, because what an engine reports can go back: a phase jump clears its target.
+   */
+  private fightStarted = false;
   /** Frame 0 is still the untouched opening of a run started here; see {@link finalizeUnadvancedStart}. */
   private openingFinalizable = false;
   private clip: ReplayClip | null = null;
 
   /**
-   * `overlays` is taken HERE rather than left to the change-driven presentation
-   * effect: it is a run-start snapshot, and a recorder whose markers never change
-   * would otherwise never produce one.
+   * `overlays` is taken HERE rather than left to the change-driven {@link refreshOverlays}: a
+   * recorder whose setup never changes would otherwise never produce a snapshot.
    */
   startRun(runConfig: EngineRunConfig, overlays?: ReplayOverlays): void {
     this.clip = null;
@@ -374,6 +388,7 @@ export class ReplayRecorder {
     this.invalidateTrackCaches();
     this.engineRunConfig = structuredClone(runConfig);
     this.overlays = null;
+    this.fightStarted = false;
     const capture = freshReplayCapture();
     this.captureBudget.reset(
       {},
@@ -472,6 +487,7 @@ export class ReplayRecorder {
     this.clip = null;
 
     this.frames = this.frames.slice(0, frameIndex + 1);
+    this.fightStarted = this.frames.some((frame) => startsFight(frame.events));
     this.cursorSamples = this.cursorSamples.filter((sample) => sample.tMs <= boundaryMs);
     this.cursorClicks = this.cursorClicks.filter((click) => click.tMs <= boundaryMs);
     this.presentationSamples = this.presentationSamples.filter((sample) => sample.tMs <= boundaryMs);
@@ -525,6 +541,7 @@ export class ReplayRecorder {
       damageHistoryLength: this.cumulativeDamageHistory.length,
     };
     this.frames.push(shareFrameMetadata(frame, this.frames.at(-1)));
+    this.fightStarted ||= startsFight(events);
     if (clonedViewportState) {
       this.storeViewportSample({ tMs: startMs, viewportState: clonedViewportState });
     }
@@ -757,6 +774,42 @@ export class ReplayRecorder {
 
   getOverlays(): ReplayOverlays | null {
     return this.overlays;
+  }
+
+  /**
+   * Replaces the snapshot with the player's current markers and plugin settings until the fight
+   * starts: their first attack launch, or the first hit that damages them. Setup done after entering
+   * the arena (or a restart) but before fighting is what the recording should show; anything changed
+   * once the fight is on replays as it stood when the fight began, except the default outlines of
+   * `seededNpcTypeIds`, NPC types just seen for the first time: the player did not choose those, and
+   * a type that first spawns mid-fight has no earlier moment to be saved. Returns whether anything
+   * was taken; a snapshot that does not fit the capture budget leaves the accepted one in force.
+   */
+  refreshOverlays(overlays: ReplayOverlays, seededNpcTypeIds: readonly number[] = []): boolean {
+    if (this.clip !== null || this.overlays === null || this.frames.length === 0) return false;
+    const next = this.fightStarted ? withSeededHighlights(this.overlays, overlays, seededNpcTypeIds) : overlays;
+    return next !== null && this.storeOverlays(next);
+  }
+
+  /**
+   * Hands the snapshot to a new owner, whatever the fight's state: a taken-over run is the viewer's
+   * from the fork on, and must replay as they see it. The previous recorder's snapshot goes first, so
+   * one of the viewer's that does not fit (or that they do not have) leaves none, never the previous.
+   */
+  adoptOverlays(overlays: ReplayOverlays | null): void {
+    const previous = this.overlays;
+    this.overlays = null;
+    this.captureBudget.restartOverlays(previous, overlays === null ? 'not-recorded' : 'bounded-v1');
+    if (overlays !== null && !this.storeOverlays(overlays)) {
+      log.warn('Replay', 'Your markers and plugin settings do not fit in this recording, so it carries none.');
+    }
+  }
+
+  private storeOverlays(overlays: ReplayOverlays): boolean {
+    const previous = this.overlays ?? undefined;
+    if (!this.captureBudget.accept('overlays', { tMs: 0, value: overlays, previous })) return false;
+    this.overlays = structuredClone(overlays);
+    return true;
   }
 
   recordViewportSample(speedMultiplier: number, nowMs: number, viewportState: ReplayViewportState): void {
@@ -1123,10 +1176,15 @@ export class ReplayRecorder {
    * they are read (`decodeLegacyReplayFrames`, `decodeLegacyPrayerState`), so an export after a load
    * writes the current shapes; the caller's data is never modified. Throws, installing nothing, when
    * a recognized old event is malformed.
+   *
+   * Plugin settings that do not fit the replay format are dropped before anything clones or counts
+   * them, and the rest of the recording loads: playback then uses the viewer's own.
    */
   load(data: ReplayRecorderData): void {
+    const overlays = withValidPlugins(data.overlays);
     const copy = structuredClone({
       ...data,
+      overlays,
       frames: decodeLegacyReplayFrames(data.frames).map((frame) => ({
         ...frame,
         ...(frame.effectContext === undefined ? {} : { effectContext: decodeLegacyReplayFrames(frame.effectContext) }),
@@ -1145,6 +1203,7 @@ export class ReplayRecorder {
     this.menuEvents = [...(copy.menuEvents ?? [])];
     this.menuState = buildReplayMenuTimeline(this.menuEvents).at(-1)?.state ?? null;
     this.menuEntriesReference = null;
+    this.fightStarted = this.frames.some((frame) => startsFight(frame.events));
     this.cumulativeDamageHistory = [...copy.damageHistory];
     this.engineRunConfig = copy.runConfig;
     this.clip = copy.clip ?? null;
@@ -1180,6 +1239,7 @@ export class ReplayRecorder {
     this.cumulativeDamageHistory = [];
     this.lastDamageHistoryRef = null;
     this.overlays = null;
+    this.fightStarted = false;
     this.invalidateTrackCaches();
     this.captureBudget.reset();
     this.openingFinalizable = false;
@@ -1196,6 +1256,63 @@ export class ReplayRecorder {
       overlays: this.overlays,
     };
   }
+}
+
+/**
+ * Whether a tick's events start the fight: the player or a simulated partner launched an attack, or a hit
+ * damaged one of them. An attack only asked for, a 0 hit, and anything between other actors (a thrall
+ * included) do not.
+ */
+function startsFight(events: readonly GameEvent[]): boolean {
+  return events.some(
+    (event) =>
+      (isCoreEvent(event, 'attack_started') && isPlayerCharacter(event.sourceId)) ||
+      (isCoreEvent(event, 'hit_applied') && isPlayerCharacter(event.targetId) && event.damage > 0),
+  );
+}
+
+function isPlayerCharacter(id: ActorId): boolean {
+  return id === PLAYER_ACTOR_ID || isPartnerActorId(id);
+}
+
+/** Loaded overlays with their plugin settings parsed, or without them when they do not parse. */
+function withValidPlugins(overlays: ReplayOverlays | undefined): ReplayOverlays | undefined {
+  if (!overlays || overlays.plugins === undefined) return overlays;
+  const { plugins, ...markers } = overlays;
+  const parsed = ReplayPluginSettingsSchema.safeParse(plugins);
+  if (parsed.success) return { ...markers, plugins: parsed.data };
+  log.warn('Replay', "This recording's plugin settings are not valid, so it plays with your own.");
+  return markers;
+}
+
+/**
+ * `saved` with the default outlines `current` holds for `seededNpcTypeIds`; null when that adds none,
+ * as it always does while NPC Highlights are hidden: none of them is on screen.
+ */
+function withSeededHighlights(
+  saved: ReplayOverlays,
+  current: ReplayOverlays,
+  seededNpcTypeIds: readonly number[],
+): ReplayOverlays | null {
+  if (!saved.plugins || !current.plugins || seededNpcTypeIds.length === 0) return null;
+  if (!saved.plugins.npcHighlights.show || !current.plugins.npcHighlights.show) return null;
+  const entries = saved.plugins.npcHighlights.entries;
+  const added = current.plugins.npcHighlights.entries
+    .filter(
+      (entry) =>
+        entry.mode === 'trueTile' &&
+        seededNpcTypeIds.includes(entry.npcTypeId) &&
+        !entries.some((existing) => existing.npcTypeId === entry.npcTypeId && existing.mode === entry.mode),
+    )
+    .slice(0, Math.max(0, MAX_REPLAY_NPC_HIGHLIGHTS - entries.length));
+  if (added.length === 0) return null;
+  return {
+    ...saved,
+    plugins: {
+      ...saved.plugins,
+      npcHighlights: { ...saved.plugins.npcHighlights, entries: [...entries, ...added] },
+    },
+  };
 }
 
 // Only readonly frame metadata may be shared; SimulationState remains mutable to its readers.

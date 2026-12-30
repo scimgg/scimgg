@@ -16,13 +16,18 @@ export const PLUGIN_DESCRIPTION_MAX_WORDS = 15;
 
 export const PLUGIN_DESCRIPTIONS = {
   // The loaded encounter's plugins (data/encounterPlugins.ts).
+  annoyanceMute: "Mutes Xarpus' wing flaps and hit sound, so his spit is easier to hear.",
   colosseumAdditions: "Marks the tiles under the Colosseum's pillars, and can hide them.",
   infernoAdditions: "Marks the tiles under the Inferno's pillars, and can hide them.",
+  leviathanAdditions: "Outlines the Leviathan's tornado and the area around its abyssal pathfinder.",
+  tobMistakes: 'Shows overhead messages for Theatre of Blood mistakes like bounces, webs and tornado hits.',
   tzhaarHpTracker: "Writes each monster's hitpoints over it and marks it alive or dead.",
   setTimer: "Times Zuk's sets by hand.",
   vardorvisAdditions: "Hides Vardorvis' pillars and floor clutter, and restyles his head's projectiles.",
+  whispererAdditions: "Shows the hitpoints of the Whisperer's pillars, and restyles her shots.",
   // The general list, in panel order.
-  antiDrag: 'Delays inventory drags, so a click never becomes a drag.',
+  animationSmoothing: 'Smooths the animations of players, NPCs and objects.',
+  antiDrag: 'Keeps clicks on items, prayers and spells from becoming drags.',
   attackTimerMetronome: 'Counts down the ticks to your next attack.',
   bossHealthBar: "Shows the boss's health in an OSRS-style bar.",
   camera: "Changes the camera's zoom and pitch limits, its speed and its controls.",
@@ -43,6 +48,7 @@ export const PLUGIN_DESCRIPTIONS = {
   tileGrid: 'Draws the tile grid on the ground.',
   tileIndicators: 'Highlights your true tile and destination tile.',
   tileMarkers: "Marks and labels tiles, like RuneLite's Ground Markers.",
+  visualTicks: 'Lights up one shape per game tick in a repeating cycle.',
   xpDrops: 'Shows XP drops as you fight.',
   // Development builds only.
   debugOverlays: 'Overlays for developing the simulator.',

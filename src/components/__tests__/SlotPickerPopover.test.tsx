@@ -3,7 +3,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getGearCatalog } from '../../data/customEquipmentPresets';
+import { getAmmoCatalog, getGearCatalog } from '../../data/customEquipmentPresets';
 import { getInventoryCatalog } from '../../data/inventoryItemCatalog';
 import { computeAnchoredPosition, distinguishCatalogItems, SlotPickerPopover } from '../SlotPickerPopover';
 
@@ -135,6 +135,49 @@ describe('SlotPickerPopover', () => {
         .getAllByRole('option')
         .map((row) => row.textContent),
     ).toEqual(['Super restore(4)', 'Super restore(3)', 'Super restore(2)', 'Super restore(1)']);
+  });
+
+  it('lists all food, the four main ones first and each part-eaten food after its whole one', () => {
+    renderPopover({ catalog: getInventoryCatalog() });
+    fireEvent.click(screen.getByRole('button', { name: 'Food' }));
+    const names = within(screen.getByRole('listbox'))
+      .getAllByRole('option')
+      .map((row) => row.textContent);
+    expect(names.slice(0, 5)).toEqual([
+      'Anglerfish',
+      'Cooked karambwan',
+      'Cooked moonlight antelope',
+      'Halibut',
+      'Admiral pie',
+    ]);
+    expect(names).toHaveLength(getInventoryCatalog().filter((item) => item.category === 'food').length);
+    const cake = names.indexOf('Cake');
+    expect(names.slice(cake, cake + 3)).toEqual(['Cake', '2/3 cake', 'Slice of cake']);
+    const chocolateCake = names.indexOf('Chocolate cake');
+    expect(names.slice(chocolateCake, chocolateCake + 3)).toEqual([
+      'Chocolate cake',
+      '2/3 chocolate cake',
+      'Chocolate slice',
+    ]);
+    const mushroomPie = names.indexOf('Mushroom pie');
+    expect(names[mushroomPie + 1]).toBe('Half a mushroom pie');
+    expect(names).toContain('Tuna');
+  });
+
+  it('files a part-eaten food under its whole one among other categories too', () => {
+    renderPopover({
+      catalog: [
+        { id: 2303, name: '1/2 pineapple pizza', category: 'food', verified: true },
+        { id: 556, name: 'Air rune', category: 'runes', verified: true },
+        { id: 319, name: 'Anchovies', category: 'food', verified: true },
+        { id: 2301, name: 'Pineapple pizza', category: 'food', verified: true },
+      ],
+    });
+    expect(
+      within(screen.getByRole('listbox'))
+        .getAllByRole('option')
+        .map((row) => row.textContent),
+    ).toEqual(['Air rune', 'Anchovies', 'Pineapple pizza', '1/2 pineapple pizza']);
   });
 
   it('does not claim hidden gear matches inside a food search', () => {
@@ -589,6 +632,20 @@ describe('SlotPickerPopover scope', () => {
     fireEvent.change(search(), { target: { value: 'Sarachnis cudgel' } });
     const cudgel = within(screen.getByRole('listbox')).getByRole('option', { name: 'Sarachnis cudgel' });
     expect(cudgel.querySelector('.slot-picker__item-note')).toBeNull();
+  });
+
+  it('says what is assumed of an enchanted bolt on its row, and never warns about it', () => {
+    renderPopover({ catalogNoun: 'ammunition', listLabel: 'Ammunition', catalog: getAmmoCatalog() });
+
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'dragon bolts (e)' } });
+    const rows = within(screen.getByRole('listbox')).getAllByRole('option');
+    const row = (name: string) => rows.find((option) => option.textContent?.startsWith(name));
+    expect(row('Opal dragon bolts (e)')?.querySelector('.slot-picker__item-note')).toHaveTextContent(
+      'Effect sound assumed. Effect damage on a missed shot assumed.',
+    );
+    expect(row('Opal dragon bolts (e)')?.querySelector('.loadout-slot-note')).not.toBeNull();
+    expect(row('Ruby dragon bolts (e)')?.querySelector('.slot-picker__item-note')).toBeNull();
+    expect(screen.getByRole('listbox').querySelector('.loadout-slot-unverified')).toBeNull();
   });
 
   // The darts are the loadout's choice now (the Blowpipe darts row), so no fixed fact about them

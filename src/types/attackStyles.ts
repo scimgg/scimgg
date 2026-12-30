@@ -237,6 +237,18 @@ export const WEAPON_CATEGORIES: Record<string, WeaponCategory> = {
       { name: 'Spell', attackType: 'Magic', combatStyle: 'Defensive Casting' },
     ],
   },
+  // Module:CombatStyles (rev 15399017), 'Bladed Staff'. The wiki's bladed staff style icons are
+  // pixel-identical to the staff ones, so those stand in. docs/research/blue-moon-spear.md.
+  bladed_staff: {
+    name: 'Bladed Staff',
+    styles: [
+      { name: 'Jab', attackType: 'Stab', combatStyle: 'Accurate', icon: 'staff_bash.png' },
+      { name: 'Swipe', attackType: 'Slash', combatStyle: 'Aggressive', icon: 'staff_pound.png' },
+      { name: 'Fend', attackType: 'Crush', combatStyle: 'Defensive', icon: 'staff_focus.png' },
+      { name: 'Spell', attackType: 'Magic', combatStyle: 'Casting', icon: 'staff_spell.png' },
+      { name: 'Spell', attackType: 'Magic', combatStyle: 'Defensive Casting' },
+    ],
+  },
   powered_staff: {
     name: 'Powered Staff',
     styles: [
@@ -281,6 +293,8 @@ export const ITEM_WEAPON_CATEGORY: Record<number, string> = {
   // Sulphur blades (/w/Sulphur_blades, rev 15192275): CombatStyles Slash Sword, speed 4, range 1.
   29084: 'slash_sword',
   22324: 'stab_sword', // Ghrazi rapier
+  // Keris partisan of the sun (/w/Keris_partisan_of_the_sun, rev 15314679): CombatStyles Partisan, speed 4, range 1.
+  27291: 'partisan',
   // Dragon and bone daggers: CombatStyles Stab Sword, speed 4, range 1 (/w/Dragon_dagger, rev
   // 15182980; /w/Bone_dagger, rev 15320268).
   ...forEachId(DRAGON_DAGGER_IDS, 'stab_sword'),
@@ -310,6 +324,9 @@ export const ITEM_WEAPON_CATEGORY: Record<number, string> = {
   28543: 'scythe',
   28545: 'scythe',
 
+  // Magic shortbow and (i) (/w/Magic_shortbow, rev 15183117): CombatStyles Bow, speed 4, range 7.
+  861: 'bow',
+  12788: 'bow',
   11235: 'bow', // Dark bow
   20997: 'bow', // Twisted bow
   23983: 'bow', // Crystal bow
@@ -319,6 +336,9 @@ export const ITEM_WEAPON_CATEGORY: Record<number, string> = {
   27610: 'bow', // Venator bow (/w/Venator_bow: CombatStyles Bow, speed 5, range 6)
   29000: 'bow',
   29591: 'bow', // Scorching bow
+  // Webweaver bow, charged (/w/Webweaver_bow, rev 15309891): CombatStyles Bow, speed 4, range 9. It
+  // makes its own arrows. The uncharged bow (27652) cannot fire and stays uncategorized.
+  27655: 'bow',
 
   9185: 'crossbow',
   11785: 'crossbow', // Armadyl crossbow
@@ -389,6 +409,13 @@ export const ITEM_WEAPON_CATEGORY: Record<number, string> = {
   27676: 'staff', // Accursed sceptre (au)
   27679: 'staff', // Accursed sceptre (a)
   30070: 'staff',
+  // Blue Moon spear (/w/Blue_Moon_spear, rev 15355018): CombatStyles Bladed Staff, speed 5, range 1.
+  // 29849, its Last Man Standing copy, is aliased to it in itemAliases.json, but that alias does not
+  // reach `getEquipmentCombatBaseId`, so it needs its own row. It swings like the spear; its special
+  // is unsupported (`registry.ts`). The Staff of the dead family, also bladed staves (/w/Bladed_staff),
+  // stays on `staff` above.
+  28988: 'bladed_staff',
+  29849: 'bladed_staff',
 
   26219: 'stab_sword', // Osmumten's fang: Stab, Lunge, Slash, Block (/w/Osmumten's_fang)
 

@@ -138,6 +138,51 @@ describe('modelDataToMesh', () => {
     expect(mesh.positions.length).toBe(18);
     expect(mesh.hslColors?.length).toBe(6);
   });
+
+  it('writes over an exactly sized earlier result, and allocates afresh for any other size', () => {
+    const SOUP = ['positions', 'hslColors', 'alphas', 'faceBias', 'modelFaceIndices'] as const;
+    const fan = (faceCount: number, alpha: number) => {
+      const model = new ModelData();
+      model.verticesCount = model.usedVertexCount = faceCount + 2;
+      model.faceCount = faceCount;
+      model.verticesX = Int32Array.from({ length: faceCount + 2 }, (_, vertex) => vertex * 10);
+      model.verticesY = Int32Array.from({ length: faceCount + 2 }, (_, vertex) => -vertex);
+      model.verticesZ = Int32Array.from({ length: faceCount + 2 }, (_, vertex) => vertex % 2);
+      model.indices1 = new Int32Array(faceCount);
+      model.indices2 = Int32Array.from({ length: faceCount }, (_, face) => face + 1);
+      model.indices3 = Int32Array.from({ length: faceCount }, (_, face) => face + 2);
+      model.faceColors = Uint16Array.from({ length: faceCount }, (_, face) => 0x100 + face);
+      model.faceAlphas = new Int8Array(faceCount).fill(alpha);
+      model.faceBias = Int8Array.from({ length: faceCount }, (_, face) => face);
+      return model;
+    };
+    const unlit = { renderTexturedAsBlack: true, normals: false } as const;
+    const lent = modelDataToMesh(fan(3, 0), undefined, unlit);
+
+    // Same size, other values: every array is the lent one, holding exactly a fresh conversion's values.
+    const next = fan(3, 100);
+    next.verticesY = next.verticesY.map((y) => y - 7);
+    next.faceColors = next.faceColors.map((color) => color + 1);
+    const reused = modelDataToMesh(next, undefined, { ...unlit, reuse: lent });
+    const fresh = modelDataToMesh(next, undefined, unlit);
+    expect(Object.keys(reused)).toEqual(Object.keys(fresh));
+    for (const name of SOUP) {
+      expect(reused[name]).toBe(lent[name]);
+      expect(reused[name]).toEqual(fresh[name]);
+    }
+
+    // Smaller or larger: none of the lent arrays, which are left as they were.
+    const before = SOUP.map((name) => lent[name].slice());
+    for (const faceCount of [2, 4]) {
+      const model = fan(faceCount, 50);
+      const resized = modelDataToMesh(model, undefined, { ...unlit, reuse: lent });
+      for (const name of SOUP) {
+        expect(resized[name]).not.toBe(lent[name]);
+        expect(resized[name]).toEqual(modelDataToMesh(model, undefined, unlit)[name]);
+      }
+    }
+    expect(SOUP.map((name) => lent[name])).toEqual(before);
+  });
 });
 
 describe('HSL color storage', () => {

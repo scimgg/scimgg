@@ -1,6 +1,6 @@
 ---
 name: add-plugin
-description: Add, rename or remove a plugin in the Scim.GG Plugins panel, covering its persisted setting, panel row, one-sentence description, App wiring and settings-search entries, which tests keep in sync.
+description: Add, rename or remove a plugin in the Scim.GG Plugins panel, covering its persisted setting, panel row, one-sentence description, Plugin Hub credit, App wiring and settings-search entries.
 ---
 
 # Adding a plugin
@@ -12,9 +12,10 @@ with no description,
 [`pluginDescriptions.test.ts`](../../../src/components/__tests__/pluginDescriptions.test.ts)
 holds the description to its rule, and the settings-search anchor tests in
 [`PluginsPanel.test.tsx`](../../../src/components/__tests__/PluginsPanel.test.tsx)
-fail on a missing entry, so add all three in the same change. The Plugins tour shows
-how the panel works on one row and has no step per plugin: a new plugin does not
-touch it.
+fail on a missing entry, so add all three in the same change. A plugin with a RuneLite
+Plugin Hub counterpart also credits and links it (step 5); no test catches a missing
+credit. The Plugins tour shows how the panel works on one row and has no step per
+plugin: a new plugin does not touch it.
 
 Plugins are client-side presentation and input tools. A toggle that changes
 simulation behavior is a mechanics toggle in `MechanicsConfig`
@@ -49,7 +50,9 @@ lists every integration point of a minimal plugin.
    it changes what a replay viewer sees (panel layout, orbs), check whether it
    belongs in `ReplayPresentationVariants`
    ([`src/core/replayPresentation.ts`](../../../src/core/replayPresentation.ts)), as
-   `compactOrbsEnabled` does.
+   `compactOrbsEnabled` does. Every plugin also needs an entry in `REPLAY_PLUGIN_POLICY`
+   ([`src/data/replayPluginPolicy.ts`](../../../src/data/replayPluginPolicy.ts)), which says
+   what a replay does with it; typecheck fails without one.
 4. **Description**: in
    [`src/data/pluginDescriptions.ts`](../../../src/data/pluginDescriptions.ts), add
    `<key>: '<what it does>'` to `PLUGIN_DESCRIPTIONS` at the row's position in the
@@ -63,7 +66,21 @@ lists every integration point of a minimal plugin.
      as the game spells them, RuneLite named only where that is the clearest
      description, a straight apostrophe, and no character the pixel fonts lack.
    - Dev-only tooling has a description too: every row does.
-5. **Search entries**: in
+5. **Plugin Hub credit**: if the plugin is based on one from RuneLite's
+   [Plugin Hub](https://runelite.net/plugin-hub), or does the same job as one, credit and
+   link it, so its author gets the credit and players learn they can install it in the
+   real game. Search the Hub even if you did not start from one of its plugins.
+   - Add `<key>: [{ name, author, slug }]` to `PLUGIN_HUB_SOURCES` in
+     [`src/data/pluginHubSources.ts`](../../../src/data/pluginHubSources.ts). The open row
+     shows it under the description; there is nothing to add to the panel.
+   - `name` and `author` are what the Hub page shows. `slug` is the end of its address,
+     `runelite.net/plugin-hub/show/<slug>`, and can differ from the name: open the link to
+     check it.
+   - A plugin that combines several lists each of them.
+   - Plugins built into RuneLite have no Hub page and get no entry.
+   - The credit is not a license notice: copied or adapted code still needs the approval and
+     notice described in [`AGENTS.md`](../../../AGENTS.md#mechanics-and-source-safety).
+6. **Search entries**: in
    [`src/settingsSearch/entries.ts`](../../../src/settingsSearch/entries.ts), add
    `plugin('<key>', '<exact label>', { keywords })` in panel order, and
    a `pluginOption(...)` for each option with an anchor. The plugin's entry takes its
@@ -75,7 +92,7 @@ lists every integration point of a minimal plugin.
    entry with no anchor. A row shown only some of the time (Zuk Set Timer) must be
    rendered there too. Dev-only anchors go in that test's expected unindexed list,
    with a comment.
-6. **Encounter plugins**: a plugin that acts only in certain encounters goes in
+7. **Encounter plugins**: a plugin that acts only in certain encounters goes in
    `ENCOUNTER_PLUGINS`
    ([`src/data/encounterPlugins.ts`](../../../src/data/encounterPlugins.ts)) with its
    encounter kinds; a new encounter also needs its heading in
@@ -91,7 +108,7 @@ lists every integration point of a minimal plugin.
      the raw toggle, so it is off outside its encounters, including the lobby.
    - Prefer one plugin per encounter (Inferno Additions, Colosseum Additions) over
      one row whose options apply in some encounters only.
-7. **Verify** with the plugin's own tests plus:
+8. **Verify** with the plugin's own tests plus:
 
    ```bash
    npx vitest run src/components/__tests__/pluginDescriptions.test.ts src/settingsSearch src/components/__tests__/PluginsPanel.test.tsx src/hooks/__tests__/usePersistedSettings.test.ts
@@ -101,7 +118,7 @@ lists every integration point of a minimal plugin.
 
 On a rename, keep the `pluginKey` (it is the search id and the description's key)
 and change only the label and the search entry's title. On a removal, delete the
-row, its line in `PLUGIN_DESCRIPTIONS` and its search entries;
+row, its lines in `PLUGIN_DESCRIPTIONS` and `PLUGIN_HUB_SOURCES` and its search entries;
 `pluginDescriptions.test.ts` fails on a description with no row. The Plugins tour
 opens one row as its example (`EXAMPLE_PLUGIN` in
 [`src/tutorial/content/plugins.ts`](../../../src/tutorial/content/plugins.ts)); if

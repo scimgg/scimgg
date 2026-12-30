@@ -3,6 +3,7 @@ import { LauncherIcon } from '../../components/launcher/launcherIcons';
 import { CloseButton } from '../../components/ui/CloseButton';
 import { HoverHintButton } from '../../components/ui/HoverHintControl';
 import { MOBILE_UI_ATTRIBUTE } from '../../components/ui/mobileSheet';
+import { OsrsButton } from '../../components/ui/OsrsButton';
 import { OsrsToggle } from '../../components/ui/OsrsToggle';
 import { ESC_PRIORITY, useEscapeLayer } from '../../hooks/useEscapeLayer';
 import type { TrainingControls } from '../session';
@@ -21,9 +22,8 @@ import {
   helpOrder,
   holdWrong,
   missLine,
-  noteLine,
+  railNote,
   showsTrack,
-  skipLine,
   stripMessage,
   syncNote,
   variationLabel,
@@ -50,6 +50,7 @@ export interface TrainingStripProps {
   authorTools?: boolean;
   offersFor?: (receipt: ResultReceipt) => readonly PracticeOffer[];
   onWatchLesson?: (id: string) => void;
+  destinations?: { fightName: string; returnLabel: string; onReturn: () => void };
 }
 
 const MODE_HINTS = {
@@ -124,7 +125,15 @@ function HoldSteps({
 export function TrainingStrip(props: TrainingStripProps) {
   return <Console key={props.view.techId} {...props} />;
 }
-function Console({ view, controls, onLessons, authorTools, offersFor, onWatchLesson }: TrainingStripProps) {
+function Console({
+  view,
+  controls,
+  onLessons,
+  authorTools,
+  offersFor,
+  onWatchLesson,
+  destinations,
+}: TrainingStripProps) {
   const mobile = useMobileLayout();
   const ref = useRef<HTMLElement>(null);
   useCueDock(ref, mobile);
@@ -166,7 +175,7 @@ function Console({ view, controls, onLessons, authorTools, offersFor, onWatchLes
   const guidedDone = mode === 'guided' && (view.guided?.playedThrough || view.guided?.state === 'done');
   // A reminder's advice, or what Guided says between decisions, in the line an issue takes.
   const miss = missLine(view);
-  const note = miss ?? (view.awaitsRestart ? null : (skipLine(view) ?? noteLine(view)));
+  const note = railNote(view);
   const finished = !!transport?.ended && !transport.playing;
   const watchEnded = mode === 'watch' && finished;
   const ready = phase === 'ready' && !guidedDone;
@@ -174,20 +183,21 @@ function Console({ view, controls, onLessons, authorTools, offersFor, onWatchLes
   const running = phase === 'live' || (phase === 'watching' && !!transport?.playing);
   const repeat = isDrill && (phase === 'live' || phase === 'verdict' || (phase === 'preparing' && !!latest));
   function command(text: string, run: () => void, enabled: boolean, primary = false) {
-    return enabled ? (
-      <button
-        type="button"
-        tabIndex={-1}
-        className={primary ? 'ts-btn ts-btn--primary' : 'ts-action-key'}
-        onClick={() => {
-          closePage();
-          run();
-        }}
-      >
-        {primary && <StripGlyphIcon glyph="play" />}
+    if (!enabled) return null;
+    const onClick = () => {
+      closePage();
+      run();
+    };
+    return primary ? (
+      <OsrsButton variant="primary" onClick={onClick}>
+        <StripGlyphIcon glyph="play" />
+        {text}
+      </OsrsButton>
+    ) : (
+      <button type="button" tabIndex={-1} className="ts-action-key" onClick={onClick}>
         {text}
       </button>
-    ) : null;
+    );
   }
   const modes = [
     ['watch', 'Watch', controls.watch, actions.watch],
@@ -233,12 +243,12 @@ function Console({ view, controls, onLessons, authorTools, offersFor, onWatchLes
       data-layout={mobile ? 'mobile' : 'desktop'}
       data-page={reader ? 'results' : aidsOpen ? 'aids' : recorderOpen ? 'recorder' : undefined}
       data-authoring={authoring?.authoring.state === 'recording' ? 'recording' : undefined}
-      aria-label={`Training: ${view.title}`}
+      aria-label={`Lesson: ${view.title}`}
       onMouseDown={(e) => {
         if ((e.target as Element).closest('button,[role="slider"]')) e.preventDefault();
       }}
     >
-      <nav className="ts-session-nav" aria-label="Training navigation">
+      <nav className="ts-session-nav" aria-label="Lesson navigation">
         <HoverHintButton
           type="button"
           tabIndex={-1}
@@ -292,12 +302,12 @@ function Console({ view, controls, onLessons, authorTools, offersFor, onWatchLes
           type="button"
           tabIndex={-1}
           className="ts-text-btn ts-exit"
-          aria-label="Exit training"
+          aria-label="Exit lesson"
           disabled={!actions.exit}
           onClick={controls.exit}
         >
           <span>
-            Exit<span className="ts-exit__context"> training</span>
+            Exit<span className="ts-exit__context"> lesson</span>
           </span>
         </HoverHintButton>
       </nav>
@@ -312,6 +322,7 @@ function Console({ view, controls, onLessons, authorTools, offersFor, onWatchLes
             close={closePage}
             offers={offersFor?.(reader)}
             onWatchLesson={onWatchLesson}
+            destinations={destinations}
           />
         ) : aidsOpen ? (
           <div className="ts-options" role="dialog" aria-label="Visual aids">
@@ -332,10 +343,10 @@ function Console({ view, controls, onLessons, authorTools, offersFor, onWatchLes
                   />
                 </label>
               ))}
-              {isDrill && <p className="ts-options__note">With step markers or the ghost on, a Drill isn't counted.</p>}
+              {isDrill && <p className="ts-options__note">Drills with step markers or the ghost don't count.</p>}
               {sync && (
                 <p className="ts-options__note">
-                  {sync.lead} {sync.text}
+                  <b>{sync.lead}</b> {sync.text}
                 </p>
               )}
             </div>
@@ -379,7 +390,7 @@ function Console({ view, controls, onLessons, authorTools, offersFor, onWatchLes
                   {assist && <small>{assist.text}</small>}
                   {mode === 'review' && view.review && !finished && <p>{view.review.reason}</p>}
                   {variation && <small data-testid="training-variation">{variation}</small>}
-                  {endingText && (isDrill || view.awaitsRestart) && (
+                  {endingText && (isDrill || view.awaitsRestart || (guidedDone && !!view.guided?.handedOver)) && (
                     <p className="ts-ending">
                       {!view.ending && 'Last fight: '}
                       {endingText}
@@ -463,7 +474,7 @@ function Console({ view, controls, onLessons, authorTools, offersFor, onWatchLes
       </div>
       {!page && transport && !finished && <Transport transport={transport} controls={controls} />}
       <footer className="ts-rail ts-tools">
-        <fieldset className="ts-mode-switch" aria-label="Training mode">
+        <fieldset className="ts-mode-switch" aria-label="Lesson mode">
           {modes.map(([key, label, run, enabled]) => {
             const selected = mode === key && !ready && !guidedDone;
             return (

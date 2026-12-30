@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Coordinate } from '../../types/simulation';
 import { playerMoveToNpc } from '../movement';
 
 describe('playerMoveToNpc - drag mechanic (no arena constraints installed)', () => {
@@ -49,5 +50,16 @@ describe('playerMoveToNpc - drag mechanic (no arena constraints installed)', () 
     expect(result.stepTiles.length).toBeGreaterThan(0);
     expect(result.position[0]).toBeGreaterThan(25);
     expect(result.position[1]).toBeGreaterThan(25);
+  });
+
+  it('routes an interaction around an encounter movement obstacle', () => {
+    const obstacle = { minX: 29, maxX: 35, minY: 21, maxY: 27 };
+    let position: Coordinate = [32, 20];
+    for (let tick = 0; tick < 12; tick++) {
+      const move = playerMoveToNpc(position, [32, 30], 1, true, obstacle);
+      for (const [x, y] of move.stepTiles) expect(x < 29 || x > 35 || y < 21 || y > 27).toBe(true);
+      position = move.position;
+    }
+    expect(Math.abs(position[0] - 32) + Math.abs(position[1] - 30)).toBe(1);
   });
 });

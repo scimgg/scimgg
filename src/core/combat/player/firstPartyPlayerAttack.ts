@@ -2,18 +2,20 @@ import { getEquipmentCombatBaseId } from '../../../data/equipmentCombatFamilies'
 import type { SpellElement } from '../../../data/spellCatalog';
 import { type CombatStyle, getWeaponCategory } from '../../../types/attackStyles';
 import type { EquipmentStats } from '../../../types/equipmentStats';
-import type { NpcActor } from '../../actors/NpcActor';
+import { type NpcActor, remainingNpcBindingTicks } from '../../actors/NpcActor';
 import type { PlayerActor } from '../../actors/PlayerActor';
 import type { EncounterEngineContext, EncounterEngineRules } from '../../encounters/types';
 import type { ResolvedAttackResources } from '../attackResources';
 import type { CombatFormulaStyle } from '../formulas';
+import { isImmuneToPoison } from '../npcPoison';
 import type { PlayerAttackDelivery } from '../playerAttackPlanning';
-import { scalePlayerAttackMaximum, transformPlayerAttackPlan } from '../playerAttackPlanTransforms';
+import { scalePlayerAttackMaximum, transformPlayerAttackPlan, withoutHitEffects } from '../playerAttackPlanTransforms';
 import type { StandardAccuracyMode } from '../playerAttackProfiles';
 import { projectPlayerAttack } from '../playerAttackProjection';
 import { resolvePlayerAttack } from '../playerAttackResolution';
 import { planPlayerAttackFromRuntime } from '../playerAttackRuntime';
 import type {
+  BoltEffect,
   FloorRatio,
   PlayerAttackPlan,
   PlayerDamageApplication,
@@ -41,7 +43,11 @@ export type FirstPartyPlayerAttackInput = {
   > &
     Readonly<Partial<Pick<PlayerActor, 'id' | 'vitals' | 'soulreaper'>>>;
   readonly target: Readonly<Pick<NpcActor, 'size' | 'npcTypeId' | 'formulaStats' | 'debuffs'>> &
-    Readonly<Partial<Pick<NpcActor, 'vitals' | 'defenceDrainFloor' | 'lastDamagedBy' | 'incomingHitCap'>>>;
+    Readonly<
+      Partial<
+        Pick<NpcActor, 'id' | 'vitals' | 'defenceDrainFloor' | 'lastDamagedBy' | 'incomingHitCap' | 'indefinitelyBound'>
+      >
+    >;
   readonly formulaStyle: CombatFormulaStyle;
   readonly resources: ResolvedAttackResources;
   readonly attackSpeedTicks: number;
@@ -62,11 +68,19 @@ export type FirstPartyPlayerAttackInput = {
 export type FirstPartyPlayerAttackResult = {
   readonly hits: readonly {
     readonly damage: number;
+    /**
+     * The highest `damage` this hit's own roll could give, for the max-hit splat
+     * (`AttackResolution.maxDamage`). Absent when a bolt effect or hit bonus changed the damage: no
+     * evidence says what such a hit's maximum is.
+     */
+    readonly maxDamage?: number;
     readonly accurate: boolean;
     readonly style: PlayerAttackDelivery['style'];
     readonly attackKind: PlayerAttackDelivery['attackKind'];
     readonly impactDelayTicks: number;
     readonly procActivated?: true;
+    /** The enchanted bolt effect that activated, for its cue and what it does at launch. */
+    readonly boltEffect?: BoltEffect;
     readonly procSelfDamageRatio?: {
       readonly numerator: number;
       readonly denominator: number;
@@ -124,7 +138,8 @@ export type FirstPartyPlayerAttackProjectionSummary = {
     readonly maximumAppliedDamage: number;
     /**
      * The chance per attack that the hit's effect activates, accuracy included: a bolt effect's
-     * roll (more with Evoke's), or the Sanguinesti staff's leech on one accurate cast in five.
+     * roll (more with Evoke's), or the Sanguinesti staff's leech on one accurate cast in five. An
+     * opal or pearl bolt's counts its misses too.
      */
     readonly procChance: number;
   }[];
@@ -185,7 +200,22 @@ export function planFirstPartyPlayerAttack(
     scytheMaximumFractions,
   }: FirstPartyPlayerAttackOptions = {},
 ): PlayerAttackPlan | null {
+  const encounterContext = input.encounterContext;
+  // The encounter's per-attack rules name the swing by its style, target and spell; a target with no id has none.
+  const attack =
+    input.target.id === undefined
+      ? undefined
+      : {
+          style: input.delivery.style,
+          targetId: input.target.id,
+          ...(input.resources.kind === 'spell' ? { spellId: input.resources.spellId } : {}),
+        };
+  const damageRoll =
+    attack === undefined || encounterContext === undefined
+      ? null
+      : (input.encounterRules?.playerDamageRoll?.(attack, encounterContext) ?? null);
   const profile = selectPlayerAttackProfile({
+    encounterDamageRoll: damageRoll !== null,
     weaponId: input.player.equipment.weapon,
     headId: input.player.equipment.head,
     bodyId: input.player.equipment.body,
@@ -197,12 +227,19 @@ export function planFirstPartyPlayerAttack(
     targetAttributes: input.target.formulaStats?.attributes,
     targetMagicLevel: input.target.formulaStats?.levels.magic,
     targetMagicAttackBonus: input.target.formulaStats?.offensive.magic,
+    targetRangedLevel: input.target.formulaStats?.levels.ranged,
+    targetImmuneToPoison: isImmuneToPoison(input.target),
     targetCurrentHp: input.target.vitals?.hp,
+    targetMaxHp: input.target.vitals?.maxHp,
+    raid: input.encounterRules?.raid,
+    disabledBoltEffects: input.encounterRules?.disabledBoltEffects,
     playerCurrentHp: input.player.vitals?.hp ?? input.player.stats.hitpoints.current,
+    playerRangedLevel: input.player.stats.ranged.current,
     playerMaxHp: input.player.vitals?.maxHp ?? input.player.stats.hitpoints.max,
     playerMissingPrayerPoints: input.player.stats.prayer.max - input.player.stats.prayer.current,
     markOfDarknessActive: input.player.combatTimers.markOfDarknessActiveTicks > 0,
     demonbaneVulnerability: input.target.formulaStats?.demonbaneVulnerability,
+    targetIneligibleForSlayerTaskBonus: input.target.formulaStats?.ineligibleForSlayerTaskBonus,
     soulreaperStacks: soulreaperStackCount(input.player.soulreaper),
     combatStyle: selectedCombatStyle(input.player),
     targetDistance: input.targetDistance,
@@ -211,6 +248,10 @@ export function planFirstPartyPlayerAttack(
     weaponMotion: obligatorMotion(input.player.equipment.weapon, input.player.selectedAttackStyleIndex),
     obligatorRangeTiles: input.obligatorRangeTiles,
     scytheMaximumFractions,
+    // The bind left on the launch tick; without an encounter context the tick is unknown.
+    ...(encounterContext === undefined
+      ? {}
+      : { targetBindingTicks: remainingNpcBindingTicks(input.target, encounterContext.tick) }),
   });
   if (profile === null) return null;
 
@@ -234,6 +275,7 @@ export function planFirstPartyPlayerAttack(
         : { ...input.application, targetHitCap: input.target.incomingHitCap },
     profile,
     manualCast: input.manualCast,
+    raid: input.encounterRules?.raid,
     standardAccuracyMode: input.standardAccuracyMode,
     ...specialDefenceStyle(input),
     ...(input.isSpecialAttack &&
@@ -246,7 +288,6 @@ export function planFirstPartyPlayerAttack(
   if (runtimePlan === null || runtimePlan.kind === 'unsupported') return runtimePlan;
   const plan = maximumHitScale === undefined ? runtimePlan : scalePlayerAttackMaximum(runtimePlan, maximumHitScale);
 
-  const encounterContext = input.encounterContext;
   const minimumDamageRule = input.encounterRules?.playerMinimumHit;
   const targetStats = input.target.formulaStats;
   const deliveryStyle = input.delivery.style;
@@ -264,12 +305,17 @@ export function planFirstPartyPlayerAttack(
     (consumeGuaranteedMaximum &&
       encounterContext !== undefined &&
       (input.encounterRules?.consumePlayerGuaranteedMaxHit?.(encounterContext) ?? false));
+  const encounterGuaranteesAccuracy =
+    attack !== undefined &&
+    encounterContext !== undefined &&
+    (input.encounterRules?.playerAttackAlwaysAccurate?.(attack, encounterContext) ?? false);
   return transformPlayerAttackPlan(plan, {
-    guaranteedAccuracy: input.target.formulaStats?.alwaysAccuratePlayerHit === true,
+    guaranteedAccuracy: targetStats?.alwaysAccuratePlayerHit === true || encounterGuaranteesAccuracy,
     guaranteedMaximum,
     ...(minimumDamageRule === undefined || encounterContext === undefined
       ? {}
       : { minimumDamage: (maximumRolledDamage: number) => minimumDamageRule(maximumRolledDamage, encounterContext) }),
+    ...(damageRoll === null ? {} : { damageRoll }),
   });
 }
 
@@ -304,14 +350,20 @@ export function resolveFirstPartyPlayerAttack(
   if (sharedAccuracy !== undefined) return resolveWithSharedAccuracy(plan, random, sharedAccuracy);
   const resolved = resolvePlayerAttack(plan, random);
   const projection = projectPlayerAttack(plan);
+  const maxima = projectPlayerAttack(withoutHitEffects(plan)).hits;
   return {
-    hits: resolved.hits.map((hit) => ({
+    hits: resolved.hits.map((hit, index) => ({
       damage: hit.rolledDamage,
+      // A bonus of 0 (an emerald or sapphire bolt's effect) leaves the damage the hit's own roll.
+      ...(hit.procActivated === true && plan.hits[index]?.hitBonus?.damage !== 0
+        ? {}
+        : { maxDamage: maxima[index]?.maximumRolledDamage ?? 0 }),
       accurate: hit.gatePassed && hit.accuracySucceeded,
       style: hit.style,
       attackKind: hit.attackKind,
       impactDelayTicks: hit.impactDelayTicks,
       ...(hit.procActivated === true ? { procActivated: true } : {}),
+      ...(hit.boltEffect === undefined ? {} : { boltEffect: hit.boltEffect }),
       ...(hit.procSelfDamageRatio === undefined ? {} : { procSelfDamageRatio: hit.procSelfDamageRatio }),
       ...(hit.grantsExperience === false ? { grantsExperience: false as const } : {}),
       ...(hit.appliedDamage === true ? { appliedDamage: true as const } : {}),

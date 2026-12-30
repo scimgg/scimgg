@@ -1,0 +1,889 @@
+.lobby-explore {
+  --gallery-inset: 20px;
+  --gallery-key: 36px;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  isolation: isolate;
+  color: var(--color-text-body);
+  font:
+    16px / 20px "RuneScape Plain 12",
+    sans-serif;
+  text-shadow: var(--crest-shadow-sm);
+  user-select: none;
+  overscroll-behavior: contain;
+}
+
+.lobby-explore *,
+.lobby-explore *::before,
+.lobby-explore *::after {
+  box-sizing: border-box;
+}
+
+.lobby-explore[data-mobile="true"] {
+  --gallery-inset: 12px;
+  --gallery-key: 46px;
+}
+
+.lobby-explore[data-compact="true"] {
+  --gallery-inset: 6px;
+}
+
+/* Shade only the two ends of the camera view. No tint or composited effects on the models. */
+.lobby-explore::before,
+.lobby-explore::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: min(120px, 18%);
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--color-surface-inset) 56%, transparent), transparent);
+  pointer-events: none;
+}
+
+.lobby-explore::after {
+  inset: auto 0 0;
+  height: calc(var(--gallery-foot) * 1.5);
+  background: linear-gradient(to top, var(--color-surface-inset), transparent);
+}
+
+.lobby-explore :where(button:not(.osrs-btn, .close-button)) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  color: var(--color-secondary);
+  font:
+    16px / 20px "RuneScape Bold 12",
+    sans-serif;
+  text-shadow: var(--crest-shadow-sm);
+  cursor: pointer;
+}
+
+.lobby-explore .drawer-search__glyph,
+.lobby-explore .drawer-search-result__chevron {
+  position: static;
+  transform: none;
+  flex: none;
+  color: inherit;
+}
+
+.lobby-explore__back .drawer-search-result__chevron {
+  transform: scaleX(-1);
+}
+
+.lobby-explore__header,
+.lobby-explore__nav {
+  position: absolute;
+  left: max(var(--gallery-inset), var(--safe-left, 0px));
+  right: max(var(--gallery-inset), var(--safe-right, 0px));
+  z-index: 1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.lobby-explore__header {
+  top: max(var(--gallery-inset), var(--safe-top, 0px));
+}
+
+/* Replace the header where the search would cut through its title or Back. */
+.lobby-explore[data-search-header="true"] .lobby-explore__header {
+  visibility: hidden;
+}
+
+.lobby-explore__header button,
+.lobby-explore__nav button {
+  pointer-events: auto;
+}
+
+.lobby-explore__heading {
+  position: absolute;
+  inset: 0 0 auto;
+  text-align: center;
+  color: var(--color-text-body);
+}
+
+.lobby-explore__heading h2 {
+  margin: 2px 0 4px;
+  color: var(--color-heading);
+  font:
+    32px / 32px "RuneScape Bold 12",
+    sans-serif;
+  text-shadow: var(--crest-rim), var(--crest-shadow-md);
+}
+
+.lobby-explore[data-compact="true"] h2 {
+  font-size: 16px;
+  line-height: 20px;
+  margin: 0;
+}
+
+.lobby-explore__key,
+.lobby-explore__choice {
+  min-width: var(--gallery-key);
+  gap: 8px;
+  height: var(--gallery-key);
+  padding: 0 14px;
+  border-radius: 2px;
+  border: 1px solid var(--color-primary-structure);
+  background: var(--color-bg-solid);
+}
+
+.lobby-explore__key:last-child {
+  padding: 0 10px;
+}
+
+.lobby-explore[data-narrow="true"] .lobby-explore__key {
+  padding: 0 10px;
+}
+
+.lobby-explore__heading .lobby-explore__all {
+  margin-inline: auto;
+  width: max-content;
+  min-height: 44px;
+}
+
+.lobby-explore__world {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+  cursor: grab;
+}
+
+.lobby-explore__station {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+}
+
+.lobby-explore__statue {
+  position: relative;
+  width: 100%;
+  align-items: flex-end;
+  pointer-events: auto;
+  color: var(--color-heading);
+}
+
+/* Bias the name toward its projected feet. Only the spacers can shrink,
+ * so a long caption can still use the whole hit area. */
+.lobby-explore__statue::before,
+.lobby-explore__statue::after {
+  content: "";
+  flex-basis: max(0px, var(--caption-offset));
+}
+
+.lobby-explore__statue::after {
+  flex-basis: max(0px, 0px - var(--caption-offset));
+}
+
+.lobby-explore__caption {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  position: relative;
+}
+
+/* Before the camera arrives these targets would sit over unrelated figures.
+ * Keep the floor open for swipes and the deliberate start controls live. */
+.lobby-explore[data-framed="false"] .lobby-explore__statue,
+.lobby-explore[data-choosing="true"] .lobby-explore__statue {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* Keep the opaque lettering itself close-cropped, with a soft outer edge on a
+ * separate, text-free layer. The space between figures stays unframed. */
+.lobby-explore__caption::before {
+  content: "";
+  position: absolute;
+  inset: -24px -58px;
+  pointer-events: none;
+  background: radial-gradient(ellipse closest-side, var(--color-surface), transparent);
+}
+
+.lobby-explore__ink {
+  position: relative;
+  display: block;
+  max-width: 100%;
+  padding: 0 6px;
+  background: var(--color-surface);
+  border-radius: 2px;
+}
+
+.lobby-explore__name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lobby-explore__summary {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.lobby-explore__statue[data-snug="true"] .lobby-explore__name {
+  padding-inline: 3px;
+  text-wrap: balance;
+}
+
+.lobby-explore__statue[data-snug="true"] .lobby-explore__caption {
+  justify-content: flex-start;
+}
+
+.lobby-explore__statue[data-snug="true"] .lobby-explore__caption::before {
+  inset: -10px -12px;
+}
+
+.lobby-explore__name .drawer-search-result__chevron,
+.lobby-explore__statue:active .lobby-explore__name {
+  color: var(--color-accent-text);
+}
+
+@media (hover: hover) {
+  .lobby-explore__statue:hover .lobby-explore__name {
+    color: var(--color-accent-text);
+  }
+}
+
+.lobby-explore__statue[aria-pressed="true"] .lobby-explore__name {
+  color: var(--color-accent-text);
+  background: var(--primary-dim);
+  box-shadow: inset 0 -1px var(--color-primary);
+}
+
+.lobby-explore__statue[data-large="true"] .lobby-explore__name {
+  font-size: 32px;
+  line-height: 32px;
+  text-shadow: var(--crest-shadow-md);
+}
+
+.lobby-explore__summary {
+  font:
+    16px / 20px "RuneScape Plain 12",
+    sans-serif;
+  color: var(--color-text-body);
+}
+
+.lobby-explore__actions {
+  position: absolute;
+  pointer-events: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gallery-gap);
+}
+
+.lobby-explore__choices,
+.lobby-explore__launch {
+  display: flex;
+  gap: 4px;
+}
+
+.lobby-explore__launch {
+  gap: 6px;
+}
+
+.lobby-explore__launch .osrs-btn {
+  flex: 1 0 auto;
+  padding: 0 4px;
+  gap: 8px;
+  height: var(--gallery-row);
+  border-color: var(--color-primary-structure);
+}
+
+.lobby-explore__launch .osrs-btn--primary {
+  flex-grow: 1.4;
+  border-color: var(--color-secondary);
+  background: color-mix(in srgb, var(--color-primary) 22%, var(--color-bg-elevated));
+}
+
+.lobby-explore[data-compact="false"] .lobby-explore__launch .osrs-btn {
+  height: calc(var(--gallery-row) + 6px);
+}
+
+.lobby-explore__choice {
+  flex: 1 0 auto;
+  padding: 0 4px;
+  height: var(--gallery-row);
+  background: var(--color-surface);
+}
+
+.lobby-explore__choice > span {
+  color: var(--color-text-muted);
+}
+
+.lobby-explore__picker {
+  position: relative;
+}
+
+.lobby-explore[data-choosing="true"] .lobby-explore__actions,
+.lobby-explore__search {
+  z-index: 3;
+}
+
+.lobby-explore__picker > button {
+  width: 100%;
+}
+
+/* This disclosure opens upward over the statue, away from Start. */
+.lobby-explore__picker .disclosure-chevron {
+  transform: rotate(-90deg);
+}
+
+.lobby-explore__picker .disclosure-chevron.is-open {
+  transform: rotate(90deg);
+}
+
+.lobby-explore__dismiss {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  cursor: default;
+}
+
+.lobby-explore__search {
+  position: absolute;
+  top: max(var(--gallery-inset), var(--safe-top, 0px));
+  right: max(var(--gallery-inset), var(--safe-right, 0px));
+  display: flex;
+  flex-direction: column;
+  width: min(332px, 100% - 2 * var(--gallery-inset) - var(--safe-right, 0px) - var(--safe-left, 0px));
+  max-height: calc(
+    100% -
+    var(--gallery-foot) -
+    var(--safe-bottom, 0px) -
+    var(--safe-top, 0px) -
+    2 *
+    var(--gallery-inset)
+  );
+  background: var(--color-bg-solid);
+  border-top: 1px solid var(--chrome-cap-edge);
+  border-radius: 2px;
+}
+
+.lobby-explore[data-search-header="true"] .lobby-explore__search {
+  left: max(var(--gallery-inset), var(--safe-left, 0px));
+  margin-inline: auto;
+}
+
+.lobby-explore__field {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+
+.lobby-explore__field input {
+  font:
+    16px / 20px "RuneScape Plain 12",
+    sans-serif;
+  background: var(--color-surface-inset);
+  color: var(--color-text-body);
+  width: 100%;
+  height: var(--gallery-key);
+  padding: 0 46px 0 34px;
+  border: 1px solid var(--color-primary-structure);
+  border-radius: 2px;
+}
+
+.lobby-explore__field input:focus {
+  border-color: var(--color-primary);
+}
+
+.lobby-explore__field input::placeholder {
+  color: var(--color-text-muted);
+}
+
+.lobby-explore__field .drawer-search__glyph {
+  position: absolute;
+  left: 10px;
+  top: auto;
+  color: var(--color-secondary);
+}
+
+.lobby-explore__field .close-button {
+  position: absolute;
+  right: 0;
+  width: var(--gallery-key);
+  height: var(--gallery-key);
+}
+
+.lobby-explore__list {
+  position: relative;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  background: var(--color-bg-solid);
+  border: 1px solid var(--color-primary-structure);
+  padding: 4px;
+  min-height: 0;
+  max-width: 100%;
+}
+
+.lobby-explore__list p {
+  margin: 10px;
+}
+
+.lobby-explore__list p span {
+  display: block;
+  color: var(--color-text-muted);
+}
+
+.lobby-explore__picker > .lobby-explore__list,
+.lobby-explore__waves {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  width: 100%;
+  border-radius: 2px;
+  border-top: 1px solid var(--chrome-cap-edge);
+}
+
+.lobby-explore__picker > .lobby-explore__list {
+  display: grid;
+  gap: 4px;
+  max-width: none;
+}
+
+.lobby-explore__list[data-rotation="true"] > :first-child {
+  grid-column: 1 / -1;
+}
+
+.lobby-explore__waves {
+  --wave-row: 28px;
+  display: flex;
+  flex-direction: column;
+  background: var(--chrome-cap-bg);
+  border: 1px solid var(--color-border);
+  border-top-color: var(--chrome-cap-edge);
+}
+
+.lobby-explore[data-mobile="true"] .lobby-explore__waves {
+  --wave-row: 44px;
+}
+
+.lobby-explore__readout {
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: 44px;
+  box-shadow: inset 0 -1px var(--color-border);
+  font:
+    16px / 18px "RuneScape Plain 11",
+    sans-serif;
+}
+
+.lobby-explore__readout > div {
+  flex: 1;
+  min-width: 0;
+  max-height: 36px;
+  overflow: hidden;
+  padding: 0 4px;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.lobby-explore__readout strong,
+.lobby-explore__wave-heading {
+  font:
+    16px / 18px "RuneScape Bold 12",
+    sans-serif;
+  color: var(--color-heading);
+}
+
+.lobby-explore__readout button {
+  width: var(--gallery-key);
+  height: 100%;
+}
+
+.lobby-explore__readout button:first-child .drawer-search-result__chevron {
+  transform: rotate(-90deg);
+}
+
+.lobby-explore__readout button:last-child .drawer-search-result__chevron {
+  transform: rotate(90deg);
+}
+
+.lobby-explore__waves .lobby-explore__list {
+  border: none;
+}
+
+.lobby-explore__wave-heading {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 6px;
+}
+
+.lobby-explore__wave-heading span {
+  color: var(--color-text-muted);
+  font-family: "RuneScape Plain 11", sans-serif;
+}
+
+.lobby-explore[data-tight="true"] .lobby-explore__wave-heading {
+  padding-block: 1px;
+}
+
+.lobby-explore__jumps,
+.lobby-explore__numbers {
+  display: grid;
+  gap: 2px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.lobby-explore__jumps {
+  /* Reserve room for the sixth jump, "50 Mager and ranger", as rows reflow. */
+  grid-template-columns: minmax(0, 1fr) minmax(150px, 1fr);
+  margin-bottom: 6px;
+}
+
+/* Headings scroll with the choices, never over them. Use one continuous
+ * rhythm across both grids so a page can cross the seam on a small phone. */
+.lobby-explore__list[data-paging] {
+  padding-block: 0;
+}
+
+.lobby-explore__list[data-paging] .lobby-explore__jumps {
+  margin-bottom: 2px;
+}
+
+.lobby-explore__list[data-paging] .lobby-explore__wave-heading {
+  align-items: center;
+  margin-bottom: 2px;
+}
+
+.lobby-explore__list[data-paging="rows"] .lobby-explore__wave-heading {
+  height: var(--wave-row);
+}
+
+/* In the shortest landscape view the heading and first row share a page.
+ * Give subsequent rows that entire height as a touch target. */
+.lobby-explore__list[data-paging="single"] :is(.lobby-explore__jumps, .lobby-explore__numbers) {
+  grid-template-rows: auto;
+  grid-auto-rows: calc(var(--wave-row) + 22px);
+}
+
+.lobby-explore__waves[data-columns="3"] .lobby-explore__jumps {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(150px, 1fr);
+}
+
+.lobby-explore__waves[data-columns="5"] .lobby-explore__jumps {
+  grid-template-columns: minmax(150px, 1fr) repeat(4, minmax(0, 1fr));
+}
+
+.lobby-explore__numbers {
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+}
+
+.lobby-explore[data-mobile="true"] .lobby-explore__waves[data-columns="2"] .lobby-explore__numbers,
+.lobby-explore__numbers[data-short="true"] {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.lobby-explore__numbers[data-short="true"] [data-named="true"] {
+  grid-column: span 4;
+}
+
+.lobby-explore__waves[data-columns="8"] .lobby-explore__numbers {
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+}
+
+.lobby-explore__waves[data-columns="8"] [data-named="true"] {
+  grid-column: span 5;
+}
+
+.lobby-explore__list .lobby-explore__choice {
+  min-width: 0;
+  min-height: var(--gallery-row);
+  height: auto;
+  overflow-wrap: anywhere;
+}
+
+.lobby-explore__jumps .lobby-explore__choice {
+  justify-content: flex-start;
+  text-align: left;
+  gap: 6px;
+  background: var(--color-bg-elevated);
+  border-color: var(--color-border);
+}
+
+.lobby-explore__jumps .lobby-explore__choice span {
+  min-width: 20px;
+  text-align: right;
+}
+
+.lobby-explore__waves .lobby-explore__choice {
+  min-height: var(--wave-row);
+  padding: 2px;
+}
+
+.lobby-explore__numbers .lobby-explore__choice {
+  background: var(--color-bg-solid);
+  border-color: transparent;
+  color: var(--color-text-body);
+  font-family: "RuneScape Plain 12", sans-serif;
+}
+
+.lobby-explore__numbers .lobby-explore__choice[data-named="true"] {
+  font-family: "RuneScape Bold 12", sans-serif;
+  color: var(--color-secondary);
+  background: var(--color-surface);
+}
+
+.lobby-explore__result {
+  min-height: var(--gallery-key);
+  width: 100%;
+  gap: 8px;
+  justify-content: flex-start;
+  text-align: left;
+  padding: 4px 8px;
+  overflow-wrap: anywhere;
+}
+
+.lobby-explore__result span + span {
+  margin-left: auto;
+  max-width: 48%;
+  text-align: right;
+  color: var(--color-text-body);
+  font-family: "RuneScape Plain 12", sans-serif;
+}
+
+.lobby-explore__key:hover,
+.lobby-explore__readout button:enabled:hover,
+.lobby-explore__choice:enabled:hover,
+.lobby-explore__result:enabled:hover {
+  color: var(--color-accent-text);
+  background: var(--color-surface-hover);
+}
+
+.lobby-explore .lobby-explore__choice[aria-pressed="true"],
+.lobby-explore__choice[aria-pressed="true"]:enabled:hover {
+  background: var(--primary-dim);
+  color: var(--color-accent-text);
+  border-color: var(--color-primary);
+}
+
+.lobby-explore__choice[aria-pressed="true"] span,
+.lobby-explore__choice:hover span {
+  color: var(--color-text-body);
+}
+
+.lobby-explore :is(.lobby-explore__key, .lobby-explore__choice, .lobby-explore__result):enabled:active {
+  color: var(--color-heading);
+  border-color: var(--color-primary-hover);
+  background: var(--color-surface-inset);
+}
+
+.lobby-explore__choice:disabled,
+.lobby-explore__result:disabled {
+  color: var(--color-text-muted);
+  cursor: default;
+}
+
+.lobby-explore__nav {
+  bottom: var(--safe-bottom, 0px);
+  height: var(--gallery-foot);
+  max-width: 968px;
+  margin: auto;
+  gap: 8px;
+  padding-top: 8px;
+}
+
+.lobby-explore__rail {
+  flex: 1;
+  display: flex;
+  touch-action: none;
+}
+
+.lobby-explore__section {
+  position: relative;
+  flex-basis: 0;
+  min-width: 48px;
+  height: 64px;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+  color: var(--color-text-body);
+}
+
+.lobby-explore__section:first-child {
+  min-width: 78px;
+}
+
+.lobby-explore__rail[data-scrubbing="false"] .lobby-explore__section:active,
+.lobby-explore__section[aria-pressed="true"] {
+  color: var(--color-accent-text);
+}
+
+.lobby-explore__ticks {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  justify-items: center;
+  position: relative;
+  width: calc(100% - 8px);
+  height: 24px;
+  align-items: center;
+  cursor: ew-resize;
+}
+
+.lobby-explore__ticks::before {
+  content: "";
+  position: absolute;
+  inset: 11px 0 auto;
+  height: 3px;
+  background: var(--color-primary-structure);
+}
+
+.lobby-explore__section[aria-pressed="true"] .lobby-explore__ticks::before,
+.lobby-explore__rail[data-scrubbing="false"] .lobby-explore__section:active .lobby-explore__ticks::before {
+  background: var(--color-primary);
+}
+
+/* Touch browsers can keep :hover on the last tap even after a swipe changes groups. */
+@media (hover: hover) {
+  .lobby-explore__rail[data-scrubbing="false"] .lobby-explore__section:hover {
+    color: var(--color-accent-text);
+  }
+
+  .lobby-explore__rail[data-scrubbing="false"] .lobby-explore__section:hover .lobby-explore__ticks::before {
+    background: var(--color-primary);
+  }
+}
+
+.lobby-explore__ticks i {
+  position: relative;
+  width: 2px;
+  height: 7px;
+  background: var(--color-secondary);
+}
+
+.lobby-explore__ticks i[data-here="true"] {
+  width: 5px;
+  height: 13px;
+  background: var(--color-heading);
+  border: 1px solid var(--color-primary-hover);
+}
+
+.lobby-explore__ticks i[data-preview="true"] {
+  height: 17px;
+  width: 5px;
+  background: var(--color-accent-text);
+  border: 1px solid var(--color-heading);
+}
+
+.lobby-explore__step {
+  flex: none;
+  width: 44px;
+  height: 64px;
+}
+
+.lobby-explore__step:disabled,
+.lobby-explore__readout button:disabled {
+  color: var(--color-text-dim);
+  cursor: default;
+}
+
+.lobby-explore__step:enabled:hover {
+  color: var(--color-accent-text);
+}
+
+.lobby-explore__hint {
+  position: absolute;
+  bottom: calc(var(--gallery-foot) - 100px);
+  left: 0;
+  right: 0;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-body);
+}
+
+.lobby-explore__hint svg {
+  color: var(--color-secondary);
+}
+
+.lobby-explore__hint .lobby-explore__ink {
+  font-family: "RuneScape Bold 12", sans-serif;
+  color: var(--color-heading);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.lobby-explore[data-compact="true"] .lobby-explore__hint {
+  display: none;
+}
+
+/* In Fixed the name borrows the label line, not space from the start controls. */
+.lobby-explore[data-compact="true"] .lobby-explore__rail[data-preview="true"] .lobby-explore__ink {
+  visibility: hidden;
+}
+
+.lobby-explore[data-compact="true"] .lobby-explore__hint[data-preview="true"] {
+  display: flex;
+  inset: 4px 44px auto;
+}
+
+.lobby-explore[data-compact="true"] .lobby-explore__nav {
+  padding-top: 2px;
+}
+
+.lobby-explore[data-compact="true"] :is(.lobby-explore__step, .lobby-explore__section) {
+  height: 48px;
+  gap: 0;
+}
+
+/* Below a full-width rail the step keys and hint share a separate row.
+ * Reserve it even when there's only 102px for the whole guide. */
+.lobby-explore[data-narrow="true"][data-compact="false"] .lobby-explore__nav {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  grid-template-rows: 1fr 46px;
+  gap: 0;
+  padding-top: 0;
+  align-items: center;
+}
+
+.lobby-explore[data-narrow="true"][data-compact="false"] .lobby-explore__rail {
+  grid-area: 1 / 1 / 2 / -1;
+}
+
+.lobby-explore[data-narrow="true"][data-compact="false"] .lobby-explore__section {
+  height: min(64px, var(--gallery-foot) - 46px);
+}
+
+.lobby-explore[data-narrow="true"][data-compact="false"] .lobby-explore__step {
+  grid-row: 2;
+  height: 46px;
+}
+
+.lobby-explore[data-narrow="true"][data-compact="false"] .lobby-explore__hint {
+  position: static;
+  grid-area: 2 / 2;
+}
+
+.lobby-explore[data-narrow="true"][data-compact="true"] .lobby-explore__nav {
+  left: var(--safe-left, 0px);
+  right: var(--safe-right, 0px);
+  gap: 0;
+}
+
+.lobby-explore[data-narrow="true"][data-compact="true"] .lobby-explore__section {
+  min-width: max-content;
+}
+
+.lobby-explore[data-narrow="true"][data-compact="true"] .lobby-explore__section .lobby-explore__ink {
+  margin-inline: 2px;
+  padding-inline: 2px;
+}

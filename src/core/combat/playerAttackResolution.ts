@@ -1,6 +1,7 @@
 import { sampleDamageSpec } from './damageSpec';
 import type {
   BranchSelectionSpec,
+  HitBonusSpec,
   HitGate,
   HitProcSpec,
   PlannedHit,
@@ -10,7 +11,7 @@ import type {
   ResolvedHit,
   SelectedBranch,
 } from './playerAttackTypes';
-import { accurateHitBonusDamage, appliedPlayerHitDamage } from './playerHitApplication';
+import { appliedPlayerHitDamage, hitBonusDamage } from './playerHitApplication';
 
 type HitResolutionContext = {
   readonly plannedHit: PlannedHit;
@@ -116,30 +117,55 @@ function resolvePlannedHit(context: HitResolutionContext): ResolvedHit {
     return { ...delivery, gatePassed, accuracySucceeded: rolledDamage > 0, rolledDamage };
   }
 
+  const { proc, hitBonus } = context.plannedHit;
   const procRolled =
-    gatePassed && context.plannedHit.proc !== undefined && context.random() < context.plannedHit.proc.chance;
+    gatePassed && proc !== undefined && proc.rolledAfterAccuracy !== true && context.random() < proc.chance;
+  const bonusRolled = gatePassed && hitBonus?.rolledBeforeAccuracy === true && context.random() < hitBonus.chance;
   const accuracySucceeded = gatePassed && (procRolled || resolveAccuracy(context));
-  const procActivated = procRolled || (accuracySucceeded && context.plannedHit.proc?.guaranteedOnAccurateHit === true);
+  const procActivated =
+    procRolled || (accuracySucceeded && activatesOnAccurateHit(proc, proc?.rolledAfterAccuracy === true, context));
   const rolledDamage = accuracySucceeded
     ? procActivated
-      ? sampleProcDamage(context.plannedHit.proc, context.random)
+      ? sampleProcDamage(proc, context.random)
       : sampleDamageSpec(context.plannedHit.damage, priorDamage, context.random, context.selectedBranch)
     : 0;
-  const bonus = accuracySucceeded && !procActivated ? context.plannedHit.accurateHitBonus : undefined;
-  const bonusActivated = bonus !== undefined && context.random() < bonus.chance;
+  const bonusActivated =
+    bonusRolled ||
+    (accuracySucceeded &&
+      !procActivated &&
+      activatesOnAccurateHit(hitBonus, hitBonus?.rolledBeforeAccuracy !== true, context));
+  const missDamage = bonusRolled ? (hitBonus?.damage ?? 0) : 0;
 
   return {
     ...delivery,
     gatePassed,
     accuracySucceeded,
-    rolledDamage: bonus === undefined ? rolledDamage : accurateHitBonusDamage(bonus, rolledDamage, bonusActivated),
+    rolledDamage: !accuracySucceeded
+      ? missDamage
+      : hitBonus === undefined || procActivated
+        ? rolledDamage
+        : hitBonusDamage(hitBonus, rolledDamage, bonusActivated),
     ...(procActivated || bonusActivated ? { procActivated: true } : {}),
-    ...(procActivated &&
-    context.plannedHit.proc?.kind === 'fixedDamage' &&
-    context.plannedHit.proc.selfDamageRatio !== undefined
-      ? { procSelfDamageRatio: context.plannedHit.proc.selfDamageRatio }
+    ...((procActivated || bonusActivated) && context.plannedHit.boltEffect !== undefined
+      ? { boltEffect: context.plannedHit.boltEffect }
+      : {}),
+    ...(procActivated && proc?.kind === 'fixedDamage' && proc.selfDamageRatio !== undefined
+      ? { procSelfDamageRatio: proc.selfDamageRatio }
       : {}),
   };
+}
+
+/**
+ * Whether an accurate hit activates an effect that has not activated yet: always under
+ * `guaranteedOnAccurateHit`, with no roll, else by the chance of one that is `rolledNow`.
+ */
+function activatesOnAccurateHit(
+  effect: HitProcSpec | HitBonusSpec | undefined,
+  rolledNow: boolean,
+  { random }: HitResolutionContext,
+): boolean {
+  if (effect === undefined) return false;
+  return effect.guaranteedOnAccurateHit === true || (rolledNow && random() < effect.chance);
 }
 
 function sampleProcDamage(proc: HitProcSpec | undefined, random: () => number): number {

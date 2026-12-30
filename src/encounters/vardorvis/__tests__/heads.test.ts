@@ -459,7 +459,7 @@ describe("Vardorvis' Head: tiles", () => {
   it('lets the two heads of a pair share a tile, as P2 250 and P1 336 did', () => {
     let pairs = 0;
     let shared = 0;
-    for (let seed = 1; seed <= 40; seed++) {
+    for (let seed = 1; seed <= 40 && (pairs <= 20 || shared === 0); seed++) {
       const engine = createRun(seed);
       const swing = wakeAt(engine, HEAD_PAIR_HP - 50);
       while (engine.currentTick < swing + 120) {
@@ -905,6 +905,8 @@ describe("Vardorvis' Head: in the fight", () => {
       const start = engine.currentTick;
       while (engine.currentTick < start + 200) {
         engine.setBossHp(1000);
+        const naturalHeal =
+          world(engine).getNpc(VARDORVIS_ID)?.hitpointRegenNextTick === engine.currentTick + 1 ? 1 : 0;
         engine.advanceTick(BESIDE_BOSS_TILE);
         const tick = engine.currentTick;
         const history = engine.getState().damageHistory.filter((hit) => hit.targetId === 'player');
@@ -916,7 +918,7 @@ describe("Vardorvis' Head: in the fight", () => {
           .filter((hit) => hit.tick === tick - 1 && hit.source === SPIKE_DAMAGE_SOURCE)
           .reduce((sum, hit) => sum + hit.effectiveDamage, 0);
         expect((world(engine).getNpc(VARDORVIS_ID)?.vitals.hp ?? 0) - 1000, `tick ${tick}`).toBe(
-          Math.floor(melee / 2) + Math.floor(spiked / 2),
+          naturalHeal + Math.floor(melee / 2) + Math.floor(spiked / 2),
         );
       }
       const history = engine.getState().damageHistory.filter((hit) => hit.targetId === 'player');

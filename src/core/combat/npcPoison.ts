@@ -10,7 +10,7 @@ export const POISON_PERIOD_TICKS = 30;
  * target unpoisonable; nothing in OSRS partially resists ordinary poison, so the in-between
  * values this field can carry are treated as poisonable rather than invented into a scale.
  */
-export function isImmuneToPoison(target: NpcActor): boolean {
+export function isImmuneToPoison(target: Readonly<Pick<NpcActor, 'formulaStats'>>): boolean {
   return (target.formulaStats?.poisonResistance ?? 0) >= 100;
 }
 

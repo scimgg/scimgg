@@ -1265,7 +1265,8 @@
 
 /* An off plugin's options stay at full strength and editable; this says when they take effect.
    Never auto-enabled: the switch in the row's header, kept in view below, is the player's. */
-.plugin-off-note {
+.plugin-off-note,
+.plugin-credit {
   /* A hint under the description's sentence (DESIGN.md: Plain 11 on an 18px line, muted), pulled
      up to it so the two read as one block above the options. */
   margin: -8px 0 0;
@@ -1274,6 +1275,18 @@
   font-size: 16px;
   line-height: 18px;
   color: var(--color-text-muted);
+}
+
+.plugin-credit a {
+  color: var(--color-secondary);
+  text-decoration: underline;
+  text-decoration-color: var(--color-primary-structure);
+  text-underline-offset: 3px;
+}
+
+.plugin-credit a:hover {
+  color: var(--color-accent-text);
+  text-decoration-color: currentColor;
 }
 
 /* An open row's header stays at the top of the list while its options scroll under it, so the

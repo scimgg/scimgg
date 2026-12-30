@@ -2,11 +2,13 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { SPECIAL_ATTACK_REGISTRY } from '../../core/combat/player/specialAttacks/registry';
 import { PLAYER_ANIMATION_SEQ_IDS } from '../../data/weaponAnimations';
 import { HANDWRITTEN_WEAPON_COMBAT_VISUALS } from '../../data/weaponCombatVisuals';
+import { encounterPresentationModuleForKind } from '../../encounters/presentationModules';
 import {
   collectDeclaredLocFrameSoundSeqIds,
   collectDeclaredNpcSeqIds,
   collectDeclaredSpotAnimIds,
   collectLoadedNpcTypes,
+  ENCOUNTER_RENDER_CONFIGS,
 } from '../../encounters/renderConfigs';
 import type { ReplayEffectSourceFrame } from '../../render/core/replayEffectContext';
 import { PlayerGraphicController } from '../../render/effects/controllers/PlayerGraphicController';
@@ -24,7 +26,7 @@ import { setupOutputPath, skipWithoutSetup } from '../../test/helpers/setupAsset
 import type { AudioEngine } from '../AudioEngine';
 import extractedFrameSounds from '../extracted-frame-sounds.json';
 import { FrameSoundTracker } from '../FrameSoundTracker';
-import { FRAME_SOUND_IDS } from '../frameSoundManifest';
+import { ENCOUNTER_FRAME_SOUND_IDS, FRAME_SOUND_IDS, SHARED_FRAME_SOUND_IDS } from '../frameSoundManifest';
 
 /**
  * The extraction keeps only ids; the frame tables stay in the cache. Cases that need a table read
@@ -116,6 +118,47 @@ describe('FRAME_SOUND_IDS', () => {
   it.skipIf(noCache)('includes the voidflare spawn clip sound', () => {
     expect(frameSoundIds(seqs.load(12135))).toEqual([[9, [10253]]]);
     expect(FRAME_SOUND_IDS).toContain(10253);
+  });
+});
+
+describe('ENCOUNTER_FRAME_SOUND_IDS', () => {
+  // The app looks a scene's set up under its presentation module's kind, which a variant resolves to.
+  it('has an entry for every encounter with a render config, keyed by its base kind', () => {
+    expect(Object.keys(ENCOUNTER_FRAME_SOUND_IDS).sort()).toEqual([...ENCOUNTER_RENDER_CONFIGS.keys()].sort());
+    for (const kind of Object.keys(ENCOUNTER_FRAME_SOUND_IDS)) {
+      expect(encounterPresentationModuleForKind(kind)?.kind, kind).toBe(kind);
+    }
+  });
+
+  it('leaves every other frame sound to the shared set, previously cold player and spell sounds included', () => {
+    const owned = new Set(Object.values(ENCOUNTER_FRAME_SOUND_IDS).flat());
+    expect(SHARED_FRAME_SOUND_IDS).toEqual(FRAME_SOUND_IDS.filter((id) => !owned.has(id)));
+    expect(SHARED_FRAME_SOUND_IDS.length).toBeGreaterThan(0);
+    // Eviscerate's swipes (the player's graphic) and Yama's flaming rock (a global spotanim).
+    expect(SHARED_FRAME_SOUND_IDS).toEqual(expect.arrayContaining([9365, 9366, 9367, 10221]));
+  });
+
+  it("holds only extracted frame sounds, none of them the player's own", () => {
+    const eviscerate = [9365, 9366, 9367];
+    for (const [kind, ids] of Object.entries(ENCOUNTER_FRAME_SOUND_IDS)) {
+      expect(
+        ids.filter((id) => !FRAME_SOUND_IDS.includes(id)),
+        kind,
+      ).toEqual([]);
+      expect(
+        ids.filter((id) => eviscerate.includes(id)),
+        kind,
+      ).toEqual([]);
+    }
+  });
+
+  // Each kind of clip an encounter can play: an attack's (Duke's door eyes wake and die), a spawn's
+  // (the voidflare), and a cache-default walk no render config names (Sol Heredit, seq 10878).
+  it("includes each encounter's NPC clips, cache-default walks included", () => {
+    expect(ENCOUNTER_FRAME_SOUND_IDS.duke).toEqual(expect.arrayContaining([7212, 7185]));
+    expect(ENCOUNTER_FRAME_SOUND_IDS.yama_p3).toContain(10253);
+    expect(ENCOUNTER_FRAME_SOUND_IDS.sol_heredit).toEqual(expect.arrayContaining([8248, 8143]));
+    expect(ENCOUNTER_FRAME_SOUND_IDS.yama_p3).not.toContain(8248);
   });
 });
 

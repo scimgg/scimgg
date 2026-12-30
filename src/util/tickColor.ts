@@ -16,6 +16,7 @@ export type TickColorOverrides = Readonly<Record<string, string>>;
  */
 export const TICK_CYCLE_MIN = 2;
 export const TICK_CYCLE_MAX = 20;
+/** The XP drops' font size has these bounds too (useXpDropSettings). */
 export const TICK_FONT_SIZE_MIN = 8;
 export const TICK_FONT_SIZE_MAX = 72;
 /** Screen pixels, not tiles or world units, on each axis. */
@@ -23,6 +24,14 @@ export const TICK_OFFSET_LIMIT = 200;
 
 export function resolveTickColor(current: number, max: number, overrides?: TickColorOverrides): string {
   return overrides?.[String(current)] ?? getTickColor(current, max);
+}
+
+/** The tick a cycle starts on until the player resets it. */
+export const TICK_CYCLE_DEFAULT_ORIGIN = 1;
+
+/** The tick counter's number, 1 to `max`, with the tick `origin` as 1. */
+export function tickCycleValue(currentTick: number, max: number, origin = TICK_CYCLE_DEFAULT_ORIGIN): number {
+  return ((currentTick - origin) % max) + 1;
 }
 
 export function tickCycle(max: number): number[] {

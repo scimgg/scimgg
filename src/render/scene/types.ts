@@ -1,6 +1,7 @@
 import type { LocWithType } from '../../cache/CacheManager';
 import type { GameEvent } from '../../core/events/types';
 import type { ReplayDisplayFrame } from '../../core/ReplayRecorder';
+import type { EncounterPluginKey } from '../../data/encounterPlugins';
 import type { OverlayTypeLoader, UnderlayTypeLoader } from '../../rs/config/flotype/FloTypeLoader';
 import type { LocModelLoader } from '../../rs/config/loctype/LocModelLoader';
 import type { LocationData, LocTypeInfoLoader, MapLoader } from '../../rs/map/MapLoader';
@@ -9,7 +10,7 @@ import type { PlayerAppearance, PlayerEquipment, PlayerModelLoader } from '../..
 import type { SpotAnimModelLoader } from '../../rs/model/SpotAnimModelLoader';
 import type { EntityHiderOptions } from '../../types/entityHider';
 import type { LineMarker } from '../../types/lineMarkers';
-import type { NpcHighlightEntry } from '../../types/npcHighlight';
+import type { SceneNpcHighlight } from '../../types/npcHighlight';
 import type { PillarAdditionsPlugins } from '../../types/pillarAdditions';
 import type { RestoredPresentation } from '../../types/restoredPresentation';
 import type { SceneDisplayEdits } from '../../types/sceneDisplayEdits';
@@ -23,6 +24,7 @@ import type { Projection2D, Viewport } from '../core/camera';
 import type { RenderQueue } from '../core/commands';
 import type { PlayerVisualState } from '../core/interpolation';
 import type { ImmutableMeshSource } from '../core/meshSource';
+import type { PlayerMotionClock, PlayerMovementBlock } from '../core/playerMotion';
 import type { Vec3 } from '../core/types';
 import type { GhostActorInput } from '../ghost/ghostActorInput';
 import type { StepMarksInput } from '../ghost/stepMarksInput';
@@ -31,6 +33,7 @@ import type { NpcTypeLoadConfig } from '../npc/NpcInstanceManager';
 import type { PlayerSpeechInput } from '../overlay/overheadSpeech';
 import type { PlayerOverheadNumbers } from '../overlay/UIOverlayRenderer';
 import type { ScriptedCameraPose } from '../projections/Projection3D';
+import type { LobbyExploreView } from './lobby/lobbyExploreCamera';
 
 export interface SceneOptions {
   renderMode?: '2d' | '3d';
@@ -56,19 +59,28 @@ export interface SceneOptions {
   saturation: number;
   encounterDebugFlags: Record<string, boolean | number>;
   tileIndicatorConfig?: TileIndicatorConfig;
+  /** The Animation Smoothing plugin is on; see `core/animationSmoothing.ts`. */
+  animationSmoothing?: boolean;
   /** The Entity Hider plugin's options; absent or `null` while it is off. */
   entityHider?: EntityHiderOptions | null;
   /** The TzHaar HP Tracker plugin's options; absent or `null` while it is off. */
   tzhaarHpTracker?: TzhaarHpTrackerOptions | null;
+  /** XP drops are shown on their target, so the queue carries `xpDropAnchors`. */
+  showXpDropsOnTarget?: boolean;
+  overheadTextPlugins?: readonly EncounterPluginKey[];
   /** The Inferno and Colosseum Additions plugins' options, each `null` while it is off. */
   pillarAdditions?: PillarAdditionsPlugins | null;
   /** The loaded encounter's plugin's drawing edits (Vardorvis Additions); absent or `null` for none. */
   displayEdits?: SceneDisplayEdits | null;
+  /** The encounters Explore frames in the lobby, while it is open; absent otherwise. */
+  lobbyExplore?: LobbyExploreView;
 }
 
 export interface InteractionState {
   hoveredTile: Coordinate | null;
   targetTile: Coordinate | null;
+  /** The lobby statue whose option the hover text names, in the 3D view; null or absent for none. */
+  hoveredNpcActorId?: string | null;
 }
 
 /**
@@ -96,9 +108,11 @@ export interface RenderContext {
   frameDeltaMs?: number;
   speedMultiplier: number;
   playerVisual?: PlayerVisualState;
+  /** The 3D view's clock, which `playerVisual` was moved by and the simulated partners are; absent in 2D. */
+  motionClock?: PlayerMotionClock;
   tileMarkers?: TileMarker[];
   lineMarkers?: LineMarker[];
-  npcHighlights?: NpcHighlightEntry[];
+  npcHighlights?: SceneNpcHighlight[];
   /**
    * Encounter-agnostic replay-timeline descriptor (see ReplayTimeline). Optional:
    * surfaces that don't supply it (lobby / 2D) still get tick-based rewind /
@@ -147,10 +161,20 @@ export interface NpcHitTestData {
   /** Model-to-world transform (4x4, column-major). */
   modelMatrix: Float32Array;
   readonly depthBias?: number;
+  /** Each face's own depth bias as the cache model has it (-1 for none), which its NPC draws with. */
+  readonly faceBias?: Int8Array;
   /**
    * `true` uses the posed model's projected AABB; absent or false uses per-face hit testing.
    */
   useBoundingBox?: boolean;
+  /** The NPC's size in tiles when its model's sunken part is clickable over those tiles only (`EncounterNpcTypeRenderConfig.sunken`). */
+  sunkenSize?: number;
+  /**
+   * `true` ranks this model, where one of its faces is drawn under the cursor, above any hit that only
+   * reaches the cursor by its clickbox's margin, however near. For figures picked by sight, as the lobby's
+   * statues are; absent keeps the client's order by depth alone. Per-face hit testing only.
+   */
+  prefersDrawnFaces?: boolean;
 }
 
 export interface CoreSceneBuilder {
@@ -204,7 +228,7 @@ export interface SceneBuilderCapabilities {
   /** Already-speed-adjusted wall-clock ms; null until playing at a built, matching requested tempo. */
   getIntroAnimationRemainingMs?(expectedSpeedMultiplier: number): number | null;
   resetIntroState?(): void;
-  getPrimaryAnimMovementBlock?(): { blocksRunning: boolean; blocksWalking: boolean };
+  getPrimaryAnimMovementBlock?(): PlayerMovementBlock;
   /**
    * An encounter cutscene's hold on the 3D view at `interpolatedTick`, or null for none. Read before
    * the frame's build; derived from the state alone so a replay seek lands on the same frame.

@@ -1,6 +1,8 @@
 import PicoGL from 'picogl';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Texture } from 'picogl/build/module/texture.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TextureLoader } from '../../../rs/texture/TextureLoader';
+import { expectSameBytes } from '../../../test/helpers/sameBytes';
 import { TextureArrayManager } from './PicoTexture';
 
 class MockTextureLoader implements TextureLoader {
@@ -177,6 +179,10 @@ describe('PicoTexture', () => {
     mockApp = createMockPicoApp();
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   describe('TextureArrayManager', () => {
     it('flushes once after the complete array upload and again at the same boundary on restoration', () => {
       const gl = mockApp.gl as MockWebGL2RenderingContext;
@@ -207,6 +213,51 @@ describe('PicoTexture', () => {
       expect(gl.flush).not.toHaveBeenCalled();
       manager.reupload(mockApp, 128, 1);
       expect(gl.flush).not.toHaveBeenCalled();
+      manager.dispose();
+    });
+
+    it('passes picogl an explicit single level on load, replacement and restoration', () => {
+      // A bare view would stay referenced by picogl after the texture is deleted (see createTextureArray).
+      // The spy calls through, so the real picogl upload path still drives the GL calls.
+      const dataSpy = vi.spyOn(Texture.prototype, 'data');
+      const gl = mockApp.gl as MockWebGL2RenderingContext;
+      manager.loadTextures(mockApp, [100, 101], 128, 1);
+      manager.loadTextures(mockApp, [102], 64, 1);
+      manager.reupload(mockApp, 64, 1);
+
+      expect(dataSpy).toHaveBeenCalledTimes(3);
+      expect(gl.texSubImage3D).toHaveBeenCalledTimes(3);
+      dataSpy.mock.calls.forEach(([levels], call) => {
+        expect(Array.isArray(levels)).toBe(true);
+        expect(levels).toHaveLength(1);
+        expect(gl.texSubImage3D.mock.calls[call].at(-1)).toBe((levels as ArrayBufferView[])[0]);
+      });
+      manager.dispose();
+    });
+
+    it('uploads the staged bytes to level 0 and generates mipmaps before the flush', () => {
+      const gl = mockApp.gl as MockWebGL2RenderingContext;
+      manager.loadTextures(mockApp, [100, 101], 128, 1);
+
+      const pixelCount = 128 * 128;
+      const expected = new Int32Array(3 * pixelCount);
+      expected.fill(0xffffffff, 0, pixelCount);
+      expected.set(textureLoader.getPixelsArgb(100, 128, true, 1), pixelCount);
+      expected.set(textureLoader.getPixelsArgb(101, 128, true, 1), 2 * pixelCount);
+
+      expect(gl.texSubImage3D).toHaveBeenCalledOnce();
+      const [binding, level, x, y, z, width, height, depth, format, type, payload] = gl.texSubImage3D.mock.calls[0];
+      expect([binding, level, x, y, z, width, height, depth]).toEqual([gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, 128, 128, 3]);
+      expect([format, type]).toEqual([PicoGL.RGBA, PicoGL.UNSIGNED_BYTE]);
+      expectSameBytes(payload, new Uint8Array(expected.buffer), 'texture array upload');
+
+      expect(gl.generateMipmap).toHaveBeenCalledWith(gl.TEXTURE_2D_ARRAY);
+      const uploadedAt = gl.texSubImage3D.mock.invocationCallOrder[0];
+      const flushedAt = gl.flush.mock.invocationCallOrder[0];
+      for (const generatedAt of gl.generateMipmap.mock.invocationCallOrder) {
+        expect(generatedAt).toBeGreaterThan(uploadedAt);
+        expect(generatedAt).toBeLessThan(flushedAt);
+      }
       manager.dispose();
     });
 

@@ -15,15 +15,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  static:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -47,5 +47,43 @@ jobs:
       - run: npm run typecheck
       - run: npx biome ci .
       - run: npm run check:licenses
-      # Runs without `npm run setup`: tests that need the game assets skip.
-      - run: npm test
+
+  # The suite, split by file over four machines. Runs without `npm run setup`: tests that need the
+  # game assets skip.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      # Every shard reports its failures, so one push shows them all.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      # Before npm ci, as above.
+      - run: node scripts/check-lockfile.mjs
+      - run: npm ci
+      - run: npm test -- --shard=${{ matrix.shard }}/4
+
+  # The one check branch protection requires: it passes only when every job above did. `always()`,
+  # because GitHub counts a skipped required check as passed.
+  check:
+    if: always()
+    needs: [static, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          STATIC: ${{ needs.static.result }}
+          TEST: ${{ needs.test.result }}
+        run: |
+          echo "static: $STATIC, test: $TEST"
+          [ "$STATIC" = success ] && [ "$TEST" = success ]

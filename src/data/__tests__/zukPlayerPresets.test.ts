@@ -202,32 +202,35 @@ describe('Zuk inventory layout', () => {
     expect(preset('bowfa').inventory).not.toContain(null);
   });
 
-  it('atlatl_eclipse zig-zags the magic switch, then the atlatl and darts, and frees the next stop', () => {
-    expect(names('atlatl_eclipse', ZIG_ZAG.slice(0, 6))).toEqual([
+  it('atlatl_eclipse zig-zags the magic switch, then the atlatl with the free slot under it and its darts', () => {
+    expect(names('atlatl_eclipse', ZIG_ZAG.slice(0, 4))).toEqual([
       'Master wand',
       'Occult necklace',
       "Ahrim's robetop",
       "Ahrim's robeskirt",
-      'Eclipse atlatl',
-      'Atlatl dart',
     ]);
-    // The Crystal shield drops into the first free slot when a two-hander is wielded: the next
-    // zig-zag stop, so swapping back ends on it. The blowpipe sits past it in column 4.
-    expect(preset('atlatl_eclipse').inventory.indexOf(null)).toBe(ZIG_ZAG[6]);
+    // The one-handed wand keeps the Crystal shield on; the two-handed atlatl drops it into the one
+    // free slot, directly under the atlatl, so swapping back is the crossbow then the shield below
+    // it. The darts take the next stop, and the blowpipe (which drops the shield there too) is
+    // in column 4.
+    expect(names('atlatl_eclipse', [2, 3])).toEqual(['Eclipse atlatl', 'Atlatl dart']);
+    expect(preset('atlatl_eclipse').inventory.indexOf(null)).toBe(2 + 4);
     expect(preset('atlatl_eclipse').inventory.filter((item) => item === null)).toHaveLength(1);
-    expect(names('atlatl_eclipse', [ZIG_ZAG[7]])).toEqual(['Toxic blowpipe']);
+    expect(names('atlatl_eclipse', [7])).toEqual(['Toxic blowpipe']);
   });
 
-  it('budget_rcb zig-zags the magic switch, frees the next stop, and keeps ranged swaps in column 4', () => {
-    expect(names('budget_rcb', ZIG_ZAG.slice(0, 4))).toEqual([
+  it('budget_rcb zig-zags the magic switch, then the bolts, with the free slot under the column-4 blowpipe', () => {
+    expect(names('budget_rcb', ZIG_ZAG.slice(0, 5))).toEqual([
       'Master wand',
       'Occult necklace',
       'Bloodbark body',
       'Bloodbark legs',
+      'Diamond bolts (e)',
     ]);
-    expect(preset('budget_rcb').inventory.indexOf(null)).toBe(ZIG_ZAG[4]);
+    // Only the two-handed blowpipe drops the Crystal shield, so the one free slot is directly under it.
+    expect(names('budget_rcb', [3])).toEqual(['Toxic blowpipe']);
+    expect(preset('budget_rcb').inventory.indexOf(null)).toBe(3 + 4);
     expect(preset('budget_rcb').inventory.filter((item) => item === null)).toHaveLength(1);
-    expect(names('budget_rcb', [3, 7])).toEqual(['Toxic blowpipe', 'Diamond bolts (e)']);
   });
 
   it('mage_tank zig-zags the tank switch, keeps the Eldritch staff in column 4, and needs no free slot', () => {

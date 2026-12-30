@@ -61,6 +61,7 @@ function useSavedSetup(bindings: EncounterManagerBindings | null = null) {
     mechanicsConfigPerEncounter: settings.mechanicsConfigPerEncounter,
     modifiersPerEncounter: settings.modifiersPerEncounter,
     startingHpPerEncounter: {},
+    partnersPerEncounter: {},
     objTypeLoader: null,
     playerStats: createDefaultStats(),
     setEncounterEquipment: vi.fn(),
@@ -69,6 +70,7 @@ function useSavedSetup(bindings: EncounterManagerBindings | null = null) {
     updateMechanicsConfigPerEncounter: (next) => updateSetting('mechanicsConfigPerEncounter', next),
     updateModifiersPerEncounter: (next) => updateSetting('modifiersPerEncounter', next),
     updateStartingHpPerEncounter: vi.fn(),
+    updatePartnersPerEncounter: vi.fn(),
   });
   return { manager, modifiersPerEncounter: settings.modifiersPerEncounter };
 }
@@ -200,12 +202,12 @@ describe('the Colosseum modifier set across start waves', () => {
     const { current, setWave, saved, enter, pickerRestart, engine } = renderSetup();
     setWave(2);
     enter();
-    engine().advanceTick(engine().getState().playerPosition);
+    engine().advanceTick(engine().playerPosition);
     expect(engine().getConfiguredModifiers()).toEqual({ blasphemy: 1 });
     // The next start is edited while the wave-2 run goes on; the picker still shows its Blasphemy I.
     setWave(8);
     pickerRestart();
-    expect(engine().getState().currentTick).toBe(0);
+    expect(engine().currentTick).toBe(0);
     expect(engine().getConfiguredModifiers()).toEqual({ blasphemy: 3 });
     expect(saved()).toBe(false);
     expect(current().modifiersPerEncounter).not.toHaveProperty(KIND);

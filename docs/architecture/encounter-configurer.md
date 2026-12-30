@@ -17,10 +17,9 @@ tier changes. Off removes a modifier from the overview; all-off shows an explici
 `EncounterSetupSelection` renders metadata-backed variants and modifier tiers. Contract terms,
 reward, availability and Beta status are authored metadata. `StartingHitpointsField` is
 conditional on a variant declaring starting HP, and uses Bloodied's own defaults and clamps.
-Only Yama base offers Practice As. Train (Tutorial Mode) is offered for a kind that has a training
-Tech of its own (`hasTrainingForEncounter`). Forfeit offers Infinite Stamina. Sol defaults
-to Blasphemy III. Zuk is wave 69 of the `inferno` encounter; the `zuk` alias kind
-enters that wave.
+Only Yama base offers Practice As. Learn (Tutorial Mode, shown as Lesson setup) is offered for a kind that has a training
+Tech of its own (`hasTrainingForEncounter`). Sol defaults to Blasphemy III. Zuk is wave 69 of the `inferno`
+encounter; the `zuk` alias kind enters that wave.
 
 An edited loadout that matches no named set does not hold the fight. The edit is already this
 encounter's loadout: it travels `applyLoadout` to App's `setEncounterLoadout`, and
@@ -89,10 +88,11 @@ leave either. Opened there from the picker it keeps Start Encounter. Replays dis
 
 - **Remembered everywhere.** Configure, Enter (picker, lobby NPC, URL route, group continuation),
   Start and Restart all use the player's saved setup for the exact encounter/variant: mechanics
-  (`mechanicsConfigPerEncounter`), modifiers (`modifiersPerEncounter`) and starting hitpoints
-  (`startingHpPerEncounter`), resolved as defaults -> variant's saved entry -> account toggles
+  (`mechanicsConfigPerEncounter`), modifiers (`modifiersPerEncounter`), starting hitpoints
+  (`startingHpPerEncounter`) and simulated partners (`partnersPerEncounter`, see [Simulated partners](#simulated-partners)), resolved as defaults -> variant's saved entry -> account toggles
   (`__player__`). Opening or closing a surface never resets anything. Practice aids (Infinite
-  Health, Infinite Prayer, Infinite Special Attack, Auto-Prepot) are remembered like any other choice.
+  Health, Infinite Prayer, Infinite Special Attack, Infinite Run Energy, Auto-Prepot) are remembered
+  like any other choice.
 - **Edits save at once** from the configurer, desktop and mobile Practice and the Inferno layout
   workbench.
 - **Modifiers** are saved per encounter kind as the whole selection: `{}` is "every modifier off",
@@ -112,18 +112,19 @@ leave either. Opened there from the picker it keeps Start Encounter. Replays dis
   (`bootstrap.encounterConfig`): a saved set as the selection, a default as `modifiersFollowSetup`
   alone, which the encounter resolves from its own setup at every opening, so a tick-zero setup
   edit, a restart and a reconstruction agree. Where the source differs from what the running engine
-  was built with (a set saved, edited or reset since), the run restarts on a fresh engine
+  was built with (a set saved, edited or reset since), or the saved simulated partners are not the ones in its
+  run, the run restarts on a fresh engine
   (`useEncounterManager.createRestartEngine`), with the restart's loadout, countdown and one
   recording; otherwise, a changed start wave included, the running engine is reset.
 - **Reset to defaults** (`SetupContextControls.onReset`) clears the shown variant's mechanics,
-  modifiers and starting hitpoints entries, and nothing else: not gear, named presets, account
+  modifiers, starting hitpoints and simulated partners, and nothing else: not gear, named presets, account
   unlocks or sibling variants. A worn set follows only a deliberate setup change
   ([Loadout presets](../design/loadout-presets.md)), never a reset or its undo. With no loadout
   saved, the worn set is the setup's default; where the reset would move that default (a Colosseum
   start wave across Sol), it is saved first (`useEncounterEquipment.keepLoadoutThroughReset`), and
   the undo leaves it saved. `isDefault` says
   whether there is anything to reset (account unlocks are not compared). It returns an undo that
-  writes those three entries back over whatever else has been saved since. Replays and tutorials
+  writes those four entries back over whatever else has been saved since. Replays and tutorials
   offer no reset.
 - **Where the reset is drawn** (`ResetToDefaults.tsx`, one hook and control for every surface): at
   the far end of the configurer's setup-column heading row ("Fight setup", or the encounter's
@@ -141,9 +142,9 @@ leave either. Opened there from the picker it keeps Start Encounter. Replays dis
   is also the Inferno's default start, which Reset to defaults returns to; the statue still writes
   it, so a saved other wave gives way. The Colosseum's former `/sol-heredit` link
   (`resolveLegacySlugEntry`) saves `colosseumStartWave: '12'` over its saved setup the same way.
-- **Tutorial Mode** (Train) runs in a tutorial setup that is never saved: the encounter's defaults,
+- **Tutorial Mode** (Learn; the learner sees Lesson setup) runs in a tutorial setup that is never saved: the encounter's defaults,
   the account unlocks and forced Infinite Health, played in the saved loadout. Practice edits during
-  it stay in the setup; Restart keeps it. Leaving Tutorial Mode (Exit, an ordinary Enter or Start,
+  it stay in the setup; Restart keeps it. Leaving Tutorial Mode (Exit lesson setup, an ordinary Enter or Start,
   the lobby) returns the scene to the saved setup, so nothing is written on entry or restored on
   exit.
 - **The engine** is built from the resolved setup synchronously, and the mechanics sync in
@@ -190,7 +191,7 @@ per-item interaction targets. The full editor reserves tier-description height f
 does not reserve an inactive overview's height once a tier is selected.
 The footer says Close in setup and dismisses the configurer without rollback. The compact loadout
 editor names its task in the subhead and has one Return to setup action in its footer, alongside direct
-Start. Train stays on setup rather than competing with editing. The header close mark always dismisses the whole
+Start. Learn stays on setup rather than competing with editing. The header close mark always dismisses the whole
 configurer. None of these navigation actions unmounts the loadout owner within the open panel.
 
 In the compact editor, equipment and inventory columns wrap at their combined intrinsic minimum
@@ -234,19 +235,23 @@ there and orbits the horizontal median of the model's visible points in a thin s
 height, not the center of its bounding box: a boss's box is set by wings, weapons and tails, and
 the head sits well in front of its middle, which yaw 0 hides along the line of sight and any turn
 swings sideways across the frame. The median ignores the few far points a mean would follow, and a
-pose with nothing at that height falls back to the box. Each encounter keeps its own pitch, focus
-height and span. The UI harness mounts no renderer and no cache. An external, temporary portrait-only
+pose with nothing at that height falls back to the box. Each encounter sets its own angle, focus
+height and vertical `span`. When the header wraps, the same vertical crop can leave too little
+width for the face. An optional `minHorizontalSpan`, also in units of the first pose's height,
+backs the camera up only as far as the measured aspect ratio requires, without moving the aim.
+
+The UI harness mounts no renderer and no cache. An external, temporary portrait-only
 probe can verify framing with existing local cache assets and the real renderer without booting an
 encounter or downloading a cache; it does not verify the full app's cache-to-component wiring.
 The per-boss crop is judged at desktop, phone and short-landscape container proportions, through
 the idle cycle: Yama keeps horn clearance while bringing the face forward from his wings; Sol keeps
 his tall crest but centers the face and shoulders; the Inferno portrays TzKal-Zuk, who sits higher above
-the fade with room for his idle's upward movement; Duke Sucellus's model carries the ice alcove
-over his head, so his face sits low in the pose and the crop centers his mouth under the alcove's
-lip, with room for the breathing jaw above the fade; Zulrah's model reaches more than five tiles
-below the surface it rises from, so its head is near the top of the pose and the crop is tight,
-with the wing roots as shoulders and the neck running into the fade. These choices live in each presentation's framing metadata, not
-viewport-specific transforms or a second generic positioning system.
+the fade with room for his idle's upward movement. Duke Sucellus uses the lobby's model loader to
+leave out the ice alcove, centering the breathing jaw without changing the fight's model. Xarpus
+uses the feeding form because his flying idle carries his head out of the crop. Zulrah's model
+reaches more than five tiles below the surface it rises from, so its head is near the top of the
+pose and the crop is tight, with the wing roots as shoulders and the neck running into the fade.
+These choices live in each presentation's portrait metadata, not viewport-specific transforms.
 
 Practice placement and maximum dimensions are owned by `topChromeLayout` and
 `osmToolWindowLayout`, not fixed specimen widths. The smaller native mobile host can therefore
@@ -470,6 +475,84 @@ Layout actions, which therefore always offer the same restart as its session bar
 Stage changes also refresh the desktop section-navigation stops. This stage-dependent Zuk group
 placement applies to Practice only; the preparation rail keeps all deferred Zuk controls.
 
+## Simulated partners
+
+The simulator controls each partner, a player character that fights beside the user.
+`EncounterPartnerSetup` sits between the encounter's own selections and Preparation. `partnersForKind`
+(`src/encounters/modules.ts`) answers for the exact kind, so a contract shows no group and starts solo,
+while the base fight's choice stays saved for the way back. The registry supplies the capacity, roles and
+behaviors. No encounter-specific UI is needed.
+
+- **Solo** is the default. **Add simulated partner** fills the first empty slot directly if there's only
+  one role. Otherwise it opens a list of roles with their starting gear and `about` lines. Opening or
+  cancelling the list changes nothing. Choosing a role fills the first empty slot.
+- **Lineup.** In fights with room for several partners, adding returns to a row of standing figures,
+  each with its slot number and role. Press one to replace the row with its portrait, description,
+  actions and duties. The numbered buttons switch slots. **Lineup** returns to the whole party.
+  A fight with only one slot shows the details directly. **Change** opens the role list in place;
+  choosing a role or cancelling returns to that partner. The Close overlay key backs out one step.
+- **Portraits** use the in-world appearance and the first standing frame. One temporary widget
+  renderer poses each starting kit once at idle and draws four angles so the lineup faces inward.
+  The equipment-keyed cache holds the four 176 × 264 canvases, not the renderer. All views fit the
+  entire equipped figure, including weapons and headgear. The Solo invitation previews up to two
+  roles. Equipment icons occupy the same space until the portraits load or if WebGL is unavailable.
+- **Remove** returns to the lineup or, when the last partner goes, to Solo. Remaining slots keep
+  their numbers and **Add partner** fills the first gap. Reset or Undo removing the slot being
+  edited closes its details or picker, even if the slot later returns.
+- **Party mechanics** (`group: 'party'`) stay in the partner header whenever the party isn't empty. They
+  are live controls, not part of the saved roster. **Verzik always targets you** uses `setup: true` to appear
+  above Options in Practice and as a direct entry in Mobile Practice, only with partners in the run.
+- **Duties** belong to each partner, even when two have the same role. Each option has a checkbox and
+  an optional `about` line. One or two are visible directly. Longer lists start folded behind a count of
+  enabled actions and open below both columns so the portrait stays beside the role. Practice aids say
+  they only apply to the user beside the aids themselves.
+- **Saved** as a list of slots per kind, `{ slot, roleId, options? }`, with only the options changed from
+  their defaults.
+  Loading keeps every well-formed entry. `offeredPartners` (`src/hooks/partnerChoices.ts`) then reads it
+  against the registry, so a slot or role that is gone is skipped and an option that is gone is ignored.
+  Another role keeps the options it shares with the last one.
+- **Who is in a run** is settled when its engine is built (`buildEngineForScene`), and resets keep them.
+  A restart compares the saved partners with the run's (`runsWithPartners`), which covers Restart fight,
+  Ctrl+R, the death and victory restarts and practice restarts alike. Over a running fight that differs
+  from the saved partners by the same comparison, the group names both where the roles differ
+  ("Now: Mage" and "On restart: Melee") or says "Changes apply on restart." where the names match.
+  Repeated roles carry their slot numbers, using the same `partnerLabel` as the run.
+- **Solo runs:** Tutorial Mode's setup has no partners, and a lesson resets the engine to a solo run and
+  back. Neither writes the choice, so the next run of the player's own has it again.
+- **Takeover** rebuilds the recording's partners and never reads or writes the saved choice, which the next
+  restart uses. A tick too far in to re-decide with a partner (`maxPartnerTicks`) is refused in the replay
+  bar, which asks for an earlier one.
+
+Settings search does not index it, as it indexes no control of this panel.
+
+### Raid scale
+
+`RaidScaleField` follows the partners for encounters that declare `maxRaidScale` (7 for the Great Olm, 5 for Verzik
+and Xarpus). **Auto** follows the party size and takes the place of 1. A number sets a minimum. The numbers
+stay in place; those below the party size are dimmed and unavailable. At maximum size the whole row is
+read-only and shows the maximum scale, without changing the saved choice. The hint stays below the row,
+with the encounter's `raidScaleHint` on its own line when present. The field is not in Practice.
+
+- **Saved** with the encounter's mechanics as `raidScale`, and Auto as no key at all, so Reset to defaults clears it.
+  [Simulated partners](simulated-partners.md#raid-scale) has the rules an encounter follows.
+- **Partners added past the choice** raise the scale to the party's size, which the row then shows. The choice is kept
+  for a smaller party.
+- **Over a running fight** a change waits for the restart, partners included: "Now: 1" and "On restart: 5". The scale of the
+  fight in progress comes from its opening mechanics and its players. Before the first tick a change applies at once.
+- **Hitpoints an encounter's own control shows** follow the scale it is given: here the next run's, partners included,
+  and in Practice the running fight's (`runningRaidScale`), whatever is saved for the next.
+- **`?scale=5`** on the encounter's address opens it at that scale and saves it, and the address shows a chosen one.
+  An address without `scale` leaves the saved scale alone, and an unreadable one is Auto. Olm's address carries
+  nothing else, so his saved phase, wall and element always stay. Where the address also carries the start (Verzik,
+  Xarpus), one without `phase` opens at the default start, `?scale=5` included, as it did before there were scales.
+
+## Stepped choices
+
+`MechanicsToggleInfo.choiceSlider` presents an ordered `choices` list as a slider with a visible
+value and single-step buttons. The slider moves by index, but selection, saving and reset use
+the same strings as segmented choices. Its fallback matches the encounter's default if a saved
+value is invalid.
+
 ## Named toggle sections
 
 A `MechanicsToggleInfo` may name a `section`: controls that belong to one part of the fight rather
@@ -480,5 +563,7 @@ the Mechanics seam and a section head; Practice lists it inside Options in the s
 own section-nav stop, and names it in the Options summary unless the encounter contribution supplies
 the combined summary. A deferral every
 member shares (`appliesLater`, "From wave 69") is stated once at the head and omitted from the rows;
-it clears when it no longer applies. The rail keeps that stable placement; Practice may filter a
+it clears when it no longer applies. A setup choice the run opened with can defer the same way: the
+Wardens' controls read "On restart" while the saved value differs from the run's (`encounterSnapshot`),
+and so never in the setup screen. The rail keeps that stable placement; Practice may filter a
 section's members by their encounter-authored current-stage visibility.

@@ -3,6 +3,7 @@ import { act, renderHook } from '@testing-library/react';
 import type { SetStateAction } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { buildViewportContextMenu } from '../../components/ContextMenu/contextMenuBuilders';
+import { ordinaryNpcClickAction } from '../../components/npcInteraction';
 import type { GameEvent } from '../../core/events/types';
 import type { SimulationEngine } from '../../core/SimulationEngine';
 import { LOBBY_NPC_ENCOUNTERS } from '../../encounters/lobby/metadata';
@@ -11,6 +12,7 @@ import type { NpcTypeLoader } from '../../rs/config/npctype/NpcTypeLoader';
 import { tickBus } from '../../tutorial/runtime/tickBus';
 import type { GroundItem } from '../../types/groundItems';
 import type { Coordinate, SimulationState } from '../../types/simulation';
+import type { LearnerIntentAdmission } from '../trainingHost';
 import type { UseReplayReturn } from '../useReplay';
 import type { SceneState } from '../useSimulationWiring';
 import { useViewportInteraction } from '../useViewportInteraction';
@@ -51,6 +53,7 @@ function makeEngine(paused: boolean, events: GameEvent[] = []): SimulationEngine
     advanceTick: vi.fn(),
     canAdvance: vi.fn(() => true),
     didLastTickDiscardWalkTarget: vi.fn(() => false),
+    getHostileTargetResets: vi.fn(() => 0),
     getLastTickEvents: vi.fn(() => events),
     getState: vi.fn(() => state),
     isTutorialPaused: vi.fn(() => paused),
@@ -69,6 +72,7 @@ interface RenderInteractionOptions {
   setArmedSpell?: (value: SetStateAction<string | null>) => void;
   graphicsHeld?: boolean;
   isLearnerInputBlocked?: () => boolean;
+  admitLearnerIntent?: LearnerIntentAdmission;
   /** The attempt the click is rendered against, and the one now. */
   presentationAttempt?: number;
   getPresentationAttempt?: () => number;
@@ -112,6 +116,7 @@ function renderInteraction(engine: SimulationEngine, options: RenderInteractionO
         setArmedSpell,
         previewTargetTile,
         isLearnerInputBlocked: options.isLearnerInputBlocked,
+        ...(options.admitLearnerIntent === undefined ? {} : { admitLearnerIntent: options.admitLearnerIntent }),
         presentationAttempt,
         getPresentationAttempt: options.getPresentationAttempt,
       }),
@@ -176,7 +181,9 @@ describe('useViewportInteraction', () => {
       });
 
       expect(engine.advanceTick).toHaveBeenCalledWith([32, 37]);
-      expect(replay.recordFrame).toHaveBeenCalledWith(1, [32, 37], makeState(1), events, TEST_REPLAY_UI_STATE);
+      expect(replay.recordFrame).toHaveBeenCalledWith(1, [32, 37], makeState(1), events, {
+        uiState: { ...TEST_REPLAY_UI_STATE, destinationTile: [32, 37] },
+      });
       expect(publishEngineState).toHaveBeenCalledWith(makeState(1));
       expect(listener).toHaveBeenCalledWith(1, events);
     } finally {
@@ -220,6 +227,90 @@ describe('useViewportInteraction', () => {
     act(() => {
       result.current.handleTakeGroundItem('gi-gone');
     });
+
+    expect(engine.applyAction).not.toHaveBeenCalled();
+    expect(setTargetTile).not.toHaveBeenCalled();
+  });
+
+  it('walks to the object and queues its use, in that order, as one recorded click', () => {
+    const engine = makeEngine(false);
+    const destination = vi.fn((): Coordinate | null => [54, 57]);
+    Object.assign(engine, {
+      acceptsEncounterInput: vi.fn(() => true),
+      getLocInteractionDestination: destination,
+    });
+    const { result, replay, setTargetTile, targetTileRef } = renderInteraction(engine, { replay: makeReplay() });
+
+    act(() => result.current.handleLocInteraction('bandos-altar'));
+
+    // The viewport marks the tile the engine says the walk ends on.
+    expect(destination).toHaveBeenCalledWith('bandos-altar');
+    expect(setTargetTile).toHaveBeenCalledWith([54, 57]);
+    expect(targetTileRef.current).toEqual([54, 57]);
+    // Dropping the attack target also drops an interaction in flight, so the use is queued after it.
+    expect(vi.mocked(engine.applyAction).mock.calls.map(([action]) => action)).toEqual([
+      { type: 'attackTarget', targetId: null },
+      { type: 'locInteraction', key: 'bandos-altar' },
+    ]);
+    expect(vi.mocked(replay.recordAction).mock.calls.map(([action]) => (action as { type: string }).type)).toEqual([
+      'ctrlClick',
+      'attackTarget',
+      'locInteraction',
+    ]);
+  });
+
+  it('asks training about the object click itself, not the walk it causes, and lands it as one click', () => {
+    const engine = makeEngine(false);
+    Object.assign(engine, {
+      acceptsEncounterInput: vi.fn(() => true),
+      getLocInteractionDestination: vi.fn((): Coordinate | null => [54, 57]),
+    });
+    const intents: unknown[] = [];
+    let admit = true;
+    const admitLearnerIntent: LearnerIntentAdmission = (intent) => {
+      intents.push(intent());
+      return admit ? (apply) => apply() : null;
+    };
+    const { result, replay, targetTileRef } = renderInteraction(engine, { admitLearnerIntent });
+
+    act(() => result.current.handleLocInteraction('bandos-altar'));
+    expect(intents).toEqual([{ kind: 'action', action: { type: 'locInteraction', key: 'bandos-altar' } }]);
+    expect(targetTileRef.current).toEqual([54, 57]);
+    expect(vi.mocked(replay.recordAction).mock.calls.map(([action]) => action)).toEqual([
+      { type: 'ctrlClick', ctrlKey: false },
+      { type: 'attackTarget', targetId: null },
+      { type: 'locInteraction', key: 'bandos-altar' },
+    ]);
+
+    // Dropped at ingress (Guided's gate refused it): nothing reaches the engine or the recording.
+    vi.mocked(engine.applyAction).mockClear();
+    vi.mocked(replay.recordAction).mockClear();
+    admit = false;
+    act(() => result.current.handleLocInteraction('bandos-door'));
+    expect(intents.at(-1)).toEqual({ kind: 'action', action: { type: 'locInteraction', key: 'bandos-door' } });
+    expect(engine.applyAction).not.toHaveBeenCalled();
+    expect(replay.recordAction).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { name: 'the encounter declares no such object', destination: null, accepts: true, replaying: false },
+    {
+      name: 'the encounter is not taking input',
+      destination: [54, 57] as Coordinate,
+      accepts: false,
+      replaying: false,
+    },
+    { name: 'a replay is playing', destination: [54, 57] as Coordinate, accepts: true, replaying: true },
+  ])('ignores an object click when $name', ({ destination, accepts, replaying }) => {
+    const engine = makeEngine(false);
+    Object.assign(engine, {
+      acceptsEncounterInput: vi.fn(() => accepts),
+      getLocInteractionDestination: vi.fn(() => destination),
+    });
+    const replay = { ...makeReplay(), replayMode: replaying } as UseReplayReturn;
+    const { result, setTargetTile } = renderInteraction(engine, { replay });
+
+    act(() => result.current.handleLocInteraction('bandos-altar'));
 
     expect(engine.applyAction).not.toHaveBeenCalled();
     expect(setTargetTile).not.toHaveBeenCalled();
@@ -374,6 +465,107 @@ describe('useViewportInteraction', () => {
     expect(setArmedSpell).not.toHaveBeenCalled();
     expect(engine.applyAction).not.toHaveBeenCalled();
     expect(replay.recordAction).not.toHaveBeenCalled();
+  });
+
+  it('dispatches npcInteraction for Douse when claimed and ignores it when rejected', () => {
+    const engine = makeEngine(false);
+    vi.mocked(engine.acceptsEncounterInput).mockReturnValue(true);
+    const { result, replay, setArmedSpell } = renderInteraction(engine, { armedSpell: 'Water Surge' });
+
+    act(() => result.current.handleTileClick([32, 45], false, 'olm-fire-1', 'Douse'));
+
+    const action = { type: 'npcInteraction', targetId: 'olm-fire-1' };
+    expect(setArmedSpell).not.toHaveBeenCalled();
+    expect(engine.applyAction).toHaveBeenCalledExactlyOnceWith(action);
+    expect(replay.recordAction).toHaveBeenLastCalledWith(action);
+
+    vi.mocked(engine.acceptsEncounterInput).mockReturnValue(false);
+    vi.mocked(engine.applyAction).mockClear();
+    vi.mocked(replay.recordAction).mockClear();
+
+    act(() => result.current.handleTileClick([32, 45], false, 'olm-fire-1', 'Douse'));
+
+    expect(engine.applyAction).not.toHaveBeenCalled();
+    expect(replay.recordAction).not.toHaveBeenCalled();
+  });
+
+  describe("an ordinary click on the Great Olm's Fire, with the action its Douse-only type binds", () => {
+    const fireAction = ordinaryNpcClickAction({ actions: ['Douse'] } as NpcType);
+
+    it('douses an available Fire, keeping an armed spell', () => {
+      const engine = makeEngine(false);
+      vi.mocked(engine.acceptsEncounterInput).mockReturnValue(true);
+      const { result, replay, setArmedSpell } = renderInteraction(engine, { armedSpell: 'Water Surge' });
+
+      act(() => result.current.handleTileClick([32, 45], false, 'olm-fire-1', fireAction));
+
+      const action = { type: 'npcInteraction', targetId: 'olm-fire-1' };
+      expect(engine.applyAction).toHaveBeenCalledExactlyOnceWith(action);
+      expect(replay.recordAction).toHaveBeenLastCalledWith(action);
+      expect(setArmedSpell).not.toHaveBeenCalled();
+    });
+
+    it.each([null, 'Water Surge'])('does nothing on a Fire already being doused (armed spell %s)', (armedSpell) => {
+      const engine = makeEngine(false);
+      const { result, replay, setArmedSpell, setTargetTile } = renderInteraction(engine, {
+        armedSpell,
+        initialTargetTile: [30, 44],
+      });
+
+      act(() => result.current.handleTileClick([32, 45], false, 'olm-fire-1', fireAction));
+
+      // Not an attack or a manual cast: nothing is sent or recorded, and the walk and the spell stay.
+      expect(engine.applyAction).not.toHaveBeenCalled();
+      expect(engine.setCtrlClickOverride).not.toHaveBeenCalled();
+      expect(replay.recordAction).not.toHaveBeenCalled();
+      expect(setTargetTile).not.toHaveBeenCalled();
+      expect(setArmedSpell).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('an ordinary click on the Odd Figure, with the action its Disturb-only type binds', () => {
+    const disturbAction = ordinaryNpcClickAction({ actions: ['Disturb'] } as NpcType);
+
+    it('disturbs it, keeping an armed spell', () => {
+      const engine = makeEngine(false);
+      vi.mocked(engine.acceptsEncounterInput).mockReturnValue(true);
+      const { result, replay, setArmedSpell } = renderInteraction(engine, { armedSpell: 'Fire Surge' });
+
+      act(() => result.current.handleTileClick([31, 32], false, 'whisperer', disturbAction));
+
+      const action = { type: 'npcInteraction', targetId: 'whisperer' };
+      expect(engine.applyAction).toHaveBeenCalledExactlyOnceWith(action);
+      expect(replay.recordAction).toHaveBeenLastCalledWith(action);
+      expect(setArmedSpell).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { when: 'before the click', lagged: false },
+      { when: 'while the click was in flight', lagged: true },
+    ])('does nothing once she has risen $when', ({ lagged }) => {
+      const engine = makeEngine(false);
+      const pending: Array<() => void> = [];
+      vi.mocked(engine.acceptsEncounterInput).mockReturnValue(lagged);
+      const { result, replay, setArmedSpell, setTargetTile } = renderInteraction(engine, {
+        armedSpell: 'Fire Surge',
+        initialTargetTile: [30, 40],
+        dispatchInput: (apply) => pending.push(apply),
+      });
+
+      act(() => result.current.handleTileClick([31, 32], false, 'whisperer', disturbAction));
+      expect(pending).toHaveLength(lagged ? 1 : 0);
+      vi.mocked(engine.acceptsEncounterInput).mockReturnValue(false);
+      act(() => {
+        for (const apply of pending) apply();
+      });
+
+      // Not an attack or a manual cast: nothing is sent or recorded, and the walk and the spell stay.
+      expect(engine.applyAction).not.toHaveBeenCalled();
+      expect(engine.setCtrlClickOverride).not.toHaveBeenCalled();
+      expect(replay.recordAction).not.toHaveBeenCalled();
+      expect(setTargetTile).not.toHaveBeenCalled();
+      expect(setArmedSpell).not.toHaveBeenCalled();
+    });
   });
 
   it('shows a walk destination immediately while movement remains buffered', () => {

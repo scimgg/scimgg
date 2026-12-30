@@ -1,11 +1,14 @@
 import type React from 'react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type { ReplayClickType } from '../../core/ReplayRecorder';
 import { isEquipInventoryAction } from '../../data/equipInventoryActions';
 import { resolveDefaultInventoryAction } from '../../data/equipmentCatalog';
 import { ITEM_ACTIONS, type ItemActionOption } from '../../data/itemEffects';
 import { useRafDrag } from '../../hooks/useRafDrag';
+import { pressWithoutFocus } from '../../input/focus';
+import { isLayoutKeyHeld } from '../../input/holdKeys';
 import { useModifiers } from '../../input/keyState';
+import { pressedMouseButton } from '../../input/mouseButton';
 import type { ObjTypeLoader } from '../../rs/config/objtype/ObjTypeLoader';
 import { getItemSpriteUrl } from '../../services/ItemSpriteService';
 import type { Inventory, InventoryItem } from '../../types/inventory';
@@ -37,6 +40,8 @@ interface InventoryContentProps {
   antiDragCtrlToDrag?: boolean;
   onUntagItem?: (itemId: number) => void;
   onPickInventoryTagColor?: (itemId: number, initialColor?: string) => void;
+  /** Filled with what a tab switch or panel close under a held press must call first; see `GamePanel`. */
+  heldPressRef?: React.Ref<() => void>;
 }
 
 /**
@@ -124,6 +129,7 @@ export const InventoryContent: React.FC<InventoryContentProps> = ({
   antiDragCtrlToDrag,
   onUntagItem,
   onPickInventoryTagColor,
+  heldPressRef,
 }) => {
   const { bindTooltip, updateTooltip } = useTooltip();
   const uiScale = usePanelContentScale();
@@ -160,8 +166,9 @@ export const InventoryContent: React.FC<InventoryContentProps> = ({
   const { shift: shiftHeld, ctrl: ctrlHeld } = useModifiers();
 
   // Anti-drag's opt-in "Require Shift to drag" claims shift for dragging; while it is
-  // on, shift neither drops nor advertises Drop in the tooltip.
-  const shiftMeansDrop = shiftHeld && !(antiDragEnabled && dragOnShiftOnly);
+  // on, shift neither drops nor advertises Drop in the tooltip. Neither does it with
+  // "Ctrl to drag immediately" and Ctrl held, as in `pressRules`.
+  const shiftMeansDrop = shiftHeld && !(antiDragCtrlToDrag && ctrlHeld) && !(antiDragEnabled && dragOnShiftOnly);
 
   // The tooltip factory only runs on mouse-enter, so pressing shift while already
   // hovering a slot would otherwise leave stale text on screen.
@@ -205,7 +212,13 @@ export const InventoryContent: React.FC<InventoryContentProps> = ({
           if (isEquipInventoryAction(defaultAction)) {
             const preview = onEquipFromInventory?.(index);
             if (preview) setOptimisticInventory(preview);
-          } else if (action === 'eat' || action === 'drink' || action === 'invigorate' || action === 'use') {
+          } else if (
+            action === 'eat' ||
+            action === 'drink' ||
+            action === 'invigorate' ||
+            action === 'activate' ||
+            action === 'use'
+          ) {
             setOptimisticInventory(null);
             onUseItem?.(index);
             onReplayCursorClick?.(mouseDownEvent.clientX, mouseDownEvent.clientY, 'yellow', mouseDownEvent.timeStamp);
@@ -221,7 +234,7 @@ export const InventoryContent: React.FC<InventoryContentProps> = ({
     [displayInventory, objTypeLoader, onDropItem, onEquipFromInventory, onReplayCursorClick, onUseItem],
   );
 
-  const { startDrag: startRafDrag } = useRafDrag({
+  const { startDrag: startRafDrag, interruptDrag } = useRafDrag({
     onMove: (clientX, clientY, eventTime) => {
       const drag = dragRef.current;
       if (!drag) return;
@@ -299,25 +312,22 @@ export const InventoryContent: React.FC<InventoryContentProps> = ({
       committedDragRef.current = false;
       setDragState(null);
     },
-    // Switching tabs with an item held runs that item's action in OSRS, so a press the
-    // panel unmounts under is committed rather than lost — but only while it is still a
-    // press. Once it has become a drag the game abandons it, which is also the only
-    // honest outcome here: the drop target was the slot under a cursor that is still
-    // moving, and the grid it would have landed in no longer exists.
-    //
-    // No setState: this runs while the component is unmounting. The writes that matter
-    // are the parent's callbacks inside handleItemClick.
-    onUnmount: () => {
-      const drag = dragRef.current;
-      dragRef.current = null;
-      committedDragRef.current = false;
-      if (!drag || drag.isDragging) return;
-      handleItemClick(
-        drag.sourceIndex,
-        { clientX: drag.startX, clientY: drag.startY, timeStamp: drag.startTime },
-        drag.shiftDrop,
-      );
-    },
+  });
+
+  // Switching tabs with an item held runs that item's action in OSRS, but only while it is still a
+  // press: the game abandons a drag, whose drop target was under a cursor still moving.
+  useImperativeHandle(heldPressRef, () => () => {
+    if (!interruptDrag()) return;
+    const drag = dragRef.current;
+    dragRef.current = null;
+    committedDragRef.current = false;
+    setDragState(null);
+    if (!drag || drag.isDragging) return;
+    handleItemClick(
+      drag.sourceIndex,
+      { clientX: drag.startX, clientY: drag.startY, timeStamp: drag.startTime },
+      drag.shiftDrop,
+    );
   });
 
   /**
@@ -341,8 +351,7 @@ export const InventoryContent: React.FC<InventoryContentProps> = ({
 
   const handleMouseDown = useCallback(
     (e: React.MouseEvent, index: number) => {
-      if (e.button !== 0) return;
-      if (e.altKey) return;
+      if (isLayoutKeyHeld(e)) return;
       if (!displayInventory || !displayInventory[index]) return;
 
       const { shiftDrop, canDrag, dragThresholdMs } = pressRules(e);
@@ -362,8 +371,6 @@ export const InventoryContent: React.FC<InventoryContentProps> = ({
       dragRef.current = state;
       committedDragRef.current = false;
       setDragState(state);
-
-      e.preventDefault();
       startRafDrag(e);
     },
     [displayInventory, pressRules, startRafDrag],
@@ -540,7 +547,11 @@ export const InventoryContent: React.FC<InventoryContentProps> = ({
             data-inventory-slot={index}
             aria-label={slot ? `Item ${slot.id}` : undefined}
             onMouseDown={(e) => {
-              contextMenuHandlers?.onMouseDown(e);
+              if (pressedMouseButton(e) !== 0) {
+                contextMenuHandlers?.onMouseDown(e);
+                return;
+              }
+              pressWithoutFocus(e);
               if (slot) handleMouseDown(e, index);
             }}
             onContextMenu={contextMenuHandlers?.onContextMenu}

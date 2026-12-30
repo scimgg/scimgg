@@ -411,7 +411,7 @@ describe('the common encounter scene', () => {
     };
     scene.build(live, IDENTITY_PROJECTION, VIEWPORT);
     scene.build({ ...live, interpolatedTick: 0.5 }, IDENTITY_PROJECTION, VIEWPORT);
-    expect(onEvents).toHaveBeenCalledExactlyOnceWith([event], expect.anything());
+    expect(onEvents).toHaveBeenCalledExactlyOnceWith([event], expect.anything(), undefined);
     expect(update).toHaveBeenCalled();
   });
 

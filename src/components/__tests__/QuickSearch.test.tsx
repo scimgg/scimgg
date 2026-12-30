@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { type ComponentProps, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EncounterRegistry } from '../../core/encounters/encounterFactory';
+import { isEncounterListed } from '../../encounters/catalog';
 import { ENCOUNTER_CORE_MODULES } from '../../encounters/modules';
 import { encounterRegistry } from '../../encounters/registry';
 import { YAMA_CONTRACTS } from '../../encounters/yamaP3/contracts';
@@ -27,6 +28,20 @@ vi.mock('../settingsReveal', () => ({
   revealSetting: vi.fn(() => ({ ok: true })),
   useSettingsRevealListener: vi.fn(),
 }));
+
+// A fixture kind the catalog treats as unlisted, so the search's filter stays covered whatever ships
+// unlisted today. Every other kind keeps the real answer.
+const UNLISTED_KIND = vi.hoisted(() => 'unlisted_fixture');
+// Real kinds a test needs unlisted whatever the catalog says today; cleared after each test.
+const FORCED_UNLISTED = vi.hoisted(() => new Set<string>());
+vi.mock('../../encounters/catalog', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../encounters/catalog')>();
+  return {
+    ...actual,
+    isEncounterListed: (kind: string) =>
+      kind !== UNLISTED_KIND && !FORCED_UNLISTED.has(kind) && actual.isEncounterListed(kind),
+  };
+});
 
 // The real encounters' picker data, so the words the quick search indexes are the shipped ones.
 const SOURCES = [
@@ -67,7 +82,7 @@ describe('encounter entries', () => {
     const ids = new Set(encounterSearchEntries(encounterSearchSources(encounterRegistry)).map((entry) => entry.id));
     const expected: string[] = [];
     for (const { kind, descriptor } of ENCOUNTER_CORE_MODULES) {
-      if (kind === 'lobby') continue;
+      if (kind === 'lobby' || !isEncounterListed(kind)) continue;
       expected.push(`encounter.${kind}`);
       for (const variant of descriptor.variants ?? []) {
         // The base row is the encounter itself; a contract not yet playable is a "Soon" row.
@@ -76,8 +91,24 @@ describe('encounter entries', () => {
     }
     expect(expected.length).toBeGreaterThanOrEqual(3);
     expect(expected.filter((id) => !ids.has(id))).toEqual([]);
-    // Nothing else: no lobby, no stale or hand-added encounter rows.
+    // Nothing else: no lobby, no unlisted encounter, no stale or hand-added encounter rows.
     expect([...ids].filter((id) => !expected.includes(id))).toEqual([]);
+  });
+
+  it('never offers an unlisted encounter', () => {
+    const registry = new EncounterRegistry();
+    for (const kind of ['listed_fixture', UNLISTED_KIND]) {
+      registry.register(kind, () => ({}) as never, {
+        kind,
+        displayName: kind,
+        description: 'A fixture encounter',
+        mapSquare: { x: 1, y: 1 },
+        playerStart: [1, 1],
+      });
+    }
+    expect(encounterSearchEntries(encounterSearchSources(registry)).map((entry) => entry.id)).toEqual([
+      'encounter.listed_fixture',
+    ]);
   });
 
   it('finds the Inferno as one encounter, TzKal-Zuk included', () => {
@@ -212,6 +243,7 @@ describe('QuickSearch', () => {
   afterEach(() => {
     vi.mocked(getRevealAvailability).mockReset();
     vi.mocked(revealSetting).mockReset();
+    FORCED_UNLISTED.clear();
   });
 
   it('renders nothing while closed', () => {
@@ -233,6 +265,17 @@ describe('QuickSearch', () => {
       (el) => el.textContent,
     );
     expect(titles).toEqual(['Yama', 'TzKal-Zuk', 'Fortis Colosseum']);
+  });
+
+  it('marks lessons in the initial list and in results without passing it on to contracts', () => {
+    renderSearch();
+    const row = (name: RegExp) => within(screen.getByRole('option', { name }));
+    expect(row(/^Yama/).getByLabelText('Lessons available')).toHaveTextContent('Lessons');
+    expect(row(/^Yama/).getByText('Lessons')).toBeVisible();
+    expect(row(/^TzKal-Zuk/).queryByLabelText('Lessons available')).toBeNull();
+    type('yama');
+    expect(row(/^Yama/).getByLabelText('Lessons available')).toBeVisible();
+    expect(row(/^Forfeit Breath/).queryByLabelText('Lessons available')).toBeNull();
   });
 
   it('moves the selection with Up and Down, and chooses an encounter with Enter, never starting it', () => {
@@ -296,6 +339,29 @@ describe('QuickSearch', () => {
     fireEvent.click(row);
     expect(revealSetting).not.toHaveBeenCalled();
     expect(props.onClose).not.toHaveBeenCalled();
+  });
+
+  it('leaves out the rows of a plugin whose encounters are all unlisted, except inside one of them', () => {
+    FORCED_UNLISTED.add('verzik');
+    const trackerRows = () =>
+      [...document.querySelectorAll('[role="option"] .drawer-search-result__title')].filter(
+        (el) => el.textContent === 'ToB Mistake Tracker',
+      );
+    // Outside Verzik the Plugins drawer has no row for it (data/encounterPlugins.ts).
+    vi.mocked(getRevealAvailability).mockImplementation((id: string) =>
+      id.startsWith('plugins.tobMistakes') ? { ok: false, reason: 'Not available right now.' } : { ok: true },
+    );
+    const { unmount } = renderSearch();
+    type('mistake tracker');
+    expect(trackerRows()).toEqual([]);
+    expect(screen.queryByText('Available at Verzik Vitur.')).toBeNull();
+    unmount();
+
+    // Inside it, the row is there to open.
+    vi.mocked(getRevealAvailability).mockReturnValue({ ok: true });
+    renderSearch();
+    type('mistake tracker');
+    expect(trackerRows()).toHaveLength(1);
   });
 
   it("lists the Audio page with the replay's reason while a replay holds the game panel", () => {

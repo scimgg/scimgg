@@ -1,12 +1,13 @@
 import type React from 'react';
 import { findEquipmentCatalogItem } from '../data/equipmentCatalog';
-import { describeWeaponVerificationGaps, getEquipmentVerificationStatus } from '../data/equipmentSupport';
+import { describeEquipmentLimitations, getEquipmentVerificationStatus } from '../data/equipmentSupport';
 import './LoadoutUnverifiedBadge.css';
 
 /**
  * Which mark a slot carries. `unverified` is the amber warning: the item may not work. `note` is the
  * quiet gray `i` on a verified item that still has something worth saying, an accepted gap such as
- * the atlatl's special attack. It must never read as the warning: the item works.
+ * the atlatl's special attack or an assumed part of a bolt's effect. It must never read as the
+ * warning: the item works.
  */
 export type LoadoutNotice = 'unverified' | 'note';
 
@@ -16,8 +17,8 @@ export type LoadoutNotice = 'unverified' | 'note';
  */
 export function verifiedItemNotes(itemId: number): readonly string[] | undefined {
   const piece = findEquipmentCatalogItem(itemId);
-  const status = piece === undefined ? undefined : getEquipmentVerificationStatus(piece);
-  return status === 'verified-with-limitations' ? describeWeaponVerificationGaps(itemId) : undefined;
+  if (piece === undefined || getEquipmentVerificationStatus(piece) !== 'verified-with-limitations') return undefined;
+  return describeEquipmentLimitations(piece);
 }
 
 interface LoadoutUnverifiedBadgeProps {

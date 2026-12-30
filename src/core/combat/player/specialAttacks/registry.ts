@@ -92,11 +92,46 @@ const VOIDWAKER_SPECIAL = {
   targetGraphic: { spotAnimId: 2363, delayCycles: 0, height: 0 },
 } satisfies SpecialAttackDef;
 
+/**
+ * Break Shackles (/w/Blue_Moon_spear § Special attack; docs/research/blue-moon-spear.md): 50%, the
+ * full Blue Moon set (new or used pieces; the broken ones are not in the catalog), a melee special
+ * with no defence roll row, so the selected style's. Its scaling is `breakShacklesProfile`, read off
+ * the bind left when it launches; the bind ends on the damaging hit. It "uses the Fend animation"
+ * and grants Strength experience. Capture yama-bluemoonspear-full-session-packet-data.txt, tick 888,
+ * thrown with Swipe selected (`blueMoonSpearCapture.ts`): `human_zamorakspear_lunge` (1710) on the
+ * player, `special_spell_spear_spotanim` (2791) on the target at delay 10 with no height, its sound
+ * (`coreAudioRules.ts`), Strength and Hitpoints experience, and the hit a tick later.
+ */
+const BREAK_SHACKLES = {
+  energyCost: 50,
+  requiredEquipment: { head: [29019, 29041], body: [29013, 29037], legs: [29016, 29039] },
+  profile: 'breakShackles',
+  animationId: 1710,
+  targetGraphic: { spotAnimId: 2791, delayCycles: 10, height: 0 },
+  experienceCombatStyle: 'Aggressive',
+  postHitEffects: [{ effect: 'release_binding' }],
+} satisfies SpecialAttackDef;
+
+// Snapshot (/w/Magic_shortbow § Special attack, rev 15183117). Clip and player graphic: RuneLite gameval
+// AnimationID.SNAPSHOT and SpotanimID.SP_ATTACK_SNAPSHOT_SPOTANIM. The graphic's height is the ordinary
+// arrow launch's, assumed. docs/research/magic-shortbow.md.
+const SNAPSHOT = {
+  attackType: 'range',
+  profile: 'snapshot',
+  animationId: 1074,
+  graphicId: 256,
+  graphicHeight: 96,
+} satisfies SpecialAttackDef;
+
 // `defenceStyle` values are each special's "Defence roll" row on /w/Special_attacks (rev 15350782).
 // Specials the page gives no row for, and "Selected combat style" ones such as Burning barrage,
 // roll against the selected style's defence. "CAPTURE" below is
 // capture weapon-soulreaper-fang-dragonwarhammer-zombieaxe-noxhalberd-tridentoftheswamps-tridentoftheseas-packet-data.txt
 export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
+  // Blue Moon spear. Its Last Man Standing copy (29849) is left out, so its special is unsupported:
+  // it scales at 1% a tick (/w/Blue_moon_spear_(Last_Man_Standing)) and the LMS armour copies do not
+  // count, neither of which is modeled.
+  28988: BREAK_SHACKLES,
   // /w/Emberlight#Special_attack: ordinary damage, stab defence, base-level drains.
   29589: {
     energyCost: 50,
@@ -114,6 +149,18 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   12904: { energyCost: 100, instantEffect: 'powerOfDeath' },
   22296: { energyCost: 100, instantEffect: 'powerOfDeath' },
   24144: { energyCost: 100, instantEffect: 'powerOfDeath' },
+  // KERIS_PARTISAN_SUN — Tumeken's Light: 75% energy and 50 prayer points, in the Tombs of Amascut only
+  // (/w/Keris_partisan_of_the_sun, rev 15314679); its effects are `TUMEKENS_LIGHT_EFFECTS`. Recorded, 7 uses
+  // (docs/encounters/wardens-facts-spec.md): clip 9546 (gameval TOA_TUMEKANS_LIGHT_CAST01) with graphic
+  // 2112 (SP_ATTACKGLOW_YELLOW), 118 Hitpoints at 99, and the 50 prayer and 75% (37.5% under adrenaline).
+  27291: {
+    energyCost: 75,
+    prayerCost: 50,
+    raid: 'tombs_of_amascut',
+    instantEffect: 'tumekensLight',
+    animationId: 9546,
+    graphicId: 2112,
+  },
   12006: BINDING_TENTACLE,
   26484: BINDING_TENTACLE,
   // DRAGON_CLAWS — Slice and Dice's graphic starts 10 cycles after the swing: observed in game
@@ -350,6 +397,28 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
     postHitEffects: [DIVISION_DRAIN],
   },
 
+  // Webweaver bow: Swarm, 50% energy, four hits that "can inflict poison, starting at four damage"
+  // (/w/Webweaver_bow § Special attack, rev 15309891); its damage is `playerAttackProfileSelection.ts`'s.
+  // Severity 20 starts at 4 (/w/Poison § Weapon poisoning, rev 15409179). The wiki gives no chance, so
+  // each damaging hit takes the page's ranged one, "1/8 for ranged" (Mod Ash), a simulator policy.
+  // Visuals: RuneLite gameval AnimationID.HUMAN_SPECIAL01_WEBWEAVER = 9964 and
+  // SpotanimID.FX_WEBWEAVER01_LAUNCH_SPOTANIM = 2354 (commit 31bc6440); observed in game (community
+  // encounter recordings) on 7/7 specs, the graphic at height 0, with no projectile and no sound.
+  // Its first hit lands 2 ticks after the cast and the other three a tick later (`swarmProfile`), a tick
+  // sooner than an ordinary arrow from the same tiles: observed on all 11 recorded specs, 4 to 5 tiles
+  // off the target (7 in community recordings of 2026-11-25 and 2026-11-26, and
+  // leviathan-awakened-packet-data-1.txt 7134 and 7138, leviathan-awakened-packet-data-(incomplete-death)-2.txt
+  // 2856 and 2859). The same 2 from 6 or more tiles is a simulator policy.
+  27655: {
+    energyCost: 50,
+    attackType: 'range',
+    profile: 'swarm',
+    hitDelayTicks: 2,
+    animationId: 9964,
+    graphicId: 2354,
+    postHitEffects: [{ effect: 'poison', severity: 20, chancePercent: 12.5 }],
+  },
+
   12926: {
     energyCost: 50,
     attackType: 'range',
@@ -481,11 +550,9 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   12767: { attackType: 'range', animationId: 426 },
   12768: { attackType: 'range', animationId: 426 },
 
-  // MAGIC_SHORTBOW
-  861: { attackType: 'range', animationId: 426 },
-
-  // MAGIC_SHORTBOW_I
-  12788: { attackType: 'range', animationId: 426 },
+  // MAGIC_SHORTBOW and MAGIC_SHORTBOW_I: Snapshot, 55% energy, 50% imbued.
+  861: { ...SNAPSHOT, energyCost: 55 },
+  12788: { ...SNAPSHOT, energyCost: 50 },
 
   // BALLISTA
   19478: { attackType: 'range', animationId: 7555 },

@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import type { NpcClickAction } from '../components/npcInteraction';
+import { isNpcInteractionAction, type NpcClickAction } from '../components/npcInteraction';
 import type { ReplayUiState } from '../core/ReplayRecorder';
 import type { SimulationEngine } from '../core/SimulationEngine';
 import { LOBBY_NPC_ENCOUNTERS, LOBBY_PORTALS, type LobbyEncounterCard } from '../encounters/lobby/metadata';
@@ -63,9 +63,21 @@ interface UseViewportInteractionReturn {
     npcAction?: NpcClickAction,
   ) => void;
   handleTakeGroundItem: (groundItemId: string) => void;
+  /** A click on one of the encounter's usable scenery objects (`EncounterLocInteractionTarget.key`). */
+  handleLocInteraction: (key: string) => void;
   /** Arms (or disarms, with null) a manual spell; refused while gameplay input is closed. */
   armSpell: (spellName: string | null) => void;
   introFadeFading: boolean;
+}
+
+/**
+ * Where the player walks to use object `key`, while the encounter declares it and takes its click;
+ * null otherwise. An object click is made only while this holds, and does anything only if it still
+ * holds when the click reaches the engine: until then it can change (the object becomes unusable).
+ */
+export function usableLocDestination(engine: SimulationEngine, key: string): Coordinate | null {
+  const destination = engine.getLocInteractionDestination(key);
+  return destination && engine.acceptsEncounterInput({ kind: 'locInteraction', key }) ? destination : null;
 }
 
 /** A world click's Ctrl for its intent, in the take's shape: present only when it was held. */
@@ -118,7 +130,9 @@ export function useViewportInteraction({
     }
     const newState = engineRef.current.getState();
     const tickEvents = engineRef.current.getLastTickEvents();
-    replay.recordFrame(newState.currentTick, moveTarget, newState, tickEvents, getReplayUiState());
+    replay.recordFrame(newState.currentTick, moveTarget, newState, tickEvents, {
+      uiState: { ...getReplayUiState(), destinationTile: targetTileRef.current },
+    });
     // Manual (auto-advance off) ticks land queued gear swaps just like the RAF
     // loop, so they publish through the same path — otherwise the player model
     // keeps showing the pre-swap gear.
@@ -204,10 +218,10 @@ export function useViewportInteraction({
 
       const interaction = { kind: 'npcInteraction', targetId: hoveredNpcActorId } as const;
       const npcInteraction = engineRef.current.acceptsEncounterInput(interaction);
-      if (npcAction === 'Feed' && !npcInteraction) return;
+      if (isNpcInteractionAction(npcAction) && !npcInteraction) return;
       if (npcAction === 'Attack' && npcInteraction) return;
-      const manualSpell = npcAction === 'Feed' ? null : armedSpell;
-      // Keep the spell armed when the clicked NPC only offers Feed.
+      const manualSpell = isNpcInteractionAction(npcAction) ? null : armedSpell;
+      // Keep the spell armed when the clicked NPC only offers an interaction.
       if (manualSpell && npcInteraction) return;
       const dispatch = admitLearnerIntent(() => ({
         kind: 'action',
@@ -224,11 +238,18 @@ export function useViewportInteraction({
       }
       if (manualSpell) setArmedSpell(null);
       const retireTargetPreview = previewTargetTile(null);
+      const hostileTargetResets = engineRef.current.getHostileTargetResets();
 
       // Lag-buffer the whole click (run/walk override + target/attack) so it
       // reaches the engine together at the tick boundary after it "arrives".
       dispatch(() => {
         if (npcInteraction && !engineRef.current.acceptsEncounterInput(interaction)) {
+          retireTargetPreview();
+          return;
+        }
+        // A practice jump that replaced the fight while the attack or cast was in flight also forgot
+        // what it was aimed at; the id may now name the replacement, so the click is dropped.
+        if (!npcInteraction && engineRef.current.getHostileTargetResets() !== hostileTargetResets) {
           retireTargetPreview();
           return;
         }
@@ -340,9 +361,53 @@ export function useViewportInteraction({
     });
   };
 
+  /**
+   * A click on a usable scenery object: the player walks to the nearest tile it can be used from,
+   * and uses it on arriving. Queued like a Take: the walk click that drops whatever the player was
+   * doing, then the interaction, so one lag-buffered click reaches the engine as one input. The
+   * engine routes the walk; the destination here is only what the viewport marks.
+   */
+  const handleLocInteraction = (key: string) => {
+    if (replay.replayMode || graphicsHeld || isLearnerInputBlocked?.() || attemptReplaced()) return;
+    const clickedDestination = usableLocDestination(engineRef.current, key);
+    if (!clickedDestination) return;
+    // The object click itself, not the walk it causes: a ground click to the same tile uses nothing.
+    const dispatch = admitLearnerIntent(() => ({ kind: 'action', action: { type: 'locInteraction', key } }));
+    if (!dispatch) {
+      stepPastDroppedClick();
+      return;
+    }
+
+    if (armedSpell) setArmedSpell(null);
+
+    const retireTargetPreview = previewTargetTile(clickedDestination);
+    dispatch(() => {
+      // Where the walk ends is the engine's answer when the click arrives, not when it was made.
+      // (Admission rechecks the same before a gate hears it: see `usableLocDestination`.)
+      const destination = usableLocDestination(engineRef.current, key);
+      if (!destination) {
+        retireTargetPreview();
+        return;
+      }
+      replay.recordAction({ type: 'ctrlClick', ctrlKey: false });
+      engineRef.current.setCtrlClickOverride(false);
+      setTargetTile(destination);
+      targetTileRef.current = destination;
+      retireTargetPreview();
+      // Clearing the attack target also drops an interaction already in flight, so the new one is
+      // queued after it, not before.
+      replay.recordAction({ type: 'attackTarget', targetId: null });
+      engineRef.current.applyAction({ type: 'attackTarget', targetId: null });
+      replay.recordAction({ type: 'locInteraction', key });
+      engineRef.current.applyAction({ type: 'locInteraction', key });
+      advanceManualTick(destination);
+    });
+  };
+
   return {
     handleTileClick,
     handleTakeGroundItem,
+    handleLocInteraction,
     armSpell,
     introFadeFading,
   };

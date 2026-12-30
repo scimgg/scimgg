@@ -1,6 +1,6 @@
 import type React from 'react';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { EncounterDescriptor, EncounterRegistry } from '../core/encounters/encounterFactory';
+import type { EncounterRegistry } from '../core/encounters/encounterFactory';
 import { isAppShortcut } from '../hooks/useAppHotkeys';
 import { ESC_PRIORITY, useEscapeLayer } from '../hooks/useEscapeLayer';
 import { useIsTouchOnly } from '../hooks/useIsTouchOnly';
@@ -13,11 +13,13 @@ import { SETTINGS_SEARCH_ENTRIES } from '../settingsSearch/entries';
 import { search, suggest } from '../settingsSearch/match';
 import type { SearchEntry, SearchLayout, SearchResult } from '../settingsSearch/types';
 import { TUTORIAL_QUICK_SEARCH_OPENED_EVENT } from '../tutorial/events';
+import { encounterRailDescriptors } from './EncounterPicker';
 import { encounterPresentationModuleForKind } from './encounterPickerMeta';
 import {
   ChevronGlyph,
   credibleSuggestions,
   HighlightedTitle,
+  isListedResult,
   partitionRows,
   type SearchContext,
   SearchGlyph,
@@ -25,8 +27,9 @@ import {
   unavailability,
 } from './searchResults';
 import { revealSetting } from './settingsReveal';
+import { hasTrainingForEncounter } from './trainingCourses';
 import { useBackdropDismiss } from './ui/backdropDismiss';
-import { BetaBadge } from './ui/StatusBadge';
+import { EncounterBadges } from './ui/StatusBadge';
 import './QuickSearch.css';
 
 /**
@@ -59,8 +62,6 @@ export interface EncounterSelection {
  */
 const ENCOUNTER_LEAD = 6;
 
-const LOBBY_KIND = 'lobby';
-
 export function quickSearchType(entry: QuickSearchEntry): QuickSearchType {
   if (entry.kind === 'encounter') return 'Encounter';
   // The game panel holds the keybind editor and the Audio page: only the first is a keybind.
@@ -68,14 +69,10 @@ export function quickSearchType(entry: QuickSearchEntry): QuickSearchType {
   return entry.panel === 'plugins' ? 'Plugin' : 'Setting';
 }
 
-/** The picker's rail, as the quick search indexes it: every registered fight but the lobby. */
+/** The picker's rail, as the quick search indexes it. */
 export function encounterSearchSources(registry: EncounterRegistry): EncounterSearchSource[] {
   const sources: EncounterSearchSource[] = [];
-  const descriptors = registry
-    .getRegisteredKinds()
-    .map((kind) => registry.getDescriptor(kind))
-    .filter((desc): desc is EncounterDescriptor => !!desc && desc.kind !== LOBBY_KIND);
-  for (const desc of descriptors) {
+  for (const desc of encounterRailDescriptors(registry)) {
     const presentation = encounterPresentationModuleForKind(desc.kind)?.presentation ?? {};
     sources.push({
       kind: desc.kind,
@@ -231,10 +228,14 @@ function QuickSearchDialog({
   // Read when the list renders: both drawers stay mounted, so their anchors are current.
   const context: SearchContext = { layout, touchOnly };
   const rows: Row[] = trimmed
-    ? results.map((result) => ({
-        result,
-        unavailable: result.entry.kind === 'encounter' ? null : unavailability(result.entry, context),
-      }))
+    ? results
+        .map((result) => ({
+          result,
+          unavailable: result.entry.kind === 'encounter' ? null : unavailability(result.entry, context),
+        }))
+        .filter(
+          ({ result: { entry }, unavailable }) => entry.kind === 'encounter' || isListedResult(entry, unavailable),
+        )
     : // Before typing: the fights themselves, as the encounter switcher Ctrl+K always was.
       encounters
         .filter((entry) => entry.variantId === undefined)
@@ -312,7 +313,6 @@ function QuickSearchDialog({
     const actionable = isActionable(row);
     const reason = row.unavailable?.reason ?? (refused?.id === entry.id ? refused.reason : null);
     const route = row.unavailable?.route;
-    const wip = entry.kind === 'encounter' && entry.isWorkInProgress;
     return (
       // biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/useFocusableInteractive: an option of the field's listbox; the keyboard reaches it through the field (Keyboard and focus policy).
       <div
@@ -335,7 +335,9 @@ function QuickSearchDialog({
         <span className="drawer-search-result__text">
           <span className="quick-search-row__head">
             <HighlightedTitle result={row.result} />
-            {wip && <BetaBadge compact />}
+            {entry.kind === 'encounter' && (
+              <EncounterBadges beta={entry.isWorkInProgress} training={hasTrainingForEncounter(entry.exactKind)} />
+            )}
           </span>
           <span className="drawer-search-result__crumb">{entry.breadcrumb.join(' › ')}</span>
           {reason ? (
@@ -369,13 +371,14 @@ function QuickSearchDialog({
   };
 
   const firstEncounter = encounters[0]?.title.toLowerCase();
+  // Counted on the rows listed, not the ranked results: a row can be left out (isListedResult).
   const heading = !trimmed
     ? 'Encounters'
-    : !suggested
-      ? `${results.length} ${results.length === 1 ? 'match' : 'matches'}`
-      : results.length > 0
+    : rows.length === 0
+      ? `Nothing found for “${trimmed}”.`
+      : suggested
         ? 'Possible matches'
-        : `Nothing found for “${trimmed}”.`;
+        : `${rows.length} ${rows.length === 1 ? 'match' : 'matches'}`;
   const enterHint = activeKey === MORE ? 'show all' : activeRow ? enterAction(activeRow) : null;
 
   return (
@@ -415,7 +418,7 @@ function QuickSearchDialog({
           <h3 className="drawer-search-results__heading" aria-live="polite">
             {heading}
           </h3>
-          {trimmed && results.length === 0 && (
+          {trimmed && rows.length === 0 && (
             <p className="drawer-search-results__empty">
               Try an encounter{firstEncounter ? ` such as “${firstEncounter}”` : ''}, or a setting such as “theme” or
               “keybinds”.

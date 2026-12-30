@@ -2,6 +2,7 @@ import { resolveDefaultInventoryAction, resolveEquipmentItemName } from '../../d
 import type { LocType } from '../../rs/config/loctype/LocType';
 import type { NpcType } from '../../rs/config/npctype/NpcType';
 import type { ObjTypeLoader } from '../../rs/config/objtype/ObjTypeLoader';
+import { npcNameAndColor } from '../npcInteraction';
 import { TOOLTIP_COLORS, type TooltipContent } from './tooltipTypes';
 
 export function buildInventoryTooltip(
@@ -154,7 +155,7 @@ export function buildSpecialAttackTooltip(): TooltipContent {
  * color, so the left-click target reads as tagged before the menu is ever opened.
  */
 export function buildNpcTooltip(npcType: NpcType, targetColor?: string): TooltipContent | null {
-  const name = npcType.name || 'NPC';
+  const { name, color } = npcNameAndColor(npcType.name || 'NPC', targetColor ?? TOOLTIP_COLORS.npc);
   const action = npcType.actions.find((a): a is string => a !== undefined && a !== null);
   if (!action) return null;
   const levelSuffix = npcType.combatLevel > 0 ? `  (level-${npcType.combatLevel})` : '';
@@ -163,7 +164,7 @@ export function buildNpcTooltip(npcType: NpcType, targetColor?: string): Tooltip
       {
         spans: [
           { text: `${action} `, color: TOOLTIP_COLORS.action },
-          { text: name + levelSuffix, color: targetColor ?? TOOLTIP_COLORS.npc },
+          { text: name + levelSuffix, color },
         ],
       },
     ],
@@ -190,6 +191,20 @@ export function buildMenuEntryTooltip(entry: {
         spans: [
           { text: `${entry.action} `, color: TOOLTIP_COLORS.action },
           { text: target, color: entry.targetColor ?? TOOLTIP_COLORS.npc },
+        ],
+      },
+    ],
+  };
+}
+
+/** The hover text of an encounter-declared usable object: its option and name, as the menu shows them. */
+export function buildLocInteractionTooltip(target: { readonly name: string; readonly option: string }): TooltipContent {
+  return {
+    lines: [
+      {
+        spans: [
+          { text: `${target.option} `, color: TOOLTIP_COLORS.action },
+          { text: target.name, color: TOOLTIP_COLORS.loc },
         ],
       },
     ],

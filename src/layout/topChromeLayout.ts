@@ -1,5 +1,7 @@
 import { HUD_TOOL_GAP } from '../util/viewportLayout';
 import { type Box, launcherRowFits, protectedPlayArea, sceneInFrame } from './chromeBreakpoints';
+import { osmChromeLayout, osmSystemStoneRect } from './osmClientLayout';
+import { type OsmFrame, osmCssRect } from './osmFrame';
 import { FIXED_FRAME, FIXED_FRAME_EDGE_LEFT } from './osrsClientLayout';
 
 /**
@@ -76,6 +78,35 @@ export function launcherRowPosition(
   if (!frame.fixed || !intersects({ ...atWindow, ...size }, frame.rect)) return atWindow;
   const border = frameBorder(frame);
   return { x: Math.max(frame.rect.x + border + gap, atWindow.x), y: frame.rect.y + border + gap };
+}
+
+/**
+ * Keep Explore beside the system stones, above the lobby figures. Unlike the stones, the label
+ * and touch target stay at native CSS size as the frame scales.
+ */
+export function mobileExplorePlacement(
+  frame: OsmFrame,
+  minimapHidden: boolean,
+): { style: { left: number; top: number; width?: 'min-content' }; showIcon: boolean } {
+  const gap = HUD_TOOL_GAP;
+  const stone = osmCssRect(frame, osmSystemStoneRect(0));
+  const chrome = osmChromeLayout(frame.size, false, true, minimapHidden);
+  const left = stone.x + stone.width + gap;
+  const top = Math.max(stone.y, frame.origin.y + gap);
+  const available = osmCssRect(frame, chrome.mapContainer).x - gap - left;
+  // Bold 12 at its native em, plus the 16px glyph, 6px gap and 9px each side including the border.
+  const lineWidth = 128 + 40;
+  const wrappedWidth = 75 + 40;
+  const height = 44;
+  // A notch shifts the HUD but not the figures. Wrap when the row uses over an eighth of the
+  // safe height. If the target alone exceeds that budget, offset a left inset by losing the glyph.
+  const budget = Math.round(frame.size.height * frame.scale) / 8;
+  const wrap = available < lineWidth || height + gap > budget;
+  const insetCrowdsScene = frame.origin.x > 0 && frame.size.width > frame.size.height && height > budget;
+  return {
+    style: { left, top, width: wrap ? 'min-content' : undefined },
+    showIcon: available >= wrappedWidth && !insetCrowdsScene,
+  };
 }
 
 /**

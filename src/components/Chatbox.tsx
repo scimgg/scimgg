@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CHAT_HIGHLIGHT_COLORS } from '../core/events/gameMessages';
 import type { OverheadTextSegment } from '../core/events/types';
+import { isLayoutKeyHeld } from '../input/holdKeys';
 import { makeWheelDetentReader } from '../input/wheelDetents';
 import {
   FIXED_CHAT,
@@ -21,6 +22,7 @@ import {
   type Rect,
 } from '../layout/osrsClientLayout';
 import { CHATBOX, SCROLLBAR } from '../resourcePack';
+import { LOCAL_PLAYER_NAME } from '../types/player';
 import type { ChatLogEntry } from './chatLog';
 import './Chatbox.css';
 import { CHAT_ARROW_STEP, CHAT_WHEEL_STEP, chatScrollFromDragger, chatScrollGeometry } from './chatboxScroll';
@@ -83,12 +85,8 @@ const FONT_SIZE = 16;
  */
 const TAB_LABEL_COLOR = '#ffffff';
 
-/**
- * The client shows the local player's display name and a caret on the input row.
- * "Player" is what Practice's Stats already calls them, so the two agree rather than this
- * inventing a name.
- */
-const INPUT_NAME = 'Player';
+/** The client shows the local player's display name and a caret on the input row. */
+const INPUT_NAME = LOCAL_PLAYER_NAME;
 
 const MESSAGE_ORIGIN_X = FIXED_CHAT_SCROLLAREA.x + FIXED_CHAT_LINE_X;
 
@@ -333,6 +331,8 @@ interface ChatboxProps {
    * passes clicks through but not scrolls).
    */
   readonly clickThrough?: boolean;
+  /** Puts the scrollbar left of the messages instead of right. Works in every layout. */
+  readonly scrollbarLeft?: boolean;
   /**
    * The scene's input surface, whose wheel (the camera zoom) a click-through message area takes
    * for the chat. Only a wheel aimed at this element is taken: anything else over the chatbox,
@@ -354,6 +354,7 @@ export const Chatbox = memo(function Chatbox({
   visible,
   transparent = false,
   clickThrough: clickThroughSetting = false,
+  scrollbarLeft = false,
   sceneRef,
   onToggle,
   messages,
@@ -387,6 +388,9 @@ export const Chatbox = memo(function Chatbox({
   const scrollAreaTop = FIXED_CHAT_SCROLLAREA.y - origin.y;
   const scrollbarTop = FIXED_CHAT_SCROLLBAR.y - origin.y;
   const inputTop = FIXED_CHAT_INPUT.y - origin.y;
+  // On the left, the scrollbar takes the display's left edge and the messages move over by its width.
+  const scrollbarX = scrollbarLeft ? FIXED_CHAT_DISPLAY.x : FIXED_CHAT_SCROLLBAR.x;
+  const scrollAreaX = scrollbarLeft ? FIXED_CHAT_DISPLAY.x + FIXED_CHAT_SCROLLBAR.width : FIXED_CHAT_SCROLLAREA.x;
 
   const scroll = chatScrollGeometry(contentHeight, fromBottom);
   const maxScrollRef = useRef(scroll.maxScroll);
@@ -440,8 +444,8 @@ export const Chatbox = memo(function Chatbox({
   };
 
   const onWheel = (event: React.WheelEvent) => {
-    // Ctrl is the browser's zoom and Alt the panel-resize gesture; both belong to their owners.
-    if (event.ctrlKey || event.altKey) return;
+    // The browser's chords, and the panels' resize gesture on whatever key it is bound to.
+    if (event.ctrlKey || event.altKey || isLayoutKeyHeld(event)) return;
     const notches = wheelNotches(event.nativeEvent);
     if (notches !== 0) scrollBy(notches * CHAT_WHEEL_STEP);
   };
@@ -453,7 +457,7 @@ export const Chatbox = memo(function Chatbox({
   useEffect(() => {
     if (!clickThrough || !visible || !sceneRef) return;
     const onWindowWheel = (event: WheelEvent) => {
-      if (event.ctrlKey || event.altKey) return;
+      if (event.ctrlKey || event.altKey || isLayoutKeyHeld(event)) return;
       const root = rootRef.current;
       const area = scrollAreaRef.current;
       const scene = sceneRef.current;
@@ -617,7 +621,7 @@ export const Chatbox = memo(function Chatbox({
           ref={scrollAreaRef}
           className="chatbox__scrollarea"
           style={{
-            left: FIXED_CHAT_SCROLLAREA.x * scale,
+            left: scrollAreaX * scale,
             top: scrollAreaTop * scale,
             width: FIXED_CHAT_SCROLLAREA.width * scale,
             height: FIXED_CHAT_SCROLLAREA.height * scale,
@@ -649,7 +653,7 @@ export const Chatbox = memo(function Chatbox({
           ref={scrollbarRef}
           className="chatbox__scrollbar"
           style={{
-            left: FIXED_CHAT_SCROLLBAR.x * scale,
+            left: scrollbarX * scale,
             top: scrollbarTop * scale,
             width: FIXED_CHAT_SCROLLBAR.width * scale,
             height: FIXED_CHAT_SCROLLBAR.height * scale,

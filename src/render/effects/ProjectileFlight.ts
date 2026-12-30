@@ -41,6 +41,24 @@ type FlightSample =
   | { readonly kind: 'active'; readonly motion: ProjectileMotion }
   | { readonly kind: 'expired' };
 
+/**
+ * The model's yaw and pitch along the flight's velocity. A flight with no horizontal velocity (one
+ * launched on its target, such as Ice and Smoke Burst and Barrage, until homing moves it) has no
+ * heading and would pitch straight down from its second cycle, swinging a model drawn high above its
+ * origin sideways. It is drawn level instead, at the yaw such a flight always had (1024), and turns to
+ * its heading once it has one. Simulator presentation policy, not a verified OSRS rule: no permitted
+ * source documents one (RuneLite's `Projectile` exposes an orientation, but no pitch).
+ */
+function flightOrientation(motion: ProjectileMotion): { readonly yaw2048: number; readonly pitchRad: number } {
+  const { velocity } = motion;
+  if (velocity.x === 0 && velocity.y === 0) return { yaw2048: 1024, pitchRad: 0 };
+  const yawRadians = Math.atan2(velocity.x, velocity.y) + Math.PI;
+  return {
+    yaw2048: ((yawRadians * 2048) / (2 * Math.PI) + 2048) % 2048,
+    pitchRad: -projectileDirection(motion).pitchRadians,
+  };
+}
+
 export class ProjectileFlight {
   private cycle: number;
   private motion: ProjectileMotion | null = null;
@@ -84,19 +102,13 @@ export class ProjectileFlight {
           renderer.despawn(instanceId);
           return 'active';
         }
-        const { position, velocity } = sample.motion;
-        const direction = projectileDirection(sample.motion);
-        const yawRadians = Math.atan2(velocity.x, velocity.y) + Math.PI;
+        const { position } = sample.motion;
         renderer.upsert({
           instanceId,
           spotAnimId,
           transform: {
             kind: 'static',
-            value: {
-              position: [position.x, position.y, position.z],
-              yaw2048: ((yawRadians * 2048) / (2 * Math.PI) + 2048) % 2048,
-              pitchRad: -direction.pitchRadians,
-            },
+            value: { position: [position.x, position.y, position.z], ...flightOrientation(sample.motion) },
           },
           lifecycle: { kind: 'duration', startTick: startCycle / 30, endTick: endCycleExclusive / 30 },
           heightOffsetMode,

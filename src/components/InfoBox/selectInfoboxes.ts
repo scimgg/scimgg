@@ -1,15 +1,22 @@
 import { VENOM_IMMUNITY_CUTOFF } from '../../core/poison';
 import { INFOBOX_ITEM_IDS } from '../../data/infoboxItemIds';
 import { encounterInfobox } from '../../encounters/practiceChrome';
-import { type CombatTimers, POISON_TICK_INTERVAL } from '../../types/playerState';
+import {
+  type CombatTimers,
+  POISON_TICK_INTERVAL,
+  RAID_SUPPLY_EFFECT_TYPES,
+  type RaidSupplyEffectType,
+} from '../../types/playerState';
 import type { SimulationState } from '../../types/simulation';
-import { resolveTickColor, type TickColorOverrides } from '../../util/tickColor';
+import { resolveTickColor, type TickColorOverrides, tickCycleValue } from '../../util/tickColor';
 import type { InfoBoxData } from './infoboxTypes';
 import { formatTicksToClock } from './timerFormat';
 
 export interface InfoBoxSettings {
   showTickCounterInfobox?: boolean;
   tickCounterMax?: number;
+  /** The tick the count shows as 1. */
+  tickCounterOrigin?: number;
   tickCounterColors?: TickColorOverrides;
   /** Visual: whether the outline is drawn on ALL infobox text (used when enabled). */
   infoboxTextOutlineEnabled?: boolean;
@@ -23,6 +30,38 @@ const STAT_CONFIG: Record<string, { id: string; name: string; spriteUrl: string 
   defence: { id: 'stat-defence', name: 'Defence', spriteUrl: '/assets/ui/skill-defence.png' },
   ranged: { id: 'stat-ranged', name: 'Ranged', spriteUrl: '/assets/ui/skill-ranged.png' },
   magic: { id: 'stat-magic', name: 'Magic', spriteUrl: '/assets/ui/skill-magic.png' },
+};
+
+const RAID_SUPPLY_BOXES: Readonly<
+  Record<
+    RaidSupplyEffectType,
+    { readonly id: string; readonly itemId: number; readonly name: string; readonly does: string }
+  >
+> = {
+  liquid_adrenaline: {
+    id: 'liquid-adrenaline',
+    itemId: INFOBOX_ITEM_IDS.liquidAdrenaline,
+    name: 'Liquid adrenaline',
+    does: 'Special attacks cost half',
+  },
+  smelling_salts: {
+    id: 'smelling-salts',
+    itemId: INFOBOX_ITEM_IDS.smellingSalts,
+    name: 'Smelling salts',
+    does: 'Boosting combat stats',
+  },
+  silk_dressing: {
+    id: 'silk-dressing',
+    itemId: INFOBOX_ITEM_IDS.silkDressing,
+    name: 'Silk dressing',
+    does: 'Healing over time',
+  },
+  blessed_crystal_scarab: {
+    id: 'blessed-crystal-scarab',
+    itemId: INFOBOX_ITEM_IDS.blessedCrystalScarab,
+    name: 'Blessed crystal scarab',
+    does: 'Restoring prayer',
+  },
 };
 
 /** Ticks left on the saturated heart's Magic decay lock. */
@@ -43,7 +82,7 @@ export function selectInfoboxes(state: SimulationState, settings?: InfoBoxSettin
   const tickCounterMax = settings?.tickCounterMax ?? 4;
 
   if (showTickCounterInfobox && tickCounterMax > 0) {
-    const cycleValue = ((state.currentTick - 1) % tickCounterMax) + 1;
+    const cycleValue = tickCycleValue(state.currentTick, tickCounterMax, settings?.tickCounterOrigin);
     infoboxes.push({
       id: 'tick-counter',
       spriteUrl: '',
@@ -81,6 +120,22 @@ export function selectInfoboxes(state: SimulationState, settings?: InfoBoxSettin
       sampledAtTick: state.currentTick,
       tooltipTitle: 'Prayer enhance (+)',
       tooltipDetail: `Restoring prayer (${prayerEnhanceTimeText} remaining)`,
+    });
+  }
+
+  for (const type of RAID_SUPPLY_EFFECT_TYPES) {
+    const supplyTicks = state.raidSupplyTicksRemaining?.[type] ?? 0;
+    if (supplyTicks <= 0) continue;
+    const box = RAID_SUPPLY_BOXES[type];
+    const supplyTimeText = formatTicksToClock(supplyTicks);
+    infoboxes.push({
+      id: box.id,
+      itemId: box.itemId,
+      text: supplyTimeText,
+      ticksRemaining: supplyTicks,
+      sampledAtTick: state.currentTick,
+      tooltipTitle: box.name,
+      tooltipDetail: `${box.does} (${supplyTimeText} remaining)`,
     });
   }
 

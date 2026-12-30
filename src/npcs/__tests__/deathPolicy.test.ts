@@ -13,6 +13,8 @@ import { createJad } from '../inferno/jad';
 import { createJadHealer } from '../inferno/jadHealer';
 import { createMager, createRanger } from '../inferno/setMonsters';
 import { createZuk } from '../inferno/zuk';
+import { createVerzikNylocas } from '../verzik/nylocas';
+import { createWhisperer } from '../whisperer/whisperer';
 import { createVoidFlareActor } from '../yama/voidFlare';
 import { createYamaActor } from '../yama/yama';
 
@@ -42,7 +44,6 @@ const ACTORS: Readonly<Record<string, () => NpcActor>> = {
       id: 'sol',
       position: [10, 10],
       targetId: 'player',
-      addedTick: 0,
       firstAttackTick: 5,
       holdUntilTick: 0,
     }),
@@ -55,7 +56,7 @@ const ACTORS: Readonly<Record<string, () => NpcActor>> = {
     }),
   'TzKal-Zuk': () => createZuk({ id: 'zuk', position: [10, 10], spawnTick: 0, openingDelayTicks: 0, glyphId: 'glyph' }),
   glyph: () => createGlyph({ id: 'glyph', position: [10, 10], spawnTick: 0, targetEndpoint: 0 }),
-  crystal: () => createCrystal({ id: 'crystal', index: 0, tick: 0, charging: false }),
+  crystal: () => createCrystal({ id: 'crystal', index: 0, tick: 0, charging: false, spawnAlong: 29 }),
   Solarflare: () =>
     createSolarflare({
       id: 'orb',
@@ -70,6 +71,15 @@ const ACTORS: Readonly<Record<string, () => NpcActor>> = {
   Bees: () => createBeeSwarms({ tiles: drawBeeSpawnTiles(1, () => 0), tick: 0, idPrefix: 'bees' })[0]!,
   'healing totem': () =>
     createHealingTotem({ id: 'totem', position: [10, 10], target: { id: 'sol' }, healAmount: 1, tick: 0 }),
+  'Verzik Nylocas': () =>
+    createVerzikNylocas({
+      id: 'nylo',
+      variant: { npcTypeId: 8381, name: 'Nylocas Ischyros' },
+      position: [10, 10],
+      tick: 0,
+      raidScale: 1,
+    }),
+  Whisperer: () => createWhisperer([10, 10], 10, 8),
 };
 
 describe('production NPC death policies', () => {
@@ -95,6 +105,8 @@ describe('production NPC death policies', () => {
       Solarflare: 'immediate',
       Bees: 'queued',
       'healing totem': 'immediate',
+      'Verzik Nylocas': 'queued',
+      Whisperer: 'queued',
     });
   });
 });

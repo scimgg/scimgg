@@ -2,18 +2,25 @@
 
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DUKE_NPC_ID } from '../../npcs/duke/duke';
+import { OLM_HEAD_NPC_ID, OLM_LOC_FIGURE } from '../../npcs/olm/constants';
 import { createPicoGLRenderer } from '../../render/backends/picogl/PicoGLRenderer';
 import type { AnimationSystem } from '../../render/core/animation';
 import { createNullAssetManager, type Renderer, type RenderStatus } from '../../render/core/renderer';
+import { locFigureModelLoader } from '../../render/npc/locFigureModelLoader';
 import type { BossPortraitConfig } from '../../render/preview/bossPortraitFraming';
 import { type BossPortraitPoser, createBossPortraitPoser } from '../../render/preview/bossPortraitPoser';
+import { lobbyDukeModelLoader } from '../../render/scene/lobby/lobbyDukeModel';
+import type { LocTypeLoader } from '../../rs/config/loctype/LocTypeLoader';
 import type { NpcModelLoader } from '../../rs/model/NpcModelLoader';
 import { animationFrames } from '../../util/animationFrames';
 import { TOUCH_ONLY_QUERY } from '../../util/mobileDetection';
 import { BOSS_PORTRAIT_MAX_FPS, BossPortrait, type BossPortraitProps } from '../BossPortrait';
 
 vi.mock('../../render/backends/picogl/PicoGLRenderer', () => ({ createPicoGLRenderer: vi.fn() }));
+vi.mock('../../render/npc/locFigureModelLoader', () => ({ locFigureModelLoader: vi.fn() }));
 vi.mock('../../render/preview/bossPortraitPoser', () => ({ createBossPortraitPoser: vi.fn() }));
+vi.mock('../../render/scene/lobby/lobbyDukeModel', () => ({ lobbyDukeModelLoader: vi.fn() }));
 
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 const FRAME_INTERVAL_MS = 1000 / BOSS_PORTRAIT_MAX_FPS;
@@ -238,6 +245,47 @@ describe('BossPortrait fallback', () => {
     expect(idleCallbacks).toHaveLength(0);
   });
 
+  it('waits for the LOC loaders and poses the assembled figure instead of the invisible combat NPC', () => {
+    const portrait = { ...PORTRAIT, npcTypeId: OLM_HEAD_NPC_ID, locFigure: OLM_LOC_FIGURE };
+    const view = mount({ presentation: { ...PRESENTATION, portrait } });
+    runIdle();
+    expect(view.thumb()).not.toBeNull();
+    expect(createBossPortraitPoser).not.toHaveBeenCalled();
+
+    const locTypeLoader = {} as LocTypeLoader;
+    const modelLoader = { getModel: vi.fn() };
+    const figureLoader = {} as NpcModelLoader;
+    vi.mocked(locFigureModelLoader).mockReturnValueOnce(figureLoader);
+    view.update({ locTypeLoader, modelLoader });
+    expect(locFigureModelLoader).not.toHaveBeenCalled();
+    runIdle();
+    expect(locFigureModelLoader).toHaveBeenCalledWith(
+      OLM_HEAD_NPC_ID,
+      OLM_LOC_FIGURE,
+      { npcModels: NPC_MODEL_LOADER, locTypes: locTypeLoader, models: modelLoader },
+      ANIMATION_SYSTEM,
+    );
+    expect(createBossPortraitPoser).toHaveBeenCalledWith(figureLoader, ANIMATION_SYSTEM, portrait);
+    expect(view.root().dataset.portrait).toBe('live');
+  });
+
+  it('waits for the raw model loader to pose Duke without his ice alcove', () => {
+    const portrait = { ...PORTRAIT, npcTypeId: DUKE_NPC_ID, withoutIceAlcove: true };
+    const view = mount({ presentation: { ...PRESENTATION, portrait } });
+    runIdle();
+    expect(view.thumb()).not.toBeNull();
+    expect(createBossPortraitPoser).not.toHaveBeenCalled();
+
+    const modelLoader = { getModel: vi.fn() };
+    const dukeLoader = {} as NpcModelLoader;
+    vi.mocked(lobbyDukeModelLoader).mockReturnValueOnce(dukeLoader);
+    view.update({ modelLoader });
+    runIdle();
+    expect(lobbyDukeModelLoader).toHaveBeenCalledWith({ npcModels: NPC_MODEL_LOADER, models: modelLoader });
+    expect(createBossPortraitPoser).toHaveBeenCalledWith(dukeLoader, ANIMATION_SYSTEM, portrait);
+    expect(view.root().dataset.portrait).toBe('live');
+  });
+
   it('keeps the thumb until an idle callback has drawn the first frame, then swaps to the canvas', () => {
     const view = mount();
     expect(view.thumb()).not.toBeNull();
@@ -247,6 +295,7 @@ describe('BossPortrait fallback', () => {
     runIdle();
 
     expect(renderer.init).toHaveBeenCalledWith(view.canvas());
+    expect(createBossPortraitPoser).toHaveBeenCalledWith(NPC_MODEL_LOADER, ANIMATION_SYSTEM, PORTRAIT);
     expect(renderer.resize).toHaveBeenCalledWith({ width: 88, height: 86, dpr: expect.any(Number) });
     expect(renderer.render).toHaveBeenCalledOnce();
     expect(poser.poseAt).toHaveBeenCalledWith(0);

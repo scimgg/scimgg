@@ -1,8 +1,9 @@
-// @vitest-environment happy-dom
+// @vitest-environment node
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setStorageNamespace } from '../../../../util/storage';
 import { displacedRuns, playDisplaced } from '../../../__tests__/displaced';
+import { memoryStorage } from '../../../__tests__/memoryStorage';
 import { saveArena } from '../../../__tests__/testEngine';
 import { variationsOf } from '../../../tech';
 import { phase3 } from '../binding';
@@ -13,12 +14,12 @@ import { RETURN_BEFORE_WAVE_INSTRUCTION } from '../waveAnswers';
 let restoreArena: () => void = () => {};
 beforeEach(() => {
   restoreArena = saveArena();
+  vi.stubGlobal('localStorage', memoryStorage());
   setStorageNamespace('');
-  localStorage.clear();
 });
 afterEach(() => {
   restoreArena();
-  localStorage.clear();
+  vi.unstubAllGlobals();
 });
 
 /**
@@ -57,8 +58,10 @@ describe('a Shadow Crash set the example needed no step for', () => {
   });
 
   it('is held, with a marker beside them, for a learner who stands elsewhere when it is aimed', async () => {
-    // Every move the contract makes before every decision of this world: some leave the learner under such a set.
-    const runs = await displacedRuns(mageWaves, 0, null);
+    // Every move the contract makes, before the wave step the example dodges the set with: some leave
+    // the learner under it. The contract itself (`displaced/`) plays the lesson's other decisions.
+    const runs = await displacedRuns(mageWaves, 0, null, (tell) => tell.tick === wave);
+    expect(runs).toHaveLength(13);
     const sets = runs
       .flatMap((run) => run.tells)
       .filter((tell) => tell.key.endsWith(':unmarked') && /^Fireballs /.test(tell.prompt));

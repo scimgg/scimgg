@@ -5,8 +5,9 @@ import { log } from '../../util/Logger';
 import { perfFlags } from '../../util/PerfFlags';
 import { renderStats } from '../../util/RenderStats';
 import type { AnimationSystem } from '../core/animation';
+import { resolveFrameTween } from '../core/animationSmoothing';
 import type { Camera3D } from '../core/camera';
-import type { NpcMesh3DCommand, RenderQueue, ResidentMesh3DCommand } from '../core/commands';
+import type { Mesh3DCommand, NpcMesh3DCommand, RenderQueue, ResidentMesh3DCommand } from '../core/commands';
 import {
   type FaceSortInput,
   type SorterProjection,
@@ -21,18 +22,23 @@ import {
   type MeshUploadData,
 } from '../core/meshSource';
 import { permuteTransparentTriangles, type UnlitPermuteOutputBuffers } from '../core/splitMeshByAlpha';
+import { isBoundsOutsideView, writeViewProjection } from '../core/viewRejection';
 import { getAnimFrameIndex } from '../shared/renderUtils';
 import { SkeletalSpotAnimPoser } from './SkeletalSpotAnimPoser';
 import {
   createSpotAnimMeshParts,
+  createSpotAnimMeshPartsFromTransient,
+  type SpotAnimEmbeddedPart,
   type SpotAnimMeshPart,
   type SpotAnimResidentGeometry,
   type SpotAnimTransparentSort,
+  shareBakedPartStorage,
   spotAnimOpaqueUploads,
   spotAnimPartBounds,
   spotAnimTransparentFaceMap,
   withResidentOpaqueParts,
 } from './spotAnimMeshParts';
+import { GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS, sunkenFloorDiscDepth } from './spotAnimRenderPolicy';
 import type {
   SpotAnimFrameProgressResolver,
   SpotAnimLifecycle,
@@ -41,7 +47,6 @@ import type {
   SpotAnimTransform,
   TransformSource,
 } from './spotAnimTypes';
-import { isBoundsOutsideView, writeViewProjection } from './spotAnimViewRejection';
 
 const SCALE = 1 / 128;
 const TILE_TO_OSRS = 128;
@@ -56,10 +61,17 @@ interface SpotAnimMeshCacheEntry {
   frameStep: number;
   heightOffset: number;
   /**
+   * How far under its origin the effect's floor disc lies (`sunkenFloorDiscDepth`), in OSRS units,
+   * for a `ground` style to lift. Absent for a skeletal effect, whose posed geometry is not baked: 0.
+   */
+  sunkenFloorDiscDepth?: number;
+  /**
    * Kept so `getFrameStates` can hand `FrameSoundTracker` the same `frameSounds` the real
    * client reads off this spotanim's sequence. Absent for a static (unanimated) spotanim.
    */
   seqType?: SeqType;
+  /** The loader's tween between the baked frames, for Animation Smoothing. */
+  tween?: AnimatedSpotAnimData['tween'];
   /** Model-space bounds of every baked part, for framing. Absent or null when nothing is baked. */
   bounds?: MeshBounds | null;
   /** The resident source of the opaque parts; absent when the effect has none. */
@@ -205,14 +217,30 @@ function bakeEntry(loader: SpotAnimModelLoader, id: number): SpotAnimMeshCacheEn
     holders: new Set(),
     released: false,
   };
-  const { animation, meshes } = bakeSpotAnimMeshes(loader, id);
-  if (meshes.length === 0) {
+  // The loader hands each posed frame over in arrays it reuses for the next, so the bake splits and
+  // measures it at once and keeps no frame's whole soup. Frames it returns instead (the static mesh
+  // of a sequence with none to pose) are the result's own arrays.
+  let frames: SpotAnimEmbeddedPart[][] = [];
+  // The deepest disc over every frame, as `sunkenFloorDiscDepth` finds over all of them at once.
+  let sunkenDisc = 0;
+  const bakeFrame = (mesh: SpotAnimMeshData, transient: boolean): void => {
+    sunkenDisc = Math.max(sunkenDisc, sunkenFloorDiscDepth([mesh]));
+    const meshId = `spotanim-${id}-frame-${frames.length}`;
+    frames.push(transient ? createSpotAnimMeshPartsFromTransient(meshId, mesh) : createSpotAnimMeshParts(meshId, mesh));
+  };
+  const loaded = loader.loadAnimatedSpotAnim(id, (mesh) => bakeFrame(mesh, true));
+  for (const mesh of loaded?.frames ?? []) bakeFrame(mesh, false);
+  const animation = loaded && frames.length > 0 ? loaded : null;
+  if (!animation) {
+    const mesh = loader.loadSpotAnimMesh(id);
+    sunkenDisc = mesh ? sunkenFloorDiscDepth([mesh]) : 0;
+    frames = mesh ? [createSpotAnimMeshParts(`spotanim-${id}`, mesh)] : [];
+  }
+  if (frames.length === 0) {
     log.warn('SpotAnimRenderer', `Failed to load spotanim mesh ${id}`);
     return { static: [], frames: [], frameLengths: [], frameStep: -1, heightOffset: 0, bounds: null, bakedFrom };
   }
-  const embedded = meshes.map((mesh, frameIdx) =>
-    createSpotAnimMeshParts(animation ? `spotanim-${id}-frame-${frameIdx}` : `spotanim-${id}`, mesh),
-  );
+  const embedded = shareBakedPartStorage(frames);
   const uploads = spotAnimOpaqueUploads(embedded);
   // Loader-scoped: the entry, and so the source, is shared by every scene drawing from this loader.
   const source =
@@ -233,6 +261,7 @@ function bakeEntry(loader: SpotAnimModelLoader, id: number): SpotAnimMeshCacheEn
       frameLengths: [],
       frameStep: -1,
       heightOffset: 0,
+      sunkenFloorDiscDepth: sunkenDisc,
       bounds,
       source,
       bakedFrom,
@@ -244,7 +273,9 @@ function bakeEntry(loader: SpotAnimModelLoader, id: number): SpotAnimMeshCacheEn
     frameLengths: animation.frameLengths,
     frameStep: animation.seqType.frameStep,
     heightOffset: animation.seqType.heightOffset,
+    sunkenFloorDiscDepth: sunkenDisc,
     seqType: animation.seqType,
+    tween: animation.tween,
     bounds,
     source,
     bakedFrom,
@@ -266,6 +297,10 @@ interface ActiveSpotAnimInstance {
   heightOffsetMode: 'sequence' | 'actor';
   /** See {@link SpotAnimSpawnRequest.projectile}. */
   projectile: boolean;
+  /** See {@link SpotAnimSpawnRequest.onActor}. */
+  onActor: boolean;
+  /** The tween last drawn, kept for the display frames within its client cycle. A rebake is another `entry`. */
+  lastTween?: { entry: SpotAnimMeshCacheEntry; frame: number; interval: number; parts: SpotAnimMeshPart[] };
   permuteBuffers?: UnlitPermuteOutputBuffers;
   /**
    * Tile this instance was last drawn at since its last spawn or upsert, when `hasRenderCenter`, so
@@ -314,6 +349,13 @@ interface VisibleKeys {
 /** Equal exactly when the two numbers print the same, as a string key compared them: -0 is 0, NaN is NaN. */
 function sameKeyNumber(left: number, right: number): boolean {
   return left === right || (Number.isNaN(left) && Number.isNaN(right));
+}
+
+/** Marks a pooled command for `style`: a command that never drew over an actor is left without the key. */
+function setDrawOverActor(cmd: Mesh3DCommand, style: SpotAnimStyle | undefined): void {
+  if (style?.drawOverActor) cmd.drawOverActor = true;
+  else if (cmd.drawOverActor !== undefined) cmd.drawOverActor = undefined;
+  if (cmd.playerBody !== style?.playerBody) cmd.playerBody = style?.playerBody;
 }
 
 export class SpotAnimRenderer {
@@ -398,6 +440,8 @@ export class SpotAnimRenderer {
   private hasViewRejection = false;
   /** See {@link setHideProjectiles}. */
   private hideProjectiles = false;
+  /** See {@link setAnimationSmoothing}. */
+  private animationSmoothing = false;
   /** An instance's model matrix, for the view test before its commands exist. */
   private readonly rejectionModelMatrix = new Float32Array(16);
   private readonly sorterProjection: SorterProjection = {
@@ -491,6 +535,11 @@ export class SpotAnimRenderer {
    */
   setHideProjectiles(hidden: boolean): void {
     this.hideProjectiles = hidden;
+  }
+
+  /** Animation Smoothing, for the graphics actors play (`SpotAnimSpawnRequest.onActor`). */
+  setAnimationSmoothing(enabled: boolean): void {
+    this.animationSmoothing = enabled;
   }
 
   setSorterProjection(
@@ -1004,19 +1053,23 @@ export class SpotAnimRenderer {
     // After the render center, like view rejection: a hidden projectile still sounds from where it flies.
     if (this.hideProjectiles && instance.projectile) return;
     const sequenceHeightOffset = instance.heightOffsetMode === 'sequence' ? cacheEntry.heightOffset : 0;
-    const renderTransform =
-      sequenceHeightOffset === 0 ? transform : this.withHeightOffset(transform, sequenceHeightOffset * SCALE);
+    // Never offset plus disc: the sequence offset is itself what lifts a disc off the floor.
+    const heightOffset =
+      instance.style?.ground === true
+        ? Math.max(sequenceHeightOffset, (cacheEntry.sunkenFloorDiscDepth ?? 0) + (transform.groundClearance ?? 0))
+        : sequenceHeightOffset;
+    const renderTransform = heightOffset === 0 ? transform : this.withHeightOffset(transform, heightOffset * SCALE);
 
     const frameProgress = this.resolveFrameProgress(instance, cacheEntry.frameLengths);
     const poser = this.skeletalPosers.get(instance.spotAnimId);
-    if (this.hasViewRejection && instance.style?.cullOutsideView === true && !poser) {
+    if (this.hasViewRejection && instance.style?.cullOutsideView === true && !poser && !this.isSmoothed(instance)) {
       // The same matrix the instance's commands would get, against bounds spanning every frame.
       this.fillModelMatrix(this.rejectionModelMatrix, renderTransform);
       if (isBoundsOutsideView(this.viewRejection, this.rejectionModelMatrix, cacheEntry.bounds ?? null)) return;
     }
     const meshParts = poser
       ? poser.partsFor(poser.frameAt(frameProgress))
-      : this.resolveMeshParts(cacheEntry, frameProgress);
+      : this.resolveMeshParts(instance, cacheEntry, frameProgress);
     if (!meshParts || meshParts.length === 0) return;
     const skipZeroArea = !poser && this.zeroAreaSkipIds.has(instance.spotAnimId);
 
@@ -1092,9 +1145,10 @@ export class SpotAnimRenderer {
     cmd.depth = part.depth;
     cmd.blend = part.blend;
     cmd.zIndex = style?.zIndex ?? part.zIndex;
-    cmd.depthBias = style?.depthBias ?? part.depthBias;
+    cmd.depthBias = commandDepthBias(style, part);
     cmd.cullFace = style?.cullFace ?? part.cullFace ?? 'back';
     this.setInstanceAtlas(cmd, part);
+    setDrawOverActor(cmd, style);
     this.fillModelMatrix(cmd.modelMatrix, transform);
     queue.commands.push(cmd);
   }
@@ -1130,11 +1184,12 @@ export class SpotAnimRenderer {
     cmd.depth = part.depth;
     cmd.blend = part.blend;
     cmd.zIndex = style?.zIndex ?? part.zIndex;
-    cmd.depthBias = style?.depthBias ?? part.depthBias;
+    cmd.depthBias = commandDepthBias(style, part);
     // Cached spotanim models use the same backface culling as actors and LOCs. Drawing
     // opaque backfaces can mask bright front surfaces; explicitly two-sided effects may opt out.
     cmd.cullFace = forceCullFace ?? style?.cullFace ?? part.cullFace ?? 'back';
     this.setInstanceAtlas(cmd, part);
+    setDrawOverActor(cmd, style);
     this.fillModelMatrix(cmd.modelMatrix, transform);
     queue.commands.push(cmd);
     return cmd;
@@ -1160,6 +1215,7 @@ export class SpotAnimRenderer {
       lifecycle: copyLifecycle(undefined, req.lifecycle),
       heightOffsetMode: 'sequence',
       projectile: false,
+      onActor: false,
       renderCenter: [0, 0],
       hasRenderCenter: false,
     };
@@ -1285,11 +1341,45 @@ export class SpotAnimRenderer {
     return getAnimFrameIndex(frameProgress, cacheEntry.frameLengths, totalDuration);
   }
 
-  private resolveMeshParts(cacheEntry: SpotAnimMeshCacheEntry, frameProgress: number): SpotAnimMeshPart[] {
+  private resolveMeshParts(
+    instance: ActiveSpotAnimInstance,
+    cacheEntry: SpotAnimMeshCacheEntry,
+    frameProgress: number,
+  ): SpotAnimMeshPart[] {
     if (cacheEntry.frames.length === 0) {
       return cacheEntry.static;
     }
-    return cacheEntry.frames[this.resolveFrameIndex(cacheEntry, frameProgress)] ?? [];
+    const frame = this.resolveFrameIndex(cacheEntry, frameProgress);
+    const tweened = this.isSmoothed(instance) ? this.tweenedParts(instance, cacheEntry, frame, frameProgress) : null;
+    return tweened ?? cacheEntry.frames[frame] ?? [];
+  }
+
+  private isSmoothed(instance: ActiveSpotAnimInstance): boolean {
+    return this.animationSmoothing && instance.onActor;
+  }
+
+  /** The instance's frame posed toward the next one, or null while it shows as baked. */
+  private tweenedParts(
+    instance: ActiveSpotAnimInstance,
+    entry: SpotAnimMeshCacheEntry,
+    frame: number,
+    frameProgress: number,
+  ): SpotAnimMeshPart[] | null {
+    const { seqType, frameLengths } = entry;
+    if (!seqType || !entry.tween) return null;
+    let cycles = frameProgress * frameLengths.reduce((total, length) => total + length, 0);
+    for (let index = 0; index < frame; index++) cycles -= frameLengths[index] as number;
+    const tween = resolveFrameTween(seqType, frame, cycles);
+    if (!tween) return null;
+
+    const { interval } = tween;
+    const last = instance.lastTween;
+    if (last?.entry === entry && last.frame === frame && last.interval === interval) return last.parts;
+    // One id for all of a spotanim's tweens, `animated` so the backend rewrites that one mesh in
+    // place: an id per tween would leave new GPU buffers behind every client cycle.
+    const parts = createSpotAnimMeshParts(`spotanim-${instance.spotAnimId}-tween`, entry.tween(frame, tween), true);
+    instance.lastTween = { entry, frame, interval, parts };
+    return parts;
   }
 
   private getOrCreateCommand(index: number): NpcMesh3DCommand {
@@ -1558,6 +1648,12 @@ export class SpotAnimRenderer {
   }
 }
 
+/** A ground graphic without its own bias takes the tie-break; anything else keeps its part's. */
+function commandDepthBias(style: SpotAnimStyle | undefined, part: SpotAnimMeshPart): number | undefined {
+  if (style?.depthBias !== undefined) return style.depthBias;
+  return style?.ground === true ? GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS : part.depthBias;
+}
+
 /** Writes a spawn request into an instance, as a fresh spawn of it would hold it. */
 function assignRequest(instance: ActiveSpotAnimInstance, req: SpotAnimSpawnRequest): void {
   instance.spotAnimId = req.spotAnimId;
@@ -1568,5 +1664,6 @@ function assignRequest(instance: ActiveSpotAnimInstance, req: SpotAnimSpawnReque
   instance.frameProgress = req.frameProgress;
   instance.heightOffsetMode = req.heightOffsetMode ?? 'sequence';
   instance.projectile = req.projectile === true;
+  instance.onActor = req.onActor === true;
   instance.hasRenderCenter = false;
 }

@@ -6,7 +6,7 @@ import { ReplaySafetyError } from '../../core/replaySafety';
 import type { ReplayEffectContextNpc } from '../../render/core/replayEffectContext';
 import { ReplayEffectIndex } from '../../render/core/replayEffectIndex';
 import { queuedDeathFixture, recordCapacityFixture } from '../../test/helpers/replayCapacityFixture';
-import type { Coordinate, NpcCrawlMovement } from '../../types/simulation';
+import type { Coordinate, NpcCrawlMovement, PartnerState } from '../../types/simulation';
 import { MAX_REPLAY_FRAMES } from '../format/limits';
 import { clipReplayData } from '../replayClip';
 import { createReplayEffectContext } from '../replayClipContext';
@@ -176,6 +176,77 @@ describe('replay effect context', () => {
 
     expect(() => createReplayEffectContext(frames, MAX_REPLAY_FRAMES)).not.toThrow();
     expect(() => createReplayEffectContext(frames, MAX_REPLAY_FRAMES + 1)).toThrow(ReplaySafetyError);
+  });
+});
+
+describe('simulated partners in the replay effect context', () => {
+  /** Nothing moves but the partner, a step on ticks 3 and 4, and the hit that kills it on tick 6. */
+  function partnerFixture(): ReplayRecorderData {
+    const baseline = recordCapacityFixture(9).exportData();
+    const stationary = baseline.frames[0]!.state;
+    const steps: readonly Coordinate[] = [0, 0, 0, 1, 2, 2, 2, 2, 2].map((east) => [20 + east, 20]);
+    return {
+      ...baseline,
+      frames: baseline.frames.map((frame, tick) => {
+        const from = steps[Math.max(0, tick - 1)];
+        const moved = from[0] !== steps[tick][0];
+        const partner: PartnerState = {
+          id: 'partner:1',
+          roleId: 'mage',
+          label: 'Mage',
+          alive: tick < 6,
+          ...(tick < 6 ? {} : { diedTick: 6 }),
+          hp: tick < 6 ? 99 : 0,
+          maxHp: 99,
+          position: steps[tick],
+          previousPosition: from,
+          movementPath: moved ? [steps[tick]] : [],
+          facingAngle: 1536,
+          isMoving: moved,
+          isRunning: false,
+          equipment: { weapon: 4151 },
+          activePrayer: null,
+          attackTarget: null,
+        };
+        return {
+          ...frame,
+          events: [],
+          state: {
+            ...stationary,
+            currentTick: tick,
+            playerPreviousPosition: stationary.playerPosition,
+            playerMovementPath: [],
+            npcs: [],
+            partners: [partner],
+          },
+        };
+      }),
+    };
+  }
+
+  it('carries them, and keeps apart the ticks on which only one of them moved or died', () => {
+    const { frames } = partnerFixture();
+    const context = createReplayEffectContext(frames, 8);
+    expect(context.map((frame) => [frame.state.currentTick, frame.throughTick])).toEqual([
+      [0, 2],
+      [3, 3],
+      [4, 4],
+      [5, 5],
+      [6, 7],
+    ]);
+    expect(context[1]?.state.partners).toEqual(frames[3]?.state.partners);
+  });
+
+  it('places a partner where the whole recording does, from before the cut on', () => {
+    const source = partnerFixture();
+    const whole = new ReplayEffectIndex(source.frames);
+    const clip = new ReplayEffectIndex(roundTrip(clipReplayData(source, { startFrame: 5, endFrame: 8 })).frames);
+    for (const cycle of [60, 105, 120, 135, 150]) {
+      const at = (index: ReplayEffectIndex, throughFrameIndex: number) =>
+        index.actors.sampler({ cycle: 170, throughFrameIndex })(cycle, 30)('partner:1');
+      expect(at(whole, 5)).not.toBeNull();
+      expect(at(clip, 0), `cycle ${cycle}`).toEqual(at(whole, 5));
+    }
   });
 });
 

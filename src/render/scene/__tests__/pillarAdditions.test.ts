@@ -211,6 +211,7 @@ describe('SceneCompositor Inferno and Colosseum Additions', () => {
       // An Inferno pillar is a scene object, not static scenery: its footprint comes from the scene objects.
       const sceneObjects = {
         setTerrainHeights: vi.fn(),
+        setAnimationSmoothing: vi.fn(),
         clear: vi.fn(),
         getLocFootprints: (ids: ReadonlySet<number>) =>
           ids.has(30353) ? [{ locId: 30353, x: 17, y: 37, sizeX: 3, sizeY: 3 }] : [],

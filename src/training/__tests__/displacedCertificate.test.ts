@@ -1,23 +1,24 @@
-// @vitest-environment happy-dom
+// @vitest-environment node
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setStorageNamespace } from '../../util/storage';
 import type { GroundClickAim, Hazard, Outcome, Sample, Tech } from '../model';
 import { beforeOffset, decision, onTile, walkTo } from '../tech';
 import { playDisplaced } from './displaced';
 import lineDodge from './fixtures/lobby/line-dodge.tech';
-import { lobbyTech, SPOT } from './sessionFixtures';
+import { lobbyTech, SPOT } from './lessonFixtures';
+import { memoryStorage } from './memoryStorage';
 import { saveArena } from './testEngine';
 
 let restoreArena: () => void = () => {};
 beforeEach(() => {
   restoreArena = saveArena();
+  vi.stubGlobal('localStorage', memoryStorage());
   setStorageNamespace('');
-  localStorage.clear();
 });
 afterEach(() => {
   restoreArena();
-  localStorage.clear();
+  vi.unstubAllGlobals();
 });
 
 const [x, y] = SPOT;

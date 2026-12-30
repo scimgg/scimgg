@@ -1,11 +1,13 @@
+import type { ActorId } from '../../core/actors/types';
 import { ACTIVE_ENCOUNTER_OUTCOME, type EncounterOutcome } from '../../core/encounters/outcome';
+import { PLAYER_ACTOR_ID } from '../../core/players/playerIds';
 import { mulberry32 } from '../../core/rng';
 import { voidFlareHash } from '../../npcs/yama/timing';
 import type { VoidFlareImpact } from '../../npcs/yama/voidFlare';
 import type { Coordinate } from '../../types/simulation';
-import { type FireballAngle, VOID_FLARE_SPAWN_POSITIONS } from './constants';
+import { VOID_FLARE_SPAWN_POSITIONS } from './constants';
 import type { ResolvedYamaEncounterConfig } from './contractConfig';
-import type { FireballBurstShape } from './fireball';
+import type { FireballBurstLines } from './fireball';
 
 export type YamaSeedPayload = {
   readonly encounterSeed: number;
@@ -28,26 +30,40 @@ type PendingFireballSpawn = {
   readonly center: Coordinate;
 };
 
+/** One set of a burst the practice button called, with the user's lines latched as it was. */
 type ManualFireball = {
   readonly startTick: number;
-  readonly angle: FireballAngle;
+  readonly setIndex: number;
+  readonly lines: FireballBurstLines;
 };
 
-export type YamaFireballState = {
-  readonly seed: number;
+/**
+ * One player's own Shadow Crash. Every player gets their own sets on the shared schedule, aimed at them
+ * and resolved against them alone, so all it has done to them is kept apart.
+ */
+export type YamaPlayerCrashes = {
+  /** Added to a set's number wherever it is published, so no two players' sets share one. 0 for the user. */
+  readonly idOffset: number;
   readonly startPositions: Map<number, Coordinate>;
   pendingSpawnEvents: PendingFireballSpawn[];
   readonly impactDealt: Set<number>;
   readonly impactEmitted: Set<number>;
   readonly explosionDealt: Set<number>;
-  readonly registeredIds: Set<number>;
-  readonly burstShapes: Map<number, FireballBurstShape>;
   readonly perfectDodgeTriggered: Set<number>;
   /**
    * The single tick after a perfect dodge on which shadow waves deal no damage (and so show no
    * hitsplat). Community-reported mechanic, not packet-verified; see `resolveFireballHazards`.
    */
   shadowWaveImmunityTick: number | null;
+};
+
+/** The schedule both players share, and the user's own crashes; each partner's are in `partners`. */
+export type YamaFireballState = YamaPlayerCrashes & {
+  readonly seed: number;
+  readonly partners: Map<ActorId, YamaPlayerCrashes>;
+  readonly registeredIds: Set<number>;
+  /** The user's lines of each recent burst, by its number since the fight began. */
+  readonly burstLines: Map<number, FireballBurstLines>;
   readonly manual: Map<number, ManualFireball>;
   manualNextId: number;
   manualBurstCount: number;
@@ -101,6 +117,42 @@ function randomFireballSeed(seed: number): number {
   return Math.floor(rng() * 0x100000000) >>> 0;
 }
 
+/** A whole number of bursts (9 sets a cycle), and more of them than any run reaches. */
+const PARTNER_CRASH_ID_STRIDE = 9_000_000;
+
+function createPlayerCrashes(idOffset: number): YamaPlayerCrashes {
+  return {
+    idOffset,
+    startPositions: new Map(),
+    pendingSpawnEvents: [],
+    impactDealt: new Set(),
+    impactEmitted: new Set(),
+    explosionDealt: new Set(),
+    perfectDodgeTriggered: new Set(),
+    shadowWaveImmunityTick: null,
+  };
+}
+
+/** The crashes of one player, a partner's started on first use. */
+export function crashesOf(state: YamaFireballState, playerId: ActorId): YamaPlayerCrashes {
+  if (playerId === PLAYER_ACTOR_ID) return state;
+  const known = state.partners.get(playerId);
+  if (known !== undefined) return known;
+  const crashes = createPlayerCrashes((state.partners.size + 1) * PARTNER_CRASH_ID_STRIDE);
+  state.partners.set(playerId, crashes);
+  return crashes;
+}
+
+/** Every player who has had a crash, the user first, the dead included: a set already falling still lands. */
+export function allCrashes(state: YamaFireballState): readonly (readonly [ActorId, YamaPlayerCrashes])[] {
+  return [[PLAYER_ACTOR_ID, state], ...state.partners];
+}
+
+/** The number a set goes by in the snapshot and events. */
+export function publishedCrashId({ idOffset }: YamaPlayerCrashes, instanceId: number): number {
+  return instanceId < 0 ? instanceId - idOffset : instanceId + idOffset;
+}
+
 export function createYamaSimulationState(
   config: YamaStateConfig,
   initialization: YamaStateInitialization,
@@ -135,16 +187,11 @@ export function createYamaSimulationState(
       openingStyleSeed: firstRangeMageType,
     },
     fireballs: {
+      ...createPlayerCrashes(0),
       seed: fireballSeed,
-      startPositions: new Map(),
-      pendingSpawnEvents: [],
-      impactDealt: new Set(),
-      impactEmitted: new Set(),
-      explosionDealt: new Set(),
+      partners: new Map(),
       registeredIds: new Set(),
-      burstShapes: new Map(),
-      perfectDodgeTriggered: new Set(),
-      shadowWaveImmunityTick: null,
+      burstLines: new Map(),
       manual: new Map(),
       manualNextId: 0,
       manualBurstCount: 0,

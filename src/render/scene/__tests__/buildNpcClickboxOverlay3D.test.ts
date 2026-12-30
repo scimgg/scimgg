@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Projection2D } from '../../core/camera';
-import type { RenderQueue } from '../../core/commands';
+import type { NpcMesh3DCommand, RenderQueue } from '../../core/commands';
+import { GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS } from '../../effects/spotAnimRenderPolicy';
 import { makeSnapshot } from '../../npc/__tests__/npcFacingTestHarness';
 import { SceneCompositor } from '../SceneCompositor';
 
@@ -10,9 +11,8 @@ describe('SceneCompositor.buildNpcClickboxOverlay3D', () => {
   }
 
   describe.each(['plugin', 'debug'] as const)('%s highlights', (surface) => {
-    it.each([
-      0, 0.0005, 0.001,
-    ])('draws in front of an NPC with depth bias %s without lifting its geometry', (depthBias) => {
+    /** The one overlay command drawn over a two-face NPC with `depthBias` and, if any, its faces' own biases. */
+    function overlay(depthBias: number | undefined, faceBias?: Int8Array) {
       const compositor = new SceneCompositor();
       compositor['terrainHeights'] = [new Int32Array(1)];
       const modelMatrix = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 10, 10, 2, 1]);
@@ -20,17 +20,18 @@ describe('SceneCompositor.buildNpcClickboxOverlay3D', () => {
         {
           actorId: 'healer',
           hitTestData: {
-            verticesX: new Int32Array([0, 128, 0]),
-            verticesY: new Int32Array([0, 0, -128]),
-            verticesZ: new Int32Array([0, 0, 0]),
-            verticesCount: 3,
-            indices1: new Int32Array([0]),
-            indices2: new Int32Array([1]),
-            indices3: new Int32Array([2]),
-            faceCount: 1,
+            verticesX: new Int32Array([0, 128, 0, 0]),
+            verticesY: new Int32Array([0, 0, -128, -64]),
+            verticesZ: new Int32Array([0, 0, 0, 0]),
+            verticesCount: 4,
+            indices1: new Int32Array([0, 0]),
+            indices2: new Int32Array([1, 1]),
+            indices3: new Int32Array([2, 3]),
+            faceCount: 2,
             faceColors3: null,
             modelMatrix,
             depthBias,
+            faceBias,
           },
         },
       ]);
@@ -58,9 +59,29 @@ describe('SceneCompositor.buildNpcClickboxOverlay3D', () => {
       const command = queue.commands[0];
       if (command?.kind !== 'mesh3d') throw new Error('Expected a highlight mesh');
       if (!('positions' in command)) throw new Error('Expected embedded highlight geometry');
-      expect(command.depthBias).toBeCloseTo(depthBias + 0.0005, 8);
       expect(command.modelMatrix).toBe(modelMatrix);
-      expect(command.positions).toEqual(new Float32Array([0, 0, 0, 128, 0, 0, 0, -128, 0]));
+      return command as NpcMesh3DCommand;
+    }
+
+    it.each([
+      undefined,
+      0,
+      0.0005,
+      0.001,
+    ])('draws over an NPC with depth bias %s by the tie-break, without lifting its geometry', (depthBias) => {
+      const command = overlay(depthBias);
+      expect(command.depthBias).toBe((depthBias ?? 0) + GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS);
+      expect(command.positions).toEqual(
+        new Float32Array([0, 0, 0, 128, 0, 0, 0, -128, 0, 0, 0, 0, 128, 0, 0, 0, -64, 0]),
+      );
+      expect(command.perVertexFaceBias).toBeUndefined();
+    });
+
+    it("draws each face with the face's own bias, as the NPC draws it", () => {
+      // The cache's -1 is no bias, and the rest read unsigned.
+      const command = overlay(0.0005, new Int8Array([-1, 12]));
+      expect(command.depthBias).toBe(0.0005 + GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS);
+      expect(command.perVertexFaceBias).toEqual(new Float32Array([0, 0, 0, 12, 12, 12]));
     });
   });
 

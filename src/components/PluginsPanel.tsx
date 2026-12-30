@@ -1,11 +1,15 @@
 import type React from 'react';
-import { memo, useEffect, useId, useRef, useState } from 'react';
+import { createContext, Fragment, memo, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ENCOUNTER_PLUGINS, encounterPluginSectionName, isEncounterPluginShown } from '../data/encounterPlugins';
 import { PLUGIN_DESCRIPTIONS, type PluginKey } from '../data/pluginDescriptions';
+import { PLUGIN_HUB_SOURCES, pluginHubUrl } from '../data/pluginHubSources';
 import { PLUGIN_KEYBINDS } from '../data/pluginKeybinds';
+import { REPLAY_PLUGIN_POLICY } from '../data/replayPluginPolicy';
 import { ANTI_DRAG_DEFAULTS } from '../hooks/useAntiDrag';
 import { BOSS_HEALTH_BAR_DEFAULTS } from '../hooks/useBossHealthBarSettings';
+import { formatKeyName } from '../hooks/useGamePanelShortcuts';
 import { type FixedLayoutScale, PERSISTED_SETTINGS_DEFAULTS } from '../hooks/usePersistedSettings';
+import { useUnifiedKeybinds } from '../hooks/useUnifiedKeybinds';
 import { XP_DROP_DEFAULTS } from '../hooks/useXpDropSettings';
 import type { OverheadNumberPlacement } from '../render/overlay/UIOverlayRenderer';
 import { INNER_ZOOM_LEVEL_MAX, INNER_ZOOM_LEVEL_MIN } from '../render/projections/Projection3D';
@@ -28,6 +32,11 @@ import {
   type EntityHiderOptions,
 } from '../types/entityHider';
 import {
+  DEFAULT_LEVIATHAN_ADDITIONS_OPTIONS,
+  LEVIATHAN_MARKER_STYLES,
+  type LeviathanAdditionsOptions,
+} from '../types/leviathanAdditions';
+import {
   DEFAULT_LINE_MARKER_WIDTH,
   LINE_MARKER_WIDTH_MAX,
   LINE_MARKER_WIDTH_MIN,
@@ -46,6 +55,7 @@ import {
   PILLAR_MARKER_STYLES,
   type PillarAdditionsOptions,
 } from '../types/pillarAdditions';
+import { PROJECTILE_STYLES } from '../types/projectileStyles';
 import { TILE_GRID_WIDTH_MAX, TILE_GRID_WIDTH_MIN, TILE_GRID_WIDTH_STEP } from '../types/tileGrid';
 import {
   DEFAULT_TILE_INDICATOR_CONFIG,
@@ -57,7 +67,9 @@ import {
   TILE_MARKER_WIDTH_MAX,
   TILE_MARKER_WIDTH_MIN,
   TILE_MARKER_WIDTH_STEP,
+  type TileMarker,
   type TilePackPreset,
+  tileMarkerKey,
 } from '../types/tileMarkers';
 import {
   DEFAULT_TZHAAR_HP_TRACKER_OPTIONS,
@@ -66,11 +78,19 @@ import {
   TZHAAR_HP_LOCATIONS,
   type TzhaarHpTrackerOptions,
 } from '../types/tzhaarHpTracker';
+import { DEFAULT_VARDORVIS_ADDITIONS_OPTIONS, type VardorvisAdditionsOptions } from '../types/vardorvisAdditions';
 import {
-  DEFAULT_VARDORVIS_ADDITIONS_OPTIONS,
-  HEAD_PROJECTILE_STYLES,
-  type VardorvisAdditionsOptions,
-} from '../types/vardorvisAdditions';
+  DEFAULT_VISUAL_TICKS_OPTIONS,
+  VISUAL_TICK_SHAPES,
+  VISUAL_TICKS_LIMITS,
+  type VisualTicksNumberKey,
+  type VisualTicksOptions,
+} from '../types/visualTicks';
+import {
+  DEFAULT_WHISPERER_ADDITIONS_OPTIONS,
+  WHISPERER_PROJECTILE_STYLES,
+  type WhispererAdditionsOptions,
+} from '../types/whispererAdditions';
 import {
   TICK_CYCLE_MAX,
   TICK_CYCLE_MIN,
@@ -99,7 +119,7 @@ import { OsrsCheckbox } from './ui/OsrsCheckbox';
 import { OsrsNumberInput } from './ui/OsrsNumberInput';
 import { OsrsToggle } from './ui/OsrsToggle';
 import { RevealLink } from './ui/RevealLinks';
-import { SettingRow } from './ui/SettingRow';
+import { SettingRow, SettingRowsLockedContext } from './ui/SettingRow';
 import './PluginsPanel.css';
 import { CloseButton } from './ui/CloseButton';
 import { sheet } from './ui/mobileSheet';
@@ -145,7 +165,6 @@ interface PluginsPanelProps {
   /** Zuk Set Timer's controls: a mechanics toggle, so App owns it. Shown in its encounters only. */
   setTimer?: {
     readonly enabled: boolean;
-    readonly readOnly: boolean;
     readonly onToggle: () => void;
   };
   showTickCounter: boolean;
@@ -189,14 +208,14 @@ interface PluginsPanelProps {
   onSetEncounterDebugFlag: (key: string, value: boolean) => void;
   encounterDebugFlagsInfo?: readonly { key: string; label: string }[];
   encounterDebugSectionTitle?: string;
-  tileMarkers: Array<{ x: number; y: number; color: string; opacity: number; label?: string }>;
+  tileMarkers: TileMarker[];
   showTileMarkers: boolean;
   onToggleShowTileMarkers: () => void;
   showTileMarkerLabels: boolean;
   onToggleShowTileMarkerLabels: () => void;
   tileMarkerWidth: number;
   onTileMarkerWidthChange: (width: number) => void;
-  onRemoveMarker: (x: number, y: number) => void;
+  onRemoveMarker: (x: number, y: number, regionId?: number) => void;
   onClearAllMarkers: () => void;
   lineMarkers: Array<{
     x: number;
@@ -218,6 +237,8 @@ interface PluginsPanelProps {
   onDeactivateAllLinePresets: () => void;
   onRemoveLineMarker: (x: number, y: number, orientation: 'horizontal' | 'vertical') => void;
   onClearAllLineMarkers: () => void;
+  onImportLineMarkers: () => void;
+  lineImportStatus?: string;
   /**
    * A replay is drawing its recorder's markers, so both marker sections show the
    * viewer's own saved setup while editing it would change nothing on screen — and
@@ -225,6 +246,12 @@ interface PluginsPanelProps {
    * this is what makes that visible instead of swallowing the click.
    */
   markersReadOnly?: boolean;
+  /** A replay is drawing its recorder's settings for the plugins it carries (`ReplayPluginSettings`). */
+  pluginsReadOnly?: boolean;
+  /** A replay is drawing its recorder's layout (`ReplayPresentationState`). */
+  layoutReadOnly?: boolean;
+  /** A replay is open, whatever its recording carries: bindings show but cannot be changed. */
+  replaying?: boolean;
   npcHighlights: NpcHighlightEntry[];
   showNpcHighlights: boolean;
   onToggleShowNpcHighlights: () => void;
@@ -233,6 +260,8 @@ interface PluginsPanelProps {
   onRemoveNpcHighlight: (npcTypeId: number, mode: NpcHighlightMode) => void;
   onRemoveAllNpcHighlightsForNpc: (npcTypeId: number) => void;
   onClearAllNpcHighlights: () => void;
+  animationSmoothingEnabled: boolean;
+  onAnimationSmoothingToggle: () => void;
   antiDragEnabled: boolean;
   onAntiDragToggle: () => void;
   dragOnShiftOnly: boolean;
@@ -249,6 +278,13 @@ interface PluginsPanelProps {
   onXpDropsGroupedToggle: () => void;
   xpDropsShowIcons: boolean;
   onXpDropsShowIconsToggle: () => void;
+  xpDropsOnTarget: boolean;
+  onXpDropsOnTargetToggle: () => void;
+  xpDropsOffsetX: number;
+  xpDropsOffsetY: number;
+  onXpDropsOffsetChange: (axis: 'x' | 'y', value: number) => void;
+  xpDropsFontSize: number;
+  onXpDropsFontSizeChange: (v: number) => void;
   xpDropsSpeed: number;
   onXpDropsSpeedChange: (v: number) => void;
   bossHealthBarEnabled: boolean;
@@ -334,6 +370,10 @@ interface PluginsPanelProps {
   onTickAudioMetronomeTockToggle: () => void;
   tickAudioMetronomeVolume: number;
   onTickAudioMetronomeVolumeChange: (volume: number) => void;
+  visualTicksEnabled: boolean;
+  onVisualTicksToggle: () => void;
+  visualTicks: VisualTicksOptions;
+  onVisualTicksChange: (options: VisualTicksOptions) => void;
   tileGridEnabled: boolean;
   onTileGridToggle: () => void;
   tileGridColor: string;
@@ -351,6 +391,10 @@ interface PluginsPanelProps {
   entityHider: EntityHiderOptions;
   onEntityHiderOptionToggle: (option: keyof EntityHiderOptions) => void;
   tzhaarHpTrackerEnabled: boolean;
+  tobMistakesEnabled: boolean;
+  onTobMistakesToggle: () => void;
+  annoyanceMuteEnabled: boolean;
+  onAnnoyanceMuteToggle: () => void;
   onTzhaarHpTrackerToggle: () => void;
   tzhaarHpTracker: TzhaarHpTrackerOptions;
   onTzhaarHpTrackerChange: (options: TzhaarHpTrackerOptions) => void;
@@ -362,10 +406,18 @@ interface PluginsPanelProps {
   onColosseumAdditionsToggle: () => void;
   colosseumAdditions: PillarAdditionsOptions;
   onColosseumAdditionsChange: (options: PillarAdditionsOptions) => void;
+  leviathanAdditionsEnabled: boolean;
+  onLeviathanAdditionsToggle: () => void;
+  leviathanAdditions: LeviathanAdditionsOptions;
+  onLeviathanAdditionsChange: (options: LeviathanAdditionsOptions) => void;
   vardorvisAdditionsEnabled: boolean;
   onVardorvisAdditionsToggle: () => void;
   vardorvisAdditions: VardorvisAdditionsOptions;
   onVardorvisAdditionsChange: (options: VardorvisAdditionsOptions) => void;
+  whispererAdditionsEnabled: boolean;
+  onWhispererAdditionsToggle: () => void;
+  whispererAdditions: WhispererAdditionsOptions;
+  onWhispererAdditionsChange: (options: WhispererAdditionsOptions) => void;
   uiScale: number;
   onUiScaleChange: (scale: number) => void;
   /** Stretched Mode's size for the Fixed layout, shown in place of the UI scale there. */
@@ -405,6 +457,8 @@ interface PluginToggleProps {
   onToggleExpand: () => void;
   /** Leaves the row readable and expandable, but refuses the toggle. */
   toggleDisabled?: boolean;
+  /** The row's own line while a replay locks it, for one that does not show the recorder's settings. */
+  replayNote?: string;
   /**
    * Search ids of options this row will not show when it opens (an encounter with no presets),
    * so a reveal can say so while the row is still collapsed and its options unmounted.
@@ -417,6 +471,30 @@ interface PluginToggleProps {
   scope?: string;
 }
 
+/** What the replay on screen stands in for, which with each plugin's policy decides the locked rows. */
+interface ReplayLocks {
+  readonly snapshot: boolean;
+  readonly markers: boolean;
+  readonly layout: boolean;
+  readonly unavailable: boolean;
+}
+
+const ReplayLocksContext = createContext<ReplayLocks>({
+  snapshot: false,
+  markers: false,
+  layout: false,
+  unavailable: false,
+});
+
+/** The policy that locks `pluginKey`'s row now, or null while its settings are the viewer's to edit. */
+function useReplayLock(pluginKey: PluginKey): keyof ReplayLocks | null {
+  const locks = useContext(ReplayLocksContext);
+  const policy = REPLAY_PLUGIN_POLICY[pluginKey];
+  // A mixed row stays open: its own recorded options lock one by one.
+  if (policy === 'viewer' || policy === 'mixed') return null;
+  return locks[policy] ? policy : null;
+}
+
 const PluginRow: React.FC<PluginToggleProps & { children?: React.ReactNode }> = ({
   label,
   pluginKey,
@@ -425,11 +503,20 @@ const PluginRow: React.FC<PluginToggleProps & { children?: React.ReactNode }> = 
   expanded,
   onToggleExpand,
   toggleDisabled,
+  replayNote,
   absentOptions,
   scope,
   children,
 }) => {
   const scopeId = useId();
+  const replayLock = useReplayLock(pluginKey);
+  const hubSources = PLUGIN_HUB_SOURCES[pluginKey];
+  const lockedNote =
+    replayLock === null || replayLock === 'markers'
+      ? null
+      : replayLock === 'unavailable'
+        ? 'Not available in replays.'
+        : (replayNote ?? "This replay is using its recorder's settings.");
   return (
     // The className stays constant: the Plugins tour expands the row it spotlights, and a className
     // React rewrites drops Driver's `driver-active-element`, leaving the row's controls inert.
@@ -480,7 +567,7 @@ const PluginRow: React.FC<PluginToggleProps & { children?: React.ReactNode }> = 
           <OsrsToggle
             checked={!!isOn}
             onChange={() => onToggle()}
-            disabled={toggleDisabled}
+            disabled={toggleDisabled || replayLock !== null}
             size="default"
             accessibleLabel={label}
           />
@@ -493,10 +580,32 @@ const PluginRow: React.FC<PluginToggleProps & { children?: React.ReactNode }> = 
         // and the note, only where there are options to change, says when they take effect.
         <div className="plugin-body">
           <p className="plugin-description">{PLUGIN_DESCRIPTIONS[pluginKey]}</p>
-          {children && onToggle && isOn === false && (
-            <p className="plugin-off-note">Plugin is off. Changes apply when enabled.</p>
+          {hubSources && (
+            <p className="plugin-credit">
+              Based on the RuneLite {hubSources.length > 1 ? 'plugins' : 'plugin'}{' '}
+              {hubSources.map(({ name, author, slug }, index) => (
+                <Fragment key={slug}>
+                  {index > 0 && ', and '}
+                  <a href={pluginHubUrl(slug)} target="_blank" rel="noopener noreferrer" tabIndex={-1}>
+                    {name}
+                  </a>{' '}
+                  by {author}
+                </Fragment>
+              ))}
+              .
+            </p>
           )}
-          {children}
+          {lockedNote !== null ? (
+            <p className="plugin-off-note">{lockedNote}</p>
+          ) : (
+            replayLock === null &&
+            children &&
+            onToggle &&
+            isOn === false && <p className="plugin-off-note">Plugin is off. Changes apply when enabled.</p>
+          )}
+          {/* Locks the setting rows. A control outside one is disabled on its own, so links, export and
+              a list's scrolling still work. */}
+          <SettingRowsLockedContext.Provider value={replayLock !== null}>{children}</SettingRowsLockedContext.Provider>
         </div>
       )}
     </div>
@@ -508,6 +617,50 @@ function blockNonLeftClick(e: React.MouseEvent) {
     e.preventDefault();
     e.stopPropagation();
   }
+}
+
+/** The x and y number fields of an "Offset" row. */
+function OffsetFields({
+  x,
+  y,
+  disabled,
+  onChange,
+}: {
+  x: number;
+  y: number;
+  disabled: boolean;
+  onChange: (axis: 'x' | 'y', value: number) => void;
+}) {
+  return (
+    <div className={`tick-offset-fields${disabled ? ' is-disabled' : ''}`}>
+      {(
+        [
+          ['x', x],
+          ['y', y],
+        ] as const
+      ).map(([axis, value]) => (
+        <span className="tick-offset-field" key={axis}>
+          <span className="tick-offset-axis" aria-hidden="true">
+            {axis}
+          </span>
+          <OsrsNumberInput
+            min={-TICK_OFFSET_LIMIT}
+            max={TICK_OFFSET_LIMIT}
+            fieldWidth={34}
+            value={value}
+            disabled={disabled}
+            onMouseDown={blockNonLeftClick}
+            onChange={(e) => {
+              const val = parseInt(e.target.value, 10);
+              if (!Number.isNaN(val) && Math.abs(val) <= TICK_OFFSET_LIMIT) {
+                onChange(axis, val);
+              }
+            }}
+          />
+        </span>
+      ))}
+    </div>
+  );
 }
 
 /** Placement controls shared by every plugin that draws a number over the player's head. */
@@ -556,34 +709,7 @@ function OverheadNumberPlacementRows({
       >
         <div className="plugin-setting-row">
           <span className="plugin-setting-label">Offset:</span>
-          <div className={`tick-offset-fields${disabled ? ' is-disabled' : ''}`}>
-            {(
-              [
-                ['x', placement.offsetX],
-                ['y', placement.offsetY],
-              ] as const
-            ).map(([axis, value]) => (
-              <span className="tick-offset-field" key={axis}>
-                <span className="tick-offset-axis" aria-hidden="true">
-                  {axis}
-                </span>
-                <OsrsNumberInput
-                  min={-TICK_OFFSET_LIMIT}
-                  max={TICK_OFFSET_LIMIT}
-                  fieldWidth={34}
-                  value={value}
-                  disabled={disabled}
-                  onMouseDown={blockNonLeftClick}
-                  onChange={(e) => {
-                    const val = parseInt(e.target.value, 10);
-                    if (!Number.isNaN(val) && Math.abs(val) <= TICK_OFFSET_LIMIT) {
-                      onOffsetChange(axis, val);
-                    }
-                  }}
-                />
-              </span>
-            ))}
-          </div>
+          <OffsetFields x={placement.offsetX} y={placement.offsetY} disabled={disabled} onChange={onOffsetChange} />
         </div>
       </SettingRow>
 
@@ -617,7 +743,15 @@ function OverheadNumberPlacementRows({
  * Auto sizing, the secondary control under the UI scale. The label says what it sizes; the
  * detail (which surfaces, and that it follows the screen) is in the tooltip.
  */
-function AutoOverlaySizeSetting({ enabled, onToggle }: { enabled: boolean; onToggle: () => void }) {
+function AutoOverlaySizeSetting({
+  enabled,
+  onToggle,
+  disabled,
+}: {
+  enabled: boolean;
+  onToggle: () => void;
+  disabled: boolean;
+}) {
   return (
     <div
       className="overlay-size-setting"
@@ -626,9 +760,15 @@ function AutoOverlaySizeSetting({ enabled, onToggle }: { enabled: boolean; onTog
       <SettingRow
         isModified={!enabled}
         onReset={() => !enabled && onToggle()}
+        hideReset={disabled}
         searchId={pluginSearchId('stretchedMode', 'Auto-size interface and overlays')}
       >
-        <OsrsCheckbox label="Auto-size interface and overlays" checked={enabled} onChange={onToggle} />
+        <OsrsCheckbox
+          label="Auto-size interface and overlays"
+          checked={enabled}
+          onChange={onToggle}
+          disabled={disabled}
+        />
       </SettingRow>
     </div>
   );
@@ -737,6 +877,207 @@ function PillarAdditionsSettings({
   );
 }
 
+/** Leviathan Additions' options: each changes only what is drawn. */
+function LeviathanAdditionsSettings({
+  options,
+  onChange,
+}: {
+  options: LeviathanAdditionsOptions;
+  onChange: (options: LeviathanAdditionsOptions) => void;
+}) {
+  const defaults = DEFAULT_LEVIATHAN_ADDITIONS_OPTIONS;
+  const row = (key: keyof LeviathanAdditionsOptions) => ({
+    isModified: options[key] !== defaults[key],
+    onReset: () => onChange({ ...options, [key]: defaults[key] }),
+  });
+  const section = (
+    title: string,
+    styleKey: 'tornadoMarker' | 'pathfinderArea',
+    colorKey: 'tornadoColor' | 'pathfinderColor',
+    colorLabel: string,
+  ) => (
+    <div className="plugin-group" data-search-id={pluginSearchId('leviathanAdditions', title)}>
+      <div className="plugin-group-label">{title}</div>
+      {/* Anchored on its group, so a reveal marks the title with it. */}
+      <SettingRow searchId={null} {...row(styleKey)}>
+        <select
+          value={options[styleKey]}
+          onChange={(event) => {
+            const style = LEVIATHAN_MARKER_STYLES.find((option) => option.value === event.target.value)?.value;
+            if (style) onChange({ ...options, [styleKey]: style });
+          }}
+          className="select-input"
+          aria-label={title}
+        >
+          {LEVIATHAN_MARKER_STYLES.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </SettingRow>
+      <SettingRow searchId={pluginSearchId('leviathanAdditions', colorLabel)} {...row(colorKey)}>
+        <div className="plugin-setting-row">
+          <span className="plugin-setting-label">Color:</span>
+          <TileIndicatorColorInput
+            color={options[colorKey]}
+            onCommit={(next) => onChange({ ...options, [colorKey]: next.toLowerCase() })}
+            onMouseDown={blockNonLeftClick}
+          />
+        </div>
+      </SettingRow>
+    </div>
+  );
+  return (
+    <>
+      {section('Tornado', 'tornadoMarker', 'tornadoColor', 'Tornado color')}
+      {section('Pathfinder area', 'pathfinderArea', 'pathfinderColor', 'Pathfinder color')}
+    </>
+  );
+}
+
+/** Whose projectiles the boss's are drawn as, for the plugins that swap them. */
+function ProjectileStyleSetting<T extends string>({
+  pluginKey,
+  choices,
+  value,
+  defaultValue,
+  disabled = false,
+  onChange,
+}: {
+  pluginKey: 'vardorvisAdditions' | 'whispererAdditions';
+  choices: ReadonlyArray<{ readonly value: T; readonly label: string }>;
+  value: T;
+  defaultValue: T;
+  disabled?: boolean;
+  onChange: (style: T) => void;
+}) {
+  return (
+    <div className="plugin-group" data-search-id={pluginSearchId(pluginKey, 'Projectile style')}>
+      <div className="plugin-group-label">Projectile style</div>
+      <SettingRow
+        // Anchored on its group, so a reveal marks the title with it.
+        searchId={null}
+        isModified={value !== defaultValue}
+        onReset={() => onChange(defaultValue)}
+      >
+        <select
+          value={value}
+          disabled={disabled}
+          onChange={(event) => onChange(choices.find((choice) => choice.value === event.target.value)?.value ?? value)}
+          className="select-input"
+          aria-label="Projectile style"
+        >
+          {choices.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </SettingRow>
+    </div>
+  );
+}
+
+/** Visual Ticks' options and its restart key. */
+function VisualTicksSettings({
+  options,
+  onChange,
+  keybindingsReadOnly,
+}: {
+  options: VisualTicksOptions;
+  onChange: (options: VisualTicksOptions) => void;
+  keybindingsReadOnly: boolean;
+}) {
+  const defaults = DEFAULT_VISUAL_TICKS_OPTIONS;
+  const row = (key: keyof VisualTicksOptions) => ({
+    isModified: options[key] !== defaults[key],
+    onReset: () => onChange({ ...options, [key]: defaults[key] }),
+  });
+  const numberRow = (key: VisualTicksNumberKey, label: string, disabled = false) => {
+    const [min, max] = VISUAL_TICKS_LIMITS[key];
+    return (
+      <SettingRow searchId={pluginSearchId('visualTicks', label)} {...row(key)}>
+        <div className="plugin-setting-row">
+          <span className="plugin-setting-label">{label}:</span>
+          <OsrsNumberInput
+            min={min}
+            max={max}
+            value={options[key]}
+            disabled={disabled}
+            onMouseDown={blockNonLeftClick}
+            onChange={(event) => {
+              const next = parseInt(event.target.value, 10);
+              if (!Number.isNaN(next) && next >= min && next <= max) onChange({ ...options, [key]: next });
+            }}
+          />
+        </div>
+      </SettingRow>
+    );
+  };
+  const colorRow = (key: 'tickColor' | 'currentTickColor' | 'numberColor' | 'currentNumberColor', label: string) => (
+    <SettingRow searchId={pluginSearchId('visualTicks', label)} {...row(key)}>
+      <div className="plugin-setting-row">
+        <span className="plugin-setting-label">{label}:</span>
+        <TileIndicatorColorInput
+          color={options[key]}
+          onCommit={(color) => onChange({ ...options, [key]: color.toLowerCase() })}
+          onMouseDown={blockNonLeftClick}
+        />
+      </div>
+    </SettingRow>
+  );
+  const noShape = options.shape === 'none';
+  return (
+    <>
+      {numberRow('tickCount', 'Number of ticks')}
+      {numberRow('perRow', 'Ticks per row')}
+      <div className="plugin-group" data-search-id={pluginSearchId('visualTicks', 'Shape')}>
+        <div className="plugin-group-label">Shape</div>
+        {/* Anchored on its group, so a reveal marks the title with it. */}
+        <SettingRow searchId={null} {...row('shape')}>
+          <select
+            value={options.shape}
+            onChange={(event) => {
+              const shape = VISUAL_TICK_SHAPES.find((option) => option.value === event.target.value)?.value;
+              if (shape) onChange({ ...options, shape });
+            }}
+            className="select-input"
+            aria-label="Shape"
+          >
+            {VISUAL_TICK_SHAPES.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </SettingRow>
+        {numberRow('size', 'Size', noShape)}
+        {colorRow('tickColor', 'Color')}
+        {colorRow('currentTickColor', 'Current tick color')}
+        {numberRow('horizontalSpacing', 'Horizontal spacing')}
+        {numberRow('verticalSpacing', 'Vertical spacing')}
+      </div>
+      <div className="plugin-group">
+        <div className="plugin-group-label">Numbers</div>
+        <SettingRow searchId={pluginSearchId('visualTicks', 'Show numbers')} {...row('showNumbers')}>
+          <OsrsCheckbox
+            label="Show numbers"
+            checked={options.showNumbers}
+            onChange={() => onChange({ ...options, showNumbers: !options.showNumbers })}
+          />
+        </SettingRow>
+        {numberRow('numberSize', 'Number size', !options.showNumbers)}
+        {colorRow('numberColor', 'Number color')}
+        {colorRow('currentNumberColor', 'Current number color')}
+      </div>
+      <div data-search-id={pluginSearchId('visualTicks', 'Shortcut')}>
+        <KeybindingsContent group={PLUGIN_KEYBINDS.visualTicksReset.group} readOnly={keybindingsReadOnly} />
+      </div>
+    </>
+  );
+}
+
 /** Vardorvis Additions' options: each changes only what is drawn. */
 function VardorvisAdditionsSettings({
   options,
@@ -769,34 +1110,14 @@ function VardorvisAdditionsSettings({
       {checkbox('hidePillars', 'Hide pillars')}
       {checkbox('drawPillars', 'Draw pillars', !options.hidePillars)}
       {checkbox('replaceHeadProjectiles', 'Replace head projectiles')}
-      <div className="plugin-group" data-search-id={pluginSearchId('vardorvisAdditions', 'Projectile style')}>
-        <div className="plugin-group-label">Projectile style</div>
-        <SettingRow
-          // Anchored on its group, so a reveal marks the title with it.
-          searchId={null}
-          isModified={options.headProjectileStyle !== defaults.headProjectileStyle}
-          onReset={() => onChange({ ...options, headProjectileStyle: defaults.headProjectileStyle })}
-        >
-          <select
-            value={options.headProjectileStyle}
-            disabled={!options.replaceHeadProjectiles}
-            onChange={(event) => {
-              const headProjectileStyle = HEAD_PROJECTILE_STYLES.find(
-                (option) => option.value === event.target.value,
-              )?.value;
-              if (headProjectileStyle) onChange({ ...options, headProjectileStyle });
-            }}
-            className="select-input"
-            aria-label="Projectile style"
-          >
-            {HEAD_PROJECTILE_STYLES.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </SettingRow>
-      </div>
+      <ProjectileStyleSetting
+        pluginKey="vardorvisAdditions"
+        choices={PROJECTILE_STYLES}
+        value={options.headProjectileStyle}
+        defaultValue={defaults.headProjectileStyle}
+        disabled={!options.replaceHeadProjectiles}
+        onChange={(headProjectileStyle) => onChange({ ...options, headProjectileStyle })}
+      />
       {checkbox('hideGroundClutter', 'Hide ground clutter')}
     </>
   );
@@ -831,6 +1152,11 @@ function CompactOrbsLayoutGlyph({ layout }: { layout: CompactOrbsLayout }) {
       ))}
     </svg>
   );
+}
+
+/** A marker's row: its tile, its region where it is drawn in only one of the arena's, and its label. */
+function tileMarkerRowText({ x, y, regionId, label }: TileMarker): string {
+  return `[${x}, ${y}]${regionId === undefined ? '' : ` region ${regionId}`}${label ? ` "${label}"` : ''}`;
 }
 
 const D = PERSISTED_SETTINGS_DEFAULTS;
@@ -905,7 +1231,12 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
   onDeactivateAllLinePresets,
   onRemoveLineMarker,
   onClearAllLineMarkers,
+  onImportLineMarkers,
+  lineImportStatus,
   markersReadOnly = false,
+  pluginsReadOnly = false,
+  layoutReadOnly = false,
+  replaying = false,
   npcHighlights,
   showNpcHighlights,
   onToggleShowNpcHighlights,
@@ -914,6 +1245,8 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
   onRemoveNpcHighlight,
   onRemoveAllNpcHighlightsForNpc,
   onClearAllNpcHighlights,
+  animationSmoothingEnabled,
+  onAnimationSmoothingToggle,
   antiDragEnabled,
   onAntiDragToggle,
   dragOnShiftOnly,
@@ -930,6 +1263,13 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
   onXpDropsGroupedToggle,
   xpDropsShowIcons,
   onXpDropsShowIconsToggle,
+  xpDropsOnTarget,
+  onXpDropsOnTargetToggle,
+  xpDropsOffsetX,
+  xpDropsOffsetY,
+  onXpDropsOffsetChange,
+  xpDropsFontSize,
+  onXpDropsFontSizeChange,
   xpDropsSpeed,
   onXpDropsSpeedChange,
   bossHealthBarEnabled,
@@ -1011,6 +1351,10 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
   onTickAudioMetronomeTockToggle,
   tickAudioMetronomeVolume,
   onTickAudioMetronomeVolumeChange,
+  visualTicksEnabled,
+  onVisualTicksToggle,
+  visualTicks,
+  onVisualTicksChange,
   tileGridEnabled,
   onTileGridToggle,
   tileGridColor,
@@ -1028,6 +1372,10 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
   entityHider,
   onEntityHiderOptionToggle,
   tzhaarHpTrackerEnabled,
+  tobMistakesEnabled,
+  onTobMistakesToggle,
+  annoyanceMuteEnabled,
+  onAnnoyanceMuteToggle,
   onTzhaarHpTrackerToggle,
   tzhaarHpTracker,
   onTzhaarHpTrackerChange,
@@ -1039,10 +1387,18 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
   onColosseumAdditionsToggle,
   colosseumAdditions,
   onColosseumAdditionsChange,
+  leviathanAdditionsEnabled,
+  onLeviathanAdditionsToggle,
+  leviathanAdditions,
+  onLeviathanAdditionsChange,
   vardorvisAdditionsEnabled,
   onVardorvisAdditionsToggle,
   vardorvisAdditions,
   onVardorvisAdditionsChange,
+  whispererAdditionsEnabled,
+  onWhispererAdditionsToggle,
+  whispererAdditions,
+  onWhispererAdditionsChange,
   uiScale,
   onUiScaleChange,
   fixedLayoutScale,
@@ -1062,6 +1418,7 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
   compactOrbsOrder,
   onCompactOrbsOrderChange,
 }) => {
+  const layoutKey = formatKeyName(useUnifiedKeybinds().ui.adjustLayout);
   const [expandedPlugins, setExpandedPlugins] = useState<Record<string, boolean>>({});
   const contentRef = useRef<HTMLDivElement>(null);
   const search = useSidebarSearch('plugins', visible);
@@ -1086,9 +1443,21 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
   const showInfernoAdditions = isEncounterPluginShown('infernoAdditions', encounterKind);
   const showColosseumAdditions = isEncounterPluginShown('colosseumAdditions', encounterKind);
   const showSetTimer = !!setTimer && isEncounterPluginShown('setTimer', encounterKind);
+  const showLeviathanAdditions = isEncounterPluginShown('leviathanAdditions', encounterKind);
   const showVardorvisAdditions = isEncounterPluginShown('vardorvisAdditions', encounterKind);
+  const showWhispererAdditions = isEncounterPluginShown('whispererAdditions', encounterKind);
+  const showAnnoyanceMute = isEncounterPluginShown('annoyanceMute', encounterKind);
+  const showTobMistakes = isEncounterPluginShown('tobMistakes', encounterKind);
   const hasEncounterPlugins =
-    showHpTracker || showInfernoAdditions || showColosseumAdditions || showSetTimer || showVardorvisAdditions;
+    showHpTracker ||
+    showInfernoAdditions ||
+    showColosseumAdditions ||
+    showSetTimer ||
+    showLeviathanAdditions ||
+    showVardorvisAdditions ||
+    showWhispererAdditions ||
+    showTobMistakes ||
+    showAnnoyanceMute;
   const encounterSectionName = hasEncounterPlugins ? encounterPluginSectionName(encounterKind) : null;
   // A pick made before the layout changed would otherwise sit armed behind the disabled slots and
   // complete a swap on the first click after switching back.
@@ -1136,8 +1505,18 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
     special: MINIMAP.orbSpecialIcon,
   };
 
+  const replayLocks = useMemo<ReplayLocks>(
+    () => ({
+      snapshot: pluginsReadOnly,
+      markers: markersReadOnly,
+      layout: layoutReadOnly,
+      unavailable: replaying,
+    }),
+    [pluginsReadOnly, markersReadOnly, layoutReadOnly, replaying],
+  );
+
   return (
-    <>
+    <ReplayLocksContext.Provider value={replayLocks}>
       {/* Text-free sibling carrying the panel's cast shadow, so .plugins-overlay
           stays a provably-opaque layer and keeps subpixel/bilevel text AA.
           See the note in SettingsSidebar.css. */}
@@ -1177,6 +1556,18 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
             {/* The loaded encounter's plugins lead, under its name; elsewhere neither group is
                 labeled. Alphabetical within each group, as the tour follows. */}
             {encounterSectionName && <h3 className="plugins-group-label">{encounterSectionName}</h3>}
+            {showAnnoyanceMute && (
+              <PluginRow
+                label="Annoyance Mute"
+                pluginKey="annoyanceMute"
+                scope={ENCOUNTER_PLUGINS.annoyanceMute.label}
+                isOn={annoyanceMuteEnabled}
+                onToggle={onAnnoyanceMuteToggle}
+                expanded={expandedPlugins.annoyanceMute}
+                onToggleExpand={() => toggleExpand('annoyanceMute')}
+              />
+            )}
+
             {showColosseumAdditions && (
               <PluginRow
                 label="Colosseum Additions"
@@ -1211,6 +1602,32 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                   onChange={onInfernoAdditionsChange}
                 />
               </PluginRow>
+            )}
+
+            {showLeviathanAdditions && (
+              <PluginRow
+                label="Leviathan Additions"
+                pluginKey="leviathanAdditions"
+                scope={ENCOUNTER_PLUGINS.leviathanAdditions.label}
+                isOn={leviathanAdditionsEnabled}
+                onToggle={onLeviathanAdditionsToggle}
+                expanded={expandedPlugins.leviathanAdditions}
+                onToggleExpand={() => toggleExpand('leviathanAdditions')}
+              >
+                <LeviathanAdditionsSettings options={leviathanAdditions} onChange={onLeviathanAdditionsChange} />
+              </PluginRow>
+            )}
+
+            {showTobMistakes && (
+              <PluginRow
+                label="ToB Mistake Tracker"
+                pluginKey="tobMistakes"
+                scope={ENCOUNTER_PLUGINS.tobMistakes.label}
+                isOn={tobMistakesEnabled}
+                onToggle={onTobMistakesToggle}
+                expanded={expandedPlugins.tobMistakes}
+                onToggleExpand={() => toggleExpand('tobMistakes')}
+              />
             )}
 
             {showHpTracker && (
@@ -1360,12 +1777,11 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                 scope={ENCOUNTER_PLUGINS.setTimer.label}
                 isOn={setTimer.enabled}
                 onToggle={setTimer.onToggle}
-                toggleDisabled={setTimer.readOnly}
                 expanded={expandedPlugins.setTimer}
                 onToggleExpand={() => toggleExpand('setTimer')}
               >
                 <div data-search-id={pluginSearchId('setTimer', 'Shortcuts')}>
-                  <KeybindingsContent group={PLUGIN_KEYBINDS.zukSetTimerAdvance.group} readOnly={setTimer.readOnly} />
+                  <KeybindingsContent group={PLUGIN_KEYBINDS.zukSetTimerAdvance.group} readOnly={replaying} />
                 </div>
               </PluginRow>
             )}
@@ -1384,7 +1800,59 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
               </PluginRow>
             )}
 
+            {showWhispererAdditions && (
+              <PluginRow
+                label="Whisperer Additions"
+                pluginKey="whispererAdditions"
+                scope={ENCOUNTER_PLUGINS.whispererAdditions.label}
+                isOn={whispererAdditionsEnabled}
+                onToggle={onWhispererAdditionsToggle}
+                expanded={expandedPlugins.whispererAdditions}
+                onToggleExpand={() => toggleExpand('whispererAdditions')}
+              >
+                <SettingRow
+                  isModified={
+                    whispererAdditions.pillarHitpoints !== DEFAULT_WHISPERER_ADDITIONS_OPTIONS.pillarHitpoints
+                  }
+                  onReset={() =>
+                    onWhispererAdditionsChange({
+                      ...whispererAdditions,
+                      pillarHitpoints: DEFAULT_WHISPERER_ADDITIONS_OPTIONS.pillarHitpoints,
+                    })
+                  }
+                  searchId={pluginSearchId('whispererAdditions', 'Pillar hitpoints')}
+                >
+                  <OsrsCheckbox
+                    label="Pillar hitpoints"
+                    checked={whispererAdditions.pillarHitpoints}
+                    onChange={() =>
+                      onWhispererAdditionsChange({
+                        ...whispererAdditions,
+                        pillarHitpoints: !whispererAdditions.pillarHitpoints,
+                      })
+                    }
+                  />
+                </SettingRow>
+                <ProjectileStyleSetting
+                  pluginKey="whispererAdditions"
+                  choices={WHISPERER_PROJECTILE_STYLES}
+                  value={whispererAdditions.projectileStyle}
+                  defaultValue={DEFAULT_WHISPERER_ADDITIONS_OPTIONS.projectileStyle}
+                  onChange={(projectileStyle) => onWhispererAdditionsChange({ ...whispererAdditions, projectileStyle })}
+                />
+              </PluginRow>
+            )}
+
             {encounterSectionName && <h3 className="plugins-group-label">General</h3>}
+            <PluginRow
+              label="Animation Smoothing"
+              pluginKey="animationSmoothing"
+              isOn={animationSmoothingEnabled}
+              onToggle={onAnimationSmoothingToggle}
+              expanded={expandedPlugins.animationSmoothing}
+              onToggleExpand={() => toggleExpand('animationSmoothing')}
+            />
+
             <PluginRow
               label="Anti Drag"
               pluginKey="antiDrag"
@@ -1943,7 +2411,7 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                       type="button"
                       className="tile-marker-panel-clear-btn"
                       onClick={onClearAllInventoryTags}
-                      disabled={inventoryTagCount === 0}
+                      disabled={pluginsReadOnly || inventoryTagCount === 0}
                     >
                       Clear All
                     </button>
@@ -1960,7 +2428,6 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
               onToggle={onToggleShowLineMarkers}
               expanded={expandedPlugins.lineMarkers}
               onToggleExpand={() => toggleExpand('lineMarkers')}
-              toggleDisabled={markersReadOnly}
             >
               <div className="tile-marker-panel">
                 {markersReadOnly && (
@@ -2049,7 +2516,7 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                             <span
                               className="tile-marker-panel-item-swatch"
                               style={{
-                                background: line.color,
+                                backgroundColor: line.color,
                                 opacity: line.opacity,
                                 flexShrink: 0,
                               }}
@@ -2089,7 +2556,16 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                       >
                         Clear All
                       </OsrsButton>
+                      <OsrsButton
+                        variant="small"
+                        className="tile-marker-io-btn"
+                        onClick={onImportLineMarkers}
+                        disabled={markersReadOnly}
+                      >
+                        Import
+                      </OsrsButton>
                     </div>
+                    {lineImportStatus && <div className="tile-marker-io-status">{lineImportStatus}</div>}
                   </div>
                 </div>
 
@@ -2100,6 +2576,7 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                   <SettingRow
                     isModified={!showLineMarkerLabels}
                     onReset={onToggleShowLineMarkerLabels}
+                    hideReset={markersReadOnly}
                     searchId={pluginSearchId('lineMarkers', 'Show Labels')}
                   >
                     <OsrsCheckbox
@@ -2115,6 +2592,7 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                       onLineMarkerWidthChange(DEFAULT_LINE_MARKER_WIDTH);
                       setEditingLineWidth(null);
                     }}
+                    hideReset={markersReadOnly}
                     searchId={pluginSearchId('lineMarkers', 'Line width')}
                   >
                     <div className="plugin-setting-row">
@@ -2177,7 +2655,7 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                             <span
                               className="tile-marker-panel-item-swatch"
                               style={{
-                                background: getNpcHighlightMenuColor(npcHighlights, group.npcTypeId),
+                                backgroundColor: getNpcHighlightMenuColor(npcHighlights, group.npcTypeId),
                                 flexShrink: 0,
                               }}
                             />
@@ -2190,6 +2668,7 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                                   key={`${entry.npcTypeId}-${entry.mode}`}
                                   variant="small"
                                   className="npc-highlight-chip"
+                                  disabled={pluginsReadOnly}
                                   onClick={() => onRemoveNpcHighlight(entry.npcTypeId, entry.mode)}
                                 >
                                   {modeLabelByValue.get(entry.mode) ?? entry.mode} &times;
@@ -2200,6 +2679,7 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                           <HoverHintButton
                             type="button"
                             className="tile-marker-panel-remove-btn"
+                            disabled={pluginsReadOnly}
                             onClick={() => onRemoveAllNpcHighlightsForNpc(group.npcTypeId)}
                             aria-label="Remove all highlight modes for this NPC"
                             hint="Remove NPC highlights"
@@ -2215,7 +2695,7 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                     <OsrsButton
                       className="tile-marker-panel-clear-btn"
                       onClick={onClearAllNpcHighlights}
-                      disabled={npcHighlightGroups.length === 0}
+                      disabled={pluginsReadOnly || npcHighlightGroups.length === 0}
                     >
                       Clear All
                     </OsrsButton>
@@ -2317,6 +2797,7 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
               onToggle={onStretchedModePluginToggle}
               expanded={expandedPlugins.stretchedMode}
               onToggleExpand={() => toggleExpand('stretchedMode')}
+              replayNote="This replay is drawn at its recorded size. Your settings below apply when it ends."
             >
               {/* One scale per layout, as in RuneLite's Stretched Mode: the UI scale for the
               resizable layouts, the client's own multiple for Fixed. Mobile has its own setting
@@ -2327,6 +2808,7 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                   onFixedLayoutScaleChange={onFixedLayoutScaleChange}
                   integerScaling={fixedLayoutIntegerScaling}
                   onIntegerScalingChange={onFixedLayoutIntegerScalingChange}
+                  disabled={layoutReadOnly}
                 />
               ) : mobileLayout ? (
                 <div className="stretched-mode-field" data-search-id={pluginSearchId('stretchedMode', 'UI scale')}>
@@ -2359,6 +2841,7 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                       step={1}
                       fieldWidth={38}
                       suffix="%"
+                      disabled={layoutReadOnly}
                       onMouseDown={blockNonLeftClick}
                       onChange={(event) => {
                         const percent = Number.parseFloat(event.target.value);
@@ -2377,18 +2860,25 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                         role="radio"
                         aria-checked={uiScale === stop}
                         className={`stretched-mode-segment${uiScale === stop ? ' is-active' : ''}`}
+                        disabled={layoutReadOnly}
                         onClick={() => onUiScaleChange(stop)}
                       >
                         {Math.round(stop * 100)}
                       </button>
                     ))}
                   </div>
-                  <p className="stretched-mode-hint">
-                    <kbd className="kbd">Alt + Scroll</kbd> over the game UI
-                  </p>
+                  {layoutKey && (
+                    <p className="stretched-mode-hint">
+                      <kbd className="kbd">{`${layoutKey} + Scroll`}</kbd> over the game UI
+                    </p>
+                  )}
                 </div>
               )}
-              <AutoOverlaySizeSetting enabled={autoOverlayScaleEnabled} onToggle={onAutoOverlayScaleToggle} />
+              <AutoOverlaySizeSetting
+                enabled={autoOverlayScaleEnabled}
+                onToggle={onAutoOverlayScaleToggle}
+                disabled={layoutReadOnly}
+              />
             </PluginRow>
 
             <PluginRow
@@ -2534,6 +3024,9 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                   />
                 </div>
               </SettingRow>
+              <div data-search-id={pluginSearchId('tickCounter', 'Shortcut')}>
+                <KeybindingsContent group={PLUGIN_KEYBINDS.visualTicksReset.group} readOnly={replaying} />
+              </div>
             </PluginRow>
 
             <PluginRow
@@ -2715,7 +3208,6 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
               onToggle={onToggleShowTileMarkers}
               expanded={expandedPlugins.tileMarkers}
               onToggleExpand={() => toggleExpand('tileMarkers')}
-              toggleDisabled={markersReadOnly}
             >
               <div className="tile-marker-panel">
                 {markersReadOnly && (
@@ -2801,32 +3293,28 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                       </div>
                     ) : (
                       tileMarkers.map((marker) => (
-                        <div key={`${marker.x},${marker.y}`} className="tile-marker-panel-item">
+                        <div
+                          key={tileMarkerKey(marker.x, marker.y, marker.regionId)}
+                          className="tile-marker-panel-item"
+                        >
                           <span className="tile-marker-panel-item-info">
                             <span
                               className="tile-marker-panel-item-swatch"
                               style={{
-                                background: marker.color,
+                                backgroundColor: marker.color,
                                 opacity: marker.opacity,
                                 flexShrink: 0,
                               }}
                             />
-                            <span
-                              className="tile-marker-panel-item-text"
-                              title={
-                                marker.label
-                                  ? `[${marker.x}, ${marker.y}] "${marker.label}"`
-                                  : `[${marker.x}, ${marker.y}]`
-                              }
-                            >
-                              [{marker.x}, {marker.y}]{marker.label ? ` "${marker.label}"` : ''}
+                            <span className="tile-marker-panel-item-text" title={tileMarkerRowText(marker)}>
+                              {tileMarkerRowText(marker)}
                             </span>
                           </span>
                           <HoverHintButton
                             type="button"
                             className="tile-marker-panel-remove-btn"
                             disabled={markersReadOnly}
-                            onClick={() => onRemoveMarker(marker.x, marker.y)}
+                            onClick={() => onRemoveMarker(marker.x, marker.y, marker.regionId)}
                             aria-label="Remove marker"
                           >
                             <span>&times;</span>
@@ -2873,6 +3361,7 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                   <SettingRow
                     isModified={!showTileMarkerLabels}
                     onReset={onToggleShowTileMarkerLabels}
+                    hideReset={markersReadOnly}
                     searchId={pluginSearchId('tileMarkers', 'Show Labels')}
                   >
                     <OsrsCheckbox
@@ -2888,6 +3377,7 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                       onTileMarkerWidthChange(DEFAULT_TILE_MARKER_WIDTH);
                       setEditingTileWidth(null);
                     }}
+                    hideReset={markersReadOnly}
                     searchId={pluginSearchId('tileMarkers', 'Border width')}
                   >
                     <div className="plugin-setting-row">
@@ -2913,6 +3403,21 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                   </SettingRow>
                 </div>
               </div>
+            </PluginRow>
+
+            <PluginRow
+              label="Visual Ticks"
+              pluginKey="visualTicks"
+              isOn={visualTicksEnabled}
+              onToggle={onVisualTicksToggle}
+              expanded={expandedPlugins.visualTicks}
+              onToggleExpand={() => toggleExpand('visualTicks')}
+            >
+              <VisualTicksSettings
+                options={visualTicks}
+                onChange={onVisualTicksChange}
+                keybindingsReadOnly={replaying}
+              />
             </PluginRow>
 
             <PluginRow
@@ -2963,6 +3468,58 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                 />
               </SettingRow>
               <SettingRow
+                isModified={xpDropsOnTarget !== XP_DROP_DEFAULTS.onTarget}
+                onReset={() => {
+                  if (xpDropsOnTarget !== XP_DROP_DEFAULTS.onTarget) onXpDropsOnTargetToggle();
+                }}
+                searchId={pluginSearchId('xpDrops', 'Show on target')}
+              >
+                <OsrsCheckbox
+                  label="Show on target"
+                  checked={xpDropsOnTarget}
+                  onChange={() => onXpDropsOnTargetToggle()}
+                />
+              </SettingRow>
+              <SettingRow
+                isModified={xpDropsOffsetX !== XP_DROP_DEFAULTS.offsetX || xpDropsOffsetY !== XP_DROP_DEFAULTS.offsetY}
+                onReset={() => {
+                  onXpDropsOffsetChange('x', XP_DROP_DEFAULTS.offsetX);
+                  onXpDropsOffsetChange('y', XP_DROP_DEFAULTS.offsetY);
+                }}
+                searchId={pluginSearchId('xpDrops', 'Offset')}
+              >
+                <div className="plugin-setting-row">
+                  <span className="plugin-setting-label">Offset:</span>
+                  <OffsetFields
+                    x={xpDropsOffsetX}
+                    y={xpDropsOffsetY}
+                    disabled={!xpDropsOnTarget}
+                    onChange={onXpDropsOffsetChange}
+                  />
+                </div>
+              </SettingRow>
+              <SettingRow
+                isModified={xpDropsFontSize !== XP_DROP_DEFAULTS.fontSize}
+                onReset={() => onXpDropsFontSizeChange(XP_DROP_DEFAULTS.fontSize)}
+                searchId={pluginSearchId('xpDrops', 'Font Size')}
+              >
+                <div className="plugin-setting-row">
+                  <span className="plugin-setting-label">Font Size:</span>
+                  <OsrsNumberInput
+                    min={TICK_FONT_SIZE_MIN}
+                    max={TICK_FONT_SIZE_MAX}
+                    value={xpDropsFontSize}
+                    onMouseDown={blockNonLeftClick}
+                    onChange={(e) => {
+                      const val = parseInt(e.target.value, 10);
+                      if (!Number.isNaN(val) && val >= TICK_FONT_SIZE_MIN && val <= TICK_FONT_SIZE_MAX) {
+                        onXpDropsFontSizeChange(val);
+                      }
+                    }}
+                  />
+                </div>
+              </SettingRow>
+              <SettingRow
                 isModified={xpDropsSpeed !== XP_DROP_DEFAULTS.speed}
                 onReset={() => onXpDropsSpeedChange(XP_DROP_DEFAULTS.speed)}
                 searchId={pluginSearchId('xpDrops', 'Speed')}
@@ -2970,7 +3527,7 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                 <div className="plugin-setting-row">
                   <span className="plugin-setting-label">Speed:</span>
                   <OsrsNumberInput
-                    min={10}
+                    min={0}
                     max={200}
                     value={xpDropsSpeed}
                     fieldWidth={40}
@@ -2993,14 +3550,19 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
               expanded={expandedPlugins.debugOverlays}
               onToggleExpand={() => toggleExpand('debugOverlays')}
             >
+              {(layoutReadOnly || pluginsReadOnly) && (
+                <p className="plugin-off-note">This replay sets the overlays that are grayed out.</p>
+              )}
               <SettingRow
                 isModified={showCoordinates !== D.showCoordinates}
                 onReset={() => {
                   if (showCoordinates !== D.showCoordinates) onShowCoordinatesToggle();
                 }}
+                hideReset={layoutReadOnly}
                 searchId={pluginSearchId('debugOverlays', 'Coordinate Overlay')}
               >
                 <OsrsCheckbox
+                  disabled={layoutReadOnly}
                   label="Coordinate Overlay"
                   checked={showCoordinates}
                   onChange={() => onShowCoordinatesToggle()}
@@ -3028,9 +3590,11 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                     onNpcAttackTimerMetronomeToggle();
                   }
                 }}
+                hideReset={pluginsReadOnly}
                 searchId={pluginSearchId('debugOverlays', 'NPC Attack Timer Metronome')}
               >
                 <OsrsCheckbox
+                  disabled={pluginsReadOnly}
                   label="NPC Attack Timer Metronome"
                   checked={npcAttackTimerMetronomeEnabled}
                   onChange={() => onNpcAttackTimerMetronomeToggle()}
@@ -3124,7 +3688,7 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
           )}
         </div>
       </aside>
-    </>
+    </ReplayLocksContext.Provider>
   );
 };
 

@@ -35,6 +35,11 @@ import {
 import { migrateDukeMechanics } from '../types/duke';
 import { DEFAULT_ENTITY_HIDER_OPTIONS, type EntityHiderOptions, parseEntityHiderOptions } from '../types/entityHider';
 import {
+  DEFAULT_LEVIATHAN_ADDITIONS_OPTIONS,
+  type LeviathanAdditionsOptions,
+  parseLeviathanAdditionsOptions,
+} from '../types/leviathanAdditions';
+import {
   DEFAULT_PILLAR_ADDITIONS_OPTIONS,
   type PillarAdditionsOptions,
   parsePillarAdditionsOptions,
@@ -56,6 +61,12 @@ import {
   parseVardorvisAdditionsOptions,
   type VardorvisAdditionsOptions,
 } from '../types/vardorvisAdditions';
+import { DEFAULT_VISUAL_TICKS_OPTIONS, parseVisualTicksOptions, type VisualTicksOptions } from '../types/visualTicks';
+import {
+  DEFAULT_WHISPERER_ADDITIONS_OPTIONS,
+  parseWhispererAdditionsOptions,
+  type WhispererAdditionsOptions,
+} from '../types/whispererAdditions';
 import type { GpuStatus } from '../util/gpuDetection';
 import { isAppleTouchDevice } from '../util/mobileDetection';
 import { isStorageNamespaced, loadSetting, saveSetting } from '../util/storage';
@@ -67,6 +78,7 @@ import {
   TICK_OFFSET_LIMIT,
   type TickColorOverrides,
 } from '../util/tickColor';
+import { type PartnerChoice, parsePartnersPerEncounter } from './partnerChoices';
 import { useIsMobileDevice } from './useIsMobileDevice';
 
 const STORAGE_KEY = 'osrs-yama-settings';
@@ -298,6 +310,11 @@ export interface PersistedSettings {
    * for the run's setup. Only a reset removes an entry.
    */
   modifiersPerEncounter: Record<string, EncounterModifierSelection>;
+  /**
+   * The simulated partners chosen per encounter kind, one entry per filled slot; a kind with none is played solo.
+   * Read through `offeredPartners`, which drops what the encounter no longer offers.
+   */
+  partnersPerEncounter: Record<string, readonly PartnerChoice[]>;
   /** The {@link MODIFIER_SETTINGS_VERSION} {@link modifiersPerEncounter} was last migrated to. */
   modifierSettingsVersion: number;
   logLevel: 'none' | 'error' | 'warn' | 'info' | 'debug' | 'trace';
@@ -453,6 +470,8 @@ export interface PersistedSettings {
    * varbit, 2570, starts at 0), and so does this. Read only while transparent.
    */
   clickThroughTransparentChatbox: boolean;
+  /** Draws the chatbox's scrollbar left of the messages, in every desktop layout. Not a client option. */
+  chatboxScrollbarLeft: boolean;
   hasCompletedTutorial: boolean;
   attackTimerMetronomeEnabled: boolean;
   /** Attack Timer Metronome: the drain bar beneath the health bar. */
@@ -519,6 +538,11 @@ export interface PersistedSettings {
   tileGridWidth: number;
   /** Prayer Flick Helper overlay position. `null` = its default slot. */
   prayerFlickPosition: UIPosition | null;
+  /** Visual Ticks plugin (the plugin-hub one): a shape per tick of a cycle, the current one lit. */
+  visualTicksEnabled: boolean;
+  visualTicks: VisualTicksOptions;
+  /** Visual Ticks overlay position. `null` = its default slot. */
+  visualTicksPosition: UIPosition | null;
   /**
    * Status Bars plugin (RuneLite's). This port ships only its DEFAULT pair of
    * bars, so it deliberately persists no bar mode, restore preview, width or
@@ -532,22 +556,32 @@ export interface PersistedSettings {
    * switches the plugin on and never opens its settings.
    */
   statusBarsShowValues: boolean;
+  /** Animation Smoothing plugin (RuneLite's), off by default as there. Presentation only. */
+  animationSmoothingEnabled: boolean;
   /** Entity Hider plugin (RuneLite's): the switch, and what it hides while on. Presentation only. */
   entityHiderEnabled: boolean;
   entityHider: EntityHiderOptions;
   /** TzHaar HP Tracker plugin (the plugin-hub one), the basics of its config. Presentation only. */
   tzhaarHpTrackerEnabled: boolean;
   tzhaarHpTracker: TzhaarHpTrackerOptions;
+  tobMistakesEnabled: boolean;
+  annoyanceMuteEnabled: boolean;
   /** Inferno Additions plugin: Tzhaar/Colo Additions' (plugin hub) pillar options for the Inferno. Presentation only. */
   infernoAdditionsEnabled: boolean;
   infernoAdditions: PillarAdditionsOptions;
   /** Colosseum Additions plugin: the same options for the Colosseum's pillars. Presentation only. */
   colosseumAdditionsEnabled: boolean;
   colosseumAdditions: PillarAdditionsOptions;
+  /** Leviathan Additions plugin: the tornado's and the pathfinder's outlines. Presentation only. */
+  leviathanAdditionsEnabled: boolean;
+  leviathanAdditions: LeviathanAdditionsOptions;
   /** Vardorvis Additions plugin: DT2 Boss Utilities' pillar hiding and Vardorvis Projectiles' swap, at Vardorvis. Presentation only. */
   vardorvisAdditionsEnabled: boolean;
   /** Its options: pillars, head projectiles and ground clutter. */
   vardorvisAdditions: VardorvisAdditionsOptions;
+  /** Whisperer Additions plugin: DT2 Boss Utilities' projectile swap for her volley. Presentation only. */
+  whispererAdditionsEnabled: boolean;
+  whispererAdditions: WhispererAdditionsOptions;
   /**
    * Zuk set timer overlay position. `null` = never dragged, so the overlay's own
    * default slot applies. Replay presentation frames carry it as `panels.zukSetTimer` on a strict
@@ -647,6 +681,7 @@ export interface MobileLayoutPlacement {
   readonly detailedDps?: UIPosition;
   readonly prayerFlick?: UIPosition;
   readonly zukSetTimer?: UIPosition;
+  readonly visualTicks?: UIPosition;
 }
 
 /** Each stored position that reads from {@link PersistedSettings.mobileLayoutPlacement} in Mobile. */
@@ -654,6 +689,7 @@ const MOBILE_LAYOUT_PLACEMENT_KEYS = {
   detailedDpsPosition: 'detailedDps',
   prayerFlickPosition: 'prayerFlick',
   zukSetTimerPosition: 'zukSetTimer',
+  visualTicksPosition: 'visualTicks',
 } as const satisfies Partial<Record<keyof PersistedSettings, keyof MobileLayoutPlacement>>;
 
 type MobileLayoutPlacementKey = keyof typeof MOBILE_LAYOUT_PLACEMENT_KEYS;
@@ -690,6 +726,7 @@ function applyLayoutPlacement(settings: PersistedSettings): PersistedSettings {
     detailedDpsPosition: bucket.detailedDps ?? null,
     prayerFlickPosition: bucket.prayerFlick ?? null,
     zukSetTimerPosition: bucket.zukSetTimer ?? null,
+    visualTicksPosition: bucket.visualTicks ?? null,
   };
 }
 
@@ -718,12 +755,12 @@ export const DEFAULT_INFOBOX_POSITION: UIPosition | null = null;
 export const DEFAULT_ZUK_SET_TIMER_POSITION: UIPosition | null = null;
 /**
  * `null` = follow the Prayer Flick Helper overlay's own default slot, which the
- * component owns. Becomes a concrete UIPosition once the player Alt+drags it.
+ * component owns. Becomes a concrete UIPosition once the player drags it.
  */
 export const DEFAULT_PRAYER_FLICK_POSITION: UIPosition | null = null;
 /**
  * `null` = follow the Detailed DPS overlay's own default slot, which the
- * component owns. Becomes a concrete UIPosition once the player Alt+drags it.
+ * component owns. Becomes a concrete UIPosition once the player drags it.
  */
 export const DEFAULT_DETAILED_DPS_POSITION: UIPosition | null = null;
 export const DEFAULT_UI_SCALE = 1.0;
@@ -750,6 +787,7 @@ export const PERSISTED_SETTINGS_DEFAULTS: PersistedSettings = {
   mechanicsConfigPerEncounter: {},
   startingHpPerEncounter: {},
   modifiersPerEncounter: {},
+  partnersPerEncounter: {},
   // Nothing saved yet has nothing to migrate.
   modifierSettingsVersion: MODIFIER_SETTINGS_VERSION,
   gamePanelPosition: DEFAULT_GAME_PANEL_POSITION,
@@ -810,6 +848,7 @@ export const PERSISTED_SETTINGS_DEFAULTS: PersistedSettings = {
   transparentSidePanel: true,
   hotkeysCloseSidePanel: false,
   clickThroughTransparentChatbox: true,
+  chatboxScrollbarLeft: false,
   hasCompletedTutorial: false,
   attackTimerMetronomeEnabled: false,
   attackTimerMetronomeShowBar: true,
@@ -836,18 +875,28 @@ export const PERSISTED_SETTINGS_DEFAULTS: PersistedSettings = {
   tileGridOpacity: DEFAULT_TILE_GRID_OPACITY,
   tileGridWidth: DEFAULT_TILE_GRID_WIDTH,
   prayerFlickPosition: DEFAULT_PRAYER_FLICK_POSITION,
+  visualTicksEnabled: false,
+  visualTicks: DEFAULT_VISUAL_TICKS_OPTIONS,
+  visualTicksPosition: null,
   statusBarsEnabled: false,
   statusBarsShowValues: true,
+  animationSmoothingEnabled: false,
   entityHiderEnabled: false,
   entityHider: DEFAULT_ENTITY_HIDER_OPTIONS,
   tzhaarHpTrackerEnabled: false,
   tzhaarHpTracker: DEFAULT_TZHAAR_HP_TRACKER_OPTIONS,
+  tobMistakesEnabled: true,
+  annoyanceMuteEnabled: true,
   infernoAdditionsEnabled: false,
   infernoAdditions: DEFAULT_PILLAR_ADDITIONS_OPTIONS,
   colosseumAdditionsEnabled: false,
   colosseumAdditions: DEFAULT_PILLAR_ADDITIONS_OPTIONS,
+  leviathanAdditionsEnabled: true,
+  leviathanAdditions: DEFAULT_LEVIATHAN_ADDITIONS_OPTIONS,
   vardorvisAdditionsEnabled: false,
   vardorvisAdditions: DEFAULT_VARDORVIS_ADDITIONS_OPTIONS,
+  whispererAdditionsEnabled: false,
+  whispererAdditions: DEFAULT_WHISPERER_ADDITIONS_OPTIONS,
   zukSetTimerPosition: DEFAULT_ZUK_SET_TIMER_POSITION,
   compactOrbsEnabled: false,
   compactOrbsLayout: DEFAULT_COMPACT_ORBS_LAYOUT,
@@ -1210,6 +1259,7 @@ const PersistedSettingsShape = {
   mechanicsConfigPerEncounter: z.unknown().transform(parseMechanicsConfigPerEncounter),
   startingHpPerEncounter: z.unknown().transform(normalizeStartingHpPerEncounter),
   modifiersPerEncounter: z.unknown().transform(parseModifiersPerEncounter),
+  partnersPerEncounter: z.unknown().transform(parsePartnersPerEncounter),
   modifierSettingsVersion: z.number().int().nonnegative().catch(0),
   logLevel: z.enum(['none', 'error', 'warn', 'info', 'debug', 'trace']).catch(PERSISTED_SETTINGS_DEFAULTS.logLevel),
   gamePanelPosition: z
@@ -1302,6 +1352,7 @@ const PersistedSettingsShape = {
   transparentSidePanel: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.transparentSidePanel),
   hotkeysCloseSidePanel: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.hotkeysCloseSidePanel),
   clickThroughTransparentChatbox: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.clickThroughTransparentChatbox),
+  chatboxScrollbarLeft: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.chatboxScrollbarLeft),
   hasCompletedTutorial: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.hasCompletedTutorial),
   attackTimerMetronomeEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.attackTimerMetronomeEnabled),
   attackTimerMetronomeShowBar: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.attackTimerMetronomeShowBar),
@@ -1364,18 +1415,28 @@ const PersistedSettingsShape = {
     .catch(PERSISTED_SETTINGS_DEFAULTS.tileGridOpacity),
   tileGridWidth: z.number().finite().transform(clampTileGridWidth).catch(PERSISTED_SETTINGS_DEFAULTS.tileGridWidth),
   prayerFlickPosition: z.unknown().transform(parseStoredPosition),
+  visualTicksEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.visualTicksEnabled),
+  visualTicks: z.unknown().transform(parseVisualTicksOptions),
+  visualTicksPosition: z.unknown().transform(parseStoredPosition),
   statusBarsEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.statusBarsEnabled),
   statusBarsShowValues: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.statusBarsShowValues),
+  animationSmoothingEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.animationSmoothingEnabled),
   entityHiderEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.entityHiderEnabled),
   entityHider: z.unknown().transform(parseEntityHiderOptions),
   tzhaarHpTrackerEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.tzhaarHpTrackerEnabled),
   tzhaarHpTracker: z.unknown().transform(parseTzhaarHpTrackerOptions),
+  tobMistakesEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.tobMistakesEnabled),
+  annoyanceMuteEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.annoyanceMuteEnabled),
   infernoAdditionsEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.infernoAdditionsEnabled),
   infernoAdditions: z.unknown().transform(parsePillarAdditionsOptions),
   colosseumAdditionsEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.colosseumAdditionsEnabled),
   colosseumAdditions: z.unknown().transform(parsePillarAdditionsOptions),
+  leviathanAdditionsEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.leviathanAdditionsEnabled),
+  leviathanAdditions: z.unknown().transform(parseLeviathanAdditionsOptions),
   vardorvisAdditionsEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.vardorvisAdditionsEnabled),
   vardorvisAdditions: z.unknown().transform(parseVardorvisAdditionsOptions),
+  whispererAdditionsEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.whispererAdditionsEnabled),
+  whispererAdditions: z.unknown().transform(parseWhispererAdditionsOptions),
   zukSetTimerPosition: z.unknown().transform(parseStoredPosition),
   compactOrbsEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.compactOrbsEnabled),
   compactOrbsLayout: z.unknown().transform(normalizeCompactOrbsLayout),
@@ -1442,6 +1503,26 @@ export function normalizeSettings(stored: unknown): PersistedSettings {
   if (settings.mobileOverrides !== undefined) return settings;
   const { mobileOverrides: _, ...withoutEmptyOverrides } = settings;
   return withoutEmptyOverrides;
+}
+
+/**
+ * Some settings from another source (a recording) as trusted values, by the same per-key rules as
+ * {@link normalizeSettings}: a value that does not parse takes the default.
+ */
+export function normalizeSettingValues<K extends keyof PersistedSettings>(
+  keys: readonly K[],
+  raw: unknown,
+): Pick<PersistedSettings, K> {
+  const parsedSource = UnknownRecordSchema.safeParse(raw);
+  const source = parsedSource.success ? parsedSource.data : {};
+  const values = {} as Pick<PersistedSettings, K>;
+  for (const key of keys) {
+    const parsed = (PersistedSettingsShape[key] as unknown as z.ZodType<PersistedSettings[K]>).safeParse(
+      key in source ? source[key] : PERSISTED_SETTINGS_DEFAULTS[key],
+    );
+    values[key] = parsed.success ? parsed.data : PERSISTED_SETTINGS_DEFAULTS[key];
+  }
+  return values;
 }
 
 function load(): PersistedSettings {

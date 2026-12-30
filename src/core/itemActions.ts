@@ -5,7 +5,7 @@ import {
   STAT_RESTORE_FORMULAS,
   type StatRestoreFormula,
 } from '../data/itemEffects';
-import { prayerEnhanceSchedule, prayerRestoreAmount } from '../data/prayerRestoration';
+import { prayerEnhanceSchedule, prayerRestoreAmount, restorePrayerPoints } from '../data/prayerRestoration';
 import type { Inventory } from '../types/inventory';
 import type {
   CombatTimers,
@@ -13,6 +13,7 @@ import type {
   EffectTimer,
   PlayerStats,
   PoisonState,
+  RestorableStat,
   RunEnergyState,
   SpecialAttackState,
   TimedEffectType,
@@ -174,14 +175,14 @@ function handleHealFormula(
 
   return {
     ...state,
-    playerHP: newHP,
+    playerHP: Math.max(state.playerHP, newHP),
   };
 }
 
 function handleOverheal(state: ItemActionState, amount: number, cap: number): ItemActionState {
   return {
     ...state,
-    playerHP: Math.min(cap, state.playerHP + amount),
+    playerHP: Math.max(state.playerHP, Math.min(cap, state.playerHP + amount)),
   };
 }
 
@@ -194,6 +195,7 @@ function handleDelayedHeal(
   amount: number,
   delayTicks: number,
   group?: string,
+  runEnergy?: number,
 ): ItemActionState {
   const filteredEffects = group
     ? state.activeEffects.filter((effect) => effect.type !== 'delayed_heal' || effect.data.group !== group)
@@ -208,6 +210,7 @@ function handleDelayedHeal(
     data: {
       amount,
       group,
+      ...(runEnergy === undefined ? {} : { runEnergy }),
     },
   };
 
@@ -222,12 +225,12 @@ function handleBoost(state: ItemActionState, stat: keyof PlayerStats, amount: nu
   return { ...state, stats: withStatCurrent(state.stats, stat, boostStat(level.max, level.current, amount)) };
 }
 
-function handleDrain(state: ItemActionState, stat: keyof PlayerStats, amount: number): ItemActionState {
+function handleDrain(state: ItemActionState, stat: RestorableStat, amount: number): ItemActionState {
   return { ...state, stats: withStatCurrent(state.stats, stat, drainStat(state.stats[stat].current, amount)) };
 }
 
 function handleRestorePrayer(state: ItemActionState, amount: number): ItemActionState {
-  const newPoints = Math.min(state.prayerState.maxPoints, state.prayerState.points + amount);
+  const newPoints = restorePrayerPoints(state.prayerState.points, state.prayerState.maxPoints, amount);
 
   return {
     ...state,
@@ -282,14 +285,10 @@ function scaleAmount(amount: number, multiplier?: number): number {
   return multiplier === undefined ? amount : Math.floor(amount * multiplier);
 }
 
-function handleRestoreRun(state: ItemActionState, amount: number): ItemActionState {
+/** `amount` is in hundredths of a percent. */
+export function restoreRunEnergy(runEnergy: RunEnergyState, amount: number): RunEnergyState {
   const RUN_ENERGY_MAX = 10000;
-  return {
-    ...state,
-    runEnergy: {
-      energy: Math.min(RUN_ENERGY_MAX, state.runEnergy.energy + amount),
-    },
-  };
+  return { energy: Math.min(RUN_ENERGY_MAX, runEnergy.energy + amount) };
 }
 
 /** Keeps `state` itself when the poison rule left the poison state unchanged. */
@@ -345,6 +344,22 @@ export function applyEffectOp(op: EffectOp, state: ItemActionState, modifiers?: 
       );
     }
 
+    case 'heal_full': {
+      const overheal = modifiers?.blockOverheal
+        ? 0
+        : scaledStatAmount(state.stats.hitpoints.max, op.overhealPercent, op.overhealFlat);
+      const missing = Math.max(0, state.maxHP + overheal - state.playerHP);
+      return { ...state, playerHP: state.playerHP + scaleAmount(missing, modifiers?.healing) };
+    }
+
+    case 'heal_limited_overheal': {
+      const overheal = modifiers?.blockOverheal
+        ? 0
+        : Math.min(op.maxOverheal, Math.floor(state.maxHP * op.overhealPercent));
+      const healed = Math.min(state.maxHP + overheal, state.playerHP + scaleAmount(op.amount, modifiers?.healing));
+      return { ...state, playerHP: Math.max(state.playerHP, healed) };
+    }
+
     case 'overheal_formula': {
       const rawAmount = scaledStatAmount(state.stats[op.scaleStat].max, op.percent, op.flat);
       const amount = scaleAmount(rawAmount, modifiers?.healing);
@@ -353,7 +368,13 @@ export function applyEffectOp(op: EffectOp, state: ItemActionState, modifiers?: 
     }
 
     case 'delayed_heal':
-      return handleDelayedHeal(state, scaleAmount(op.amount, modifiers?.healing), op.delayTicks, op.group);
+      return handleDelayedHeal(
+        state,
+        scaleAmount(op.amount, modifiers?.healing),
+        op.delayTicks,
+        op.group,
+        op.runEnergy,
+      );
 
     case 'boost_formula':
       return handleBoost(state, op.stat, scaledStatAmount(state.stats[op.scaleStat].max, op.percent, op.flat));
@@ -382,11 +403,18 @@ export function applyEffectOp(op: EffectOp, state: ItemActionState, modifiers?: 
       return handleRestorePrayer(state, scaleAmount(amount, modifiers?.prayerRestore));
     }
 
+    case 'restore_prayer_full': {
+      const { points, maxPoints } = state.prayerState;
+      const boosted = maxPoints + scaledStatAmount(state.stats.prayer.max, op.boostPercent, op.boostFlat);
+      const restored = scaleAmount(Math.max(0, boosted - points), modifiers?.prayerRestore);
+      return { ...state, prayerState: { ...state.prayerState, points: points + restored } };
+    }
+
     case 'restore_all_stats':
       return handleRestoreAllStats(state, op.formula);
 
     case 'restore_run':
-      return handleRestoreRun(state, op.amount);
+      return { ...state, runEnergy: restoreRunEnergy(state.runEnergy, op.amount) };
 
     case 'surge':
       return {
@@ -431,15 +459,11 @@ export function applyEffectOp(op: EffectOp, state: ItemActionState, modifiers?: 
 
     case 'overload': {
       const stats = applyOverloadBoost(state.stats, op.percent, op.flat);
-      const dealsDamage = op.selfDamageHits > 0;
-      const afterDamage = dealsDamage
-        ? handleSelfDamage({ ...state, stats }, op.selfDamagePerHit)
-        : { ...state, stats };
-      const remainingHits = dealsDamage ? Math.max(0, op.selfDamageHits - 1) : 0;
       // A dose drunk while an overload is active is allowed, under the same 51 HP and potion-delay
       // limits: it deals its own hits and replaces the running timer, so the timer restarts and the
       // 50 HP heal comes once, when the restarted timer expires (maintainer-verified game behaviour).
       // Replacing the timer also drops the previous dose's hits not yet landed (simulator policy).
+      // Every hit, the first included, lands from the timer (`SimulationEngine.processActiveEffects`).
       const overloadTimer: EffectTimer = {
         id: `overload_${state.currentTick}`,
         type: 'overload',
@@ -450,16 +474,18 @@ export function applyEffectOp(op: EffectOp, state: ItemActionState, modifiers?: 
           percent: op.percent,
           flat: op.flat,
           pulseIntervalTicks: op.pulseIntervalTicks,
-          selfDamageHitsRemaining: remainingHits,
+          selfDamageHitsRemaining: op.selfDamageHits,
           selfDamagePerHit: op.selfDamagePerHit,
           selfDamageIntervalTicks: op.selfDamageIntervalTicks,
-          nextSelfDamageTick: state.currentTick + op.selfDamageIntervalTicks,
+          selfDamageHitDelayTicks: op.selfDamageHitDelayTicks,
+          nextSelfDamageTick: state.currentTick + op.selfDamageIntervalTicks + op.selfDamageHitDelayTicks,
           expiryHeal: op.expiryHeal,
         },
       };
       return {
-        ...afterDamage,
-        activeEffects: [...afterDamage.activeEffects.filter((effect) => effect.type !== 'overload'), overloadTimer],
+        ...state,
+        stats,
+        activeEffects: [...state.activeEffects.filter((effect) => effect.type !== 'overload'), overloadTimer],
       };
     }
 

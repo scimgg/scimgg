@@ -1,3 +1,4 @@
+import { highestOfUniformRolls } from './damageSpec';
 import { projectPlayerAttack } from './playerAttackProjection';
 import type { DamageSpec, FloorRatio, HitProcSpec, PlannedHit, ReadyPlayerAttackPlan } from './playerAttackTypes';
 
@@ -5,7 +6,12 @@ export type PlayerAttackPlanTransformOptions = {
   readonly guaranteedAccuracy: boolean;
   readonly guaranteedMaximum: boolean;
   readonly minimumDamage?: (maximumRolledDamage: number) => number;
+  /** A damage roll imposed on every hit, as `EncounterEngineRules.playerDamageRoll` describes. */
+  readonly damageRoll?: PlayerDamageRoll;
 };
+
+/** A damage roll an encounter imposes: `rolls` rolls from `minimumPercent` of the max hit, keeping the highest. */
+export type PlayerDamageRoll = { readonly minimumPercent: number; readonly rolls: number };
 
 export function transformPlayerAttackPlan(
   plan: ReadyPlayerAttackPlan,
@@ -37,10 +43,10 @@ export function transformPlayerAttackPlan(
     }
   }
   if (options.guaranteedMaximum) {
-    // A bolt effect or an accurate-hit bonus is a damage roll of its own: the hit's roll and the
+    // A bolt effect or a hit bonus is a damage roll of its own: the hit's roll and the
     // effect's each take their own maximum, and the effect still activates as it would (Evoke's on
     // every accurate hit).
-    const maxima = projectPlayerAttack(mapHits(transformed, withoutProc)).hits;
+    const maxima = projectPlayerAttack(withoutHitEffects(transformed)).hits;
     transformed = mapHits(transformed, (hit, index) => ({
       ...hit,
       damage: { kind: 'fixed', damage: maxima[index]?.maximumRolledDamage ?? 0 },
@@ -52,27 +58,67 @@ export function transformPlayerAttackPlan(
   if (minimumDamageFor !== undefined) {
     // Each outcome takes the minimum of its own maximum: the hit's roll its own, a bolt effect its
     // own. Taken from the maximum with the effects in, the plain roll would be lifted past its max
-    // hit. A hit with an accurate-hit bonus is floored after the bonus is decided, from the
+    // hit. A hit with a hit bonus is floored after the bonus is decided, from the
     // unfloored roll, so the bonus carries both minimums.
-    const maxima = projectPlayerAttack(mapHits(transformed, withoutProc)).hits;
+    const maxima = projectPlayerAttack(withoutHitEffects(transformed)).hits;
+    transformed = mapHits(transformed, (hit, index) =>
+      floorHit(hit, maxima[index]?.maximumRolledDamage ?? 0, minimumDamageFor),
+    );
+  }
+
+  const damageRoll = options.damageRoll;
+  if (damageRoll !== undefined) {
+    const minimumFor = (maximum: number) => Math.floor((maximum * damageRoll.minimumPercent) / 100);
+    const maxima = projectPlayerAttack(withoutHitEffects(transformed)).hits;
     transformed = mapHits(transformed, (hit, index) => {
       const maximum = maxima[index]?.maximumRolledDamage ?? 0;
-      const { proc, accurateHitBonus: bonus } = hit;
-      return {
-        ...hit,
-        ...(proc === undefined ? {} : { proc: { ...proc, minimumDamage: minimumDamageFor(procMaximum(proc)) } }),
-        ...(bonus === undefined
-          ? { damage: minimumDamage(hit.damage, minimumDamageFor(maximum)) }
-          : {
-              accurateHitBonus: {
-                ...bonus,
-                minimumDamage: { plain: minimumDamageFor(maximum), boosted: minimumDamageFor(maximum + bonus.damage) },
-              },
-            }),
-      };
+      const rolled =
+        // A bonus of 0 (emerald, sapphire) leaves the hit's own roll alone.
+        hit.proc === undefined && (hit.hitBonus === undefined || hit.hitBonus.damage === 0)
+          ? rollUniformFrom(hit.damage, minimumFor(maximum), damageRoll.rolls)
+          : null;
+      return rolled === null ? floorHit(hit, maximum, minimumFor) : { ...hit, damage: rolled };
     });
   }
   return transformed;
+}
+
+function floorHit(
+  hit: PlannedHit,
+  maximum: number,
+  minimumDamageFor: (maximumRolledDamage: number) => number,
+): PlannedHit {
+  const { proc, hitBonus: bonus } = hit;
+  return {
+    ...hit,
+    ...(proc === undefined ? {} : { proc: { ...proc, minimumDamage: minimumDamageFor(procMaximum(proc)) } }),
+    ...(bonus === undefined
+      ? { damage: minimumDamage(hit.damage, minimumDamageFor(maximum)) }
+      : {
+          hitBonus: {
+            ...bonus,
+            minimumDamage: { plain: minimumDamageFor(maximum), boosted: minimumDamageFor(maximum + bonus.damage) },
+          },
+        }),
+  };
+}
+
+/**
+ * A plain uniform roll (or one wrapped in a fixed floor, magic's 1) started at `minimum` and rolled `rolls` times,
+ * keeping the highest; null for any other roll.
+ */
+function rollUniformFrom(damage: DamageSpec, minimum: number, rolls: number): DamageSpec | null {
+  if (damage.kind === 'uniform') {
+    const minimumInclusive = Math.min(Math.max(damage.minimumInclusive, minimum), damage.maximumInclusive);
+    return rolls === 1
+      ? { ...damage, minimumInclusive }
+      : highestOfUniformRolls(minimumInclusive, damage.maximumInclusive, rolls);
+  }
+  if (damage.kind === 'minimum') {
+    const base = rollUniformFrom(damage.base, minimum, rolls);
+    return base === null ? null : { ...damage, base };
+  }
+  return null;
 }
 
 /**
@@ -110,8 +156,16 @@ function mapHits(
   };
 }
 
+/**
+ * The plan with every hit's bolt effect and hit bonus dropped: each hit's own damage roll alone.
+ * The one place that says what a hit's own roll excludes, for every projection of it.
+ */
+export function withoutHitEffects(plan: ReadyPlayerAttackPlan): ReadyPlayerAttackPlan {
+  return mapHits(plan, withoutProc);
+}
+
 function withoutProc(hit: PlannedHit): PlannedHit {
-  const { proc: _proc, accurateHitBonus: _accurateHitBonus, ...rest } = hit;
+  const { proc: _proc, hitBonus: _hitBonus, ...rest } = hit;
   return rest;
 }
 

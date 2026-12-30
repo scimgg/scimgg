@@ -193,6 +193,17 @@ describe('spell catalog', () => {
     expect(isAutocastableSpell('Greater Corruption')).toBe(false);
   });
 
+  it('casts Entangle by hand only: never offered as an autocast, and cleared from a saved one', () => {
+    expect(getSpellCastInfo('Entangle')).toMatchObject({
+      spellbook: 'standard',
+      secondaryEffect: { kind: 'freeze', durationTicks: 24 },
+    });
+    expect(getAutocastableSpells('standard').map((s) => s.name)).not.toContain('Entangle');
+    const saved = (selectedSpell: string) => normalizeCombatSupplies({ spellbook: 'standard', selectedSpell });
+    expect(saved('Entangle').selectedSpell).toBeNull();
+    expect(saved('Fire Surge').selectedSpell).toBe('Fire Surge');
+  });
+
   it('derives interface icon names that match the setup-generated sprites', () => {
     expect(spellIconName('Ice Barrage')).toBe('ice_barrage');
     expect(spellIconName('Dark Demonbane')).toBe('dark_demonbane');

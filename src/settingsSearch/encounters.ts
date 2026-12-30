@@ -31,6 +31,8 @@ export interface EncounterSearchEntry extends Searchable {
   readonly breadcrumb: string[];
   /** The rail entry the picker opens on: a base kind, or an encounter group's id. */
   readonly encounterKind: string;
+  /** The fight itself, distinct from the base rail entry for a contract. */
+  readonly exactKind: string;
   /** The contract or group stage the picker opens with selected, when the row is one. */
   readonly variantId?: string;
   readonly isWorkInProgress: boolean;
@@ -58,6 +60,7 @@ export function encounterSearchEntries(sources: readonly EncounterSearchSource[]
       description: source.tagline ? source.tagline : source.description,
       keywords,
       encounterKind: source.kind,
+      exactKind: source.kind,
       isWorkInProgress: source.isWorkInProgress,
     });
     for (const variant of source.variants) {
@@ -73,6 +76,7 @@ export function encounterSearchEntries(sources: readonly EncounterSearchSource[]
           : [BREADCRUMB_ROOT, source.title],
         description: variant.subtitle,
         encounterKind: source.kind,
+        exactKind: variant.encounterKind,
         variantId: variant.id,
         isWorkInProgress: variant.isWorkInProgress ?? source.isWorkInProgress,
       });

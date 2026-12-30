@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createDefaultPrayerState, type DamageHistoryEntry } from '../../types/simulation';
+import { createDefaultPrayerState, type DamageHistoryEntry, type PartnerState } from '../../types/simulation';
 import { deriveVictoryStats, type VictoryStatSource } from '../VictoryModalStats';
 
 function makeDamage(overrides: Partial<DamageHistoryEntry>): DamageHistoryEntry {
@@ -111,5 +111,28 @@ describe('deriveVictoryStats', () => {
 
     // Then: only Yama's HP loss counts; the flare add is excluded.
     expect(stats?.damageDealt).toBe(60);
+  });
+
+  it("counts each simulated partner's damage apart, by the same rule, and none of it as the user's", () => {
+    const partner = (id: string, label: string) => ({ id, label }) as PartnerState;
+    const damageHistory = [
+      makeDamage({ hpBefore: 100, hpAfter: 90 }),
+      makeDamage({ source: 'PartnerAttack', sourceId: 'partner:1', effectiveDamage: 80, hpBefore: 90, hpAfter: 30 }),
+      makeDamage({ source: 'PartnerAttack', sourceId: 'partner:2', hpBefore: 30, hpAfter: 0 }),
+      makeDamage({ source: 'PartnerAttack', sourceId: 'partner:1', targetId: 'flare', hpBefore: 20, hpAfter: 0 }),
+      makeDamage({ source: 'YamaAttack', targetId: 'partner:1', effectiveDamage: 25 }),
+      makeDamage({ source: 'YamaAttack', targetId: 'player', effectiveDamage: 7 }),
+    ];
+
+    const stats = deriveVictoryStats(
+      makeSource({ damageHistory, partners: [partner('partner:1', 'Mage'), partner('partner:2', 'Melee')] }),
+    );
+
+    expect(stats).toMatchObject({ killTime: '1:15', damageDealt: 10, damageTaken: 7 });
+    expect(stats?.partners).toEqual([
+      { id: 'partner:1', label: 'Mage', damageDealt: 60 },
+      { id: 'partner:2', label: 'Melee', damageDealt: 30 },
+    ]);
+    expect(deriveVictoryStats(makeSource({ damageHistory: damageHistory.slice(0, 1) }))?.partners).toEqual([]);
   });
 });

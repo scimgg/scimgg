@@ -32,6 +32,12 @@ export type EncounterPreset = {
   readonly section?: string;
 };
 
+/**
+ * The local player's name wherever the game would print their display name: the chat box's input row
+ * and the speaker of their public chat. "Player" is what Practice's Stats already calls them.
+ */
+export const LOCAL_PLAYER_NAME = 'Player';
+
 export const DEFAULT_PLAYER_CONFIG: PlayerConfig = {
   appearance: {
     gender: 0,

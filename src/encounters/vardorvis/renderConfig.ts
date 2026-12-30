@@ -2,7 +2,7 @@ import { TENDRIL_THROW_CLIP } from '../../npcs/vardorvis/axe';
 import { HEAD_SPOTANIMS } from '../../npcs/vardorvis/head';
 import { VARDORVIS_ID, VARDORVIS_NPC_ID, VARDORVIS_SIZE } from '../../npcs/vardorvis/vardorvis';
 import type { AuthoredEncounterRenderConfig } from '../../render/scene/encounterRenderConfig';
-import { HEAD_PROJECTILE_REPLACEMENT_SPOT_ANIM_IDS } from '../../types/vardorvisAdditions';
+import { PROJECTILE_REPLACEMENT_SPOT_ANIM_IDS } from '../../types/projectileStyles';
 import { BOSS_SPAWN_TILE, BOUNDS } from './arena';
 import { VARDORVIS_NPC_IDS, VARDORVIS_SEQS } from './constants';
 import { VardorvisSceneObjectController } from './sceneObjects';
@@ -10,6 +10,14 @@ import { DASH_CLIP, SPIKE_SPOTANIMS } from './spikes';
 import { STRANGLE_CLIPS, STRANGLE_PLAYER_SPOTANIMS } from './strangle';
 import { STRANGLE_INTERFACE_MODELS } from './strangleInterface';
 import { TENDRIL_WALL_SPOTANIM_IDS } from './tendrilWall';
+
+/** What a practice phase jump may cut short: the fight's projectiles and graphics, but not the Tendril wall's, which a jump keeps. */
+export const VARDORVIS_FIGHT_SPOT_ANIM_IDS: readonly number[] = [
+  ...Object.values(HEAD_SPOTANIMS).flatMap(({ projectile, tell, impact }) => [projectile, tell, impact]),
+  ...Object.values(STRANGLE_PLAYER_SPOTANIMS),
+  // The Darting Spikes' crack warning and spike, on their tiles.
+  ...Object.values(SPIKE_SPOTANIMS),
+];
 
 // Visuals: the boss model and its melee and death clips come from the cache, the idle clip from the cache's own NPC definition. The arena scenery is the cache map square's own locs. Tendrils and axes are drawn from their cache NPC models with the sequences recorded on them (tendril 10364 on spawn then the 10365 throw, travelling axe 10366, the tendril left on the thrower's tile sinking on 10336); the head (12226) uses its cache NPC model and plays 10348 (rise, scream and sink) once from its spawn, with the recorded projectile, tell and impact spotanims. His dashes play 10341 and the Darting Spikes draw the recorded warning (2510) and spike (2512) graphics on their tiles. The Strangle plays his recorded clips (10342-10344) and the tendril spotanims on the player (2523-2525); the player's own bound pose (10166) is not played. The Tendril wall's locs are drawn by `VardorvisSceneObjectController`, with their recorded rise and fall graphics. Frame sounds play off these clips from the cache; the server-played sounds come from the encounter's audio cues (`audioCues.ts`, docs/architecture/audio-sound-ids.md#8-vardorvis).
 export const VARDORVIS_RENDER_CONFIG: AuthoredEncounterRenderConfig = {
@@ -37,6 +45,8 @@ export const VARDORVIS_RENDER_CONFIG: AuthoredEncounterRenderConfig = {
       loopingAttackClips: [STRANGLE_CLIPS.start, STRANGLE_CLIPS.hold],
       deathSeqId: VARDORVIS_SEQS.death,
       spawnSeqId: VARDORVIS_SEQS.rise,
+      // Every Vardorvis capture (e.g. vardorvis-normal-packet-data-1.txt).
+      headBarType: 19,
     },
     // Cache 2772: 10364 is 30 cycles and 10365 60, so the two fill the tendril's 3 ticks. The throw is cued by the encounter on spawn + 1, as recorded, not looped as an idle. Recorded (A2, 89 of 92): 10364 from 0 to 30, 10365 from 30 to 90, removed at 90 with nothing between. No idle (the cache's is 10363), and the throw's last frame held, so a frame drawn past cycle 90 before the removing snapshot lands never stands the tendril back up.
     {
@@ -54,16 +64,11 @@ export const VARDORVIS_RENDER_CONFIG: AuthoredEncounterRenderConfig = {
     { npcTypeId: VARDORVIS_NPC_IDS.head, idleSeqId: -1, spawnSeqId: 10348, holdFinishedClips: true },
   ],
   spotAnimIds: [
-    ...Object.values(HEAD_SPOTANIMS).flatMap(({ projectile, tell, impact }) => [projectile, tell, impact]),
+    ...VARDORVIS_FIGHT_SPOT_ANIM_IDS,
     // Vardorvis Additions' replacement head projectiles, drawn on the head's flights while chosen.
-    ...HEAD_PROJECTILE_REPLACEMENT_SPOT_ANIM_IDS,
+    ...PROJECTILE_REPLACEMENT_SPOT_ANIM_IDS,
     ...TENDRIL_WALL_SPOTANIM_IDS,
-    ...Object.values(STRANGLE_PLAYER_SPOTANIMS),
-    // The Darting Spikes' crack warning and spike, on their tiles.
-    ...Object.values(SPIKE_SPOTANIMS),
   ],
-  // The crack warning and spike lie on the floor and flicker against it without the floor depth bias.
-  floorSpotAnimIds: Object.values(SPIKE_SPOTANIMS),
   // The Strangle interface's vortex, tendrils and spores, drawn over the view by `StrangleOverlay`.
   animatedModels: STRANGLE_INTERFACE_MODELS,
   // The Tendril wall around the arena, from the encounter snapshot.

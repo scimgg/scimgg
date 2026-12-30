@@ -10,20 +10,24 @@ import type { EncounterVariant, MechanicsToggleInfo } from '../core/encounters/t
 import { resolveEncounterPresetsKey } from '../core/encounters/variantTypes';
 import { exportInventorySetup } from '../data/inventorySetupIO';
 import { EQUIPMENT_PRESETS } from '../data/playerPresets';
+import { encounterControlsForKind, partnersForKind, raidScaleForKind } from '../encounters/modules';
 import {
   encounterModifierPresentation,
   encounterSetupControlsForKind,
   ownedModifierSelection,
 } from '../encounters/practiceChrome';
 import { encounterPresentationModuleForKind } from '../encounters/presentationModules';
+import type { PartnerChoice } from '../hooks/partnerChoices';
 import { setupDefaultPreset } from '../hooks/useEncounterEquipment';
 import { ESC_PRIORITY, useEscapeLayer } from '../hooks/useEscapeLayer';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { useIsMobileDevice } from '../hooks/useIsMobileDevice';
 import type { AnimationSystem } from '../render/core/animation';
+import type { LocTypeLoader } from '../rs/config/loctype/LocTypeLoader';
 import type { ObjTypeLoader } from '../rs/config/objtype/ObjTypeLoader';
+import type { ModelLoader } from '../rs/model/ModelLoader';
 import type { NpcModelLoader } from '../rs/model/NpcModelLoader';
-import type { PlayerEquipment } from '../rs/model/PlayerModelLoader';
+import type { PlayerEquipment, PlayerModelLoader } from '../rs/model/PlayerModelLoader';
 import { THEME } from '../theme';
 import type { CombatSupplies, EncounterLoadout } from '../types/encounterLoadout';
 import { createEmptyCombatSupplies } from '../types/encounterLoadout';
@@ -36,6 +40,7 @@ import { ReportIssues } from './CommunityLinks';
 import { EncounterCredits } from './EncounterCredits';
 import { EncounterLoadoutSection } from './EncounterLoadoutSection';
 import { selectPlayerToggles, selectSetupToggles } from './EncounterPanel.helpers';
+import { EncounterPartnerSetup } from './EncounterPartnerSetup';
 import { EncounterSetupNotes } from './EncounterSetupNotes';
 import { EncounterSetupSelection } from './EncounterSetupSelection';
 import {
@@ -46,11 +51,12 @@ import {
   sharedSectionNote,
 } from './MechanicsSettings';
 import { ModifierGrid } from './ModifierSelector';
+import { RaidScaleField } from './RaidScaleField';
 import { ModifierDefaultsReset, ResetToDefaultsControl, useResetToDefaults } from './ResetToDefaults';
 import { StartingHitpointsField } from './StartingHitpointsField';
 import { hasTrainingForEncounter } from './trainingCourses';
 import { OsrsButton } from './ui/OsrsButton';
-import { BetaBadge } from './ui/StatusBadge';
+import { EncounterBadges } from './ui/StatusBadge';
 import { WikiLink } from './WikiLink';
 import './EncounterPanel.css';
 import { CloseButton } from './ui/CloseButton';
@@ -61,6 +67,9 @@ import './EncounterConfigurer.css';
 interface EncounterPanelProps {
   mobile?: boolean;
   npcModelLoader?: NpcModelLoader | null;
+  playerModelLoader?: PlayerModelLoader | null;
+  locTypeLoader?: LocTypeLoader | null;
+  modelLoader?: ModelLoader | null;
   animationSystem?: AnimationSystem | null;
   encounterKind: string;
   displayName: string;
@@ -121,6 +130,13 @@ interface EncounterPanelProps {
    */
   startingHitpoints?: number;
   onStartingHitpointsChange?: (hitpoints: number) => void;
+  /** The simulated partners the next run starts with. The group is drawn only for a kind that has any to offer. */
+  partners?: readonly PartnerChoice[];
+  /** Who fights in the current run, where a restart would change them or how they behave. Empty for a solo run. */
+  replacedPartnerLabels?: readonly string[];
+  onPartnersChange?: (partners: readonly PartnerChoice[]) => void;
+  /** The raid scale of the fight in progress, for an encounter that has one, while its setup is shown over it. */
+  runningRaidScale?: number;
   /** Persist edited base combat stats. When omitted, the Combat Stats editor is hidden. */
   onStatsChange?: (stats: PlayerStats) => void;
   /** Tells the setup export which items are stacks. Null until the cache loads. */
@@ -136,6 +152,9 @@ interface EncounterPanelProps {
 export const EncounterPanel: React.FC<EncounterPanelProps> = ({
   mobile = false,
   npcModelLoader = null,
+  playerModelLoader,
+  locTypeLoader,
+  modelLoader,
   animationSystem = null,
   encounterKind,
   displayName,
@@ -168,6 +187,10 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
   setupNotes,
   startingHitpoints,
   onStartingHitpointsChange,
+  partners = [],
+  replacedPartnerLabels,
+  onPartnersChange,
+  runningRaidScale,
   onStatsChange,
   objTypeLoader,
   setupContext,
@@ -197,7 +220,7 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
   // Scoped to the kind actually selected, contract included. Yama's tutorials teach the base
   // fight, so a contract that has none must not advertise one — the badge and the action below
   // it both answer "is there training (a tutorial or a Tech) for THIS", not "for this boss".
-  const hasTutorial = hasTrainingForEncounter(encounterKind);
+  const showTrain = view === 'setup' && isAvailable && !!onTutorialMode && hasTrainingForEncounter(encounterKind);
   // The encounter's own name, not `displayName`: entering from the picker's Configure sets that to
   // the CONTRACT's name, which would label this link "Forfeit Breath on the OSRS Wiki" while it
   // points at Yama's page — the same name the contract's own link carries, on a different page.
@@ -208,6 +231,10 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
   // The encounter's own setup control, drawn as a rail section of its own before Preparation. The
   // keys it owns leave every generic list here, so no choice is offered twice on the card.
   const setupControls = encounterSetupControlsForKind(encounterKind);
+  const offeredPartners = partnersForKind(encounterKind);
+  const { maxRaidScale, raidScaleHint } = encounterControlsForKind(encounterKind) ?? {};
+  const players = 1 + partners.length;
+  const raidScale = raidScaleForKind(encounterKind, mechanicsConfig, players);
   // The set as this setup presents it: named for the setup where its default follows it (a Colosseum
   // start wave), and, where the setup owns none (a wave-1 start), why, in place of the saved set; the
   // notes and the summary read what the run will own.
@@ -231,13 +258,15 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
       }),
     [setupNotes, encounterEquipment, inventory, ownedSelection],
   );
-  const panelToggles = useMemo(
-    () =>
-      setupControls ? mechanicsToggles.filter((toggle) => !setupControls.keys.includes(toggle.key)) : mechanicsToggles,
-    [mechanicsToggles, setupControls],
-  );
-  // A named section takes its members out of Preparation, Mechanics and Practice aids alike.
-  const { unsectioned, sections } = useMemo(() => partitionToggleSections(panelToggles), [panelToggles]);
+  // Pull party controls out before grouping the rest, even in solo setup. Their `setup` flag
+  // places them in Practice, not in Preparation here.
+  const { party, unsectioned, sections } = useMemo(() => {
+    const toggles = mechanicsToggles.filter((toggle) => !setupControls?.keys.includes(toggle.key));
+    return {
+      party: toggles.filter((toggle) => toggle.group === 'party'),
+      ...partitionToggleSections(toggles.filter((toggle) => toggle.group !== 'party')),
+    };
+  }, [mechanicsToggles, setupControls]);
   const setupToggles = useMemo(() => selectSetupToggles(unsectioned), [unsectioned]);
   const { mechanics, assists } = useMemo(() => {
     const optional = unsectioned.filter((toggle) => toggle.setup !== true && toggle.group !== 'player');
@@ -347,6 +376,8 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
             <BossPortrait
               presentation={encounterPresentation}
               npcModelLoader={npcModelLoader}
+              locTypeLoader={locTypeLoader}
+              modelLoader={modelLoader}
               animationSystem={animationSystem}
               paused={interacting || view !== 'setup'}
               still={compactPortrait}
@@ -361,12 +392,8 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
                   to be a phone-only line and a chip on desktop only saying half of it each, which
                   left the desktop header naming a boss that has three different fights. */}
               {headerContext && <span className="configurer-compact-context">{headerContext}</span>}
-              {/* Status rides the end of the name's own line. On its own row it cost the header
-                  a third line to carry one chip, and the chip outweighed the line above it.
-                  Availability of training is not status: the footer's Train button
-                  appears under exactly the same rule and is the thing that acts on it. */}
               <span className="encounter-panel-header-badges">
-                {isWorkInProgress && <BetaBadge />}
+                <EncounterBadges beta={isWorkInProgress} training={showTrain} />
                 {!isAvailable && <span className="encounter-badge encounter-badge--locked">Unavailable</span>}
               </span>
               {encounterWikiUrl && <WikiLink href={encounterWikiUrl} subject={encounterWikiSubject} />}
@@ -454,6 +481,7 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
                   config: mechanicsConfig,
                   onChange: onMechanicsConfigChange,
                   surface: 'rail',
+                  raidScale,
                   actionFooter: setupFooter,
                   exportGear: inventory
                     ? () =>
@@ -471,6 +499,47 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
               </section>
             )}
             {modifiersFollowSetup && setupSelection}
+            {offeredPartners && onPartnersChange && (
+              <EncounterPartnerSetup
+                key={`partners:${encounterKind}`}
+                support={offeredPartners.support}
+                playerModelLoader={playerModelLoader}
+                animationSystem={animationSystem}
+                partners={partners}
+                onPartnersChange={onPartnersChange}
+                partyControls={
+                  party.length > 0 && (
+                    <MechanicsSettings
+                      config={mechanicsConfig}
+                      onConfigChange={onMechanicsConfigChange}
+                      mechanicsToggles={party}
+                      debugActions={[]}
+                    />
+                  )
+                }
+                // Unlike a mechanic, which a running fight picks up on Close, who is in it is settled.
+                replacedLabels={restartsRunningFight ? replacedPartnerLabels : undefined}
+              />
+            )}
+            {maxRaidScale !== undefined && raidScale !== undefined && (
+              <section
+                className="rail-section configurer-raid-scale"
+                aria-label="Raid scale"
+                onMouseDown={(event) => {
+                  if ((event.target as Element).closest('button')) event.preventDefault();
+                }}
+              >
+                <RaidScaleField
+                  config={mechanicsConfig}
+                  onConfigChange={onMechanicsConfigChange}
+                  maxScale={maxRaidScale}
+                  hint={raidScaleHint}
+                  players={players}
+                  scale={raidScale}
+                  runningScale={restartsRunningFight ? runningRaidScale : undefined}
+                />
+              </section>
+            )}
             <section className="rail-section">
               <h3 className="section-label">Preparation</h3>
               <MechanicsSettings
@@ -523,7 +592,13 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
               })}
               {assists.length > 0 && (
                 <fieldset className="encounter-assists">
-                  <legend className="section-label">Practice aids</legend>
+                  <legend className="section-label">
+                    Practice aids
+                    {offeredPartners &&
+                      (partners.length > 0 || (restartsRunningFight && !!replacedPartnerLabels?.length)) && (
+                        <span className="partner-aids-note">Only apply to you</span>
+                      )}
+                  </legend>
                   <MechanicsSettings
                     config={mechanicsConfig}
                     onConfigChange={onMechanicsConfigChange}
@@ -563,9 +638,9 @@ export const EncounterPanel: React.FC<EncounterPanelProps> = ({
               )}
               {/* Leaving and learning both keep the left; the summary and the one action that
               commits keep the right, so the summary sits against the button it describes. */}
-              {view === 'setup' && hasTutorial && onTutorialMode && isAvailable && (
+              {showTrain && (
                 <OsrsButton className="encounter-tutorial-btn" onClick={() => onTutorialMode(encounterKind)}>
-                  Train
+                  Learn
                 </OsrsButton>
               )}
               {/* The loadout column explains saving; the footer keeps the draft status near Start. */}

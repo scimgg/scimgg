@@ -6,11 +6,12 @@ import { SpotAnimType } from '../../config/spotanimtype/SpotAnimType';
 import type { SpotAnimTypeLoader } from '../../config/spotanimtype/SpotAnimTypeLoader';
 import { ModelData } from '../ModelData';
 import type { ModelLoader } from '../ModelLoader';
-import { SpotAnimModelLoader } from '../SpotAnimModelLoader';
+import { type SpotAnimMeshData, SpotAnimModelLoader } from '../SpotAnimModelLoader';
 import { SeqBase } from '../seq/SeqBase';
 import { SeqFrame } from '../seq/SeqFrame';
 import type { SeqFrameLoader } from '../seq/SeqFrameLoader';
 import { SeqTransformType } from '../seq/SeqTransformType';
+import { posedSpotAnimLoader } from './posedSpotAnimFixture';
 
 const TEST_CACHE_INFO = {
   name: 'test',
@@ -498,6 +499,151 @@ describe('SpotAnimModelLoader orientation and retexture', () => {
       retextureSpy.mockRestore();
     }
   });
+});
+
+describe('SpotAnimModelLoader frame consumer', () => {
+  const SOUP = ['positions', 'hslColors', 'alphas', 'faceBias', 'modelFaceIndices'] as const;
+  type Soup = number[][];
+  /** Each array's 32-bit words, so -0, NaN payloads and rounding all count. */
+  const soupBits = (mesh: SpotAnimMeshData): Soup =>
+    SOUP.map((name) => Array.from(new Uint32Array(mesh[name].buffer, mesh[name].byteOffset, mesh[name].length)));
+  const FRAMES = [
+    { down: 2 },
+    { down: 2 },
+    { down: 3, translucent: [1] },
+    { down: 1, translucent: [0, 1] },
+    { down: 5 },
+  ] as const;
+
+  it('hands over every posed frame in order, in one reused set of arrays, byte for byte as it returns them', () => {
+    const { loader, model } = posedSpotAnimLoader(TEST_SPOTANIM_ID, FRAMES);
+    const returned = expectLoaded(loader.loadAnimatedSpotAnim(TEST_SPOTANIM_ID));
+    const handed: SpotAnimMeshData[] = [];
+    const bits: Soup[] = [];
+
+    const consumed = expectLoaded(
+      loader.loadAnimatedSpotAnim(TEST_SPOTANIM_ID, (mesh) => {
+        handed.push(mesh);
+        bits.push(soupBits(mesh));
+      }),
+    );
+
+    expect(consumed.frames).toEqual([]);
+    expect(consumed.frameLengths).toEqual(returned.frameLengths);
+    expect(consumed.seqType).toBe(returned.seqType);
+    expect(returned.frames).toHaveLength(FRAMES.length);
+    expect(bits).toEqual(returned.frames.map(soupBits));
+    // The frames differ in geometry and alpha bucket, yet share storage the next frame overwrote.
+    expect(new Set(bits.map((frame) => JSON.stringify(frame))).size).toBe(4);
+    for (const name of SOUP) expect(new Set(handed.map((mesh) => mesh[name].buffer)).size).toBe(1);
+    expect(soupBits(handed[0])).toEqual(bits.at(-1));
+    for (const mesh of handed) {
+      expect(Object.keys(mesh)).toEqual(Object.keys(returned.frames[0]));
+      expect(mesh.normals).toBeUndefined();
+    }
+    // Neither path writes to the shared base model.
+    expect(Array.from(model.verticesY)).toEqual([0, 0, 0, 0, 100, 0]);
+    expect(Array.from(model.faceAlphas ?? [])).toEqual([0, 0]);
+  });
+
+  it('keeps a frame being consumed intact through nested and later bakes, of any size', () => {
+    const { loader } = posedSpotAnimLoader(TEST_SPOTANIM_ID, FRAMES);
+    const returned = expectLoaded(loader.loadAnimatedSpotAnim(TEST_SPOTANIM_ID)).frames.map(soupBits);
+    // A one-face spotanim of two frames, smaller than the two-face one.
+    const smallType = buildSpotAnimType(TEST_SPOTANIM_ID, 1013, 50);
+    smallType.sequenceId = 999;
+    const smallSeq = buildSeqType(999, 500);
+    smallSeq.frameIds = [500, 501];
+    smallSeq.frameLengths = [1, 1];
+    const small = buildLoader({
+      spotAnimType: smallType,
+      model: buildTestModel(),
+      seqType: smallSeq,
+      seqFrame: buildSeqFrame(),
+    });
+    const smallReturned = expectLoaded(small.loadAnimatedSpotAnim(TEST_SPOTANIM_ID)).frames.map(soupBits);
+    const outer: Soup[] = [];
+    const nestedBits: Soup[] = [];
+    const nestedBuffers = new Set<ArrayBufferLike>();
+
+    loader.loadAnimatedSpotAnim(TEST_SPOTANIM_ID, (mesh) => {
+      const before = soupBits(mesh);
+      // Nested bakes through a consumer, of the same spotanim and of the smaller one, then one
+      // returning its frames, all inside this frame.
+      for (const nested of [loader, small]) {
+        nested.loadAnimatedSpotAnim(TEST_SPOTANIM_ID, (inner) => {
+          nestedBuffers.add(inner.positions.buffer);
+          nestedBits.push(soupBits(inner));
+        });
+      }
+      expectLoaded(loader.loadAnimatedSpotAnim(TEST_SPOTANIM_ID));
+      expect(soupBits(mesh)).toEqual(before);
+      expect(nestedBuffers.has(mesh.positions.buffer)).toBe(false);
+      outer.push(soupBits(mesh));
+    });
+    const later: Soup[] = [];
+    loader.loadAnimatedSpotAnim(TEST_SPOTANIM_ID, (mesh) => later.push(soupBits(mesh)));
+
+    expect(outer).toEqual(returned);
+    expect(later).toEqual(returned);
+    expect(nestedBits).toEqual(Array.from({ length: FRAMES.length }, () => [...returned, ...smallReturned]).flat());
+  });
+
+  it('returns, not hands over, the static fallback mesh of a sequence without frames', () => {
+    const spotAnimType = buildSpotAnimType(TEST_SPOTANIM_ID, 1010, 50);
+    spotAnimType.sequenceId = 998;
+    const seqType = buildSeqType(998, 500);
+    seqType.frameIds = [];
+    seqType.frameLengths = [];
+    seqType.skeletalId = 123;
+    const loader = buildLoader({ spotAnimType, model: buildTestModel(), seqType, withoutSeqFrameLoader: true });
+    const returned = expectLoaded(loader.loadAnimatedSpotAnim(TEST_SPOTANIM_ID));
+    const consume = vi.fn();
+
+    const withConsumer = expectLoaded(loader.loadAnimatedSpotAnim(TEST_SPOTANIM_ID, consume));
+
+    // A one-off mesh is owned, so it comes back in `frames` just as without a consumer.
+    expect(consume).not.toHaveBeenCalled();
+    expect(withConsumer.frames.map(soupBits)).toEqual(returned.frames.map(soupBits));
+    expect(withConsumer.frames[0].positions).not.toBe(returned.frames[0].positions);
+    expect(withConsumer.frameLengths).toEqual(returned.frameLengths);
+    expect(withConsumer.seqType).toBe(seqType);
+  });
+
+  it('hands over nothing when there is nothing to bake', () => {
+    const consume = vi.fn();
+    const unanimated = buildLoader({
+      spotAnimType: buildSpotAnimType(TEST_SPOTANIM_ID, 1010, 50),
+      model: buildTestModel(),
+    });
+    expect(unanimated.loadAnimatedSpotAnim(TEST_SPOTANIM_ID, consume)).toBeNull();
+    expect(consume).not.toHaveBeenCalled();
+  });
+});
+
+it('poses a tweened spotanim frame with every other step of its baked frame', () => {
+  const { loader, model } = posedSpotAnimLoader(TEST_SPOTANIM_ID, [{ down: 0 }, { down: 40, translucent: [1] }]);
+  model.faceTextures = new Int16Array([12, -1]);
+  Object.assign(loader.loadSpotAnimType(TEST_SPOTANIM_ID) ?? expect.fail('Expected a type'), {
+    recolorFrom: [1100],
+    recolorTo: [2200],
+    retextureFrom: [12],
+    retextureTo: [13],
+    widthScale: 64,
+    heightScale: 256,
+    orientation: 90,
+    ambient: 10,
+    contrast: 20,
+  });
+  const loaded = expectLoaded(loader.loadAnimatedSpotAnim(TEST_SPOTANIM_ID));
+  const [baked, next] = loaded.frames;
+  const tween = (interval: number) =>
+    expectLoaded(loaded.tween?.(0, { nextFrameId: 1, interval, intervalCount: 4 }) ?? null);
+
+  // No cycles in is the baked frame; all of them in is the next frame's pose, still with its own alphas.
+  expect(tween(0)).toEqual(baked);
+  expect(tween(4).positions).toEqual(next.positions);
+  expect(tween(4).alphas).toEqual(baked.alphas);
 });
 
 describe('SpotAnimModelLoader skeletal posing', () => {

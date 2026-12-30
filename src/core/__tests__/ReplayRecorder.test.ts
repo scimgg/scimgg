@@ -6,6 +6,7 @@ import { interpolateReplayViewportState } from '../../render/projections/replayV
 import type { ReplayCaptureTrack } from '../../replay/format/capture';
 import { MAX_REPLAY_FRAME_TIMING_MS } from '../../replay/format/limits';
 import { ReplayPresentationStateSchema } from '../../replay/format/presentationFormat';
+import { normalizeReplayPluginSettings } from '../../replay/replayPluginSettings';
 import { yamaSnapshot } from '../../test/helpers/encounterSnapshot';
 import {
   LEGACY_INFERNO_EVENTS,
@@ -21,6 +22,7 @@ import { validPresentationSample } from '../../test/helpers/replayFixtures';
 import { createEmptyCombatSupplies } from '../../types/encounterLoadout';
 import { createEmptyStats as createEmptyEquipmentStats } from '../../types/equipmentStats';
 import { createEmptyInventory } from '../../types/inventory';
+import type { NpcHighlightEntry } from '../../types/npcHighlight';
 import {
   createDefaultRunEnergy,
   createDefaultSpecialAttack,
@@ -35,6 +37,7 @@ import {
   type SimulationState,
 } from '../../types/simulation';
 import { BackgroundClock } from '../../util/BackgroundClock';
+import { log } from '../../util/Logger';
 import type { GameFrameRect } from '../../util/viewportBounds';
 import type { ActorId } from '../actors/types';
 import { isYamaSnapshot } from '../encounters/snapshot';
@@ -46,11 +49,12 @@ import {
   modifierMaskAt,
   mouseButtonMaskAt,
   ReplayRecorder,
+  type ReplayRecorderData,
   type ReplayViewportState,
 } from '../ReplayRecorder';
 import { ReplayFrameStore } from '../replayFrameStore';
 import { buildReplayMenuTimeline, type ReplayMenuState, replayMenuStateAt } from '../replayMenu';
-import type { ReplayOverlays } from '../replayPresentation';
+import type { ReplayOverlays, ReplayPluginSettings } from '../replayPresentation';
 import { type EngineAction, type EngineRunConfig, SimulationEngine } from '../SimulationEngine';
 
 const RUN_CONFIG: EngineRunConfig = {
@@ -429,6 +433,416 @@ describe('ReplayRecorder capture budgets', () => {
     expect(recorder.getCapture().overlays).toEqual({ provenance: 'bounded-v1', stoppedAtMs: null, reason: null });
     expect(recorder.getCapture().modifierSamples.reason).toBe('byte-limit');
     expect(recorder.getStats().ancillaryBytes).toBe(limit);
+  });
+});
+
+describe('ReplayRecorder pre-fight overlay refresh', () => {
+  const markers = (showTileMarkers: boolean): ReplayOverlays => ({
+    tileMarkers: [{ x: 31, y: 37, color: '#ff0000', opacity: 1 }],
+    lineMarkers: [],
+    showTileMarkers,
+    showTileMarkerLabels: false,
+    showLineMarkers: false,
+    showLineMarkerLabels: false,
+    lineMarkerWidth: 1,
+  });
+
+  it('takes setup changed after the run starts, before the fight', () => {
+    const recorder = new ReplayRecorder();
+    recorder.startRun(RUN_CONFIG, markers(true));
+    recorder.recordFrame(0, START, makeState(0), [], 0);
+    recorder.recordFrame(1, START, makeState(1), [], 600);
+
+    expect(recorder.refreshOverlays(markers(false))).toBe(true);
+    expect(recorder.getOverlays()?.showTileMarkers).toBe(false);
+    expect(recorder.exportData().overlays?.showTileMarkers).toBe(false);
+  });
+
+  const launch = (sourceId: string, targetId: string): GameEvent => ({
+    type: 'attack_started',
+    eventId: 1,
+    tick: 1,
+    sourceId: sourceId as ActorId,
+    targetId: targetId as ActorId,
+    style: 'melee',
+    attackKind: 'melee_slash',
+  });
+  const hit = (targetId: string, damage: number): GameEvent => ({
+    type: 'hit_applied',
+    eventId: 1,
+    tick: 1,
+    targetId: targetId as ActorId,
+    targetPosition: START,
+    damage,
+    blocked: damage === 0,
+    attackKind: 'melee_slash',
+    prayedCorrectly: null,
+  });
+  const LAUNCHED = launch('player', 'npc-1');
+
+  function recorderAfter(events: GameEvent[], state: Partial<SimulationState> = {}): ReplayRecorder {
+    const recorder = new ReplayRecorder();
+    recorder.startRun(RUN_CONFIG, markers(true));
+    recorder.recordFrame(0, START, makeState(0), [], 0);
+    recorder.recordFrame(1, START, { ...makeState(1), ...state }, events, 600);
+    return recorder;
+  }
+
+  it.each<[string, GameEvent[], Partial<SimulationState>]>([
+    ['an attack asked for but not launched', [], { lastAttackTarget: 'npc-1' as ActorId }],
+    ['a 0 hit on the player', [hit('player', 0)], {}],
+    ['a 0 hit on a simulated partner', [hit('partner:1', 0)], {}],
+    ['damage to an NPC, whoever dealt it', [hit('npc-1', 30)], {}],
+    ['an attack launched at the player', [launch('npc-1', 'player')], {}],
+    [
+      'damage the log holds for another actor',
+      [],
+      { damageHistory: [{ tick: 1, targetId: 'npc-1' } as unknown as DamageHistoryEntry] },
+    ],
+  ])('still takes setup changes after %s', (_label, events, state) => {
+    const recorder = recorderAfter(events, state);
+
+    expect(recorder.refreshOverlays(markers(false))).toBe(true);
+    expect(recorder.getOverlays()?.showTileMarkers).toBe(false);
+  });
+
+  it.each<[string, GameEvent[]]>([
+    // Nothing has landed yet, and nothing need ever land.
+    ['the player launches an attack, a miss included', [LAUNCHED]],
+    ['a hit damages the player', [hit('player', 0), hit('player', 1)]],
+    ['a simulated partner launches an attack', [launch('partner:1', 'npc-1')]],
+    ['a hit damages a simulated partner', [hit('partner:1', 1)]],
+  ])("keeps the fight's opening setup once %s", (_label, events) => {
+    const recorder = recorderAfter(events);
+
+    expect(recorder.refreshOverlays(markers(false))).toBe(false);
+    expect(recorder.getOverlays()?.showTileMarkers).toBe(true);
+  });
+
+  it('stays frozen when the engine later reports no target and an empty damage log, as a phase jump does', () => {
+    const recorder = recorderAfter([LAUNCHED], { lastAttackTarget: 'npc-1' as ActorId });
+    recorder.recordFrame(2, START, { ...makeState(2), lastAttackTarget: null, damageHistory: [] }, [], 1200);
+
+    expect(recorder.refreshOverlays(markers(false))).toBe(false);
+  });
+
+  it('follows edits again in the next run', () => {
+    const recorder = recorderAfter([LAUNCHED]);
+    recorder.startRun(RUN_CONFIG, markers(true));
+    recorder.recordFrame(0, START, makeState(0), [], 0);
+
+    expect(recorder.refreshOverlays(markers(false))).toBe(true);
+  });
+
+  it.each([
+    ['before', 0, true],
+    ['after', 1, false],
+  ])('reads whether a fork %s the first attack has started the fight from the frames it keeps', (_, frame, taken) => {
+    const recorder = recorderAfter([LAUNCHED]);
+    recorder.recordFrame(2, START, makeState(2), [], 1200);
+    const loaded = new ReplayRecorder();
+    loaded.load(recorder.exportData());
+
+    for (const source of [recorder, loaded]) {
+      expect(source.refreshOverlays(markers(false))).toBe(false);
+      source.forkAt(frame, 2000);
+      expect(source.refreshOverlays(markers(false))).toBe(taken);
+    }
+  });
+});
+
+describe('ReplayRecorder overlay snapshot after the fight starts', () => {
+  const highlight = (npcTypeId: number): NpcHighlightEntry => ({
+    npcName: `NPC ${npcTypeId}`,
+    npcTypeId,
+    mode: 'trueTile',
+    color: '#00ffff',
+  });
+  const withHighlights = (entries: NpcHighlightEntry[], label?: string): ReplayOverlays => ({
+    tileMarkers: [{ x: 31, y: 37, color: '#ff0000', opacity: 1, ...(label ? { label } : {}) }],
+    lineMarkers: [],
+    showTileMarkers: true,
+    showTileMarkerLabels: false,
+    showLineMarkers: false,
+    showLineMarkerLabels: false,
+    lineMarkerWidth: 1,
+    plugins: normalizeReplayPluginSettings({ npcHighlights: { entries } }) ?? undefined,
+  });
+  const startFight = (recorder: ReplayRecorder) =>
+    recorder.recordFrame(
+      1,
+      START,
+      makeState(1),
+      [
+        {
+          type: 'attack_started',
+          eventId: 1,
+          tick: 1,
+          sourceId: 'player' as ActorId,
+          targetId: 'npc-1' as ActorId,
+          style: 'melee',
+          attackKind: 'melee_slash',
+        },
+      ],
+      600,
+    );
+
+  it('adds only the default outline of an NPC type first seen mid-fight', () => {
+    const recorder = new ReplayRecorder();
+    recorder.startRun(RUN_CONFIG, withHighlights([highlight(1)]));
+    startFight(recorder);
+
+    // 2 was just seeded; 3 is the player's own tag and the label their own edit, both made mid-fight.
+    const current = withHighlights([highlight(2), highlight(3)], 'late');
+    expect(recorder.refreshOverlays(current, [2])).toBe(true);
+
+    expect(recorder.getOverlays()?.plugins?.npcHighlights.entries).toEqual([highlight(1), highlight(2)]);
+    expect(recorder.getOverlays()?.tileMarkers[0]).not.toHaveProperty('label');
+    expect(recorder.refreshOverlays(current, [2])).toBe(false);
+  });
+
+  it.each([
+    'recorded',
+    'current',
+  ] as const)('adds no default outline while the %s NPC Highlights are hidden', (side) => {
+    const shown = withHighlights([highlight(1)]);
+    const hide = (overlays: ReplayOverlays): ReplayOverlays => {
+      if (!overlays.plugins) throw new Error('Expected plugin settings');
+      const { plugins } = overlays;
+      return { ...overlays, plugins: { ...plugins, npcHighlights: { ...plugins.npcHighlights, show: false } } };
+    };
+    const recorder = new ReplayRecorder();
+    recorder.startRun(RUN_CONFIG, side === 'recorded' ? hide(shown) : shown);
+    startFight(recorder);
+    const current = withHighlights([highlight(1), highlight(2)]);
+
+    expect(recorder.refreshOverlays(side === 'current' ? hide(current) : current, [2])).toBe(false);
+    expect(recorder.getOverlays()?.plugins?.npcHighlights.entries).toEqual([highlight(1)]);
+  });
+
+  it('hands a fork to its new owner, dropping the previous snapshot even when theirs does not fit', () => {
+    const warn = vi.spyOn(log, 'warn').mockImplementation(() => {});
+    try {
+      const theirs = withHighlights([highlight(1)], 'recorder');
+      const mine = withHighlights([], 'viewer');
+      const source = new ReplayRecorder();
+      source.startRun(RUN_CONFIG, theirs);
+      source.recordFrame(0, START, makeState(0), [], 0);
+      startFight(source);
+      const withTheirs = source.getStats().ancillaryBytes;
+      const data = source.exportData();
+      const fork = (ancillaryBytes: number) => {
+        const recorder = new ReplayRecorder({ ancillaryBytes });
+        recorder.load(data);
+        recorder.forkAt(1, 1000);
+        return recorder;
+      };
+
+      const roomy = fork(withTheirs);
+      roomy.adoptOverlays(mine);
+      expect(roomy.getOverlays()).toEqual(mine);
+      const reference = new ReplayRecorder();
+      reference.startRun(RUN_CONFIG, mine);
+      expect(roomy.getStats()).toEqual(reference.getStats());
+      expect(warn).not.toHaveBeenCalled();
+
+      const tight = fork(withTheirs);
+      const tooLarge = withHighlights([highlight(1), highlight(2), highlight(3)], 'viewer');
+      tight.adoptOverlays(tooLarge);
+      expect(tight.getOverlays()).toBeNull();
+      expect(tight.exportData()).not.toHaveProperty('overlays');
+      expect(tight.getCapture().overlays).toEqual({ provenance: 'bounded-v1', stoppedAtMs: 0, reason: 'byte-limit' });
+      expect(tight.getCapture().modifierSamples).toEqual(source.getCapture().modifierSamples);
+      expect(tight.getStats()).toEqual(new ReplayRecorder().getStats());
+      expect(tight.refreshOverlays(mine)).toBe(false);
+      expect(warn).toHaveBeenCalledOnce();
+
+      // The next takeover is a new owner again, so the cutoff goes with the previous one.
+      tight.forkAt(0, 2000);
+      tight.adoptOverlays(mine);
+      expect(tight.getOverlays()).toEqual(mine);
+      expect(tight.getCapture().overlays.stoppedAtMs).toBeNull();
+
+      tight.adoptOverlays(null);
+      expect(tight.getOverlays()).toBeNull();
+      expect(tight.getCapture().overlays).toEqual({ provenance: 'not-recorded', stoppedAtMs: null, reason: null });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('keeps the accepted snapshot in force when a replacement does not fit the budget', () => {
+    const opening = withHighlights([]);
+    const probe = new ReplayRecorder();
+    probe.startRun(RUN_CONFIG, opening);
+    const recorder = new ReplayRecorder({ ancillaryBytes: probe.getStats().ancillaryBytes });
+    recorder.startRun(RUN_CONFIG, opening);
+    recorder.recordFrame(0, START, makeState(0), [], 0);
+
+    expect(recorder.refreshOverlays(withHighlights([highlight(1)], 'too long to fit'))).toBe(false);
+
+    expect(recorder.getOverlays()).toEqual(opening);
+    expect(recorder.getCapture().overlays.stoppedAtMs).toBeNull();
+  });
+});
+
+describe('ReplayRecorder loaded plugin settings', () => {
+  const MARKERS: ReplayOverlays = {
+    tileMarkers: [{ x: 31, y: 37, color: '#ff0000', opacity: 1, label: 'stand' }],
+    lineMarkers: [],
+    showTileMarkers: true,
+    showTileMarkerLabels: true,
+    showLineMarkers: false,
+    showLineMarkerLabels: false,
+    lineMarkerWidth: 1,
+  };
+
+  function validPlugins(): ReplayPluginSettings {
+    const plugins = normalizeReplayPluginSettings({});
+    if (!plugins) throw new Error('Expected plugin settings');
+    return plugins;
+  }
+
+  function recordingWith(plugins: unknown): ReplayRecorderData {
+    const recorder = new ReplayRecorder();
+    recorder.startRun(RUN_CONFIG, MARKERS);
+    recorder.recordFrame(0, START, makeState(0), [], 0);
+    return { ...recorder.exportData(), overlays: { ...MARKERS, plugins: plugins as ReplayPluginSettings } };
+  }
+
+  const nested = (depth: number): unknown => {
+    let value: unknown = 'deep';
+    for (let level = 0; level < depth; level += 1) value = { value };
+    return value;
+  };
+  const entry = { npcName: 'NPC', npcTypeId: 1, mode: 'trueTile', color: '#00ffff' };
+  const many = (count: number, value: unknown) =>
+    Object.fromEntries(Array.from({ length: count }, (_, index) => [String(index), value]));
+  type Edit = (plugins: Record<string, Record<string, unknown>>) => unknown;
+
+  it.each<[string, Edit]>([
+    ['null', () => null],
+    ['not an object', () => 'plugins'],
+    ['empty', () => ({})],
+    ['an unknown group', (p) => ({ ...p, extra: 'x'.repeat(1_000) })],
+    ['an unknown setting', (p) => ({ ...p, settings: { ...p.settings, masterVolume: 1 } })],
+    ['a missing setting', ({ settings: { showTickCounter: _omitted, ...settings }, ...p }) => ({ ...p, settings })],
+    ['a deeply nested setting', (p) => ({ ...p, settings: { ...p.settings, entityHider: nested(5_000) } })],
+    [
+      'an unknown nested option',
+      (p) => ({ ...p, settings: { ...p.settings, entityHider: { ...(p.settings.entityHider as object), extra: 1 } } }),
+    ],
+    ['a number out of range', (p) => ({ ...p, settings: { ...p.settings, tickCounterMax: 1e9 } })],
+    ['a number that is not finite', (p) => ({ ...p, settings: { ...p.settings, tileGridWidth: Infinity } })],
+    ['a bad settings color', (p) => ({ ...p, settings: { ...p.settings, tileGridColor: 'url(//x.test)' } })],
+    ['a bad tick color', (p) => ({ ...p, settings: { ...p.settings, tickCounterColors: { '1': 'red' } } })],
+    ['a tick no cycle has', (p) => ({ ...p, settings: { ...p.settings, tickCounterColors: { '21': '#ffffff' } } })],
+    [
+      'a bad highlight color',
+      (p) => ({ ...p, npcHighlights: { ...p.npcHighlights, entries: [{ ...entry, color: 'red;x' }] } }),
+    ],
+    [
+      'too many highlights',
+      (p) => ({ ...p, npcHighlights: { ...p.npcHighlights, entries: Array(1_025).fill(entry) } }),
+    ],
+    ['a bad tag color', (p) => ({ ...p, inventoryTags: { show: true, tags: { '4151': '#fff' } } })],
+    ['a padded item id', (p) => ({ ...p, inventoryTags: { show: true, tags: { '04151': '#ffffff' } } })],
+    ['an unsafe item id', (p) => ({ ...p, inventoryTags: { show: true, tags: { '9007199254740992': '#ffffff' } } })],
+    ['too many tags', (p) => ({ ...p, inventoryTags: { show: true, tags: many(1_025, '#ffffff') } })],
+  ])('drops only the plugins of a recording whose plugins are or hold %s', (_label, edit) => {
+    const warn = vi.spyOn(log, 'warn').mockImplementation(() => {});
+    try {
+      const data = recordingWith(edit(structuredClone(validPlugins()) as never));
+      const legacy = new ReplayRecorder();
+      const { plugins: _plugins, ...markersOnly } = data.overlays as ReplayOverlays;
+      legacy.load({ ...data, overlays: markersOnly });
+
+      const recorder = new ReplayRecorder();
+      recorder.load(data);
+
+      expect(recorder.getOverlays()).toEqual(MARKERS);
+      expect(recorder.exportData()).toEqual(legacy.exportData());
+      expect(recorder.exportData().overlays).not.toHaveProperty('plugins');
+      expect(recorder.getStats()).toEqual(legacy.getStats());
+      expect(warn).toHaveBeenCalledOnce();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('keeps the plugins of a recording from before Whisperer Additions, with that plugin off', () => {
+    const plugins = validPlugins();
+    const { whispererAdditionsEnabled: _enabled, whispererAdditions: _options, ...settings } = plugins.settings;
+    const recorder = new ReplayRecorder();
+
+    recorder.load(recordingWith({ ...plugins, settings: { ...settings, tileGridEnabled: true } }));
+
+    expect(recorder.getOverlays()?.plugins?.settings).toEqual({
+      ...settings,
+      tileGridEnabled: true,
+      whispererAdditionsEnabled: false,
+      whispererAdditions: { pillarHitpoints: true, projectileStyle: 'cox' },
+    });
+  });
+
+  it('never clones a dropped group, whatever it holds', () => {
+    const warn = vi.spyOn(log, 'warn').mockImplementation(() => {});
+    try {
+      // structuredClone throws on a function, so loading at all proves it was left out.
+      expect(() => new ReplayRecorder().load(recordingWith({ settings: () => {} }))).not.toThrow();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('keeps valid plugins, and a recording from before plugins exactly as it was', () => {
+    const plugins = validPlugins();
+    const current = new ReplayRecorder();
+    current.load(recordingWith(plugins));
+    expect(current.exportData().overlays).toEqual({ ...MARKERS, plugins });
+    expect(current.getOverlays()?.plugins).not.toBe(plugins);
+
+    const recorder = new ReplayRecorder();
+    recorder.startRun(RUN_CONFIG, MARKERS);
+    recorder.recordFrame(0, START, makeState(0), [], 0);
+    const released = recorder.exportData();
+    const reloaded = new ReplayRecorder();
+    reloaded.load(released);
+    expect(reloaded.exportData()).toEqual(released);
+    expect(reloaded.getOverlays()).not.toHaveProperty('plugins');
+
+    const { overlays: _overlays, ...withoutOverlays } = released;
+    reloaded.load(withoutOverlays);
+    expect(reloaded.exportData()).not.toHaveProperty('overlays');
+  });
+});
+
+describe('ReplayRecorder destination tile', () => {
+  it('carries the tile shown each tick through display frames, scrub previews and a reload', () => {
+    const recorder = new ReplayRecorder();
+    const destination: [number, number] = [12, 34];
+    const uiState = (destinationTile?: [number, number] | null) => ({
+      activeGamePanelTab: 'inventory' as const,
+      ...(destinationTile === undefined ? {} : { destinationTile }),
+    });
+    recorder.recordFrame(0, START, makeState(0), [], uiState());
+    recorder.recordFrame(1, START, makeState(1), [], { uiState: uiState(destination) });
+    recorder.recordFrame(2, START, makeState(2), [], uiState(null));
+    destination[0] = 99;
+    const loaded = new ReplayRecorder();
+    loaded.load(recorder.exportData());
+
+    for (const source of [recorder, loaded]) {
+      const frames = source.getDisplayFrames();
+      expect(frames.map((frame) => frame.uiState?.destinationTile)).toEqual([undefined, [12, 34], null]);
+      expect(source.getFrame(1)?.uiState.destinationTile).toEqual([12, 34]);
+
+      const store = new ReplayFrameStore();
+      store.setHistory(frames);
+      store.setPreview({ frameIndex: 1, state: frames[1].state, events: [] });
+      const { history, preview } = store.getSnapshot();
+      expect(history?.[preview?.frameIndex ?? -1]?.uiState?.destinationTile).toEqual([12, 34]);
+    }
   });
 });
 
@@ -2825,6 +3239,78 @@ describe('ReplayRecorder reading older encounter event shapes', () => {
       },
     ]);
     expect(read.every(isEncounterVisualEvent)).toBe(true);
+  });
+
+  describe('overhead text timed in game ticks', () => {
+    // Sol's taunt as recordings before `durationCycles` wrote it: shown for 5 game ticks.
+    const legacyTaunt = {
+      type: 'overhead_text',
+      eventId: 401,
+      tick: 4,
+      anchor: { kind: 'actor', actorId: 'sol_heredit' },
+      overheadText: 'Impressive.',
+      overheadCycle: 5,
+    } as const satisfies GameEvent;
+    const withTaunt = (taunt: GameEvent) => {
+      const { data } = legacySolRecording();
+      return {
+        ...data,
+        frames: data.frames.map((frame) =>
+          frame.tick === taunt.tick ? { ...frame, events: [...frame.events, taunt] } : frame,
+        ),
+      };
+    };
+    const loadedTaunts = (data: ReplayRecorderData) => {
+      const recorder = new ReplayRecorder();
+      recorder.load(data);
+      return recorder
+        .getDisplayFrames()
+        .flatMap(({ events }) => events)
+        .filter((event) => event.type === 'overhead_text');
+    };
+
+    it('reads its duration as client cycles, 30 a tick, so the text shows as long as it did', () => {
+      const data = withTaunt(legacyTaunt);
+      const written = structuredClone(data);
+
+      const { overheadCycle: _ticks, ...rest } = legacyTaunt;
+      expect(loadedTaunts(data)).toEqual([{ ...rest, durationCycles: 150 }]);
+      expect(data).toEqual(written);
+    });
+
+    it('passes one already in client cycles through as written', () => {
+      const { overheadCycle: _ticks, ...rest } = legacyTaunt;
+      const current = { ...rest, durationCycles: 100 };
+      expect(loadedTaunts(withTaunt(current))).toEqual([current]);
+    });
+
+    it('refuses one whose tick count is not a whole number', () => {
+      expect(() => loadedTaunts(withTaunt({ ...legacyTaunt, overheadCycle: '5' }))).toThrow(LegacyReplayEventError);
+    });
+
+    it.each([
+      ['no anchor', (({ anchor: _anchor, ...rest }) => rest)(legacyTaunt)],
+      ['an anchor with no actor', { ...legacyTaunt, anchor: { kind: 'actor' } }],
+      ['no text', (({ overheadText: _text, ...rest }) => rest)(legacyTaunt)],
+      ['segments without text', { ...legacyTaunt, overheadTextSegments: [{ color: '#ff0000' }] }],
+    ])('refuses one with %s, keeping the recording already installed', (_label, malformed) => {
+      const recorder = new ReplayRecorder();
+      recorder.load(withTaunt(legacyTaunt));
+      const installed = recorder.getDisplayFrames();
+
+      expect(() => recorder.load(withTaunt(malformed as unknown as GameEvent))).toThrow(LegacyReplayEventError);
+      expect(recorder.getDisplayFrames()).toEqual(installed);
+    });
+
+    it('keeps its color and segments', () => {
+      const styled = {
+        ...legacyTaunt,
+        overheadTextColor: '#ff0000',
+        overheadTextSegments: [{ text: 'Impressive' }, { text: '.', color: '#ffffff' }],
+      };
+      const { overheadCycle: _ticks, ...rest } = styled;
+      expect(loadedTaunts(withTaunt(styled))).toEqual([{ ...rest, durationCycles: 150 }]);
+    });
   });
 
   it('passes events of every other shape through as written', () => {

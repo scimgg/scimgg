@@ -11,8 +11,8 @@
  * use (see docs/legal/data-provenance.md). A fork must set OSRS_WIKI_USER_AGENT to its own project
  * and contact; the generic default identifies nobody and the script warns when it is used.
  *
- * The wiki is the origin of these facts. The local OSRS cache (public/osrs-cache,
- * from scripts/fetch-cache.ts) is read for one thing only: dropping item ids that
+ * The wiki is the origin of these facts. The full OSRS cache that `npm run setup` leaves in
+ * .setup-cache/ (scripts/pinnedCache.ts) is read for one thing only: dropping item ids that
  * cannot be equipped (see `loadWearCheck`).
  * Licensing, attribution and the transformations applied here are recorded in
  * docs/legal/data-provenance.md; update that file's retrieval date whenever this
@@ -33,6 +33,7 @@ import { ArchiveObjTypeLoader } from '../src/rs/config/objtype/ObjTypeLoader';
 import { collectCacheRoots } from './cacheRoots';
 import { discoverCacheUsage } from './discoverCacheUsage';
 import { type DownloadLimits, download } from './httpsDownload';
+import { FULL_CACHE_ZIP, PINNED_CACHE } from './pinnedCache';
 
 const API = 'https://oldschool.runescape.wiki/api.php';
 const DEFAULT_USER_AGENT = 'osrs-combat-sim-data-sync/1.0 (wiki data regeneration; contact not configured)';
@@ -40,7 +41,6 @@ const USER_AGENT = process.env.OSRS_WIKI_USER_AGENT?.trim() || DEFAULT_USER_AGEN
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT_DIR = join(REPO_ROOT, 'src', 'data', 'osrs');
-const CACHE_DIR = join(REPO_ROOT, 'public', 'osrs-cache');
 
 /** Bucket API caps a single response at this many rows; larger limits are silently truncated. */
 const PAGE_SIZE = 5000;
@@ -242,15 +242,10 @@ const EXCLUDED_EQUIPMENT_IDS: ReadonlySet<number> = new Set([
 async function loadWearCheck(): Promise<{ canWear: WearCheck; dropped: Set<number> }> {
   let zipBytes: Buffer;
   try {
-    zipBytes = await readFile(join(CACHE_DIR, 'disk.zip'));
+    zipBytes = await readFile(FULL_CACHE_ZIP);
   } catch {
-    throw new Error(`No OSRS cache at ${CACHE_DIR}; run 'npx tsx scripts/fetch-cache.ts' first.`);
+    throw new Error(`No pinned cache at ${FULL_CACHE_ZIP}: run \`npm run setup\` first.`);
   }
-  const manifest = JSON.parse(await readFile(join(CACHE_DIR, 'manifest.json'), 'utf8')) as {
-    builds?: Array<{ major?: number }>;
-  };
-  const revision = manifest.builds?.[0]?.major;
-  if (typeof revision !== 'number') throw new Error('OSRS cache manifest has no build revision.');
 
   await Bzip2.initWasm();
   const zip = await JSZip.loadAsync(zipBytes);
@@ -259,16 +254,15 @@ async function loadWearCheck(): Promise<{ canWear: WearCheck; dropped: Set<numbe
     const name = path.split('/').pop() ?? '';
     if (!entry.dir && name.startsWith('main_file_cache.')) files.set(name, await entry.async('arraybuffer'));
   }
-  // Config index 2, obj archive 10. Trimming keeps every archive the app reads, and this one
-  // is read whole, so a trimmed cache carries every item definition.
+  // Config index 2, obj archive 10.
   const cache = new CacheSystem(CacheSystem.loadIndicesFromStore('dat2', MemoryStore.fromFiles(files, [2])));
   const objArchive = cache.getIndex(2).getArchive(10);
   const cacheInfo: CacheInfo = {
     name: 'osrs',
     game: 'oldschool',
     environment: 'live',
-    revision,
-    timestamp: '',
+    revision: PINNED_CACHE.builds[0].major,
+    timestamp: PINNED_CACHE.timestamp,
     size: 0,
   };
   const objTypes = new ArchiveObjTypeLoader(cacheInfo, objArchive);

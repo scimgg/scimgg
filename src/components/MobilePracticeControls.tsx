@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { EncounterCommand } from '../core/encounters/commands';
-import type { DebugActionInfo, MechanicsToggleInfo } from '../core/encounters/types';
+import type { ApplyBossHpPreset, DebugActionInfo, MechanicsToggleInfo } from '../core/encounters/types';
 import type { SimulationEngine } from '../core/SimulationEngine';
 import {
   type EncounterSetupRun,
@@ -22,6 +22,7 @@ import {
   orderDependentsUnderParents,
   partitionPracticeToggles,
   partitionToggleSections,
+  useToggleNotes,
   useVisibleInPractice,
 } from './MechanicsSettings';
 import { PixelSprite } from './PixelSprite';
@@ -46,7 +47,7 @@ export interface MobilePracticeControlsProps {
   /** The encounter tool opening and closing, to hold the fight under it (`useEncounterTool`). */
   readonly onEncounterToolOpenChange?: (open: boolean) => void;
   readonly onSetBossHp: (hp: number) => void;
-  readonly onApplyBossHpPreset?: (hp: number) => void;
+  readonly onApplyBossHpPreset?: ApplyBossHpPreset;
   readonly onRestart?: () => void;
   /**
    * Opens App's encounter configurer on the running fight, for its gear and the options Practice
@@ -98,9 +99,10 @@ export function MobilePracticeControls(props: MobilePracticeControlsProps) {
       config: mechanicsConfig,
       onChange: onMechanicsConfigChange,
       surface: 'practice' as const,
+      raidScale: practice.raidScale,
       run: setupRun,
     }),
-    [mechanicsConfig, onMechanicsConfigChange, setupRun],
+    [mechanicsConfig, onMechanicsConfigChange, practice.raidScale, setupRun],
   );
   // Rendered once per input change, not per tick: an element React has seen before is not redrawn.
   const encounterSetup = useMemo(() => setupControls?.render(setupProps) ?? null, [setupControls, setupProps]);
@@ -165,6 +167,7 @@ export function MobilePracticeControls(props: MobilePracticeControlsProps) {
   const current = entries.find((entry) => entry.id === selected) ?? entries[0];
   const group = groups.find((entry) => entry.id === current?.id);
   const singleChoice = group?.toggles.length === 1 && group.toggles[0].choices?.length ? group.toggles[0] : null;
+  const notes = useToggleNotes(group?.toggles ?? NO_TOGGLES, practiceContext);
   if (!current) return <p className="osm-tools__note">Nothing to practice here.</p>;
 
   const contentClass = [
@@ -292,15 +295,13 @@ export function MobilePracticeControls(props: MobilePracticeControlsProps) {
             </OsrsButton>
           </div>
         ) : (
-          // No run snapshot: Mobile filters before Settings, and a per-tick prop would defeat the memo.
           <Settings
             config={props.mechanicsConfig}
             onConfigChange={props.onMechanicsConfigChange}
             mechanicsToggles={group?.toggles ?? NO_TOGGLES}
             debugActions={current.id === 'actions' ? debugActions : NO_ACTIONS}
             onExecuteEncounterCommand={props.onExecuteEncounterCommand}
-            // The run's stage, so a row's own "applies later" note reads the fight being played.
-            setupRun={setupRun}
+            notes={notes}
           />
         )}
       </div>

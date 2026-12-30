@@ -139,7 +139,7 @@ let scratch = new Float32Array(0);
  * Filtering runs in JS rather than through `drawImage` + `imageSmoothingQuality: 'high'` because
  * that path cannot be read back cheaply: Skia downscales lazily on the GPU, so the `getImageData`
  * needed to post-process it forces a synchronous flush — 5.2ms per sprite against 0.77ms here,
- * and a panel repaints 20-70 sprites per Alt+scroll step.
+ * and a panel repaints 20-70 sprites per wheel-resize step.
  */
 interface SharpWindow {
   readonly source: PixelRaster;

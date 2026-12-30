@@ -4,7 +4,7 @@ import generatedSpells from './osrs/spells.json';
 
 /**
  * The non-damage half of a combat spell, as the OSRS Wiki states it per family. Only the
- * Ancient Magicks carry one today; the field is absent for every other spell rather than
+ * Ancient Magicks and Entangle carry one today; the field is absent for every other spell rather than
  * nullable, so a book that never had a secondary effect reads the same as one not yet modeled.
  *
  * Chance to apply is NOT here: Smoke is the only family that rolls for its effect and the same
@@ -27,7 +27,7 @@ export type SpellSecondaryEffect =
       readonly percentOfDamage: number;
     }
   | {
-      /** /w/Ice_spells: 8/16/24/32 ticks for Rush/Burst/Blitz/Barrage. */
+      /** /w/Ice_spells: 8/16/24/32 ticks for Rush/Burst/Blitz/Barrage. /w/Entangle: 24. */
       readonly kind: 'freeze';
       readonly durationTicks: number;
     };

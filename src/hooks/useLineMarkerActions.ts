@@ -19,6 +19,9 @@ import {
   togglePresetOverrides,
 } from './presetState';
 
+/** One identity while nothing is hidden, so the drawn lines keep theirs between renders. */
+const NO_HIDDEN_LINE_KEYS: string[] = [];
+
 interface UseLineMarkerActionsArgs {
   encounterKind: string;
   state: LineMarkerStorageState;
@@ -35,7 +38,7 @@ export function useLineMarkerActions({ encounterKind, availablePresets, state, s
     () => state.linesByEncounter[encounterKind] ?? [],
     [state.linesByEncounter, encounterKind],
   );
-  const hiddenDefaultLineKeys = state.hiddenDefaultLineKeysByEncounter[encounterKind] ?? [];
+  const hiddenDefaultLineKeys = state.hiddenDefaultLineKeysByEncounter[encounterKind] ?? NO_HIDDEN_LINE_KEYS;
   const presetChoices = useMemo(
     () => presetChoicesFor(state.presetOverrides, encounterKind),
     [state.presetOverrides, encounterKind],

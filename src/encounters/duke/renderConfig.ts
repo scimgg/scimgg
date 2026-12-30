@@ -41,6 +41,9 @@ export const DUKE_RENDER_CONFIG: AuthoredEncounterRenderConfig = {
       // after), and a dead boss stays in the snapshot, so his corpse holds the death clip's last frame.
       holdDeathUntilRemoved: true,
       healthBarModelHeight: DUKE_BODY_HEIGHT,
+      // duke-awakened-packet-data-1(incomplete).txt and -2.txt. Asleep (12167) he is sent only a type 62 bar
+      // that fills as he wakes, not a health bar, so his asleep type keeps the default.
+      headBarType: 22,
       attackClips: {
         wake: DUKE_SEQS.wake,
         slam: DUKE_SEQS.slam,

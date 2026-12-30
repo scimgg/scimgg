@@ -4,7 +4,7 @@ declare module 'picogl/build/module/texture.js' {
       gl: WebGLRenderingContext,
       appState: any,
       binding: number,
-      image: ArrayBufferView,
+      image: ArrayBufferView | ArrayBufferView[],
       width: number,
       height: number,
       depth: number,
@@ -12,5 +12,6 @@ declare module 'picogl/build/module/texture.js' {
       options: any,
     );
     resize(width: number, height: number, depth?: number): this;
+    data(data: ArrayBufferView | ArrayBufferView[]): this;
   }
 }

@@ -1,4 +1,4 @@
-import { isNpcFreezeImmune, type NpcActor, setNpcDefenceDrain } from '../../../actors/NpcActor';
+import { isNpcFreezeImmune, type NpcActor, releaseNpcBinding, setNpcDefenceDrain } from '../../../actors/NpcActor';
 import type { PlayerActor } from '../../../actors/PlayerActor';
 import { layBurnStack } from '../../burnStacks';
 import { applyNpcPoison } from '../../npcPoison';
@@ -43,11 +43,14 @@ export function appliesOnAccurateHit(effect: SpecialAttackEffect): boolean {
 
 /** Whether an effect lowers the target's combat stats (a stat-drain special or spell). */
 export function isStatDrainEffect(effect: SpecialAttackEffect): boolean {
+  return lowersDefence(effect) || effect.effect === 'drain_magic' || effect.effect === 'drain_attack';
+}
+
+/** Whether a stat-drain effect lowers the target's Defence (`isStatDrainEffect`). */
+export function lowersDefence(effect: SpecialAttackEffect): boolean {
   return (
     effect.effect === 'drain_defence' ||
     effect.effect === 'drain_defence_by_magic' ||
-    effect.effect === 'drain_magic' ||
-    effect.effect === 'drain_attack' ||
     effect.effect === 'weaken' ||
     effect.effect === 'condemn'
   );
@@ -173,6 +176,13 @@ function applyEffects(
         const overlaps = existingUntil !== undefined && (existingFrom ?? 0) <= until && from <= existingUntil;
         target.debuffs.boundFromTick = overlaps ? Math.min(existingFrom ?? 0, from) : from;
         target.debuffs.boundUntilTick = overlaps ? Math.max(existingUntil, until) : until;
+        break;
+      }
+      case 'release_binding': {
+        // Only a bind that is really on the target ends: since 3 December 2025 Break Shackles unfreezes
+        // only legitimately frozen or bound NPCs (/w/Blue_Moon_spear § Changes), not any boss that
+        // happens to stand still.
+        releaseNpcBinding(target, tick);
         break;
       }
       case 'burn': {

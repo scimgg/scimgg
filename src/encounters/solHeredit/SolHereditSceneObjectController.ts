@@ -1,5 +1,5 @@
 import { MOLTEN_SAND_LOC_ID } from '../../npcs/colosseum/constants';
-import { FLOOR_EFFECT_DEPTH_BIAS } from '../../render/effects/spotAnimRenderPolicy';
+import { GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS } from '../../render/effects/spotAnimRenderPolicy';
 import type { SceneObjectLocData } from '../../render/graphics/SceneObjectRenderer';
 import type {
   SceneObjectController,
@@ -29,6 +29,13 @@ const IDENTITY = () => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 
  * RNG on something purely cosmetic.
  */
 const poolRotation = ([x, y]: Readonly<Coordinate>) => Math.abs(x * 3 + y * 7) % 4;
+
+/**
+ * Both pools' level faces stand clear of the arena's flat floor (the sand's 1 unit up in every frame,
+ * the modifier pool's 2 and 3), so their bias only settles ties: a larger one would draw them over
+ * the feet of anyone standing in them (floorDepthBias.cache.test.ts).
+ */
+const SOL_POOL_STYLE = { depthBias: GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS } as const;
 
 /**
  * Draws each molten-sand pool as the game's own `colosseum_holy_fire` LOC.
@@ -116,8 +123,7 @@ export class SolHereditSceneObjectController implements SceneObjectController<Si
         modelMatrix: IDENTITY(),
         lifecycle: { kind: 'sync' },
         classification: 'groundDecal',
-        // The pool is coplanar with the arena floor; the default decal bias still lets it flicker.
-        style: { depthBias: FLOOR_EFFECT_DEPTH_BIAS },
+        style: SOL_POOL_STYLE,
         data: {
           kind: 'loc',
           locId: MOLTEN_SAND_LOC_ID,
@@ -140,7 +146,7 @@ export class SolHereditSceneObjectController implements SceneObjectController<Si
         modelMatrix: IDENTITY(),
         lifecycle: { kind: 'sync' },
         classification: 'groundDecal',
-        style: { depthBias: FLOOR_EFFECT_DEPTH_BIAS },
+        style: SOL_POOL_STYLE,
         data: {
           kind: 'loc',
           locId: COLOSSEUM_MOLTEN_POOL_LOC_ID,

@@ -82,9 +82,15 @@ export function VictoryModal({
               <dd>{stats.killTime}</dd>
             </div>
             <div className="victory-modal-record-row">
-              <dt>Damage dealt</dt>
+              <dt>{stats.partners.length ? 'Your damage' : 'Damage dealt'}</dt>
               <dd>{stats.damageDealt}</dd>
             </div>
+            {stats.partners.map(({ id, label, damageDealt }) => (
+              <div key={id} className="victory-modal-record-row">
+                <dt>Damage dealt by {label}</dt>
+                <dd>{damageDealt}</dd>
+              </div>
+            ))}
             <div className="victory-modal-record-row">
               <dt>Damage taken</dt>
               <dd>{stats.damageTaken}</dd>

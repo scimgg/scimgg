@@ -58,9 +58,9 @@ export function inFootprint(centre: Coordinate, tile: Coordinate): boolean {
   return Math.abs(tile[0] - centre[0]) <= 1 && Math.abs(tile[1] - centre[1]) <= 1;
 }
 
-/** The tendril hits a player standing in its footprint on the tick it appears (no bleed). */
+/** The tendril's appearance hits a player standing in the 3×3 around `path[0]` on the tick it appears (no bleed). On the inner floor that holds the tendril's own footprint plus the row or column inward of it, where A2 216 was hit (docs/encounters/vardorvis-policy.md#contact). */
 export function tendrilHits(route: AxeRoute, tile: Coordinate): boolean {
-  return inFootprint(route.tendril, tile);
+  return inFootprint(route.path[0], tile);
 }
 
 /** The travelling axe hits a player whose tile its footprint newly covers this tick: covered now, and not by the footprint it stood on a tick ago. Stepping into its wake is safe, which is what an axe skip relies on. The spawn step (`ticksSinceAxe` 1) has no wake: the server axe appears on `path[1]`, and `path[0]` is only where its model slides from, so every tile of `path[1]`'s footprint is new (docs/encounters/vardorvis-policy.md#contact). The caller allows one hit per axe. */

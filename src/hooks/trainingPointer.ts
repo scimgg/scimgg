@@ -1,5 +1,7 @@
 import type { TooltipContent, TooltipProbe } from '../components/Tooltip/tooltipTypes';
+import type { EncounterLocInteractionTarget } from '../core/encounters/types';
 import type { WorldToClient } from '../render/components/worldToClient';
+import { interpolateNpcPosition } from '../render/npc/npcRenderPosition';
 import type { PointerPanel, PointerTarget } from '../training/pointer';
 import type { ExampleTrack } from '../training/track';
 import {
@@ -72,15 +74,25 @@ export interface PointerTargetSources {
   readonly worldToClient: () => WorldToClient | null;
   /** The state the scene shows now: Watch's or Review's frame, else the live fight; null when none. */
   readonly sceneState: () => SimulationState | null;
+  /**
+   * How far the scene has moved on from the tick it shows toward the next, 0 to 1: the fraction the
+   * world view draws moving NPCs at (see {@link displayedTickOf}).
+   */
+  readonly sceneFraction: () => number;
+  /** The scenery objects the displayed encounter lets the player use (`EncounterDescriptor.locInteractions`). */
+  readonly objects: () => readonly EncounterLocInteractionTarget[];
   /** Where the HUD's controls are looked up. */
   readonly root: ParentNode;
 }
 
 /**
  * Resolves pointer targets afresh on every call, so camera moves, resizes, layout changes and panel
- * switches are honored. World targets (tiles, NPCs, ground items) go through the world view's own
- * projection to the center of their footprint on the shown frame; behind the camera or off the canvas
- * is null. HUD targets are the center of their control, found by its `data-*` anchor
+ * switches are honored. World targets (tiles, NPCs, ground items, scenery objects) go through the
+ * world view's own projection to the center of their footprint on the shown frame; behind the camera
+ * or off the canvas is null, and so is an object the displayed encounter does not declare. An NPC is
+ * where the world view draws it this frame (`interpolateNpcPosition`), not its tile: a moving NPC's
+ * model glides between tiles, and a pointer on its tile would jump a tile ahead of it each tick.
+ * HUD targets are the center of their control, found by its `data-*` anchor
  * (`tutorial/targetSelectors`); a control that is not on screen (its panel closed, its tab another,
  * the quick-prayer setup open, scrolled out of its list) is null. Nothing is opened, clicked, scrolled
  * or dispatched.
@@ -97,13 +109,21 @@ export function createPointerTargetResolver(sources: PointerTargetSources): Poin
       case 'tile':
         return world(target.tile[0] + 0.5, target.tile[1] + 0.5);
       case 'npc': {
-        const npc = sources.sceneState()?.npcs.find((candidate) => candidate.id === target.actorId);
-        if (npc === undefined || !npc.alive || npc.hidden) return null;
-        return world(npc.position[0] + npc.size / 2, npc.position[1] + npc.size / 2);
+        const state = sources.sceneState();
+        const npc = state?.npcs.find((candidate) => candidate.id === target.actorId);
+        if (state === null || npc === undefined || !npc.alive || npc.hidden) return null;
+        const [x, y] = interpolateNpcPosition(npc, sources.sceneFraction(), state.currentTick);
+        return world(x + npc.size / 2, y + npc.size / 2);
       }
       case 'ground-item': {
         const item = sources.sceneState()?.groundItems.find((candidate) => candidate.id === target.groundItemId);
         return item === undefined ? null : world(item.position[0] + 0.5, item.position[1] + 0.5);
+      }
+      case 'object': {
+        // The object itself, not the tile it is used from: the click lands on the object.
+        const object = sources.objects().find((candidate) => candidate.key === target.key);
+        if (object === undefined) return null;
+        return world(object.position[0] + object.sizeX / 2, object.position[1] + object.sizeY / 2);
       }
       case 'prayer':
         return control(prayerSelector(target.prayer));

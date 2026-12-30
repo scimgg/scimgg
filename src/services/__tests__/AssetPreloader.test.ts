@@ -23,7 +23,7 @@ import { ENCOUNTER_PRESENTATION_MODULES } from '../../encounters/presentationMod
 import { CLICK_SPRITE_URLS } from '../../hooks/useClickAnimation';
 import { OSM_TAB_SLOTS } from '../../layout/osmClientLayout';
 import { HITSPLAT_SPRITE_BY_TYPE } from '../../render/components/hitsplatSprites';
-import { HEALTHBAR_WIDTH_BY_SIZE } from '../../render/npc/NpcInstanceManager';
+import { HEAD_BAR_SPRITE_WIDTHS, type HeadBarType, headBarSprites } from '../../render/overlay/headBar';
 import { PRAYER_OVERHEAD_ICON_PATHS } from '../../render/overlay/UIOverlayRenderer';
 import * as resourcePack from '../../resourcePack';
 import { PRAYER, packSprite } from '../../resourcePack';
@@ -195,16 +195,36 @@ describe('collectLocalAssetPaths', () => {
     }
   });
 
-  // Every NPC size draws its own bar width, in both bar styles; sizes 3 and 4 (Zuk's Jal-Xil and
-  // Jal-Zek) were missed before and popped in on the first hit.
-  it('covers both health bar styles at every width an NPC size can give', () => {
+  // A width missed here pops in on an NPC's first hit, as Zuk's Jal-Xil and Jal-Zek bars once did.
+  it('covers both health bar styles at every width a head bar is drawn at', () => {
     const paths = new Set(collectLocalAssetPaths());
-    for (const [size, w] of Object.entries(HEALTHBAR_WIDTH_BY_SIZE)) {
+    for (const w of HEAD_BAR_SPRITE_WIDTHS) {
       for (const sprite of ['default_back', 'default_front', 'dark_back', 'yellow_front']) {
         const path = `/assets/ui/healthbar/${sprite}_${w}px.png`;
-        expect(paths.has(path), `size ${size} ${path} is not preloaded`).toBe(true);
+        expect(paths.has(path), `${path} is not preloaded`).toBe(true);
       }
     }
+  });
+
+  // Keyed by the type, so a new head bar type fails typecheck until it is listed here.
+  it('covers the sprites of every head bar type an NPC can be given', () => {
+    const types: Record<HeadBarType, true> = {
+      0: true,
+      2: true,
+      8: true,
+      11: true,
+      19: true,
+      20: true,
+      21: true,
+      22: true,
+    };
+    const paths = new Set(collectLocalAssetPaths());
+    const sprites = (Object.keys(types).map(Number) as HeadBarType[]).flatMap((type) => {
+      const { front, back } = headBarSprites(type);
+      return [front, back];
+    });
+    expect(sprites.filter((path) => !paths.has(path))).toEqual([]);
+    expect(sprites.filter((path) => !GENERATED.has(path))).toEqual([]);
   });
 
   it('covers the stat icons, the status bars prayer icon and the click sprites', () => {
@@ -458,6 +478,19 @@ describe('preloadAllAssets', () => {
       restore();
     }
   });
+
+  // Startup waits for these icons, so food nobody carries stays out of them.
+  it('warms every bite of a carried cake, but not a marlin nobody carries', async () => {
+    const requested: string[] = [];
+    const restore = stubImageLoader(requested);
+    try {
+      await preloadAllAssets([{ id: 1891 }]);
+      for (const id of [1891, 1893, 1895]) expect(requested).toContain(getItemSpriteUrl(id));
+      expect(requested).not.toContain(getItemSpriteUrl(32352));
+    } finally {
+      restore();
+    }
+  });
 });
 
 /**
@@ -476,7 +509,7 @@ describe('PRELOADABLE_ASSET_PATH', () => {
 
   it.each([
     '/assets/items/11802.png',
-    '/osrs-cache/disk.zip',
+    '/osrs-cache/cache.pack',
   ])('ignores %s, which is fetched on demand by design', (path) => {
     expect(PRELOADABLE_ASSET_PATH.test(path)).toBe(false);
   });

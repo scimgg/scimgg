@@ -6,11 +6,13 @@ import type { NpcActor } from '../../actors/NpcActor';
 import type { PlayerActor } from '../../actors/PlayerActor';
 import type { NpcFormulaStats } from '../../actors/types';
 import { setArenaConfig } from '../../constants';
+import type { NpcAttackRequest } from '../../encounters/types';
 import { playerDefenceRoll } from '../accuracy';
 import { isFootprintInAttackRange } from '../distance';
 import { DEFAULT_PRAYER_MULTIPLIERS } from '../formulaTypes';
 import {
   type AttackPlan,
+  asOneNpcAttack,
   canNpcAttack,
   hasNpcAttackReach,
   isNpcInMeleeRange,
@@ -468,5 +470,32 @@ describe('boost prayers against NPC attacks', () => {
     expect(lands([PrayerType.MysticWill], MAGIC_PLAN, draw)).toBe(false);
     // Mystic Will boosts no Defence, so melee is as unprayed.
     expect(lands([PrayerType.MysticWill], MELEE_PLAN, 0.808)).toBe(true);
+  });
+});
+
+describe('one attack at several characters', () => {
+  const hitOn = (targetId: string): NpcAttackRequest => ({
+    attackerId: 'boss',
+    targetId,
+    style: 'magic',
+    attackKind: 'magic_fire',
+    rolledDamage: 5,
+    accuracySucceeded: true,
+    impactDelayTicks: 1,
+    sourceDeathPolicy: 'persist',
+  });
+
+  it('starts once, at everyone, and the other hits are parts of it', () => {
+    const hits = ['player', 'partner:1', 'partner:2'].map(hitOn);
+    expect(asOneNpcAttack(hits)).toEqual([
+      { ...hits[0], alsoTargetIds: ['partner:1', 'partner:2'] },
+      { ...hits[1], isContinuation: true },
+      { ...hits[2], isContinuation: true },
+    ]);
+  });
+
+  it('leaves an attack at one character as it is', () => {
+    expect(asOneNpcAttack([hitOn('player')])).toEqual([hitOn('player')]);
+    expect(asOneNpcAttack([])).toEqual([]);
   });
 });

@@ -16,6 +16,7 @@ import {
   displacedNumbers,
   displacedRuns,
 } from '../displaced';
+import { memoryStorage } from '../memoryStorage';
 import { itemStatsAvailable, loadItemStats, saveArena } from '../testEngine';
 import { exampleVerdict, PERSONAS, type Persona, play, type Run, reliesOnItemStats } from './play';
 import { type LessonRuns, summaryMarkdown, transcriptMarkdown, type WorldFacts } from './render';
@@ -40,20 +41,6 @@ beforeAll(async () => {
   if (WITH_ITEM_STATS) itemStats = await loadItemStats();
   mkdirSync(OUT, { recursive: true });
 }, REAL_CACHE_TEST_TIMEOUT_MS);
-
-function memoryStorage(): Storage {
-  const items = new Map<string, string>();
-  return {
-    get length() {
-      return items.size;
-    },
-    clear: () => items.clear(),
-    getItem: (key) => items.get(key) ?? null,
-    key: (index) => [...items.keys()][index] ?? null,
-    removeItem: (key) => void items.delete(key),
-    setItem: (key, value) => void items.set(key, String(value)),
-  };
-}
 
 let restoreArena: () => void = () => {};
 beforeEach(() => {

@@ -1,6 +1,7 @@
 import { resolveRunBootstrap } from '../../core/engineRunConfig';
 import { ReplayRecorder } from '../../core/ReplayRecorder';
 import { type EngineRunConfig, SimulationEngine } from '../../core/SimulationEngine';
+import { recordedPartners } from '../../encounters/partnerRoster';
 import { YamaEncounter } from '../../encounters/yamaP3/YamaEncounter';
 import type { SimulationState } from '../../types/simulation';
 import type { HarnessOutcome } from '../devHarnessTypes';
@@ -20,9 +21,10 @@ export function terminalFixturePrefix(source: EngineRunConfig) {
     combatSeed: 0x1234abcd,
     stats: opening.baseStats,
     startPos: [31, 37],
+    mechanics: opening.mechanicsConfig,
+    partners: recordedPartners(source.encounter.kind, opening.partners ?? [], opening.mechanicsConfig),
   });
   engine.setAttackStylePerCategory(opening.attackStylePerCategory);
-  engine.setMechanicsConfig(opening.mechanicsConfig);
   engine.setInventory(opening.inventory);
   engine.setEquipment(opening.equipment);
   engine.setCombatSupplies(opening.combatSupplies);

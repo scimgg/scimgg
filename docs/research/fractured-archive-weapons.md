@@ -155,8 +155,9 @@ From [/w/Ascension_crossbows](https://oldschool.runescape.wiki/w/Ascension_cross
 - "their chance to trigger the effects of enchanted bolts is reduced by 50%".
   [/w/Diamond_ascension_bolts_(e)](https://oldschool.runescape.wiki/w/Diamond_ascension_bolts_%28e%29)
   (rev 15417605) gives "a 5% chance" of Armour Piercing, up to 115% of the max hit. The simulator
-  halves the diamond bolts' 10% to 5%. The Onyx ascension bolts (e)' life leech
-  ([rev 15406633](https://oldschool.runescape.wiki/w/Onyx_ascension_bolts_%28e%29)) is not modeled.
+  halves the diamond bolts' 10% to 5%, and the onyx bolts' 11% to the 5.5% that
+  [/w/Onyx_ascension_bolts_(e)](https://oldschool.runescape.wiki/w/Onyx_ascension_bolts_%28e%29)
+  (rev 15406633) gives. Both effects are in [enchanted-bolts.md](./enchanted-bolts.md).
 - Bolt ranged strength: +53 for ascension bolts
   ([rev 15402817](https://oldschool.runescape.wiki/w/Ascension_bolts)), +58 for the diamond and onyx
   bolts and their (e) copies (rev 15406621, 15406632). The cache agrees.

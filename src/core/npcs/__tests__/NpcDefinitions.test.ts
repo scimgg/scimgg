@@ -594,6 +594,8 @@ describe('SimulationEngine NPC movement dispatch', () => {
     if (!player) throw new TypeError('Missing movement player');
     player.attackTarget = actor.id;
     player.attackInteractionActive = true;
+    // What the attack click would also have set.
+    player.lastInteractedNpcId = actor.id;
     setArenaConfig({ bounds: null, walkableTiles: new Set(['0,0']), collisionMap: null }, true);
 
     engine.advanceTick([0, 0]);
@@ -882,7 +884,7 @@ describe('SimulationEngine NPC lifecycle dispatch', () => {
     }
     const engine = new SimulationEngine({ encounter: new UnpairedDynamicStateEncounter(), startPos: [0, 1] });
 
-    expect(() => engine.advanceTick(engine.getState().playerPosition)).toThrow(NpcDefinitionMismatchError);
+    expect(() => engine.advanceTick(engine.playerPosition)).toThrow(NpcDefinitionMismatchError);
   });
 
   it('delivers damage and defeat once while preserving the encounter callback', () => {
@@ -890,10 +892,10 @@ describe('SimulationEngine NPC lifecycle dispatch', () => {
     const engine = new SimulationEngine({ encounter, startPos: [0, 1], combatRandom: () => 0 });
     queuePlayerHit(engine, { rolledDamage: 1, impactTick: 1 });
 
-    engine.advanceTick(engine.getState().playerPosition);
+    engine.advanceTick(engine.playerPosition);
     engine.setBossHp(0);
-    engine.advanceTick(engine.getState().playerPosition);
-    engine.advanceTick(engine.getState().playerPosition);
+    engine.advanceTick(engine.playerPosition);
+    engine.advanceTick(engine.playerPosition);
 
     expect(encounter.notifications.filter((entry) => entry.startsWith('damage:'))).toHaveLength(1);
     expect(encounter.notifications.filter((entry) => entry.startsWith('defeated:'))).toHaveLength(1);
@@ -904,9 +906,9 @@ describe('SimulationEngine NPC lifecycle dispatch', () => {
     const encounter = new LifecycleEncounter();
     const engine = new SimulationEngine({ encounter, startPos: [0, 1] });
 
-    engine.advanceTick(engine.getState().playerPosition);
+    engine.advanceTick(engine.playerPosition);
     engine.reset([0, 1]);
-    engine.advanceTick(engine.getState().playerPosition);
+    engine.advanceTick(engine.playerPosition);
 
     expect(encounter.notifications.filter((entry) => entry.startsWith('tick:'))).toEqual(['tick:1:0', 'tick:1:1']);
   });
@@ -916,7 +918,7 @@ describe('SimulationEngine NPC lifecycle dispatch', () => {
     encounter.despawnOnPostTick = true;
     const engine = new SimulationEngine({ encounter, startPos: [0, 1] });
 
-    engine.advanceTick(engine.getState().playerPosition);
+    engine.advanceTick(engine.playerPosition);
 
     expect(encounter.notifications.filter((entry) => entry.startsWith('despawn:'))).toHaveLength(1);
     expect(engine.getState().npcs).toHaveLength(0);
@@ -928,7 +930,7 @@ describe('SimulationEngine NPC lifecycle dispatch', () => {
     encounter.despawnHook = (actor, context) => context.despawnNpc(actor.id);
     const engine = new SimulationEngine({ encounter, startPos: [0, 1] });
 
-    engine.advanceTick(engine.getState().playerPosition);
+    engine.advanceTick(engine.playerPosition);
 
     expect(encounter.notifications.filter((entry) => entry.startsWith('despawn:'))).toHaveLength(1);
     expect(engine.getState().npcs).toHaveLength(0);
@@ -942,7 +944,7 @@ describe('SimulationEngine NPC lifecycle dispatch', () => {
     };
     const engine = new SimulationEngine({ encounter, startPos: [0, 1] });
 
-    engine.advanceTick(engine.getState().playerPosition);
+    engine.advanceTick(engine.playerPosition);
 
     expect(engine.getState().npcs).toHaveLength(1);
     expect(encounter.definition.getState(requireNpc(engine, 'test-npc-1'))?.phase).toBe(2);
@@ -953,7 +955,7 @@ describe('SimulationEngine NPC lifecycle dispatch', () => {
     encounter.despawnIdsOnPostTick.push('player');
     const engine = new SimulationEngine({ encounter, startPos: [0, 1] });
 
-    engine.advanceTick(engine.getState().playerPosition);
+    engine.advanceTick(engine.playerPosition);
 
     expect(engine.getState().isAlive).toBe(true);
     expect(engine.getState().npcs).toHaveLength(1);
@@ -1018,7 +1020,7 @@ describe('SimulationEngine NPC lifecycle dispatch', () => {
     engine.setBossHp(1);
     queuePlayerHit(engine, { rolledDamage: 1, impactTick: 1 });
 
-    engine.advanceTick(engine.getState().playerPosition);
+    engine.advanceTick(engine.playerPosition);
 
     expect(encounter.notifications.filter((entry) => entry.startsWith('defeated:'))).toEqual(['defeated:1:0']);
     expect(encounter.definition.getState(requireNpc(engine, 'test-npc-1'))?.phase).toBe(2);

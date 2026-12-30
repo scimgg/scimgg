@@ -26,6 +26,8 @@ const TEST_PRESET: LinePackPreset = {
   defaultActive: true,
 };
 
+const PRESETS: readonly LinePackPreset[] = [TEST_PRESET];
+
 const FIRST_KEY = lineMarkerKeyOf(FIRST_LINE);
 
 beforeEach(() => {
@@ -58,6 +60,21 @@ function renderActions(initial: Partial<LineMarkerStorageState> = {}) {
 }
 
 describe('useLineMarkerActions default-line overlay', () => {
+  it('keeps the drawn lines the same object between renders, so nothing built from them is rebuilt', () => {
+    const view = renderHook(() =>
+      useLineMarkerActions({
+        encounterKind: ENCOUNTER,
+        availablePresets: PRESETS,
+        state: LINE_MARKER_DEFAULTS,
+        setState: vi.fn(),
+      }),
+    );
+    const { lines, userLines } = view.result.current;
+    view.rerender();
+    expect(view.result.current.lines).toBe(lines);
+    expect(view.result.current.userLines).toBe(userLines);
+  });
+
   it('starts with the defaults visible and nothing stored', () => {
     const { keys, hidden, userLines } = renderActions();
 

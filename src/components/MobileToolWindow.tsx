@@ -1,7 +1,7 @@
 import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { EncounterCommand } from '../core/encounters/commands';
-import type { DebugActionInfo, MechanicsToggleInfo } from '../core/encounters/types';
+import type { ApplyBossHpPreset, DebugActionInfo, MechanicsToggleInfo } from '../core/encounters/types';
 import type { SimulationEngine } from '../core/SimulationEngine';
 import { useDevicePixelRatio } from '../hooks/useDevicePixelRatio';
 import { ESC_PRIORITY, useEscapeLayer } from '../hooks/useEscapeLayer';
@@ -67,7 +67,7 @@ export interface MobileToolWindowProps {
   /** The encounter tool opening and closing, to hold the fight under it (`useEncounterTool`). */
   readonly onEncounterToolOpenChange?: (open: boolean) => void;
   readonly onSetBossHp: (hp: number) => void;
-  readonly onApplyBossHpPreset?: (hp: number) => void;
+  readonly onApplyBossHpPreset?: ApplyBossHpPreset;
   /** The encounter's own session controls (Inferno's wave restarts); see MobilePracticeControls. */
   readonly encounterSession?: PracticeSessionState | null;
   readonly replay?: MobileToolWindowReplay;

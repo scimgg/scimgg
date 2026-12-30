@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AudioEngine, type SoundBufferLoader } from '../AudioEngine';
+import { XARPUS_ANNOYANCE_SOUNDS } from '../annoyanceMute';
 import { MAX_SIMULTANEOUS_SOUNDS } from '../constants';
 
 describe('AudioEngine', () => {
@@ -72,6 +73,26 @@ describe('AudioEngine', () => {
 
   /** A source that produces buffers straight from the context, as a synth would: no fetch at all. */
   const decodeOnly: SoundBufferLoader = () => mockContext.decodeAudioData(new ArrayBuffer(8));
+
+  it('plays no muted sound, not even one still loading when it was muted, and plays it again once unmuted', async () => {
+    mockContext.decodeAudioData.mockResolvedValue({ duration: 1, length: 1, numberOfChannels: 1 } as AudioBuffer);
+    const muting = new AudioEngine(undefined, decodeOnly);
+    await muting.loadSound(3290);
+
+    muting.play(3541);
+    muting.setMutedSounds(XARPUS_ANNOYANCE_SOUNDS);
+    await muting.loadSound(3541);
+    await Promise.resolve();
+    muting.play(3541);
+    expect(mockSource.start).not.toHaveBeenCalled();
+
+    muting.play(3290);
+    expect(mockSource.start).toHaveBeenCalledTimes(1);
+
+    muting.setMutedSounds(null);
+    muting.play(3541);
+    expect(mockSource.start).toHaveBeenCalledTimes(2);
+  });
 
   it('requests nothing and stays quiet without a sound source', async () => {
     const fetchMock = vi.fn();
@@ -208,17 +229,18 @@ describe('AudioEngine', () => {
     });
     afterEach(() => warmed.dispose());
 
-    it('loads in the background, the latest request first, each id once, without anyone awaiting it', async () => {
+    it('loads in the background, only the latest request, each id once, without anyone awaiting it', async () => {
       warmed.warmSounds([1, 2, 3]);
-      warmed.warmSounds([3, 4]);
+      warmed.warmSounds([3, 4, 3]);
       expect(loads).toEqual([]);
 
-      await vi.waitFor(() => expect(loads).toHaveLength(4));
-      expect(loads).toEqual([3, 4, 1, 2]);
+      await vi.waitFor(() => expect(loads).toHaveLength(2));
+      expect(loads).toEqual([3, 4]);
       warmed.warmSounds([1, 4]);
+      await vi.waitFor(() => expect(loads).toHaveLength(3));
       await new Promise((resolve) => setTimeout(resolve, 20));
-      expect(loads).toHaveLength(4);
-      expect(warmed.getCacheStats()).toMatchObject({ retainedSounds: 4, decodeCount: 4 });
+      expect(loads).toEqual([3, 4, 1]);
+      expect(warmed.getCacheStats()).toMatchObject({ retainedSounds: 3, decodeCount: 3 });
     });
 
     it('loads nothing while every game sound is muted, and resumes when one is audible', async () => {
@@ -300,7 +322,7 @@ describe('AudioEngine', () => {
       expect(idle).toHaveLength(0);
     });
 
-    it('pauses while focus mutes the game, and resumes when focus returns', async () => {
+    it('pauses while focus mutes the game, and resumes the latest request when focus returns', async () => {
       warmed.warmSounds([1, 2]);
       warmed.setFocusSuspended(true);
       await runIdle(5);
@@ -314,7 +336,63 @@ describe('AudioEngine', () => {
       warmed.setFocusSuspended(false);
       expect(idle).toHaveLength(1);
       await runIdle(5);
-      expect(loads).toEqual([3, 1, 2]);
+      expect(loads).toEqual([3]);
+    });
+
+    it('lets a load under way finish when a new request replaces the queue', async () => {
+      const finishes = new Map<number, (buffer: AudioBuffer) => void>();
+      const slow = new AudioEngine(undefined, (id) => {
+        loads.push(id);
+        return new Promise<AudioBuffer>((resolve) => finishes.set(id, resolve));
+      });
+      slow.warmSounds([1, 2]);
+      await runIdle(0);
+      expect(loads).toEqual([1]);
+
+      slow.warmSounds([5]);
+      finishes.get(1)?.(buffer);
+      await settle();
+      expect(slow.getCacheStats().retainedSounds).toBe(1);
+
+      await runIdle(0);
+      finishes.get(5)?.(buffer);
+      await settle();
+      expect(loads).toEqual([1, 5]);
+      expect(slow.getCacheStats().retainedSounds).toBe(2);
+      expect(idle).toHaveLength(0);
+      slow.dispose();
+    });
+
+    it("keeps a newer request's queue when a load from the queue it replaced fails", async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      let failFirst: (error: Error) => void = () => {};
+      const racing = new AudioEngine(undefined, (id) => {
+        loads.push(id);
+        if (id === 1) return new Promise<AudioBuffer>((_, reject) => (failFirst = reject));
+        return Promise.resolve(buffer);
+      });
+      racing.warmSounds([1, 2]);
+      await runIdle(0);
+      expect(loads).toEqual([1]);
+
+      racing.warmSounds([5, 6]);
+      failFirst(new Error('cache failed to load'));
+      await settle();
+      expect(racing['warmQueue']).toEqual([5, 6]);
+
+      await runIdle(5);
+      expect(loads).toEqual([1, 5, 6]);
+      expect(racing.getCacheStats().retainedSounds).toBe(2);
+      expect(warn).toHaveBeenCalledOnce();
+      racing.dispose();
+    });
+
+    it('stops warming on an empty request, without asking for an idle callback', async () => {
+      warmed.warmSounds([1, 2]);
+      warmed.warmSounds([]);
+      await runIdle(5);
+      expect(loads).toEqual([]);
+      expect(idle).toHaveLength(0);
     });
 
     it('plays a cold cue without waiting for an idle callback', async () => {

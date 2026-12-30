@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+// @vitest-environment node
 
 import { asksForGroundClick } from '../displaced';
 import { displacedContract } from '../displacedContract';

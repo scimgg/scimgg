@@ -75,6 +75,20 @@ export function applyPlayerPoison(
 }
 
 /**
+ * The game says "You have been poisoned!" on the tick poison takes a player at 0, in the same tick as
+ * the poisoning hit; a re-application that refreshes a running poison says nothing, and neither did
+ * venom (only seen landing through poison-only immunity). Private gameplay captures
+ * great-olm-sub-820, -3282 and -3285, duke-awakened-packet-data-1, the Yama captures and
+ * water-bolt-cast-yama-packet-data-1: every one of the 28 lines comes with the varp going 0 to a
+ * poison severity, and none with the refreshes 9 to 10 (sub-3282 t7422, sub-820 t6883) and 99 to 100
+ * (water-bolt-cast-yama t2412); zulrah-packet-data-2 envenoms from -37 on t3193 without a message.
+ */
+export function newlyPoisonedMessage(before: PoisonState, after: PoisonState): string | undefined {
+  const poisoned = after.poisonVarp > 0 && after.poisonVarp < VENOM_THRESHOLD;
+  return before.poisonVarp === 0 && poisoned ? 'You have been poisoned!' : undefined;
+}
+
+/**
  * The step clock is stopped while the counter is 0, so a counter leaving 0 starts it with a full first
  * cycle: the timer band runs AFTER the hit or drink, so recording the tick stops it spending one of
  * those 30 on that tick itself. Any other change keeps the running clock's phase.
@@ -93,7 +107,8 @@ function withPoisonVarp(state: PoisonState, poisonVarp: number, tick: number): P
 
 /** Cure, and set `immunitySteps` of immunity without shortening a longer one already running. */
 function grantImmunity(state: PoisonState, immunitySteps: number, tick: number): PoisonState {
-  const poisonVarp = Math.min(state.poisonVarp, -immunitySteps);
+  // `0 -`, not a negation: 0 steps (a cure with no immunity) must leave 0, never -0.
+  const poisonVarp = Math.min(state.poisonVarp, 0 - immunitySteps);
   if (poisonVarp === state.poisonVarp) return state;
   return withPoisonVarp(state, poisonVarp, tick);
 }

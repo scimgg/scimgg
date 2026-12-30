@@ -47,8 +47,14 @@ function digestEvents(events: readonly GameEvent[]): unknown[] {
         // re-recorded for a deliberate mechanic change.
         out.push({ ...rest, type: 'inferno_visual' });
         break;
+      case 'hitsplat_spawned': {
+        // `otherSource` only picks the splat's look, from facts the digest already covers (source and
+        // target); the goldens predate it.
+        const { otherSource: _otherSource, ...splat } = rest;
+        out.push(splat);
+        break;
+      }
       case 'hit_applied':
-      case 'hitsplat_spawned':
       case 'actor_died':
       case 'actor_despawned':
       case 'game_message':

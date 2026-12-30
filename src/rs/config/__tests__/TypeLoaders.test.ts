@@ -1,10 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { log } from '../../../util/Logger';
+import { Archive } from '../../cache/Archive';
+import { ArchiveFile } from '../../cache/ArchiveFile';
 import type { CacheInfo } from '../../cache/CacheInfo';
 import { ByteBuffer } from '../../io/ByteBuffer';
 import { ModelData } from '../../model/ModelData';
 import { SeqBase } from '../../model/seq/SeqBase';
 import { SeqFrame } from '../../model/seq/SeqFrame';
 import { SeqTransformType } from '../../model/seq/SeqTransformType';
+import { StringUtil } from '../../util/StringUtil';
+import { ArchiveLocTypeLoader } from '../loctype/LocTypeLoader';
 import { NpcType } from '../npctype/NpcType';
 
 describe('NpcType', () => {
@@ -344,5 +349,27 @@ describe('TextureLoader interface', () => {
   it('should define TextureLoader interface', async () => {
     const module = await import('../../texture/TextureLoader');
     expect(module).toBeDefined();
+  });
+});
+
+describe('ArchiveTypeLoader', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('names the entry the trim emptied when something still loads it, and answers with a default type', () => {
+    const error = vi.spyOn(log, 'error').mockImplementation(() => {});
+    const files = new Map([[5, new ArchiveFile(5, 6, new Int8Array(0))]]);
+    const archive = new Archive(StringUtil.hashDjb2, 6, 5, 1, Int32Array.from([5]), new Int32Array(1), files);
+    const info = { name: 'test', game: 'oldschool', environment: 'live', revision: 242, timestamp: '', size: 0 };
+
+    const locType = new ArchiveLocTypeLoader(info as CacheInfo, archive).load(5);
+
+    expect(locType.models).toBeUndefined();
+    expect(error).toHaveBeenCalledWith(
+      'Config',
+      'Failed loading type 5',
+      expect.objectContaining({ message: expect.stringContaining('Config entry 6/5 is empty') }),
+    );
   });
 });

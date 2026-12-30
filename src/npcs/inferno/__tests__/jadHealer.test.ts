@@ -373,6 +373,8 @@ describe('Jad healer independent support and engagement', () => {
     else {
       player.attackTarget = first.id;
       player.attackInteractionActive = true;
+      // What the attack click would also have set.
+      player.lastInteractedNpcId = first.id;
     }
     const random = vi.fn(() => 0.5);
 

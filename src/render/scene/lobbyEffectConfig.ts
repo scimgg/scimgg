@@ -1,16 +1,20 @@
+// Mesh builders take these peaks, and an effect at its default setting draws its mesh as built.
+export const STAR_BELT_ALPHA = 0.34;
+export const DEBRIS_ALPHA = 0.35;
+export const ARENA_FLOOR_ALPHA = 0.34;
+export const FALLEN_COLUMNS_ALPHA = 0.42;
+
 export const LOBBY_EFFECT_TOGGLES = [
-  { key: 'nebula', label: 'Nebula Clouds', defaultAlpha: 0.12 },
+  { key: 'starBelt', label: 'Star Belt', defaultAlpha: STAR_BELT_ALPHA },
   { key: 'farStars', label: 'Far Stars', defaultAlpha: 1 },
   { key: 'midStars', label: 'Mid Stars', defaultAlpha: 0.9 },
   { key: 'closeStars', label: 'Close Stars', defaultAlpha: 0.7 },
   { key: 'shootingStars', label: 'Shooting Stars', defaultAlpha: 1 },
-  { key: 'ambientHaze', label: 'Ambient Haze (atmosphere)', defaultAlpha: 0.2 },
-  { key: 'arenaFloorTiles', label: 'Floor Tiles', defaultAlpha: 0.03 },
-  { key: 'boundaryGems', label: 'Boundary Gems', defaultAlpha: 0.3 },
-  { key: 'statueBeams', label: 'Statue Beams', defaultAlpha: 0.094 },
+  { key: 'arenaFloorTiles', label: 'Floor Tiles', defaultAlpha: ARENA_FLOOR_ALPHA },
+  { key: 'statueLight', label: 'Statue Lighting', defaultAlpha: 1 },
   { key: 'plazaDust', label: 'Plaza Dust', defaultAlpha: 0.89 },
-  { key: 'debris', label: 'Debris Chunks', defaultAlpha: 0.32 },
-  { key: 'fallenColumns', label: 'Fallen Columns', defaultAlpha: 1 },
+  { key: 'debris', label: 'Debris Chunks', defaultAlpha: DEBRIS_ALPHA },
+  { key: 'fallenColumns', label: 'Fallen Columns', defaultAlpha: FALLEN_COLUMNS_ALPHA },
 ];
 
 export function getLobbyEffectDefaults(): Record<string, number> {

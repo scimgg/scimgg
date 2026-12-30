@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EQUIPMENT_COMBAT_FAMILIES } from '../../../data/equipmentCombatFamilies';
-import { getAutocastableSpells, isAutocastableSpell } from '../../../data/spellCatalog';
+import { getAutocastableSpells, isCastableSpell } from '../../../data/spellCatalog';
 import {
   COMBINATION_RUNE,
   DEATH_CHARGE_SPELL,
@@ -201,7 +201,7 @@ describe('rune requirement coverage', () => {
     ];
     for (const spellName of Object.keys(SPELL_RUNE_REQUIREMENTS)) {
       if (selfCast.includes(spellName)) continue;
-      expect(isAutocastableSpell(spellName), `${spellName} is not an autocastable spell`).toBe(true);
+      expect(isCastableSpell(spellName), `${spellName} is not a castable spell`).toBe(true);
     }
   });
 

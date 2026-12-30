@@ -1,4 +1,4 @@
-import { type ReactNode, useMemo, useRef } from 'react';
+import { type ReactNode, useCallback, useMemo, useRef } from 'react';
 import type { EventAudioPlayer, FrameSoundTracker } from '../audio';
 import type { CacheManager, LocWithType } from '../cache/CacheManager';
 import { DisplayTimelineProvider } from '../contexts/DisplayTimelineContext';
@@ -9,7 +9,7 @@ import { type SettingsGridContextValue, SettingsProvider } from '../contexts/Set
 import { type SimulationGridContextValue, SimulationProvider } from '../contexts/SimulationContext';
 import { TickProgressProvider } from '../contexts/TickProgressContext';
 import type { EncounterCommand } from '../core/encounters/commands';
-import type { DebugActionInfo, MechanicsToggleInfo } from '../core/encounters/types';
+import type { ApplyBossHpPreset, DebugActionInfo, MechanicsToggleInfo } from '../core/encounters/types';
 import type { GameEvent } from '../core/events/types';
 import type { GamePanelTabStore } from '../core/gamePanelTabStore';
 import type { SimulationEngine } from '../core/SimulationEngine';
@@ -21,7 +21,7 @@ import type { UseSimulationWiringReturn } from '../hooks/useSimulationWiring';
 import type { FightStartCountdownPhase } from '../render/graphics/sceneObjectTypes';
 import { getEncounterRenderConfig } from '../render/scene/encounterRenderConfig';
 import type { LineMarker, TileEdgeRef } from '../types/lineMarkers';
-import { sceneNpcHighlights } from '../types/npcHighlight';
+import { type SceneNpcHighlight, sceneNpcHighlights } from '../types/npcHighlight';
 import type { PlayerConfig } from '../types/player';
 import type { SetupContextControls } from '../types/setupContext';
 import type { MechanicsConfig, PrayerType, SimulationState } from '../types/simulation';
@@ -40,7 +40,7 @@ interface GridProvidersSimulationProps {
   activeEncounterKind: string;
   activeMechanicsConfig: MechanicsConfig;
   gamePanelTabStore: GamePanelTabStore;
-  addMarker: (x: number, y: number) => void;
+  addMarker: (x: number, y: number, regionId?: number) => void;
   antiDragState: AntiDragState;
   cacheManager: CacheManager;
   encounterDebugActions: readonly DebugActionInfo[];
@@ -54,6 +54,7 @@ interface GridProvidersSimulationProps {
     | undefined;
   encounterMechanicsToggles: readonly MechanicsToggleInfo[];
   engine: SimulationEngine;
+  engineFromReplay: UseSimulationWiringReturn['engineFromReplay'];
   eventAudioPlayer: EventAudioPlayer;
   frameSoundTracker: FrameSoundTracker;
   /** The live start-of-fight countdown, or null when none runs. */
@@ -93,28 +94,29 @@ interface GridProvidersSimulationProps {
   handleExecuteEncounterCommand: (command: EncounterCommand) => boolean;
   /** Enter a kind fresh, as the encounter picker's Enter does. */
   handleSetBossHp: (hp: number) => void;
-  handleApplyBossHpPreset: (hp: number) => void;
+  handleApplyBossHpPreset: ApplyBossHpPreset;
   handleUnequipSlot: (slot: string) => void;
   handleUnequipAmmo: UseSimulationWiringReturn['handleUnequipAmmo'];
   handleUseItem: UseSimulationWiringReturn['handleUseItem'];
   handleDropItem: (inventoryIndex: number) => void;
   handleTakeGroundItem: (groundItemId: string) => void;
+  handleLocInteraction: (key: string) => void;
   instantInventoryResetToken: number;
   inputPresentation: UseSimulationWiringReturn['inputPresentation'];
   inventoryTagState: InventoryTagState;
   loaders: CacheBootstrapLoaders;
   mapLocs: LocWithType[] | null;
   npcHighlightState: NpcHighlightState;
-  removeMarker: (x: number, y: number) => void;
+  /** NPC outlines an encounter plugin's options call for (Leviathan Additions), drawn as the encounter's declared ones are. */
+  pluginNpcHighlights: readonly SceneNpcHighlight[];
+  removeMarker: (x: number, y: number, regionId?: number) => void;
   replay: UseSimulationWiringReturn['replay'];
   onReplayViewportStateGetterChange?: GridProps['onReplayViewportStateGetterChange'];
   onIntroTimingGetterChange?: GridProps['onIntroTimingGetterChange'];
   replayPlayerConfig: PlayerConfig;
   sceneLoadId: number;
-  prayerPresentation: UseSimulationWiringReturn['prayerPresentation'];
   quickPrayerSetupOpen: boolean;
   quickPrayerSetupRequest: number;
-  quickPrayersActive: boolean;
   showLabels: boolean;
   showMarkers: boolean;
   targetTile: GridProps['targetTile'];
@@ -143,8 +145,15 @@ interface GridProvidersSimulationProps {
   removeLineEdge: (ref: TileEdgeRef) => void;
   updateEdgeColor: (ref: TileEdgeRef, color: string, opacity: number) => void;
   updateEdgeLabel: (ref: TileEdgeRef, label: string | undefined) => void;
-  updateMarkerColor: (x: number, y: number, color: string, opacity: number, fillOpacity: number) => void;
-  updateMarkerLabel: (x: number, y: number, label: string | undefined) => void;
+  updateMarkerColor: (
+    x: number,
+    y: number,
+    color: string,
+    opacity: number,
+    fillOpacity: number,
+    regionId?: number,
+  ) => void;
+  updateMarkerLabel: (x: number, y: number, label: string | undefined, regionId?: number) => void;
 }
 
 interface GridProvidersSettingsProps {
@@ -209,22 +218,17 @@ interface GridProvidersProps {
 interface GridInputPresentation {
   armedSpell: string | null;
   inputPresentation: UseSimulationWiringReturn['inputPresentation'] | undefined;
-  prayerPresentation: UseSimulationWiringReturn['prayerPresentation'] | undefined;
-  quickPrayersActive: boolean;
   targetTile: GridProps['targetTile'];
 }
 
 export function resolveInputPresentationForDisplay(
   historicalDisplay: boolean,
-  recordedQuickPrayersActive: boolean,
   live: GridInputPresentation,
 ): GridInputPresentation {
   if (!historicalDisplay) return live;
   return {
     armedSpell: null,
     inputPresentation: undefined,
-    prayerPresentation: undefined,
-    quickPrayersActive: recordedQuickPrayersActive,
     targetTile: null,
   };
 }
@@ -264,6 +268,28 @@ export function resolveFightStartCountdownForDisplay(
   return historicalDisplay ? undefined : (live ?? undefined);
 }
 
+/**
+ * The highlights for whichever recorded frame a viewport draws, asked for on every rendered frame: the
+ * last answer stands while the frame's mechanics, or what the encounter declares from them, are the same.
+ */
+export function replayNpcHighlightResolver(
+  declare: (mechanics: Readonly<Partial<MechanicsConfig>>) => readonly SceneNpcHighlight[],
+  withDeclared: (declared: readonly SceneNpcHighlight[]) => SceneNpcHighlight[],
+): (state: Pick<SimulationState, 'mechanicsConfig'>) => SceneNpcHighlight[] {
+  let last: {
+    mechanics: MechanicsConfig;
+    readonly declared: readonly SceneNpcHighlight[];
+    readonly drawn: SceneNpcHighlight[];
+  } | null = null;
+  return ({ mechanicsConfig }) => {
+    if (last && last.mechanics === mechanicsConfig) return last.drawn;
+    const declared = declare(mechanicsConfig ?? {});
+    if (last && last.declared === declared) last.mechanics = mechanicsConfig;
+    else last = { mechanics: mechanicsConfig, declared, drawn: withDeclared(declared) };
+    return last.drawn;
+  };
+}
+
 export function GridProviders({
   children,
   trainingSceneFrame = null,
@@ -283,6 +309,7 @@ export function GridProviders({
     encounterDescriptor,
     encounterMechanicsToggles,
     engine,
+    engineFromReplay,
     eventAudioPlayer,
     frameSoundTracker,
     fightStartCountdownPhase,
@@ -324,12 +351,14 @@ export function GridProviders({
     handleUseItem,
     handleDropItem,
     handleTakeGroundItem,
+    handleLocInteraction,
     instantInventoryResetToken,
     inputPresentation,
     inventoryTagState,
     loaders,
     mapLocs,
     npcHighlightState,
+    pluginNpcHighlights,
     removeMarker,
     tileMarkerWidth,
     lineMarkers,
@@ -345,10 +374,8 @@ export function GridProviders({
     onIntroTimingGetterChange,
     replayPlayerConfig,
     sceneLoadId,
-    prayerPresentation,
     quickPrayerSetupOpen,
     quickPrayerSetupRequest,
-    quickPrayersActive,
     showLabels,
     showMarkers,
     targetTile,
@@ -425,7 +452,7 @@ export function GridProviders({
     textureLoader,
     underlayLoader,
   } = loaders;
-  const { ctrlToDrag, dragDelay, enabled: antiDragEnabled } = antiDragState;
+  const { ctrlToDrag, dragDelay, enabled: antiDragEnabled, onShiftOnly: dragOnShiftOnly } = antiDragState;
   const { lastColor: inventoryTagLastColor, removeTag, setTag, showTags, tags: inventoryTags } = inventoryTagState;
   const {
     highlights: npcHighlights,
@@ -454,11 +481,30 @@ export function GridProviders({
 
   const presentationModule = encounterPresentationModuleForKind(activeEncounterKind);
   const localNpcTypes = presentationModule?.localNpcTypes;
-  // The encounter's display options add highlights the scene draws beside the player's own, never stored with them.
+  // The encounter's display options and its plugin add highlights the scene draws beside the player's own, never stored
+  // with them.
   const declareNpcHighlights = presentationModule?.npcHighlights;
+  const withDeclaredHighlights = useCallback(
+    (declared: readonly SceneNpcHighlight[]) =>
+      sceneNpcHighlights(
+        npcHighlights,
+        showHighlights,
+        pluginNpcHighlights.length === 0 ? declared : [...declared, ...pluginNpcHighlights],
+      ),
+    [npcHighlights, showHighlights, pluginNpcHighlights],
+  );
   const drawnNpcHighlights = useMemo(
-    () => sceneNpcHighlights(npcHighlights, showHighlights, declareNpcHighlights?.(activeMechanicsConfig) ?? []),
-    [npcHighlights, showHighlights, declareNpcHighlights, activeMechanicsConfig],
+    () => withDeclaredHighlights(declareNpcHighlights?.(activeMechanicsConfig) ?? []),
+    [withDeclaredHighlights, declareNpcHighlights, activeMechanicsConfig],
+  );
+  // A replay draws the display options (a boss's true tiles) its frame was recorded with, not the viewer's. The
+  // viewport asks for the frame it draws, which while the seek bar is dragged never reaches React.
+  const getReplayNpcHighlights = useMemo(
+    () =>
+      replayMode && declareNpcHighlights
+        ? replayNpcHighlightResolver(declareNpcHighlights, withDeclaredHighlights)
+        : undefined,
+    [replayMode, declareNpcHighlights, withDeclaredHighlights],
   );
   const npcTypeLoader = useMemo(() => {
     if (!cacheNpcTypeLoader || !localNpcTypes) return cacheNpcTypeLoader;
@@ -470,9 +516,11 @@ export function GridProviders({
   }, [cacheNpcTypeLoader, localNpcTypes]);
   // Seed the default boss true-tile highlight through the NPC Highlights plugin
   // so bosses are pre-tagged (shift+right-click shows "Untag True Tile"). Runs
-  // for encounters only; the lobby is excluded inside the hook.
+  // for encounters only; the lobby is excluded inside the hook. Only the viewer's own
+  // fights seed: the NPCs of a replay, or of a run resumed from one, are the recorder's.
   useSeedBossHighlights({
     encounterKind: activeEncounterKind,
+    disabled: presentationModule?.noDefaultNpcHighlights || replayMode || engineFromReplay,
     npcs: effectiveDisplayState.npcs,
     npcTypeLoader: npcTypeLoader ?? undefined,
     seedBossDefault,
@@ -513,25 +561,21 @@ export function GridProviders({
   const restoredPresentation =
     !historicalScene && replay.restoredPresentation?.engine === engine ? replay.restoredPresentation : undefined;
   const fightStartCountdown = resolveFightStartCountdownForDisplay(historicalScene, fightStartCountdownPhase);
-  const displayInputPresentation = resolveInputPresentationForDisplay(
-    replayMode,
-    effectiveDisplayState.quickPrayersActive,
-    {
-      armedSpell,
-      inputPresentation,
-      prayerPresentation,
-      quickPrayersActive,
-      targetTile,
-    },
-  );
+  const displayInputPresentation = resolveInputPresentationForDisplay(replayMode, {
+    armedSpell,
+    inputPresentation,
+    targetTile,
+  });
 
   const simulationContextValue = useMemo<SimulationGridContextValue>(
     () => ({
       animationSystem: animationSystem ?? undefined,
       activeGamePanelTab: effectiveGamePanelTab,
-      antiDragCtrlToDrag: ctrlToDrag,
+      // Part of the plugin, unlike the plain drag threshold, so switched off with it.
+      antiDragCtrlToDrag: antiDragEnabled && ctrlToDrag,
       antiDragDelay: dragDelay,
       antiDragEnabled,
+      dragOnShiftOnly,
       cacheManager,
       debugActions: encounterDebugActions,
       encounterDebugFlags,
@@ -562,6 +606,7 @@ export function GridProviders({
       minimapNpcDotUrl: minimapNpcDotUrl ?? undefined,
       npcHighlights,
       sceneNpcHighlights: drawnNpcHighlights,
+      getReplayNpcHighlights,
       npcModelLoader: npcModelLoader ?? undefined,
       npcTypeLoader: npcTypeLoader ?? undefined,
       objTypeLoader: objTypeLoader ?? undefined,
@@ -604,14 +649,15 @@ export function GridProviders({
       onApplyBossHpPreset: handleApplyBossHpPreset,
       onUnequipSlot: handleUnequipSlot,
       onUnequipAmmo: handleUnequipAmmo,
-      onUnmarkTile: (tile) => removeMarker(tile[0], tile[1]),
-      onUpdateMarkerLabel: (tile, label) => updateMarkerLabel(tile[0], tile[1], label),
-      onUpdateTileColor: (tile, color, opacity, fillOpacity) =>
-        updateMarkerColor(tile[0], tile[1], color, opacity, fillOpacity),
+      onUnmarkTile: (tile, regionId) => removeMarker(tile[0], tile[1], regionId),
+      onUpdateMarkerLabel: (tile, label, regionId) => updateMarkerLabel(tile[0], tile[1], label, regionId),
+      onUpdateTileColor: (tile, color, opacity, fillOpacity, regionId) =>
+        updateMarkerColor(tile[0], tile[1], color, opacity, fillOpacity, regionId),
       onUseItem: handleUseItem,
       onDropItem: handleDropItem,
       onTakeGroundItem: handleTakeGroundItem,
-      onMarkTile: (tile) => addMarker(tile[0], tile[1]),
+      onLocInteraction: handleLocInteraction,
+      onMarkTile: (tile, regionId) => addMarker(tile[0], tile[1], regionId),
       onMarkLine: (ref) => addLineEdge(ref),
       onUnmarkLine: (ref) => removeLineEdge(ref),
       onUpdateLineColor: (ref, color, opacity) => updateEdgeColor(ref, color, opacity),
@@ -641,10 +687,8 @@ export function GridProviders({
       showTileMarkerLabels: showLabels,
       showTileMarkers: showMarkers,
       simulationState: effectiveDisplayState,
-      prayerPresentation: displayInputPresentation.prayerPresentation,
       quickPrayerSetupOpen,
       quickPrayerSetupRequest,
-      quickPrayersActive: displayInputPresentation.quickPrayersActive,
       spotAnimModelLoader: spotAnimModelLoader ?? undefined,
       structTypeLoader: structTypeLoader ?? undefined,
       targetTile: displayInputPresentation.targetTile,
@@ -677,6 +721,7 @@ export function GridProviders({
       sceneState,
       effectiveDisplayState,
       dragDelay,
+      dragOnShiftOnly,
       encounterDebugActions,
       encounterDebugFlags,
       encounterDescriptor,
@@ -729,6 +774,7 @@ export function GridProviders({
       handleUseItem,
       handleDropItem,
       handleTakeGroundItem,
+      handleLocInteraction,
       instantInventoryResetToken,
       inventoryTagLastColor,
       inventoryTags,
@@ -738,6 +784,7 @@ export function GridProviders({
       minimapNpcDotUrl,
       npcHighlights,
       drawnNpcHighlights,
+      getReplayNpcHighlights,
       npcModelLoader,
       npcTypeLoader,
       objTypeLoader,

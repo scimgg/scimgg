@@ -1,25 +1,28 @@
 /**
  * HintBar — keybind helper that surfaces the panel-adjustment shortcuts while
- * Alt is held.
+ * the Adjust layout key is held.
  *
  * Still subscribes to PANEL_DRAG_START_EVENT / PANEL_DRAG_END_EVENT as a
  * fallback so the helper remains visible if a drag starts before this
- * component observes the Alt keydown.
+ * component observes the keydown.
  *
  * Always renders to the DOM so the exit animation can play; visibility is
  * driven by the `data-visible` attribute and CSS transitions.
  */
 import type React from 'react';
 import { useEffect, useState } from 'react';
-import { isEditableTarget, useModifiers } from '../../input/keyState';
+import { formatKeyName } from '../../hooks/useGamePanelShortcuts';
+import { useUnifiedKeybinds } from '../../hooks/useUnifiedKeybinds';
+import { getLayoutKey, useLayoutKeyHeld } from '../../input/holdKeys';
+import { isEditableTarget } from '../../input/keyState';
 import { PANEL_DRAG_END_EVENT, PANEL_DRAG_START_EVENT } from '../DraggablePanel';
 import './HintBar.css';
 
 interface ShortcutHint {
-  /** Key combo as it should be read in the chip — full form. */
-  keys: string;
-  /** Compact key string for narrow viewports (e.g. "Alt+RClick" for "Alt + Right Click"). */
-  keysCompact: string;
+  /** What to do with the key held, as it should be read in the chip — full form. */
+  gesture: string;
+  /** Compact form for narrow viewports (e.g. "RClick" for "Right Click"). */
+  gestureCompact: string;
   /** Action the keys perform. Sentence-cased, no trailing period. */
   label: string;
   /** Shorter action label used when the viewport cannot afford full copy. */
@@ -27,11 +30,11 @@ interface ShortcutHint {
 }
 
 const HINTS: readonly ShortcutHint[] = [
-  { keys: 'Alt + Drag', keysCompact: 'Alt+Drag', label: 'Move', labelCompact: 'Move' },
-  { keys: 'Alt + Scroll', keysCompact: 'Alt+Scroll', label: 'Resize', labelCompact: 'Size' },
-  { keys: 'Alt + Right Click', keysCompact: 'Alt+RClick', label: 'Reset position', labelCompact: 'Reset pos' },
-  { keys: 'Alt + Middle Click', keysCompact: 'Alt+MClick', label: 'Reset scale', labelCompact: 'Reset scale' },
-  { keys: 'Alt + Shift', keysCompact: 'Alt+Shift', label: 'Snap to panels', labelCompact: 'Snap' },
+  { gesture: 'Drag', gestureCompact: 'Drag', label: 'Move', labelCompact: 'Move' },
+  { gesture: 'Scroll', gestureCompact: 'Scroll', label: 'Resize', labelCompact: 'Size' },
+  { gesture: 'Right Click', gestureCompact: 'RClick', label: 'Reset position', labelCompact: 'Reset pos' },
+  { gesture: 'Middle Click', gestureCompact: 'MClick', label: 'Reset scale', labelCompact: 'Reset scale' },
+  { gesture: 'Shift', gestureCompact: 'Shift', label: 'Snap to panels', labelCompact: 'Snap' },
 ];
 
 function isModifierKey(key: string): boolean {
@@ -47,19 +50,22 @@ interface HintBarProps {
 }
 
 export const HintBar: React.FC<HintBarProps> = ({ insets }) => {
-  const altHeld = useModifiers().alt;
+  const layoutKey = formatKeyName(useUnifiedKeybinds().ui.adjustLayout);
+  const layoutHeld = useLayoutKeyHeld();
   const [dragging, setDragging] = useState(false);
-  const visible = altHeld || dragging;
+  const visible = layoutHeld || dragging;
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      // Alt is UI-layout mode in this app. Prevent browser Alt+key shortcuts
-      // like Alt+D focusing the address bar while the game surface has focus.
+      // Whatever Adjust layout is bound to, Alt is held for game gestures. Prevent browser Alt+key
+      // shortcuts like Alt+D focusing the address bar while the game surface has focus.
       // Keep editable fields untouched, and don't block modifier-only chords
       // (Alt alone, Alt+Shift for snap mode, OS-level Alt+Tab/Alt+F4, etc.).
       if (e.altKey && !isModifierKey(e.key) && !isEditableTarget(e.target)) {
         e.preventDefault();
-        e.stopPropagation();
+        // In layout mode the key goes no further. With Alt on the camera it is still a game key, so
+        // prayers and tabs keep working mid-drag.
+        if (getLayoutKey() === 'Alt') e.stopPropagation();
       }
     };
     const onStart = () => setDragging(true);
@@ -75,6 +81,9 @@ export const HintBar: React.FC<HintBarProps> = ({ insets }) => {
     };
   }, []);
 
+  // Unbound, there is no key to name.
+  if (!layoutKey) return null;
+
   return (
     <div
       className="hint-bar-anchor"
@@ -82,9 +91,9 @@ export const HintBar: React.FC<HintBarProps> = ({ insets }) => {
       aria-hidden={!visible}
       style={insets ? { left: insets.left, right: insets.right } : undefined}
     >
-      {/* No `role="status"`: the bar's content is static (HINTS never change),
+      {/* No `role="status"`: the bar's content is static (it changes only with the binding),
          so a live region would offer nothing on update and would risk SR
-         users hearing all five shortcuts read out every time Alt is held.
+         users hearing all five shortcuts read out every time the key is held.
          An aria-label keeps the helper discoverable for users who explicitly
          query the region without forcing announcements. */}
       {/* `role="group"` rather than a bare div: a generic role does not expose
@@ -96,10 +105,10 @@ export const HintBar: React.FC<HintBarProps> = ({ insets }) => {
         </span>
         <ul className="hint-bar__chips">
           {HINTS.map((hint) => (
-            <li key={hint.keys} className="hint-bar__chip">
+            <li key={hint.gesture} className="hint-bar__chip">
               <kbd className="hint-bar__keys">
-                <span className="hint-bar__keys-full">{hint.keys}</span>
-                <span className="hint-bar__keys-short">{hint.keysCompact}</span>
+                <span className="hint-bar__keys-full">{`${layoutKey} + ${hint.gesture}`}</span>
+                <span className="hint-bar__keys-short">{`${layoutKey}+${hint.gestureCompact}`}</span>
               </kbd>
               <span className="hint-bar__label">
                 <span className="hint-bar__label-full">{hint.label}</span>

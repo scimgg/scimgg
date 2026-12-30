@@ -54,7 +54,7 @@ const MISS_REASON_WORDS = 30;
  * Where a lesson teaches at length, and so may run past {@link MISS_REASON_WORDS}: its description, a
  * section's opening summary and the chooser's lines.
  */
-const TEACHING = /\/ (about|menu summary|menu topic .*|.* summary)$/;
+const TEACHING = /\/ (about|menu summary|menu intro|menu topic .*|.* summary)$/;
 
 /** Every authored string of `tech` a learner can be shown, with where it is. */
 function copyOf(tech: Tech): { where: string; text: string }[] {
@@ -68,6 +68,7 @@ function copyOf(tech: Tech): { where: string; text: string }[] {
   const menu = tech.situation.trainingMenu;
   add('menu subtitle', menu?.subtitle);
   add('menu summary', menu?.summary);
+  add('menu intro', menu?.intro);
   for (const [topic, line] of Object.entries(menu?.topics ?? {})) add(`menu topic ${topic}`, `${topic}: ${line}`);
   for (const world of variationsOf(tech)) {
     const name = variationName(world);

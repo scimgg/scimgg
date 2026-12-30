@@ -137,8 +137,8 @@ const YAMA_GNOMONOFLY: TilePackPreset = {
   ],
 };
 
-/** RuneLite's own default fill (50/255), which Godfly was authored against. */
-const GODFLY_FILL = 0.2;
+/** RuneLite's own default fill (50/255), which Godfly and RoboSpear were authored against. */
+const RUNELITE_DEFAULT_FILL = 0.2;
 
 /**
  * "Godfly" — RedEyeJedi's Phase 3 method.
@@ -162,40 +162,40 @@ const YAMA_GODFLY: TilePackPreset = {
   encounterKind: 'yama_p3',
   link: 'https://www.youtube.com/watch?v=jQhK99clzaA',
   markers: [
-    rl(31, 32, '#00FFFFFF', '1', GODFLY_FILL),
-    rl(32, 34, '#00FFFFFF', '2', GODFLY_FILL),
+    rl(31, 32, '#00FFFFFF', '1', RUNELITE_DEFAULT_FILL),
+    rl(32, 34, '#00FFFFFF', '2', RUNELITE_DEFAULT_FILL),
 
-    rl(30, 20, '#00FFFFFF', undefined, GODFLY_FILL),
-    rl(30, 21, '#00FFFFFF', undefined, GODFLY_FILL),
-    rl(30, 22, '#00FFFFFF', undefined, GODFLY_FILL),
-    rl(30, 23, '#00FFFFFF', undefined, GODFLY_FILL),
-    rl(30, 24, '#00FFFFFF', undefined, GODFLY_FILL),
-    rl(30, 25, '#00FFFFFF', undefined, GODFLY_FILL),
-    rl(30, 26, '#00FFFFFF', undefined, GODFLY_FILL),
-    rl(30, 27, '#00FFFFFF', undefined, GODFLY_FILL),
-    rl(30, 28, '#00FFFFFF', undefined, GODFLY_FILL),
-    rl(30, 29, '#00FFFFFF', undefined, GODFLY_FILL),
-    rl(30, 30, '#00FFFFFF', undefined, GODFLY_FILL),
-    rl(30, 31, '#00FFFFFF', undefined, GODFLY_FILL),
-    rl(30, 32, '#00FFFFFF', undefined, GODFLY_FILL),
-    rl(30, 34, '#00FFFFFF', undefined, GODFLY_FILL),
-    rl(30, 36, '#00FFFFFF', undefined, GODFLY_FILL),
-    rl(30, 37, '#00FFFFFF', undefined, GODFLY_FILL),
-    rl(29, 38, '#00FFFFFF', undefined, GODFLY_FILL),
-    rl(30, 38, '#00FFFFFF', undefined, GODFLY_FILL),
-    rl(31, 38, '#00FFFFFF', undefined, GODFLY_FILL),
-    rl(30, 39, '#00FFFFFF', undefined, GODFLY_FILL),
-    rl(30, 40, '#00FFFFFF', undefined, GODFLY_FILL),
+    rl(30, 20, '#00FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
+    rl(30, 21, '#00FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
+    rl(30, 22, '#00FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
+    rl(30, 23, '#00FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
+    rl(30, 24, '#00FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
+    rl(30, 25, '#00FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
+    rl(30, 26, '#00FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
+    rl(30, 27, '#00FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
+    rl(30, 28, '#00FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
+    rl(30, 29, '#00FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
+    rl(30, 30, '#00FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
+    rl(30, 31, '#00FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
+    rl(30, 32, '#00FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
+    rl(30, 34, '#00FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
+    rl(30, 36, '#00FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
+    rl(30, 37, '#00FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
+    rl(29, 38, '#00FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
+    rl(30, 38, '#00FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
+    rl(31, 38, '#00FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
+    rl(30, 39, '#00FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
+    rl(30, 40, '#00FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
     // This tile and the last two, (2, 47) and (2, 48), come from the author's export and lie
     // outside the fight arena. They are kept so the pack reproduces the export's arena square.
-    rl(57, 46, '#00FFFFFF', undefined, GODFLY_FILL),
+    rl(57, 46, '#00FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
 
-    rl(30, 33, '#19FFFFFF', undefined, GODFLY_FILL),
-    rl(30, 35, '#19FFFFFF', undefined, GODFLY_FILL),
-    rl(32, 35, '#19FFFFFF', undefined, GODFLY_FILL),
-    rl(37, 40, '#19FFFFFF', undefined, GODFLY_FILL),
-    rl(2, 47, '#19FFFFFF', undefined, GODFLY_FILL),
-    rl(2, 48, '#19FFFFFF', undefined, GODFLY_FILL),
+    rl(30, 33, '#19FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
+    rl(30, 35, '#19FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
+    rl(32, 35, '#19FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
+    rl(37, 40, '#19FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
+    rl(2, 47, '#19FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
+    rl(2, 48, '#19FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
   ],
 };
 
@@ -227,7 +227,72 @@ const YAMA_MAGE_CONTRACT: TilePackPreset = {
   ],
 };
 
-const YAMA_P3_PRESETS: TilePackPreset[] = [YAMA_GNOMONOFLY, YAMA_DONOFLY, YAMA_NO_FLY, YAMA_GODFLY, YAMA_MAGE_CONTRACT];
+/**
+ * "RoboSpear": jeremiah855 and Muffyn's phase 3 method, which un-sticks Yama with the Blue Moon
+ * spear's Break Shackles and then kites him around these tiles (/w/Yama/Strategies, RoboSpear tab).
+ * Tile module: https://oldschool.runescape.wiki/w/Module:Tile_markers/Yama_RoboSpear.json
+ * (revision 15109750), carried whole: all 37 tiles, including the four outside the arena.
+ *
+ * Kept in the module's colors, as Godfly is, rather than remapped onto `C`: the numbered cycle is
+ * white, the start tile "P" is blue, the cyan tiles are unlabeled waypoints, and the faint and
+ * transparent white tiles are Godfly's reference tiles (its two steps are carried too, in pink).
+ * Most borders are translucent or transparent, so the pack states RuneLite's default fill.
+ */
+const YAMA_ROBOSPEAR: TilePackPreset = {
+  id: 'yama_p3_robospear',
+  name: 'RoboSpear',
+  description: 'Blue Moon spear P3 method: Break Shackles, then kite Yama around the numbered cycle (OSRS Wiki)',
+  encounterKind: 'yama_p3',
+  link: 'https://www.youtube.com/watch?v=a2NqCpXz-QU',
+  markers: [
+    rl(29, 34, '#64000AFF', 'P', RUNELITE_DEFAULT_FILL),
+    rl(33, 28, '#64FFFFFF', '9', RUNELITE_DEFAULT_FILL),
+    rl(30, 28, '#64FFFFFF', '2', RUNELITE_DEFAULT_FILL),
+    rl(30, 24, '#64FFFFFF', '4', RUNELITE_DEFAULT_FILL),
+    rl(24, 26, '#64FFFFFF', '5', RUNELITE_DEFAULT_FILL),
+    rl(28, 25, '#64FFFFFF', '3', RUNELITE_DEFAULT_FILL),
+    rl(27, 34, '#64FFFFFF', '1', RUNELITE_DEFAULT_FILL),
+    rl(35, 23, '#64FFFFFF', '8', RUNELITE_DEFAULT_FILL),
+    rl(28, 27, '#6437D0D3', undefined, RUNELITE_DEFAULT_FILL),
+    rl(26, 26, '#6437D0D3', undefined, RUNELITE_DEFAULT_FILL),
+    rl(26, 25, '#6437D0D3', undefined, RUNELITE_DEFAULT_FILL),
+    rl(27, 25, '#6437D0D3', undefined, RUNELITE_DEFAULT_FILL),
+    rl(28, 26, '#6437D0D3', undefined, RUNELITE_DEFAULT_FILL),
+    rl(34, 25, '#6437D0D3', undefined, RUNELITE_DEFAULT_FILL),
+    rl(35, 25, '#6437D0D3', undefined, RUNELITE_DEFAULT_FILL),
+    rl(35, 24, '#6437D0D3', undefined, RUNELITE_DEFAULT_FILL),
+    rl(33, 24, '#6437D0D3', undefined, RUNELITE_DEFAULT_FILL),
+    rl(33, 23, '#6437D0D3', undefined, RUNELITE_DEFAULT_FILL),
+    rl(34, 23, '#6437D0D3', undefined, RUNELITE_DEFAULT_FILL),
+    rl(30, 34, '#6437D0D3', undefined, RUNELITE_DEFAULT_FILL),
+    rl(29, 35, '#6437D0D3', undefined, RUNELITE_DEFAULT_FILL),
+    rl(30, 36, '#6437D0D3', undefined, RUNELITE_DEFAULT_FILL),
+    rl(31, 35, '#6437D0D3', undefined, RUNELITE_DEFAULT_FILL),
+    rl(31, 36, '#6437D0D3', undefined, RUNELITE_DEFAULT_FILL),
+    rl(26, 21, '#64FFFFFF', '6', RUNELITE_DEFAULT_FILL),
+    rl(27, 27, '#6437D0D3', undefined, RUNELITE_DEFAULT_FILL),
+    rl(57, 46, '#00FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
+    rl(37, 40, '#19FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
+    rl(2, 47, '#19FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
+    rl(2, 48, '#19FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
+    rl(30, 33, '#19FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
+    rl(32, 35, '#19FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
+    rl(30, 22, '#64FFFFFF', '7 SKIP', RUNELITE_DEFAULT_FILL),
+    rl(38, 38, '#43FFFFFF', 'RESET', RUNELITE_DEFAULT_FILL),
+    rl(24, 38, '#00FFFFFF', undefined, RUNELITE_DEFAULT_FILL),
+    rl(31, 32, '#FFCE6F91', 'godfly 1', RUNELITE_DEFAULT_FILL),
+    rl(32, 34, '#FFCE6F91', 'godfly 2', RUNELITE_DEFAULT_FILL),
+  ],
+};
+
+const YAMA_P3_PRESETS: TilePackPreset[] = [
+  YAMA_GNOMONOFLY,
+  YAMA_DONOFLY,
+  YAMA_NO_FLY,
+  YAMA_GODFLY,
+  YAMA_ROBOSPEAR,
+  YAMA_MAGE_CONTRACT,
+];
 
 /**
  * Inferno tiles as published by RuneMarkers (MIT; it and its tile credits are attributed in
@@ -298,9 +363,229 @@ const DUKE_TILES: TilePackPreset = {
   ],
 };
 
+// Crecket's RuneLite export, shared 2026-11-30, all in region 8291, the Leviathan's origin square.
+// RuneLite draws a fully transparent marker's fill and label from its client-wide fill setting, which
+// no export carries; those 26 markers get a light fill here so their labels show.
+const TRANSPARENT_FILL = 0.2;
+const LEVIATHAN_TILES: TilePackPreset = {
+  id: 'leviathan_tiles',
+  name: 'Leviathan Tile Pack',
+  description: 'Start, boulder and lightning tiles, with labeled positions around the pool',
+  encounterKind: 'leviathan',
+  markers: [
+    rl(33, 48, '#96D28700', 'boulders'),
+    rl(32, 31, '#C8D5D105'),
+    rl(38, 35, '#C8D5D105'),
+    rl(34, 41, '#C8D5D105'),
+    rl(28, 37, '#C8D5D105'),
+    rl(35, 43, '#C8000000'),
+    rl(21, 39, '#FF0CA596', 'Lightning'),
+    rl(42, 42, '#C860FF00'),
+    rl(42, 44, '#C860FF00', 'start'),
+    rl(36, 41, '#00D0D0D0', 'p', TRANSPARENT_FILL),
+    rl(38, 39, '#00D0D0D0', 'p', TRANSPARENT_FILL),
+    rl(26, 39, '#0060FF00', 'b', TRANSPARENT_FILL),
+    rl(36, 29, '#0060FF00', 'b', TRANSPARENT_FILL),
+    rl(26, 33, '#00FFAD00', 'b', TRANSPARENT_FILL),
+    rl(36, 43, '#00FFAD00', 'b', TRANSPARENT_FILL),
+    rl(24, 30, '#C8A30088'),
+    rl(30, 43, '#00A30088', 'b', TRANSPARENT_FILL),
+    rl(28, 33, '#00D0D0D0', 'p', TRANSPARENT_FILL),
+    rl(30, 31, '#00D0D0D0', 'p', TRANSPARENT_FILL),
+    rl(36, 31, '#00D0D0D0', 'p', TRANSPARENT_FILL),
+    rl(38, 33, '#00D0D0D0', 'p', TRANSPARENT_FILL),
+    rl(42, 34, '#C860FF00'),
+    rl(24, 28, '#C8A30088', 'start'),
+    rl(24, 38, '#C8A30088'),
+    rl(41, 45, '#4B000000', 'start'),
+    rl(40, 45, '#4B000000'),
+    rl(39, 45, '#4B000000'),
+    rl(38, 45, '#4B000000'),
+    rl(37, 45, '#4B000000'),
+    rl(26, 27, '#4B000000'),
+    rl(27, 27, '#4B000000'),
+    rl(29, 27, '#4B000000'),
+    rl(33, 45, '#4B000000', 'start'),
+    rl(32, 45, '#4B000000'),
+    rl(31, 45, '#4B000000'),
+    rl(30, 45, '#4B000000'),
+    rl(29, 45, '#4B000000'),
+    rl(42, 38, '#C860FF00'),
+    rl(42, 35, '#C860FF00'),
+    rl(24, 34, '#C8A30088'),
+    rl(24, 37, '#C8A30088'),
+    rl(26, 28, '#4B000000', 'start'),
+    rl(29, 28, '#4B000000'),
+    rl(27, 28, '#4B000000'),
+    rl(42, 40, '#C860FF00'),
+    rl(42, 33, '#C860FF00'),
+    rl(42, 36, '#C860FF00'),
+    rl(43, 33, '#C860FF00'),
+    rl(40, 28, '#AAFFAD00'),
+    rl(38, 28, '#AAFFAD00'),
+    rl(34, 28, '#AAFFAD00'),
+    rl(35, 28, '#AAFFAD00'),
+    rl(36, 28, '#AAFFAD00'),
+    rl(24, 32, '#C8A30088'),
+    rl(24, 36, '#C8A30088'),
+    rl(24, 39, '#C8A30088'),
+    rl(23, 39, '#C8A30088'),
+    rl(30, 28, '#4B000000'),
+    rl(42, 30, '#AAFFAD00', 'start'),
+    rl(42, 28, '#AAFFAD00'),
+    rl(33, 28, '#AAFFAD00'),
+    rl(23, 37, '#00A30088', '1', TRANSPARENT_FILL),
+    rl(28, 39, '#00D0D0D0', 'p', TRANSPARENT_FILL),
+    rl(30, 41, '#00D0D0D0', 'p', TRANSPARENT_FILL),
+    rl(40, 39, '#00000000', 'b', TRANSPARENT_FILL),
+    rl(30, 29, '#00000000', 'b', TRANSPARENT_FILL),
+    rl(25, 27, '#4B000000', 'start'),
+    rl(40, 33, '#00A30088', 'eb', TRANSPARENT_FILL),
+    rl(31, 43, '#C8000000'),
+    rl(29, 41, '#C8000000'),
+    rl(28, 40, '#C8000000'),
+    rl(26, 38, '#C8000000'),
+    rl(26, 34, '#C8000000'),
+    rl(28, 32, '#C8000000'),
+    rl(29, 31, '#C8000000'),
+    rl(31, 29, '#C8000000'),
+    rl(35, 29, '#C8000000'),
+    rl(37, 31, '#C8000000'),
+    rl(38, 32, '#C8000000'),
+    rl(40, 34, '#C8000000'),
+    rl(40, 38, '#C8000000'),
+    rl(38, 40, '#C8000000'),
+    rl(37, 41, '#C8000000'),
+    rl(31, 28, '#4B000000'),
+    rl(30, 27, '#4B000000'),
+    rl(33, 27, '#AAFFAD00'),
+    rl(30, 26, '#00FFAD00', '2', TRANSPARENT_FILL),
+    rl(44, 34, '#0060FF00', '1', TRANSPARENT_FILL),
+    rl(44, 36, '#0060FF00', '2', TRANSPARENT_FILL),
+    rl(28, 26, '#00FFAD00', '3', TRANSPARENT_FILL),
+    rl(43, 38, '#0060FF00', '3', TRANSPARENT_FILL),
+    rl(27, 39, '#000BEDAD', 'ww', TRANSPARENT_FILL),
+    rl(22, 36, '#00A30088', '2', TRANSPARENT_FILL),
+    rl(23, 34, '#00A30088', '3', TRANSPARENT_FILL),
+    rl(31, 27, '#00FFAD00', '1', TRANSPARENT_FILL),
+  ],
+  // On by default, like Zuk's: the dodge tiles are what the fight is learnt from; switching it off sticks.
+  defaultActive: true,
+};
+
+// User-supplied ToB Verzik export. Region 12611 is Verzik's origin square.
+// Keep the exact alpha byte of the signed ARGB color -2090309528 (#83686868).
+const VERZIK_TILES: TilePackPreset = {
+  id: 'verzik_tiles',
+  name: 'ToB Verzik',
+  description: 'Reference tiles around Verzik and the arena',
+  encounterKind: 'verzik',
+  markers: [
+    [26, 30],
+    [26, 29],
+    [38, 30],
+    [38, 29],
+    [40, 25],
+    [24, 25],
+    [40, 22],
+    [24, 22],
+    [25, 28],
+    [39, 28],
+    [29, 26],
+    [29, 27],
+    [29, 25],
+    [29, 24],
+    [30, 23],
+    [31, 23],
+    [32, 23],
+    [33, 23],
+    [34, 23],
+    [35, 24],
+    [35, 25],
+    [35, 26],
+    [35, 27],
+    [35, 28],
+    [34, 29],
+    [33, 29],
+    [32, 29],
+    [31, 29],
+    [30, 29],
+    [29, 28],
+    [40, 18],
+    [38, 17],
+    [26, 17],
+    [24, 18],
+    [32, 20],
+    [36, 24],
+    [28, 24],
+    [32, 28],
+  ].map(([x, y]) => ({ x, y, color: '#686868', opacity: 0x83 / 0xff })),
+};
+
 function rlTiles(aarrggbb: string, tiles: readonly (readonly [x: number, y: number])[]): TileMarker[] {
   return tiles.map(([x, y]) => rl(x, y, aarrggbb));
 }
+
+// User-supplied ToB Xarpus export (region 12612, his origin square), with the exact alpha byte of its #83686868.
+const XARPUS_TILES: TilePackPreset = {
+  id: 'xarpus_tiles',
+  name: 'ToB Xarpus',
+  description: 'The ring around Xarpus, and the tiles beside him for the stare phase',
+  encounterKind: 'xarpus',
+  defaultActive: true,
+  markers: [
+    // Ring
+    [29, 31],
+    [29, 32],
+    [29, 33],
+    [29, 34],
+    [29, 35],
+    [29, 36],
+    [29, 37],
+    [29, 38],
+    [29, 39],
+    [30, 30],
+    [30, 31],
+    [30, 39],
+    [30, 40],
+    [31, 30],
+    [31, 40],
+    [32, 30],
+    [32, 40],
+    [33, 30],
+    [33, 40],
+    [34, 30],
+    [34, 40],
+    [35, 30],
+    [35, 40],
+    [36, 30],
+    [36, 40],
+    [37, 30],
+    [37, 40],
+    [38, 30],
+    [38, 31],
+    [38, 39],
+    [38, 40],
+    [39, 31],
+    [39, 32],
+    [39, 33],
+    [39, 34],
+    [39, 35],
+    [39, 36],
+    [39, 37],
+    [39, 38],
+    [39, 39],
+    // Beside him
+    [31, 36],
+    [31, 34],
+    [33, 32],
+    [35, 32],
+    [37, 34],
+    [37, 36],
+    [35, 38],
+    [33, 38],
+  ].map(([x, y]) => ({ x, y, color: '#686868', opacity: 0x83 / 0xff })),
+};
 
 /**
  * The OSRS Wiki's "Guide:Colosseum tile markers" (CC BY-NC-SA 3.0, attributed in
@@ -534,7 +819,7 @@ const COLOSSEUM: TilePackPreset = {
 const COLOSSEUM_PRESETS: TilePackPreset[] = [COLOSSEUM];
 
 // The Great Olm packs use region-local coordinates (12889, map square 50_89, the Olm room), which
-// are the simulator's tiles. Its floor is x 28-37, y 35-52; each wall's long-range alcove, (27, 40)
+// are the simulator's tiles. Its floor is x 28-37, y 35-52; each wall's alcove, (27, 40)
 // west and (38, 48) east, is walkable only while Olm is on the opposite wall.
 
 // The RuneLite Tile Packs plugin's Chambers of Xeric Olm packs (BSD-2-Clause, attributed in
@@ -681,11 +966,11 @@ const OLM_RUNELITE_5_1_HEAD: TilePackPreset = {
 };
 
 /**
- * Great Olm solo cycle markers authored for this simulator, one wall each (`+X` east, `+Y` north;
- * center row `y = 44`), following the solo 3:0 mage, 4:1 melee and 12:0/8:1 Tumeken's shadow
- * methods of https://oldschool.runescape.wiki/w/Chambers_of_Xeric/Strategies#Great_Olm. The
- * standard packs are the RuneLite Standard pack's tiles for one wall, labeled; the shadow packs are
- * tiles of its 5 Tick Mage pack.
+ * Great Olm solo cycle markers authored for this simulator (`+X` east, `+Y` north; center row
+ * `y = 44`), following the solo 3:0 mage, 4:1 melee and 12:0/8:1 Tumeken's shadow methods of
+ * https://oldschool.runescape.wiki/w/Chambers_of_Xeric/Strategies#Great_Olm. The standard packs are
+ * the RuneLite Standard pack's tiles for one wall each, labeled; the shadow pack is tiles of its 5 Tick
+ * Mage pack, covering both walls.
  */
 const OLM_STANDARD_EAST: TilePackPreset = {
   id: 'great_olm_standard_east',
@@ -717,33 +1002,32 @@ const OLM_STANDARD_WEST: TilePackPreset = {
   ],
 };
 
-const OLM_SHADOW_12_0_EAST: TilePackPreset = {
-  id: 'great_olm_shadow_12_0_east',
-  name: '12:0 Shadow (East)',
-  description: "Tumeken's shadow 12:0 Mage-hand cycle using the West alcove (27, 40)",
+/**
+ * Both Tumeken's shadow cycles in one pack, so it stays useful whichever wall Olm takes: 12:0 with Olm
+ * West and 8:1 with Olm East, as the Wiki has it (videos: https://www.youtube.com/watch?v=klhBxOH8reQ at
+ * 3:33:33 and 3:35:28, https://www.youtube.com/watch?v=BtwX_TKeMwY from 0:33). The two sets share no tile;
+ * the numbered row sits closer to the 8:1 markers than to 12:0 Turn, so name its cycle on the first step.
+ * The two grey alcove markers are the 5 Tick Mage pack's reminders of the order of the steps, not
+ * steps themselves: 207 solo RuneLogs raids with 8,128 Shadow attacks on the Mage Hand never visit either.
+ */
+const OLM_SHADOW: TilePackPreset = {
+  id: 'great_olm_shadow',
+  name: 'Shadow',
+  description:
+    '12:0 with Olm west, 8:1 with Olm east. The grey alcove labels show the order of the steps, not where to stand.',
   encounterKind: 'great_olm',
   link: 'https://oldschool.runescape.wiki/w/Chambers_of_Xeric/Strategies#Great_Olm',
   markers: [
-    rl(37, 50, C.WAVE, 'Mage Far'),
-    rl(37, 45, C.WAVE, 'Mage Mid'),
-    rl(27, 40, C.SAFE, 'LR-PULL'),
-    rl(30, 39, C.WAVE, '1'),
-    rl(31, 38, C.SAFE, 'LR'),
-  ],
-};
-
-const OLM_SHADOW_8_1_WEST: TilePackPreset = {
-  id: 'great_olm_shadow_8_1_west',
-  name: '8:1 Shadow (West)',
-  description: "Tumeken's shadow 8:1 Mage-hand cycle using the East alcove (38, 48)",
-  encounterKind: 'great_olm',
-  link: 'https://oldschool.runescape.wiki/w/Chambers_of_Xeric/Strategies#Great_Olm',
-  markers: [
-    rl(28, 38, C.WAVE, 'Mage Far'),
-    rl(28, 43, C.WAVE, 'Mage Mid'),
-    rl(38, 48, C.SAFE, 'LR-TANK'),
-    rl(33, 50, C.CYCLE, 'Turn'),
-    rl(35, 49, C.WAVE, '1'),
+    rl(37, 50, C.WAVE, '8:1 Far'),
+    rl(37, 45, C.WAVE, '8:1 Mid'),
+    rl(27, 40, C.REFERENCE, 'LR-2-PULL-3-1'),
+    rl(30, 39, C.WAVE, '8:1 1'),
+    rl(31, 38, C.SAFE, '8:1 LR'),
+    rl(28, 38, C.WAVE, '12:0 Far'),
+    rl(28, 43, C.WAVE, '12:0 Mid'),
+    rl(38, 48, C.REFERENCE, '1-LR-TANK'),
+    rl(33, 50, C.CYCLE, '12:0 Turn'),
+    rl(35, 49, C.WAVE, '12:0 1'),
     rl(35, 47, C.WAVE, '2'),
     rl(35, 45, C.WAVE, '3'),
   ],
@@ -758,9 +1042,481 @@ const OLM_PRESETS: TilePackPreset[] = [
   OLM_RUNELITE_5_1_HEAD,
   OLM_STANDARD_EAST,
   OLM_STANDARD_WEST,
-  OLM_SHADOW_12_0_EAST,
-  OLM_SHADOW_8_1_WEST,
+  OLM_SHADOW,
 ];
+
+function inRegion(regionId: number, markers: TileMarker[]): TileMarker[] {
+  return markers.map((marker) => ({ ...marker, regionId }));
+}
+
+// "Awakened Whisperer", pack 54 of RuneLite's Tile Packs plugin (BSD-2-Clause, attributed in scripts/vendoredNotices.ts):
+// https://github.com/TrevorMDev/tile-packs/blob/3f3f87c7d7b96e20cec644294314d732fdb01b77/src/main/resources/com/tilepacks/tilePacks.jsonc
+// In its author's colors, as two packs: region 10595 is the arena and region 9571 the Shadow Realm, each marked on its own.
+const WHISPERER_RUNELITE_AWAKENED: TilePackPreset = {
+  id: 'whisperer_runelite_awakened',
+  name: 'Overworld',
+  description: 'Arena edge, screech cover and corrupted seed tiles outside the Shadow Realm (RuneLite Tile Packs)',
+  encounterKind: 'whisperer',
+  link: 'https://www.youtube.com/watch?v=rcCg3Ke38jg',
+  defaultActive: true,
+  markers: inRegion(10595, [
+    ...rlTiles('#FF000000', [
+      [45, 41],
+      [46, 41],
+      [46, 40],
+      [46, 39],
+      [46, 38],
+      [46, 37],
+      [46, 36],
+      [46, 35],
+      [46, 34],
+      [46, 33],
+      [46, 32],
+      [46, 31],
+      [46, 30],
+      [45, 30],
+      [44, 30],
+      [44, 29],
+      [44, 28],
+      [44, 27],
+      [44, 26],
+      [44, 25],
+      [44, 24],
+      [43, 24],
+      [42, 23],
+      [42, 24],
+      [42, 22],
+      [42, 21],
+      [42, 20],
+      [42, 19],
+      [41, 19],
+      [40, 19],
+      [39, 18],
+      [39, 17],
+      [38, 17],
+      [37, 17],
+      [36, 17],
+      [35, 17],
+      [35, 16],
+      [34, 16],
+      [32, 16],
+      [33, 16],
+      [31, 16],
+      [28, 16],
+      [30, 16],
+      [26, 16],
+      [29, 16],
+      [27, 16],
+      [26, 17],
+      [25, 18],
+      [24, 19],
+      [23, 20],
+      [24, 18],
+      [23, 19],
+      [25, 17],
+      [23, 21],
+      [23, 22],
+      [23, 23],
+      [23, 24],
+      [22, 24],
+      [21, 24],
+      [20, 24],
+      [19, 24],
+      [18, 24],
+      [18, 25],
+      [18, 26],
+      [18, 27],
+      [18, 28],
+      [18, 29],
+      [18, 30],
+      [18, 31],
+      [18, 32],
+      [18, 33],
+      [18, 35],
+      [18, 34],
+      [19, 35],
+      [20, 35],
+      [20, 36],
+      [20, 37],
+      [20, 38],
+      [20, 39],
+      [20, 40],
+      [20, 41],
+      [19, 41],
+      [19, 42],
+      [19, 43],
+      [20, 43],
+      [21, 44],
+      [20, 44],
+      [22, 44],
+      [22, 45],
+      [23, 45],
+      [23, 46],
+      [24, 46],
+      [25, 46],
+      [25, 47],
+      [26, 47],
+      [26, 48],
+      [27, 48],
+      [37, 48],
+      [38, 48],
+      [38, 47],
+      [39, 47],
+      [39, 46],
+      [40, 46],
+      [41, 46],
+      [41, 45],
+      [41, 44],
+      [42, 44],
+      [42, 43],
+      [42, 42],
+      [43, 42],
+      [44, 42],
+      [44, 41],
+      [40, 18],
+    ]),
+    ...rlTiles('#96ED940B', [
+      [43, 32],
+      [43, 33],
+      [43, 34],
+      [33, 22],
+      [32, 22],
+      [31, 22],
+      [21, 34],
+      [21, 33],
+      [21, 32],
+      [31, 32],
+      [32, 32],
+      [33, 32],
+    ]),
+    ...rlTiles('#B4711B8D', [
+      [34, 29],
+      [32, 29],
+      [30, 29],
+      [28, 31],
+      [28, 33],
+      [30, 33],
+      [28, 35],
+      [30, 37],
+      [32, 37],
+      [32, 35],
+      [34, 37],
+      [34, 33],
+      [36, 35],
+      [36, 33],
+      [36, 31],
+      [32, 31],
+    ]),
+    rl(33, 27, '#9600FF90', 'x'),
+    rl(31, 27, '#9600FF90', 'x'),
+    rl(27, 31, '#9600FF90', 'x'),
+    rl(27, 35, '#9600FF90', 'x'),
+    rl(31, 39, '#9600FF90', 'x'),
+    rl(33, 39, '#9600FF90', 'x'),
+    rl(37, 31, '#9600FF90', 'x'),
+    rl(37, 35, '#9600FF90', 'x'),
+    ...rlTiles('#9600FF90', [
+      [33, 29],
+      [31, 29],
+      [29, 31],
+      [27, 33],
+      [29, 35],
+      [31, 37],
+      [33, 37],
+      [35, 35],
+      [37, 33],
+      [35, 31],
+    ]),
+    ...rlTiles('#B41D706E', [
+      [40, 28],
+      [38, 29],
+      [39, 26],
+      [37, 27],
+      [38, 24],
+      [36, 25],
+      [26, 24],
+    ]),
+    rl(32, 30, '#32FFFFFF', 'P'),
+    ...rlTiles('#B4177379', [
+      [24, 28],
+      [27, 27],
+      [25, 26],
+      [23, 25],
+      [28, 25],
+      [24, 23],
+      [26, 29],
+      [40, 23],
+      [41, 25],
+    ]),
+  ]),
+};
+
+const WHISPERER_RUNELITE_SHADOW_REALM: TilePackPreset = {
+  id: 'whisperer_runelite_shadow_realm',
+  name: 'Shadow Realm',
+  description: 'Tiles marked inside the Shadow Realm (RuneLite Tile Packs)',
+  encounterKind: 'whisperer',
+  link: 'https://www.youtube.com/watch?v=rcCg3Ke38jg',
+  defaultActive: true,
+  markers: inRegion(
+    9571,
+    rlTiles('#B4177379', [
+      [23, 25],
+      [24, 23],
+      [24, 28],
+      [25, 26],
+      [26, 24],
+      [26, 29],
+      [27, 27],
+      [28, 25],
+      [36, 25],
+      [37, 27],
+      [38, 24],
+      [38, 29],
+      [39, 26],
+      [40, 23],
+      [40, 28],
+      [41, 25],
+    ]),
+  ),
+};
+
+/**
+ * "General Graardor altar-door": the middle row of the OSRS Wiki's tile markers for the altar-door
+ * method, the row the Wiki uses for every kill after the first. Author: the OSRS Wiki contributors
+ * (CC BY-NC-SA 3.0; listed in THIRD_PARTY_NOTICES.md). Source:
+ * https://oldschool.runescape.wiki/w/Module:Tile_markers/General_Graardor_altar-door.json as shown
+ * on https://oldschool.runescape.wiki/w/General_Graardor/Strategies (retrieved 2026-12-11).
+ * Region 11347 is the encounter's origin square, so `x` and `y` are the export's `regionX` and
+ * `regionY`; the colors and labels are the export's own. The export's west row (x 48), which the
+ * Wiki uses for the first kill only, is left out: the simulator starts from an in-room respawn.
+ * `BANDOS_ALTAR_DOOR` below carries both rows.
+ */
+const BANDOS_ALTAR_DOOR_MIDDLE_ROW: TilePackPreset = {
+  id: 'bandos_altar_door_middle_row',
+  name: 'Altar-Door Middle Row',
+  description: 'The six shooting tiles of the altar-door method, for every kill after the first',
+  encounterKind: 'bandos',
+  link: 'https://oldschool.runescape.wiki/w/General_Graardor/Strategies',
+  defaultActive: true,
+  markers: [
+    rl(54, 42, '#FFFF0000', 'Shoot-Altar'),
+    rl(54, 45, '#FF1DFF00', 'D'),
+    rl(54, 48, '#FFFF0000', 'A'),
+    rl(54, 51, '#FF1DFF00', 'D'),
+    rl(54, 54, '#FFFF0000', 'A'),
+    rl(54, 57, '#FF1DFF00', 'Shoot-Door'),
+  ],
+};
+
+/**
+ * All twelve markers of the same module,
+ * https://oldschool.runescape.wiki/w/Module:Tile_markers/General_Graardor_altar-door.json?oldid=14994143
+ * (its only revision; retrieved 2026-12-14), in the export's order: the west row (x 48), which the
+ * Wiki uses for the first kill on entering the room, then the middle row above. The Wiki has no other
+ * Graardor tile-marker module. Converted as the middle row is: `x` and `y` are `regionX` and
+ * `regionY`. Off by default, as the simulator starts from an in-room respawn; with both packs on,
+ * their shared tiles are identical.
+ */
+const BANDOS_ALTAR_DOOR: TilePackPreset = {
+  id: 'bandos_altar_door',
+  name: 'Altar-Door Both Rows',
+  description: 'The full Wiki altar-door set: the west row for the first kill, the middle row for the rest',
+  encounterKind: 'bandos',
+  link: 'https://oldschool.runescape.wiki/w/General_Graardor/Strategies',
+  markers: [
+    rl(48, 42, '#FFFF0000', 'Shoot-Altar'),
+    rl(48, 48, '#FFFF0000', 'A'),
+    rl(48, 51, '#FF1DFF00', 'D'),
+    rl(48, 54, '#FFFF0000', 'A'),
+    rl(48, 57, '#FF1DFF00', 'Shoot-Door'),
+    rl(48, 45, '#FF1DFF00', 'D'),
+    ...BANDOS_ALTAR_DOOR_MIDDLE_ROW.markers,
+  ],
+};
+
+// The Doom of Mokhaiotl packs use region-local coordinates (14180, map square 55_100, where delves 6 and deeper are
+// fought), which are the simulator's tiles, and keep their authors' colors, which are what the linked videos show.
+
+/**
+ * "Doom deep delve", pack id 89 in the RuneLite Tile Packs plugin (BSD-2-Clause, attributed in
+ * scripts/vendoredNotices.ts), by DefBigbeast (the `link` video). Tiles, labels and colors as published at
+ * https://github.com/TrevorMDev/tile-packs/blob/3f3f87c7d7b96e20cec644294314d732fdb01b77/src/main/resources/com/tilepacks/tilePacks.jsonc
+ * Most of its borders are all but transparent (alpha 1 to 3 of 255), so it leans on RuneLite's fill, stated here as
+ * its default. The plugin's "Doom Sidewalk" pack (id 67) is for the delves before 8 and is not carried.
+ */
+const DOOM_DEEP_DELVE: TilePackPreset = {
+  id: 'doom_deep_delve',
+  name: 'Deep Delve',
+  description: "DefBigbeast's deep delve tiles, labeled D1 to D3 and B (RuneLite Tile Packs)",
+  encounterKind: 'doom',
+  link: 'https://www.youtube.com/watch?v=J20rJ0w37tg',
+  // On by default: the simulator is delve 8, where the deep delve methods start.
+  defaultActive: true,
+  markers: [
+    rl(29, 34, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(30, 34, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(32, 34, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(31, 34, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(34, 35, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(34, 37, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(34, 38, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(34, 40, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(32, 40, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(31, 40, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(30, 40, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(29, 40, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(28, 36, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(33, 40, '#03BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(33, 34, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(19, 32, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(38, 37, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(38, 36, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(38, 35, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(38, 34, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(38, 33, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(38, 32, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(19, 37, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(19, 36, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(19, 35, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(19, 34, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(19, 33, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(25, 32, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(25, 33, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(25, 34, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(25, 35, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(25, 36, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(25, 37, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(26, 49, '#64FF5EFB', undefined, RUNELITE_DEFAULT_FILL),
+    rl(26, 48, '#64FF5EFB', undefined, RUNELITE_DEFAULT_FILL),
+    rl(26, 47, '#64FF5EFB', 'D2', RUNELITE_DEFAULT_FILL),
+    rl(26, 46, '#64FF5EFB', undefined, RUNELITE_DEFAULT_FILL),
+    rl(26, 45, '#64FF5EFB', undefined, RUNELITE_DEFAULT_FILL),
+    rl(29, 43, '#64FF5EFB', undefined, RUNELITE_DEFAULT_FILL),
+    rl(30, 43, '#64FF5EFB', undefined, RUNELITE_DEFAULT_FILL),
+    rl(31, 43, '#64FF5EFB', 'D1', RUNELITE_DEFAULT_FILL),
+    rl(32, 43, '#64FF5EFB', undefined, RUNELITE_DEFAULT_FILL),
+    rl(33, 43, '#64FF5EFB', undefined, RUNELITE_DEFAULT_FILL),
+    rl(37, 45, '#64FF5EFB', undefined, RUNELITE_DEFAULT_FILL),
+    rl(37, 46, '#64FF5EFB', undefined, RUNELITE_DEFAULT_FILL),
+    rl(37, 48, '#64FF5EFB', undefined, RUNELITE_DEFAULT_FILL),
+    rl(37, 49, '#64FF5EFB', undefined, RUNELITE_DEFAULT_FILL),
+    rl(37, 47, '#64FF5EFB', 'D2', RUNELITE_DEFAULT_FILL),
+    rl(25, 38, '#64FF5EFB', undefined, RUNELITE_DEFAULT_FILL),
+    rl(24, 38, '#64FF5EFB', undefined, RUNELITE_DEFAULT_FILL),
+    rl(23, 38, '#64FF5EFB', undefined, RUNELITE_DEFAULT_FILL),
+    rl(21, 38, '#64FF5EFB', undefined, RUNELITE_DEFAULT_FILL),
+    rl(20, 38, '#64FF5EFB', undefined, RUNELITE_DEFAULT_FILL),
+    rl(19, 38, '#64FF5EFB', undefined, RUNELITE_DEFAULT_FILL),
+    rl(22, 38, '#64FF5EFB', 'D3', RUNELITE_DEFAULT_FILL),
+    rl(24, 31, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(25, 31, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(22, 31, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(21, 31, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(20, 31, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(19, 31, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(24, 37, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(23, 37, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(22, 37, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(21, 37, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(20, 37, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(43, 37, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(42, 37, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(39, 37, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(40, 37, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(38, 38, '#64FF5EFB', undefined, RUNELITE_DEFAULT_FILL),
+    rl(39, 38, '#64FF5EFB', undefined, RUNELITE_DEFAULT_FILL),
+    rl(38, 31, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(40, 31, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(41, 31, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(42, 31, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(43, 31, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(42, 38, '#64FF5EFB', undefined, RUNELITE_DEFAULT_FILL),
+    rl(43, 38, '#64FF5EFB', undefined, RUNELITE_DEFAULT_FILL),
+    rl(40, 38, '#64FF5EFB', 'D3', RUNELITE_DEFAULT_FILL),
+    rl(41, 38, '#64FF5EFB', 'D3', RUNELITE_DEFAULT_FILL),
+    rl(23, 31, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(39, 31, '#01BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(41, 37, '#02BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(27, 43, '#57BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(26, 43, '#57BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(25, 42, '#57BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(25, 41, '#57BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(25, 40, '#57BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(37, 40, '#57BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(37, 41, '#57BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(37, 42, '#57BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(36, 43, '#57BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(35, 43, '#57BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(34, 43, '#57BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(22, 47, '#57BCECB8', 'B', RUNELITE_DEFAULT_FILL),
+    rl(31, 47, '#57BCECB8', 'B', RUNELITE_DEFAULT_FILL),
+    rl(28, 47, '#57BCECB8', 'B1', RUNELITE_DEFAULT_FILL),
+    rl(41, 47, '#57BCECB8', 'B', RUNELITE_DEFAULT_FILL),
+    rl(28, 38, '#57BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(28, 39, '#57BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(28, 40, '#57BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(28, 37, '#57BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(28, 35, '#57BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(28, 34, '#57BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(34, 39, '#57BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(34, 36, '#57BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+    rl(34, 34, '#57BCECB8', undefined, RUNELITE_DEFAULT_FILL),
+  ],
+};
+
+/**
+ * "Doom (Double Park)" from RuneMarkers (MIT, attributed in scripts/vendoredNotices.ts), which credits Real Mango's
+ * guide (the `link` video). Tiles, labels and colors as published at
+ * https://github.com/jamiegyoung/runemarkers/blob/a28088087d1bae5e0600ff1473d2e2d836a0824c/entities/doom%20(double%20park).json
+ */
+const DOOM_DOUBLE_PARK: TilePackPreset = {
+  id: 'doom_double_park',
+  name: 'Double Park',
+  description: "Real Mango's deep delve method: two parked rocks, with the lure and wait tiles labeled (RuneMarkers)",
+  encounterKind: 'doom',
+  link: 'https://www.youtube.com/watch?v=ULu5XC2weus',
+  markers: [
+    rl(41, 37, '#FFED1A1A', 'x'),
+    rl(29, 34, '#27A3A29C'),
+    rl(29, 32, '#27A3A29C'),
+    rl(29, 36, '#27A3A29C'),
+    rl(29, 38, '#27A3A29C'),
+    rl(29, 42, '#27A3A29C'),
+    rl(29, 44, '#27A3A29C'),
+    rl(37, 35, '#FFED1A1A'),
+    rl(37, 39, '#FFED1A1A'),
+    rl(32, 31, '#27A3A29C'),
+    rl(34, 31, '#27A3A29C'),
+    rl(36, 31, '#27A3A29C'),
+    rl(40, 31, '#27A3A29C'),
+    rl(37, 37, '#FFED1A1A'),
+    rl(25, 43, '#FF000000'),
+    rl(41, 27, '#FF000000'),
+    rl(35, 36, '#4CA3A29C'),
+    rl(35, 38, '#4CA3A29C'),
+    rl(35, 40, '#4CA3A29C'),
+    rl(34, 41, '#4CA3A29C'),
+    rl(32, 41, '#4CA3A29C'),
+    rl(29, 48, '#4CA3A29C'),
+    rl(29, 46, '#27A3A29C', 'lure'),
+    rl(38, 31, '#27A3A29C', 'lure'),
+    rl(29, 47, '#4CA3A29C', '7 lure'),
+    rl(38, 32, '#4CA3A29C', '7 lure'),
+    rl(29, 40, '#27A3A29C'),
+    rl(30, 31, '#27A3A29C'),
+    rl(24, 31, '#27A3A29C'),
+    rl(26, 31, '#27A3A29C'),
+    rl(29, 26, '#27A3A29C'),
+    rl(29, 28, '#27A3A29C'),
+    rl(38, 40, '#FF000000', 's'),
+    rl(41, 43, '#FFA3A29C', 'x'),
+    rl(41, 44, '#FF000000', '7'),
+    rl(35, 46, '#FF000000', 'w'),
+    rl(35, 47, '#FFA3A29C', '7 w'),
+  ],
+};
+
 const PRESETS_BY_ENCOUNTER = new Map<string, TilePackPreset[]>();
 
 function registerPresets(presets: TilePackPreset[]): void {
@@ -776,8 +1532,14 @@ function registerPresets(presets: TilePackPreset[]): void {
 registerPresets(YAMA_P3_PRESETS);
 registerPresets(ZUK_PRESETS);
 registerPresets([DUKE_TILES]);
+registerPresets([LEVIATHAN_TILES]);
 registerPresets(COLOSSEUM_PRESETS);
 registerPresets(OLM_PRESETS);
+registerPresets([WHISPERER_RUNELITE_AWAKENED, WHISPERER_RUNELITE_SHADOW_REALM]);
+registerPresets([BANDOS_ALTAR_DOOR_MIDDLE_ROW, BANDOS_ALTAR_DOOR]);
+registerPresets([VERZIK_TILES]);
+registerPresets([DOOM_DEEP_DELVE, DOOM_DOUBLE_PARK]);
+registerPresets([XARPUS_TILES]);
 
 /**
  * A variant kind answers with its parent's packs: Yama's contracts are the same arena and the

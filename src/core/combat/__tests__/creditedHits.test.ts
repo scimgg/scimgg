@@ -9,6 +9,7 @@ import type { EncounterOutcome } from '../../encounters/outcome';
 import type {
   Encounter,
   EncounterContext,
+  EncounterEngineRules,
   EncounterPlayerAttackContext,
   EncounterPlayerAttackInfo,
   EncounterPlayerAttackStartedInfo,
@@ -19,7 +20,7 @@ import type {
 import { recordNpcLethalTransition } from '../../npcDeath';
 import { SimulationEngine } from '../../SimulationEngine';
 import type { WorldState } from '../../WorldState';
-import { type DamageAppliedInfo, isPlayerCredited } from '../CombatSystem';
+import { type DamageAppliedInfo, isPlayerCredited, type TargetHitParams } from '../CombatSystem';
 import { createNpcRetaliation } from '../retaliation';
 
 /**
@@ -75,7 +76,12 @@ class CreditedHitEncounter implements Encounter {
     readonly victim: NpcActor,
     readonly thrall: NpcActor,
     private readonly attack: { readonly ticks: readonly number[]; readonly damage: number; readonly credited: boolean },
+    private readonly rules: EncounterEngineRules = {},
   ) {}
+
+  getEngineRules(): EncounterEngineRules {
+    return this.rules;
+  }
 
   getDefaultPlayerStart(): Coordinate {
     return PLAYER_POS;
@@ -137,14 +143,27 @@ class CreditedHitEncounter implements Encounter {
   }
 }
 
-function fixture(options: { victimHp?: number; damage?: number; credited?: boolean; attackTicks?: number[] } = {}) {
+function fixture(
+  options: {
+    victimHp?: number;
+    damage?: number;
+    credited?: boolean;
+    attackTicks?: number[];
+    rules?: EncounterEngineRules;
+  } = {},
+) {
   const victim = createNpc('victim', [10, 10], options.victimHp ?? 100);
   const thrall = { ...createNpc('thrall', [14, 10], 10), ownerId: 'player' };
-  const encounter = new CreditedHitEncounter(victim, thrall, {
-    ticks: options.attackTicks ?? [2],
-    damage: options.damage ?? 7,
-    credited: options.credited ?? true,
-  });
+  const encounter = new CreditedHitEncounter(
+    victim,
+    thrall,
+    {
+      ticks: options.attackTicks ?? [2],
+      damage: options.damage ?? 7,
+      credited: options.credited ?? true,
+    },
+    options.rules,
+  );
   const engine = new SimulationEngine({ encounter, startPos: PLAYER_POS });
   const world = Reflect.get(engine, 'worldState') as WorldState;
   const run = (ticks: number): void => {
@@ -232,6 +251,67 @@ describe('player-credited NPC hits', () => {
   });
 });
 
+describe("the encounter's target-hit rule on credited hits", () => {
+  const thirds =
+    (seen: TargetHitParams[]): EncounterEngineRules['resolveTargetHitDamage'] =>
+    (hit) => {
+      seen.push(hit);
+      return { kind: 'damage', damage: Math.floor(hit.damage / 3) };
+    };
+
+  it('is not asked about a thrall hit unless the encounter opts in', () => {
+    const seen: TargetHitParams[] = [];
+    const { victim, run } = fixture({ rules: { resolveTargetHitDamage: thirds(seen) } });
+    run(4);
+    expect(seen).toEqual([]);
+    expect(victim.vitals.hp).toBe(93);
+  });
+
+  it("resolves an opted-in thrall hit, marked as the thrall's, from its own roll", () => {
+    const seen: TargetHitParams[] = [];
+    const { encounter, victim, run } = fixture({
+      rules: { resolveTargetHitDamage: thirds(seen), resolveCreditedTargetHits: true },
+    });
+    run(4);
+    expect(seen).toEqual([expect.objectContaining({ damage: 7, accurate: true, style: 'magic', via: 'thrall' })]);
+    expect(victim.vitals.hp).toBe(98);
+    expect(encounter.resolved).toEqual([expect.objectContaining({ via: 'thrall', baseDamage: 2, effectiveDamage: 2 })]);
+  });
+
+  it("keeps a thrall's rolled 0 at 0, without the player's minimum of 1", () => {
+    const seen: TargetHitParams[] = [];
+    const { victim, run } = fixture({
+      damage: 0,
+      rules: {
+        resolveTargetHitDamage: (hit) => {
+          seen.push(hit);
+          return { kind: 'damage', damage: hit.damage };
+        },
+        resolveCreditedTargetHits: true,
+      },
+    });
+    run(4);
+    expect(seen).toEqual([expect.objectContaining({ damage: 0, via: 'thrall' })]);
+    expect(victim.vitals.hp).toBe(100);
+  });
+
+  it('heals the target for a thrall hit the rule absorbs, still credited to the player via the thrall', () => {
+    const { engine, encounter, victim, run } = fixture({
+      victimHp: 100,
+      rules: { resolveTargetHitDamage: () => ({ kind: 'heal', amount: 2 }), resolveCreditedTargetHits: true },
+    });
+    victim.vitals.hp = 90;
+    run(4);
+    expect(victim.vitals.hp).toBe(92);
+    expect(encounter.resolved).toEqual([
+      expect.objectContaining({ sourceId: 'thrall', via: 'thrall', effectiveDamage: 0 }),
+    ]);
+    expect(engine.getDamageHistory().filter((entry) => entry.targetId === victim.id)).toEqual([
+      expect.objectContaining({ source: 'PlayerAttack', via: 'thrall', effectiveDamage: 0 }),
+    ]);
+  });
+});
+
 describe('notifyCreditedAttackStarted', () => {
   it("tells the encounter of the launch with the player's launch context", () => {
     const { engine, encounter, world, victim } = fixture({ attackTicks: [] });
@@ -246,6 +326,18 @@ describe('notifyCreditedAttackStarted', () => {
       via: 'thrall',
     };
     engine.notifyCreditedAttackStarted(info);
-    expect(encounter.started).toEqual([{ info, contextKeys: ['despawnNpc', 'spawnNpc', 'tickEvents', 'world'] }]);
+    expect(encounter.started).toEqual([
+      {
+        info,
+        contextKeys: [
+          'despawnNpc',
+          'resetPlayerAttackDelay',
+          'spawnNpc',
+          'tickEvents',
+          'waivePlayerAttackDelay',
+          'world',
+        ],
+      },
+    ]);
   });
 });

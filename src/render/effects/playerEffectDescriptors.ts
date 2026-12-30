@@ -1,3 +1,4 @@
+import type { ActorId } from '../../core/actors/types';
 import { chebyshevDistanceToRect } from '../../core/combat/distance';
 import { calculateProjectileEndTime, PROJ_ANIM_TIMINGS, type ProjAnimTiming } from '../../core/combat/hitDelay';
 import { getSpecialAttackDef } from '../../core/combat/player/specialAttacks/registry';
@@ -5,11 +6,13 @@ import type { SpecialAttackDef } from '../../core/combat/player/specialAttacks/t
 import { isTwinflameDoubleCast, TWINFLAME_SECOND_PROJECTILE_EXTRA_CYCLES } from '../../core/combat/player/twinflame';
 import { getProjectileTiming } from '../../core/combat/weaponCombatData';
 import { isCoreEvent, type RicochetFlight } from '../../core/events/types';
+import { eventPlayerActorId, PLAYER_ACTOR_ID } from '../../core/players/playerIds';
 import { getSpellVisuals } from '../../data/spellVisuals';
 import { getMeleeSweep, getWeaponCombatVisuals } from '../../data/weaponCombatVisuals';
 import type { WeaponCombatVisuals } from '../../data/weaponCombatVisuals.generated';
 import type { Coordinate } from '../../types/simulation';
-import type { ReplayEffectSourceFrame } from '../core/replayEffectContext';
+import { partnerIn } from '../core/partnerTimeline';
+import type { ReplayEffectSourceFrame, ReplayEffectSourceState } from '../core/replayEffectContext';
 
 export type PlayerGraphicDescriptor = {
   readonly kind: 'graphic';
@@ -19,6 +22,8 @@ export type PlayerGraphicDescriptor = {
   readonly height: number;
   /** Client cycles after `tick` that the graphic starts; 0 when omitted. */
   readonly delayCycles?: number;
+  /** The simulated partner it is on; absent for the user. */
+  readonly actorId?: ActorId;
 };
 
 export type EffectTarget = {
@@ -39,6 +44,8 @@ export type PlayerProjectileDescriptor = {
   readonly visuals: WeaponCombatVisuals;
   readonly timing: ProjAnimTiming | undefined;
   readonly presentation: { readonly origin?: 'caster' | 'target'; readonly impactHeightMode?: 'sequence' | 'actor' };
+  /** The simulated partner that attacked; absent for the user. */
+  readonly sourceActorId?: ActorId;
 };
 
 export type PlayerImpactDescriptor = {
@@ -50,6 +57,8 @@ export type PlayerImpactDescriptor = {
   readonly spotAnimId: number;
   readonly height: number;
   readonly heightMode: 'sequence' | 'actor';
+  /** The simulated partner that attacked; absent for the user and for a graphic no attack brought. */
+  readonly sourceActorId?: ActorId;
 };
 
 export type PlayerEffectDescriptor = PlayerGraphicDescriptor | PlayerProjectileDescriptor | PlayerImpactDescriptor;
@@ -123,6 +132,18 @@ export const RICOCHET_PROJECTILE_SPOTANIM = 2007;
  */
 const RICOCHET_PROJECTILE_BY_WEAPON: Readonly<Record<number, number>> = { 30434: 3201 };
 
+/**
+ * Snapshot's two arrows leave at the clip's two releases, cycles 21 and 50 of seq 1074 (pinned cache),
+ * and fly 5 cycles a tile, so the second still arrives by the tick both hits land. The hits keep the
+ * bow's own timing (`getProjectileTiming`). docs/research/magic-shortbow.md.
+ */
+const SNAPSHOT_ARROW_TIMINGS: readonly ProjAnimTiming[] = [21, 50].map((delay) => ({
+  delay,
+  lengthAdjustment: 0,
+  stepMultiplier: 5,
+  progress: 11,
+}));
+
 /** A projectile-timed graphic needs the launch snapshot to find its arrival; without one it is skipped. */
 function targetGraphicDelayCycles(
   event: Extract<ReplayEffectSourceFrame['events'][number], { type: 'attack_started' }>,
@@ -168,9 +189,21 @@ function meleeSweepEffect(
   return { ...sweep, tile: [player[0] + Math.sign(dx), player[1] + Math.sign(dy)] };
 }
 
+/** The tile the user or a simulated partner stands on after the frame's tick, or undefined for any other actor. */
+function playerTile(state: ReplayEffectSourceState, actorId: ActorId): Readonly<Coordinate> | undefined {
+  return actorId === PLAYER_ACTOR_ID ? state.playerPosition : partnerIn(state.partners, actorId)?.position;
+}
+
+const NO_EFFECTS: readonly PlayerEffectDescriptor[] = [];
+
+/** The effects of a frame's player events, the user's and every simulated partner's, by one set of rules. */
 export function describePlayerEffects(frame: ReplayEffectSourceFrame): readonly PlayerEffectDescriptor[] {
+  if (frame.events.length === 0) return NO_EFFECTS;
   const effects: PlayerEffectDescriptor[] = [];
-  let graphic: PlayerGraphicDescriptor | undefined;
+  /** Each player's latest graphic: a player shows one at a time. */
+  const graphics = new Map<ActorId, PlayerGraphicDescriptor>();
+  const showGraphic = (actorId: ActorId, graphic: Omit<PlayerGraphicDescriptor, 'kind' | 'actorId'>) =>
+    graphics.set(actorId, { kind: 'graphic', ...graphic, ...(actorId === PLAYER_ACTOR_ID ? {} : { actorId }) });
   for (const event of frame.events) {
     const key = `event-${event.eventId}`;
     if (
@@ -179,10 +212,13 @@ export function describePlayerEffects(frame: ReplayEffectSourceFrame): readonly 
       event.spotAnimId >= 0 &&
       typeof event.animationId === 'number'
     ) {
-      graphic = { kind: 'graphic', key, tick: event.tick, spotAnimId: event.spotAnimId, height: 0 };
+      showGraphic(eventPlayerActorId(event), { key, tick: event.tick, spotAnimId: event.spotAnimId, height: 0 });
     }
-    if ((!isCoreEvent(event, 'attack_started') && !isCoreEvent(event, 'spell_targeted')) || event.sourceId !== 'player')
-      continue;
+    if (!isCoreEvent(event, 'attack_started') && !isCoreEvent(event, 'spell_targeted')) continue;
+    const { sourceId } = event;
+    const attackerTile = playerTile(frame.state, sourceId);
+    if (!attackerTile) continue;
+    const by = sourceId === PLAYER_ACTOR_ID ? {} : { sourceActorId: sourceId };
     const npc = frame.state.npcs.find((candidate) => candidate.id === event.targetId);
     const target: EffectTarget = {
       position: npc?.position ?? frame.state.primaryNpcPosition,
@@ -194,7 +230,7 @@ export function describePlayerEffects(frame: ReplayEffectSourceFrame): readonly 
     if (event.spellId !== undefined && !spell) continue;
     if (spell) {
       const cast = spell.impactTiming || isCoreEvent(event, 'spell_targeted') ? event.spellCast : undefined;
-      const source = cast?.sourcePosition ?? frame.state.playerPosition;
+      const source = cast?.sourcePosition ?? attackerTile;
       const spellTarget = {
         ...target,
         position: cast?.targetPosition ?? target.position,
@@ -209,19 +245,19 @@ export function describePlayerEffects(frame: ReplayEffectSourceFrame): readonly 
               heightMode: spell.hitSpotanimHeightMode ?? 'sequence',
             };
       if (isCoreEvent(event, 'attack_started') && spell.castSpotanimId >= 0)
-        graphic = {
-          kind: 'graphic',
+        showGraphic(sourceId, {
           key,
           tick: event.tick,
           spotAnimId: spell.castSpotanimId,
           height: spell.castSpotanimHeight ?? 0,
-        };
+        });
       if (spell.projectileId >= 0) {
         const projectile: PlayerProjectileDescriptor = {
           kind: 'projectile',
           key,
           tick: event.tick,
           source,
+          ...by,
           target: spellTarget,
           weaponId: event.weaponId ?? 0,
           timing: PROJ_ANIM_TIMINGS.magic_spell,
@@ -268,6 +304,7 @@ export function describePlayerEffects(frame: ReplayEffectSourceFrame): readonly 
             key,
             tick: event.tick,
             startTick: event.tick + delay,
+            ...by,
             target: spellTarget,
             spotAnimId: impact.spotAnimId,
             height: impact.height,
@@ -287,37 +324,51 @@ export function describePlayerEffects(frame: ReplayEffectSourceFrame): readonly 
       const splashed = event.style === 'magic' && event.spellCast?.accurate === false;
       const visuals =
         weaponVisuals && splashed
-          ? { ...weaponVisuals, hitSpotanim: SPLASH_IMPACT.spotAnimId, hitSpotanimHeight: SPLASH_IMPACT.height }
+          ? {
+              ...weaponVisuals,
+              hitSpotanim: SPLASH_IMPACT.spotAnimId,
+              hitSpotanimHeight: SPLASH_IMPACT.height,
+              hitSpotanimHeightMode: SPLASH_IMPACT.heightMode,
+            }
           : weaponVisuals;
       if (special?.graphicId !== undefined && special.graphicId >= 0)
-        graphic = {
-          kind: 'graphic',
+        showGraphic(sourceId, {
           key,
           tick: event.tick,
           spotAnimId: special.graphicId,
           height: special.graphicHeight ?? 0,
           delayCycles: special.graphicDelayCycles ?? 0,
-        };
+        });
       else if (visuals && visuals.castSpotanim >= 0)
-        graphic = {
-          kind: 'graphic',
+        showGraphic(sourceId, {
           key,
           tick: event.tick,
           spotAnimId: visuals.castSpotanim,
           height: visuals.castSpotanimHeight,
-        };
-      if (visuals && visuals.projectileId >= 0 && event.style !== 'melee')
-        effects.push({
+        });
+      if (visuals && visuals.projectileId >= 0 && event.style !== 'melee') {
+        const projectile: PlayerProjectileDescriptor = {
           kind: 'projectile',
           key,
           tick: event.tick,
-          source: frame.state.playerPosition,
+          source: attackerTile,
+          ...by,
           target,
           weaponId: event.weaponId ?? 0,
           visuals,
           timing: getProjectileTiming(event.weaponId, event.usingSpecialAttack, event.weaponMotion),
-          presentation: splashed ? { impactHeightMode: SPLASH_IMPACT.heightMode } : {},
-        });
+          presentation: { impactHeightMode: visuals.hitSpotanimHeightMode },
+        };
+        if (special?.profile === 'snapshot') {
+          for (const [arrow, timing] of SNAPSHOT_ARROW_TIMINGS.entries())
+            effects.push({
+              ...projectile,
+              key: arrow === 0 ? key : `${key}-snapshot`,
+              visuals: { ...visuals, projectileStartDelay: timing.delay },
+              timing,
+            });
+        } else effects.push(projectile);
+      }
       for (const [hop, ricochet] of (event.ricochets ?? []).entries()) {
         const hopTarget = frame.state.npcs.find((candidate) => candidate.id === ricochet.targetId);
         effects.push(ricochetProjectile(`${key}-ricochet-${hop}`, event, ricochet, hopTarget?.npcTypeId ?? 0));
@@ -329,17 +380,13 @@ export function describePlayerEffects(frame: ReplayEffectSourceFrame): readonly 
           key: `${key}-target-graphic`,
           tick: event.tick,
           startTick: event.tick + targetGraphicDelay / 30,
+          ...by,
           target,
           spotAnimId: special.targetGraphic.spotAnimId,
           height: special.targetGraphic.height,
           heightMode: 'actor',
         });
-      const sweep = meleeSweepEffect(
-        event.weaponId,
-        frame.state.playerPosition,
-        target,
-        event.usingSpecialAttack === true,
-      );
+      const sweep = meleeSweepEffect(event.weaponId, attackerTile, target, event.usingSpecialAttack === true);
       if (sweep)
         effects.push({
           kind: 'impact',
@@ -370,14 +417,13 @@ export function describePlayerEffects(frame: ReplayEffectSourceFrame): readonly 
         });
     }
     if (isCoreEvent(event, 'player_graphic_applied'))
-      graphic = {
-        kind: 'graphic',
+      showGraphic(eventPlayerActorId(event), {
         key: `event-${event.eventId}`,
         tick: event.tick,
         spotAnimId: event.spotAnimId,
         height: 0,
-      };
+      });
   }
-  if (graphic) effects.push(graphic);
+  effects.push(...graphics.values());
   return effects;
 }

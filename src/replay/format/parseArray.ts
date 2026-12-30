@@ -25,3 +25,40 @@ export function failFastReplayArray<Element>(
     return parsed;
   });
 }
+
+/**
+ * A keyed map whose size is checked before any entry is read, so an abusive payload costs one key
+ * count and not a parse of everything in it.
+ */
+export function failFastReplayRecord<Value>(
+  isKey: (key: string) => boolean,
+  value: z.ZodType<Value>,
+  bounds: { readonly max: number },
+) {
+  return z
+    .custom<Record<string, unknown>>(
+      (input) => input !== null && typeof input === 'object' && !Array.isArray(input),
+      'Expected object',
+    )
+    .transform((input, context) => {
+      const keys = Object.keys(input);
+      if (keys.length > bounds.max) {
+        context.addIssue({ code: 'custom', message: `At most ${bounds.max} entries` });
+        return z.NEVER;
+      }
+      const parsed: Record<string, Value> = {};
+      for (const key of keys) {
+        if (!isKey(key)) {
+          context.addIssue({ code: 'custom', message: 'Invalid key', path: [key] });
+          return z.NEVER;
+        }
+        const result = value.safeParse(input[key]);
+        if (!result.success) {
+          for (const issue of result.error.issues) context.addIssue({ ...issue, path: [key, ...issue.path] });
+          return z.NEVER;
+        }
+        parsed[key] = result.data;
+      }
+      return parsed;
+    });
+}

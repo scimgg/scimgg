@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GameEvent } from '../../core/events/types';
 import { BONE_DAGGER_IDS, DRAGON_DAGGER_IDS } from '../../data/daggers';
+import { BOLT_EFFECT_CUES } from '../../data/enchantedBolts';
 import { EQUIPMENT_COMBAT_FAMILIES } from '../../data/equipmentCombatFamilies';
 import { PrayerType } from '../../types/simulation';
 import type { AudioEngine } from '../AudioEngine';
@@ -23,6 +24,21 @@ describe('coreAudioRules', () => {
 
   function createPlayer(): EventAudioPlayer {
     return new EventAudioPlayer(mockAudioEngine as unknown as AudioEngine, coreAudioRules);
+  }
+
+  function entangleCast(distance: number, accurate: boolean): GameEvent {
+    return {
+      type: 'attack_started',
+      eventId: 90,
+      tick: 0,
+      sourceId: 'player',
+      targetId: 'target',
+      style: 'magic',
+      attackKind: 'magic_fire',
+      spellId: 'Entangle',
+      weaponId: 27275,
+      spellCast: { sourcePosition: [0, 0], targetPosition: [distance, 0], targetSize: 1, accurate },
+    };
   }
 
   it.each(EQUIPMENT_COMBAT_FAMILIES)('inherits ordinary and special sound resolution for family $baseId', ({
@@ -119,6 +135,26 @@ describe('coreAudioRules', () => {
     player.onEvents([event], [31, 37]);
 
     expect(mockAudioEngine.play).toHaveBeenCalledWith(2663, { channel: 'sfx', volume: 1 }, 'event:prayer_changed');
+  });
+
+  it('is silent when the game takes a prayer down (a boss sap or lockout), not a click', () => {
+    const player = createPlayer();
+    player.onEvents(
+      [
+        {
+          type: 'prayer_changed',
+          eventId: 23,
+          tick: 0,
+          actorId: 'player',
+          from: PrayerType.ProtectMagic,
+          to: null,
+          forced: true,
+        },
+      ],
+      [31, 37],
+    );
+
+    expect(mockAudioEngine.play).not.toHaveBeenCalledWith(2663, expect.anything(), expect.anything());
   });
 
   it('plays both layered sounds for mark of darkness self-cast', () => {
@@ -492,6 +528,30 @@ describe('coreAudioRules', () => {
     expect(mockAudioEngine.play.mock.calls).toEqual([[106, { channel: 'sfx', volume: 1 }, 'event:attack_started']]);
   });
 
+  // Three landed casts (Scim recorder, 2026-12-26): 153 is a `sound_area` on the target at these delays.
+  it.each([
+    { distance: 1, cycles: 56 },
+    { distance: 3, cycles: 76 },
+    { distance: 10, cycles: 146 },
+  ])('plays Entangle’s impact $cycles cycles after a landed cast at $distance tiles', ({ distance, cycles }) => {
+    const player = createPlayer();
+
+    player.onEvents([entangleCast(distance, true)], [distance, 0]);
+
+    expect(mockAudioEngine.play.mock.calls).toEqual([
+      [151, { channel: 'sfx', volume: 1 }, 'event:attack_started'],
+      [153, { channel: 'area', volume: 1, delayMs: cycles * 20 }, 'event:attack_started'],
+    ]);
+  });
+
+  it('plays Entangle’s cast sound alone on a splash', () => {
+    const player = createPlayer();
+
+    player.onEvents([entangleCast(3, false)], [3, 0]);
+
+    expect(mockAudioEngine.play.mock.calls).toEqual([[151, { channel: 'sfx', volume: 1 }, 'event:attack_started']]);
+  });
+
   it('attenuates the Ancient impact from its target emission tile with range 10', () => {
     const player = createPlayer();
 
@@ -643,6 +703,7 @@ describe('coreAudioRules', () => {
 
   it.each([
     { what: 'hasta Lunge', weaponId: 11889, attackKind: 'melee_stab', expected: 2562 },
+    { what: 'Keris partisan of the sun stab', weaponId: 27291, attackKind: 'melee_stab', expected: 2562 },
     { what: 'hasta Swipe', weaponId: 11889, attackKind: 'melee_slash', expected: 2524 },
     { what: 'hasta Pound', weaponId: 11889, attackKind: 'melee_crush', expected: 2555 },
     { what: 'cudgel Pound', weaponId: 23528, attackKind: 'melee_crush', expected: 2508 },
@@ -1128,6 +1189,51 @@ describe('coreAudioRules', () => {
   });
 
   it.each([
+    { what: 'Snapshot', usingSpecialAttack: true, sound: 2545 },
+    { what: 'an ordinary shot', usingSpecialAttack: false, sound: 2700 },
+  ])('plays $sound for $what from the magic shortbow (i)', ({ usingSpecialAttack, sound }) => {
+    const player = createPlayer();
+    const event: GameEvent = {
+      type: 'attack_started',
+      eventId: 68,
+      tick: 0,
+      sourceId: 'player',
+      targetId: 'boss',
+      style: 'range',
+      attackKind: 'range_arrow',
+      weaponId: 12788,
+      usingSpecialAttack,
+      impactDelayTicks: 2,
+    };
+
+    player.onEvents([event], [10, 16]);
+
+    expect(mockAudioEngine.play).toHaveBeenCalledTimes(1);
+    expect(mockAudioEngine.play.mock.calls[0]?.[0]).toBe(sound);
+  });
+
+  it('keeps Swarm silent', () => {
+    // Observed in game (community encounter recordings): no sound attributable to 7/7 specs.
+    const player = createPlayer();
+    const event: GameEvent = {
+      type: 'attack_started',
+      eventId: 67,
+      tick: 0,
+      sourceId: 'player',
+      targetId: 'leviathan',
+      style: 'range',
+      attackKind: 'range_arrow',
+      weaponId: 27655,
+      usingSpecialAttack: true,
+      impactDelayTicks: 2,
+    };
+
+    player.onEvents([event], [10, 16]);
+
+    expect(mockAudioEngine.play).not.toHaveBeenCalled();
+  });
+
+  it.each([
     { what: 'the powered sceptre', weaponId: 27665 },
     { what: 'the (a) sceptre', weaponId: 27679 },
   ])('plays Condemn from $what with 163 on its arrival, landed or not', ({ weaponId }) => {
@@ -1158,6 +1264,16 @@ describe('coreAudioRules', () => {
     const player = createPlayer();
     player.onEvents([{ type: 'item_consumed', eventId: 62, tick: 0, track: 'potion', itemId: 30875 }], [10, 10]);
     expect(mockAudioEngine.play.mock.calls.map(([id]) => id)).toEqual([6182, 2401]);
+  });
+  // docs/encounters/wardens-facts-spec.md, "Supplies and the Keris partisan of the sun".
+  it.each([
+    ['smelling salts', 27343, 2608],
+    ['ambrosia', 27347, 2401],
+    ['liquid adrenaline', 27339, 2401],
+  ])('plays the recorded sound for %s', (_, itemId, sound) => {
+    const player = createPlayer();
+    player.onEvents([{ type: 'item_consumed', eventId: 63, tick: 0, track: 'potion', itemId }], [10, 10]);
+    expect(mockAudioEngine.play.mock.calls.map(([id]) => id)).toEqual([sound]);
   });
 
   it.each([
@@ -1898,6 +2014,101 @@ describe('coreAudioRules', () => {
     expect(mockAudioEngine.play.mock.calls.map(([id, options]) => [id, options.delayMs])).toEqual(expected);
   });
 
+  // Ruby's is captured with both the ordinary 2695 and Evoke's 5306 (docs/research/enchanted-bolts.md).
+  it.each([
+    {
+      gem: 'ruby',
+      weaponId: 9185,
+      spec: false,
+      expected: [
+        [2695, undefined],
+        [2911, 40],
+      ],
+    },
+    {
+      gem: 'ruby',
+      weaponId: 26374,
+      spec: true,
+      expected: [
+        [5306, 400],
+        [2911, 40],
+      ],
+    },
+    {
+      gem: 'diamond',
+      weaponId: 34681,
+      spec: false,
+      expected: [
+        [12648, undefined],
+        [2913, 20],
+      ],
+    },
+    {
+      gem: 'sapphire',
+      weaponId: 9185,
+      spec: false,
+      expected: [
+        [2695, undefined],
+        [2912, undefined],
+      ],
+    },
+    {
+      gem: 'opal',
+      weaponId: 21012,
+      spec: false,
+      expected: [
+        [2695, undefined],
+        [2918, 40],
+      ],
+    },
+    { gem: undefined, weaponId: 9185, spec: false, expected: [[2695, undefined]] },
+  ] as const)('sounds the $gem bolt effect beside the shot of $weaponId (special $spec)', ({
+    gem,
+    weaponId,
+    spec,
+    expected,
+  }) => {
+    const event: GameEvent = {
+      type: 'attack_started',
+      eventId: 20,
+      tick: 0,
+      sourceId: 'player',
+      targetId: 'yama',
+      style: 'range',
+      attackKind: 'range_arrow',
+      weaponId,
+      usingSpecialAttack: spec,
+      ...(gem === undefined ? {} : { boltEffect: gem }),
+    };
+
+    createPlayer().onEvents([event], [31, 37]);
+
+    expect(mockAudioEngine.play.mock.calls.map(([id, options]) => [id, options.delayMs])).toEqual(expected);
+  });
+
+  // docs/research/enchanted-bolts.md § Graphics and sounds: sound, cycles from the shot.
+  it('gives every bolt effect its documented sound and delay', () => {
+    const sounds = Object.entries(BOLT_EFFECT_CUES).map(([gem, cue]) => [gem, [cue.soundId, cue.soundDelayCycles]]);
+    expect(Object.fromEntries(sounds)).toEqual({
+      opal: [2918, 2],
+      pearl: [2920, 2],
+      sapphire: [2912, 0],
+      emerald: [2919, 2],
+      ruby: [2911, 2],
+      diamond: [2913, 1],
+      dragonstone: [2915, 2],
+      onyx: [2917, 2],
+    });
+  });
+
+  it('preloads every bolt effect sound and keeps it in a trimmed cache', () => {
+    const preloaded = new Set(createPlayer().getAllSoundIds());
+    for (const [gem, { soundId }] of Object.entries(BOLT_EFFECT_CUES)) {
+      expect(preloaded.has(soundId), gem).toBe(true);
+      expect(ALL_SOUND_IDS, gem).toContain(soundId);
+    }
+  });
+
   // A manual spell sounds as the spell, whatever weapon casts it.
   it.each([
     { what: 'Obligator', weaponId: 34715, weaponMotion: 'thrust' },
@@ -1930,5 +2141,94 @@ describe('coreAudioRules', () => {
 
     expect(unarmed).toEqual([[160, undefined]]);
     expect(mockAudioEngine.play.mock.calls.map(([id, options]) => [id, options.delayMs])).toEqual(unarmed);
+  });
+
+  describe('a simulated partner', () => {
+    const ID = 'partner:1';
+    const LISTENER: [number, number] = [10, 10];
+    const NEAR = [{ id: ID, position: [13, 10] as [number, number] }];
+    /** Two tiles past the one forgiven, of the default 15. */
+    const NEAR_VOLUME = 13 / 15;
+    const event = (type: string, fields: Record<string, unknown> = {}): GameEvent => ({
+      type,
+      eventId: 1,
+      tick: 0,
+      ...fields,
+    });
+    const heard = (events: GameEvent[], partners?: typeof NEAR) => {
+      createPlayer().onEvents(events, LISTENER, partners);
+      return mockAudioEngine.play.mock.calls.map(([id, options]) => [id, options.channel, options.volume]);
+    };
+
+    it('swings, casts and dies out loud from its own tile, fading with distance', () => {
+      const swing = event('attack_started', { sourceId: ID, targetId: 'boss', attackKind: 'melee_slash' });
+      const cast = event('spell_self_cast', { actorId: ID, animationId: 8970, spotAnimId: 1854 });
+      const death = event('actor_died', { actorId: ID });
+      expect(heard([swing, cast, death], NEAR)).toEqual(
+        [2500, 5034, 512].map((id) => [id, 'area', expect.closeTo(NEAR_VOLUME)]),
+      );
+      mockAudioEngine.play.mockClear();
+      expect(heard([swing, cast, death], [{ id: ID, position: [40, 10] }])).toEqual([]);
+      // Never flat, as the user's own, when its place is unknown.
+      expect(heard([swing, cast, death])).toEqual([]);
+    });
+
+    it('casts from its own tile and lands on the target, where the user plays both flat', () => {
+      const demonbane = (sourceId: string) =>
+        event('attack_started', {
+          sourceId,
+          targetId: 'boss',
+          attackKind: 'magic_fire',
+          spellId: 'Dark Demonbane',
+          impactDelayTicks: 2,
+          spellCast: { sourcePosition: [13, 10], targetPosition: [10, 16], targetSize: 1, accurate: true },
+        });
+      expect(heard([demonbane(ID)], NEAR)).toEqual([
+        [5053, 'area', expect.closeTo(NEAR_VOLUME)],
+        [5035, 'area', expect.closeTo(5 / 10)],
+      ]);
+      mockAudioEngine.play.mockClear();
+      expect(heard([demonbane('player')], NEAR)).toEqual([
+        [5053, 'sfx', 1],
+        [5035, 'sfx', 1],
+      ]);
+    });
+
+    it('splashes on its target, and a hit on it is as quiet as a splash on the user', () => {
+      const miss = { accurate: false, attackKind: 'magic_fire', targetPosition: [10, 16] };
+      expect(heard([event('hit_applied', { ...miss, sourceId: ID, targetId: 'boss' })], NEAR)).toEqual([
+        [227, 'area', expect.closeTo(5 / 10)],
+      ]);
+      mockAudioEngine.play.mockClear();
+      expect(heard([event('hit_applied', { ...miss, targetId: ID })], NEAR)).toEqual([]);
+      expect(heard([event('hitsplat_spawned', { targetId: ID, amount: 9, hitsplatType: 'damage' })], NEAR)).toEqual([]);
+    });
+
+    it.each([
+      ['prayer_changed', { from: null, to: PrayerType.Piety }],
+      ['prayer_changed', { from: PrayerType.Piety, to: null }],
+      ['prayer_depleted', {}],
+      ['prayer_activation_failed', { attemptedPrayer: PrayerType.Piety }],
+      ['item_consumed', { track: 'food', itemId: 385 }],
+      ['item_consumed', { track: 'potion', itemId: 3024 }],
+      ['item_equipped', { slot: 'weapon', itemId: 4151, equipSound: 'fun' }],
+      ['ground_item_taken', { itemId: 385, quantity: 1, position: [13, 10] }],
+      ['player_graphic_applied', { spotAnimId: 2287 }],
+      ['death_charge_proc', {}],
+      ['status_effect_expired', { effect: 'mark_of_darkness' }],
+    ])('keeps its %s %o silent, and the user’s audible', (type, fields) => {
+      expect(heard([event(type, { ...fields, actorId: ID })], NEAR)).toEqual([]);
+      const [own] = heard([event(type, type.startsWith('prayer') ? { ...fields, actorId: 'player' } : fields)], NEAR);
+      expect(own.slice(1)).toEqual(['sfx', 1]);
+    });
+
+    it('scatters ashes from its tile, and flat for a kill that names no one', () => {
+      const kill = { targetId: 'flare', spotAnimId: 2812, height: 0 };
+      expect(heard([event('npc_graphic_applied', { ...kill, sourceId: ID })], NEAR)).toEqual([
+        [9315, 'area', expect.closeTo(NEAR_VOLUME)],
+      ]);
+      mockAudioEngine.play.mockClear();
+      expect(heard([event('npc_graphic_applied', kill)], NEAR)).toEqual([[9315, 'sfx', 1]]);
+    });
   });
 });

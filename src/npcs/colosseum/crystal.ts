@@ -1,19 +1,15 @@
 import { createNpcDefinition, type DefinedNpcActor } from '../../core/npcs';
 import type { Coordinate } from '../../types/simulation';
 import { createColosseumActor } from './actors';
-import { BEAM_LINE_LENGTH, CRYSTAL_STEP_INTERVAL_TICKS } from './constants';
+import { BEAM_LINE_LENGTH, CRYSTAL_SPAWN_TILES, CRYSTAL_STEP_INTERVAL_TICKS } from './constants';
 import type { CardinalDirection } from './solAttacks';
 
 // Capture analysis section 2.2: fixed edges, recorded reversal tiles, inward travel directions.
-// `spawn` is a fixed MODEL value, but the captured spawn tiles vary, all within 2 of the low end:
-// north x29 in K/M/N but x27 in A and L (possibly a game update, possibly chance), east y29-31,
-// south x28-29, west y30-31. Varied spawns are not modeled, so the encounter's crystals never
-// meet the low-end first-step delay in `createCrystal`.
 export const BEAM_CRYSTAL_EDGES = [
-  { edge: 'north', fixed: 41, from: 27, to: 38, step: [0, -1], direction: 'south', spawn: 29 },
-  { edge: 'east', fixed: 39, from: 29, to: 40, step: [-1, 0], direction: 'west', spawn: 31 },
-  { edge: 'south', fixed: 28, from: 27, to: 38, step: [0, 1], direction: 'north', spawn: 28 },
-  { edge: 'west', fixed: 26, from: 29, to: 40, step: [1, 0], direction: 'east', spawn: 31 },
+  { edge: 'north', fixed: 41, from: 27, to: 38, step: [0, -1], direction: 'south' },
+  { edge: 'east', fixed: 39, from: 29, to: 40, step: [-1, 0], direction: 'west' },
+  { edge: 'south', fixed: 28, from: 27, to: 38, step: [0, 1], direction: 'north' },
+  { edge: 'west', fixed: 26, from: 29, to: 40, step: [1, 0], direction: 'east' },
 ] as const;
 
 export interface CrystalState {
@@ -49,19 +45,21 @@ export const crystalDefinition = createNpcDefinition<CrystalState, undefined>({
   },
 });
 
-/**
- * `spawnAlong` is the spawn tile's coordinate along the edge, defaulting to the model's fixed spawn;
- * capture replays pass the recorded one.
- */
+/** Rolls where along its edge a crystal spawns. */
+export function rollCrystalSpawn(index: number, random: () => number): number {
+  return BEAM_CRYSTAL_EDGES[index].from + Math.floor(random() * CRYSTAL_SPAWN_TILES);
+}
+
+/** `spawnAlong` is the spawn tile's coordinate along the edge. */
 export function createCrystal(input: {
   readonly id: string;
   readonly index: number;
   readonly tick: number;
   readonly charging: boolean;
-  readonly spawnAlong?: number;
+  readonly spawnAlong: number;
 }): CrystalActor {
   const edge = BEAM_CRYSTAL_EDGES[input.index];
-  const spawnAlong = input.spawnAlong ?? edge.spawn;
+  const { spawnAlong } = input;
   if (spawnAlong < edge.from || spawnAlong > edge.to)
     throw new RangeError(`Crystal ${input.index} cannot spawn at ${spawnAlong}, off its ${edge.edge} edge`);
   return crystalDefinition.createActor(
@@ -74,7 +72,7 @@ export function createCrystal(input: {
       direction: -1,
       firstStepTaken: false,
       // VERIFIED: a crystal spawned on its edge's low end first steps at +4 (L:3978->3982,
-      // A:5133->5137, N:7570->7574), every other spawn at +3 (15/15 across K/M/N/A/L).
+      // A:5133->5137, N:7570->7574; Blert 140/140), every other spawn at +3 (15/15; Blert 246/246).
       nextStepTick: input.tick + (spawnAlong === edge.from ? 4 : 3),
       charging: input.charging,
     },

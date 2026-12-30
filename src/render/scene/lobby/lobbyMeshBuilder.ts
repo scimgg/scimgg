@@ -21,7 +21,7 @@ export interface LobbyMeshCommandOptions {
   uniforms?: EmbeddedMeshCommand['uniforms'];
 }
 
-export function makeIndices(indices: number[]): Uint16Array | Uint32Array {
+function makeIndices(indices: number[]): Uint16Array | Uint32Array {
   return indices.length > 65535 ? new Uint32Array(indices) : new Uint16Array(indices);
 }
 

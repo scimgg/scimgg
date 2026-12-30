@@ -1,6 +1,7 @@
 import type { Projection2D } from '../core/camera';
 import type { NpcMesh3DCommand, RenderCommand } from '../core/commands';
 import { type ColorRGBA, rgba, rgbaFromHex, type Vec2, vec2 } from '../core/types';
+import { nameLabel2D } from '../overlay/nameLabel';
 import type { GhostTile } from './ghostActorInput';
 import { CLICK_CROSS_ARMS } from './ghostSampling';
 
@@ -217,21 +218,9 @@ export function ghostMarker2D(
       zIndex: zIndex + 0.1,
     },
   ];
-  if (label) commands.push(ghostLabel2D(vec2(center.x, center.y - radius - 4), label, opacity, zIndex + 0.2));
+  if (label)
+    commands.push(nameLabel2D(vec2(center.x, center.y - radius - 4), label, ghostColor(opacity), zIndex + 0.2));
   return commands;
-}
-
-function ghostLabel2D(anchor: Vec2, label: string, opacity: number, zIndex: number): RenderCommand {
-  return {
-    kind: 'text2d',
-    // text2d draws from its left baseline; RuneScape Small is about 6 px a character.
-    position: vec2(anchor.x - label.length * 3, anchor.y),
-    text: label,
-    color: ghostColor(opacity),
-    font: '16px "RuneScape Small", sans-serif',
-    zIndex,
-    shadow: { color: rgba(0, 0, 0, opacity), blurPx: 0, offsetPx: vec2(1, 1) },
-  };
 }
 
 /** The ghost's stand-in while its body loads: a translucent upright diamond on its tile. */

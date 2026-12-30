@@ -37,6 +37,16 @@ describe('inventoryItemCatalog', () => {
     );
   });
 
+  it('offers the water a Great Olm Douse uses, and what a douse leaves', () => {
+    expect(findInventoryItem(5340)).toEqual({ id: 5340, name: 'Watering can(8)', verified: true, category: 'other' });
+    expect(findInventoryItem(5333)?.name).toBe('Watering can(1)');
+    expect(findInventoryItem(5331)?.name).toBe('Watering can');
+    expect(findInventoryItem(13353)?.name).toBe("Gricoller's can");
+    expect(findInventoryItem(227)?.name).toBe('Vial of water');
+    expect(findInventoryItem(20801)?.name).toBe('Water-filled gourd vial');
+    expect(findInventoryItem(20800)?.name).toBe('Empty gourd vial');
+  });
+
   it('has nothing to say about an item outside both catalogs', () => {
     expect(findInventoryItem(999999)).toBeUndefined();
   });

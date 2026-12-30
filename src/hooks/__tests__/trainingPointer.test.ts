@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { EncounterLocInteractionTarget } from '../../core/encounters/types';
 import type { WorldToClient } from '../../render/components/worldToClient';
 import { pointerFrameAt, pointerSchedule } from '../../training/components/pointerModel';
 import type { Tile } from '../../training/model';
@@ -26,10 +27,18 @@ function control(attributes: Record<string, string>, rect: [number, number, numb
 
 const CENTER = { x: 25, y: 40 };
 
-function resolver(options: { project?: WorldToClient | null; state?: Partial<SimulationState> | null } = {}) {
+function resolver(
+  options: {
+    project?: WorldToClient | null;
+    state?: Partial<SimulationState> | null;
+    objects?: readonly EncounterLocInteractionTarget[];
+  } = {},
+) {
   return createPointerTargetResolver({
     worldToClient: () => options.project ?? null,
     sceneState: () => (options.state ?? null) as SimulationState | null,
+    sceneFraction: () => 0,
+    objects: () => options.objects ?? [],
     root: document,
   });
 }
@@ -48,10 +57,11 @@ describe('world targets', () => {
 
   it("resolve an NPC at its footprint's center on the shown frame, and a ground item on its tile", () => {
     const state = {
+      currentTick: 7,
       npcs: [
-        { id: 'yama', alive: true, position: [10, 20], size: 5 },
-        { id: 'dead', alive: false, position: [0, 0], size: 1 },
-        { id: 'hidden', alive: true, hidden: true, position: [0, 0], size: 1 },
+        { id: 'yama', alive: true, position: [10, 20], previousPosition: [10, 20], size: 5 },
+        { id: 'dead', alive: false, position: [0, 0], previousPosition: [0, 0], size: 1 },
+        { id: 'hidden', alive: true, hidden: true, position: [0, 0], previousPosition: [0, 0], size: 1 },
       ],
       groundItems: [{ id: 'pile', position: [7, 8] }],
     } as unknown as SimulationState;
@@ -62,6 +72,56 @@ describe('world targets', () => {
     expect(resolve({ kind: 'npc', actorId: 'gone' })).toBeNull();
     expect(resolve({ kind: 'ground-item', groundItemId: 'pile' })).toEqual({ x: 75, y: 915 });
     expect(resolve({ kind: 'ground-item', groundItemId: 'taken' })).toBeNull();
+  });
+
+  // Regression: a moving boss's point was its tile, which jumps a tile at each tick while its model
+  // glides, so the pointer on it, or on its way to or from it, jumped with it.
+  it('resolve a moving NPC where the world view draws it, gliding across the tick, never a tile ahead', () => {
+    /** A 4x4 NPC stepping one tile north a tick: shown on `tick`, it moved there from the tile south. */
+    const walking = (tick: number) =>
+      ({
+        currentTick: tick,
+        npcs: [{ id: 'boss', alive: true, position: [54, tick], previousPosition: [54, tick - 1], size: 4 }],
+        groundItems: [],
+      }) as unknown as SimulationState;
+    let shown = walking(45);
+    let fraction = 0;
+    const resolve = createPointerTargetResolver({
+      worldToClient: () => project,
+      sceneState: () => shown,
+      sceneFraction: () => fraction,
+      objects: () => [],
+      root: document,
+    });
+    const resolveShown = () => resolve({ kind: 'npc', actorId: 'boss' });
+    // A quarter through the tick: a quarter of the way from the tile it left, at its footprint's centre.
+    fraction = 0.25;
+    expect(resolveShown()).toEqual({ x: 560, y: 1000 - (44.25 + 2) * 10 });
+    // The end of one tick meets the start of the next: no jump at the commit.
+    fraction = 0.999;
+    const before = resolveShown()!;
+    shown = walking(46);
+    fraction = 0;
+    const after = resolveShown()!;
+    expect(Math.hypot(after.x - before.x, after.y - before.y)).toBeLessThan(0.1);
+  });
+
+  it("resolve a scenery object at its own footprint's center, not where it is used from, and nothing for a key not declared", () => {
+    const shrine: EncounterLocInteractionTarget = {
+      key: 'shrine',
+      locId: 1,
+      position: [10, 20],
+      sizeX: 3,
+      sizeY: 2,
+      name: 'Shrine',
+      option: 'Pray',
+      approachTiles: [[11, 19]],
+    };
+    const resolve = resolver({ project, objects: [shrine] });
+    expect(resolve({ kind: 'object', key: 'shrine' })).toEqual({ x: 115, y: 790 });
+    expect(resolve({ kind: 'object', key: 'gate' })).toBeNull();
+    // No world view mounted.
+    expect(resolver({ objects: [shrine] })({ kind: 'object', key: 'shrine' })).toBeNull();
   });
 });
 

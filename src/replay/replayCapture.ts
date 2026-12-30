@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import type { ReplayOverlays, ReplayPresentationState } from '../core/replayPresentation';
+import type { ReplayOverlays, ReplayPluginSettings, ReplayPresentationState } from '../core/replayPresentation';
 import { OSM_INTERFACE_SCALING_DEFAULT, osmChromeScale } from '../layout/osmClientLayout';
 import { DEFAULT_LINE_MARKER_WIDTH } from '../types/lineMarkers';
 import { DEFAULT_TILE_MARKER_WIDTH } from '../types/tileMarkers';
@@ -22,6 +22,7 @@ import {
   ReplayWorkspaceSchema,
   replayWorkspaceMatchesFrame,
 } from './format/presentationFormat';
+import { normalizeReplayPluginSettings } from './replayPluginSettings';
 
 /**
  * The exact replay schema rejects the entire replay for one bad field, but its inputs cannot
@@ -178,13 +179,31 @@ function shortenMarkerText(marker: unknown): unknown {
   };
 }
 
-function markerList(value: unknown): readonly unknown[] {
-  return Array.isArray(value) ? value : [];
+/** What a marker list shows: nothing while it is hidden, and no label text while labels are. */
+function shownMarkers(value: unknown, shown: boolean, labelsShown: boolean): readonly unknown[] {
+  if (!shown || !Array.isArray(value)) return [];
+  return labelsShown ? value : value.map(withoutLabel);
+}
+
+function withoutLabel(marker: unknown): unknown {
+  if (marker === null || typeof marker !== 'object') return marker;
+  const { label: _hidden, ...rest } = marker as { label?: unknown };
+  return rest;
+}
+
+/** The plugin settings without the highlights and tags that are hidden. The flags still say so. */
+function shownPlugins(plugins: ReplayPluginSettings): ReplayPluginSettings {
+  const { npcHighlights, inventoryTags } = plugins;
+  return {
+    ...plugins,
+    npcHighlights: npcHighlights.show ? npcHighlights : { ...npcHighlights, entries: [] },
+    inventoryTags: inventoryTags.show ? inventoryTags : { ...inventoryTags, tags: {} },
+  };
 }
 
 export interface ReplayOverlayProjection {
   readonly overlays: ReplayOverlays;
-  /** Markers the recording cannot carry. Counted rather than silently lost. */
+  /** Shown markers the recording cannot carry. Counted rather than silently lost. */
   readonly omitted: { readonly tileMarkers: number; readonly lineMarkers: number };
 }
 
@@ -193,10 +212,17 @@ export interface ReplayOverlayProjection {
  * so a player who keeps 3,000 markers keeps all 3,000 on screen and in their settings, and
  * only the recording is trimmed. The count comes back so the omission can be reported instead
  * of discovered.
+ *
+ * What is hidden is not recorded: it was not on screen, and the recording may be shared. That is not
+ * an omission, so it is not counted.
  */
 export function projectReplayOverlays(candidate: ReplayOverlays): ReplayOverlayProjection {
-  const candidateTiles = markerList(candidate.tileMarkers);
-  const candidateLines = markerList(candidate.lineMarkers);
+  const showTileMarkers = candidate.showTileMarkers === true;
+  const showTileMarkerLabels = candidate.showTileMarkerLabels === true;
+  const showLineMarkers = candidate.showLineMarkers === true;
+  const showLineMarkerLabels = candidate.showLineMarkerLabels === true;
+  const candidateTiles = shownMarkers(candidate.tileMarkers, showTileMarkers, showTileMarkerLabels);
+  const candidateLines = shownMarkers(candidate.lineMarkers, showLineMarkers, showLineMarkerLabels);
   const tileMarkers = candidateTiles
     .map(shortenMarkerText)
     .filter(
@@ -207,16 +233,18 @@ export function projectReplayOverlays(candidate: ReplayOverlays): ReplayOverlayP
     .filter(
       (marker): marker is ReplayOverlays['lineMarkers'][number] => ReplayLineMarkerSchema.safeParse(marker).success,
     );
-  const overlays: ReplayOverlays = {
+  let overlays: ReplayOverlays = {
     tileMarkers: tileMarkers.slice(0, MAX_REPLAY_OVERLAY_MARKERS),
-    showTileMarkers: candidate.showTileMarkers === true,
-    showTileMarkerLabels: candidate.showTileMarkerLabels === true,
+    showTileMarkers,
+    showTileMarkerLabels,
     tileMarkerWidth: accepted(ReplayMarkerWidthSchema, candidate.tileMarkerWidth, DEFAULT_TILE_MARKER_WIDTH),
     lineMarkers: lineMarkers.slice(0, MAX_REPLAY_OVERLAY_MARKERS),
-    showLineMarkers: candidate.showLineMarkers === true,
-    showLineMarkerLabels: candidate.showLineMarkerLabels === true,
+    showLineMarkers,
+    showLineMarkerLabels,
     lineMarkerWidth: accepted(ReplayMarkerWidthSchema, candidate.lineMarkerWidth, DEFAULT_LINE_MARKER_WIDTH),
   };
+  const plugins = normalizeReplayPluginSettings(candidate.plugins);
+  if (plugins) overlays = { ...overlays, plugins: shownPlugins(plugins) };
 
   const omitted = {
     tileMarkers: candidateTiles.length - overlays.tileMarkers.length,

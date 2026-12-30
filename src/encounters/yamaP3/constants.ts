@@ -82,6 +82,8 @@ export function getCycleLength(pattern: ResolvedYamaAttackPattern): number {
 }
 
 export const FIREBALL_SET_OFFSETS = [0, 3, 6];
+/** Ticks from the Practice button to the first set it spawns; a scheduled burst takes {@link YAMA_FIREBALL_DELAY}. */
+export const MANUAL_FIREBALL_LEAD_TICKS = 2;
 export const FIREBALL_SET_DURATION = 5;
 /**
  * Ticks after a set is aimed (its start tick) that its fireballs land, and that they explode: the
@@ -91,9 +93,11 @@ export const FIREBALL_IMPACT_OFFSET = 3;
 export const FIREBALL_EXPLOSION_OFFSET = 4;
 
 /**
- * Which side of a duo the fight throws its Shadow Crash lines for. Both partners get their own
- * burst and the two mirror each other: player 1 (solo, or whoever made the instance) gets the
- * NW-SE diagonal, player 2 the NE-SW one. Openers and closers are the same axes for both.
+ * Which side of a duo the fight throws its Shadow Crash lines for. Both players get their own
+ * burst and no line of one is the other's: `player1` has the NW-SE diagonal, which a player alone
+ * always gets, and `player2` the NE-SW one, and a burst that opens vertical for one opens horizontal
+ * for the other. The numbers are only names: what gives a player their side is not known
+ * (`docs/encounters/yama-facts-spec.md` §6).
  */
 export type YamaDuoSide = 'player1' | 'player2';
 
@@ -101,13 +105,13 @@ export function isYamaDuoSide(value: unknown): value is YamaDuoSide {
   return value === 'player1' || value === 'player2';
 }
 
+/** The two lines a burst can open on. */
+export type YamaFireballAxis = 'vertical' | 'horizontal';
+
 /**
  * Fireball burst sequences: start → diagonal → opposite.
  */
-const BURST_SEQUENCES: Record<
-  YamaDuoSide,
-  Record<'vertical' | 'horizontal', [FireballAngle, FireballAngle, FireballAngle]>
-> = {
+const BURST_SEQUENCES: Record<YamaDuoSide, Record<YamaFireballAxis, [FireballAngle, FireballAngle, FireballAngle]>> = {
   player1: {
     vertical: ['vertical', 'diagonal', 'horizontal'],
     horizontal: ['horizontal', 'diagonal', 'vertical'],
@@ -127,7 +131,7 @@ const BURST_SEQUENCES: Record<
  * fixed by {@link BURST_SEQUENCES}, so a pinned burst still fires all three angles;
  * there is no setting that yields horizontal-only or vertical-only fireballs.
  */
-export type YamaFireballStart = 'random' | 'vertical' | 'horizontal';
+export type YamaFireballStart = 'random' | YamaFireballAxis;
 
 export function isYamaFireballStart(value: unknown): value is YamaFireballStart {
   return value === 'random' || value === 'vertical' || value === 'horizontal';

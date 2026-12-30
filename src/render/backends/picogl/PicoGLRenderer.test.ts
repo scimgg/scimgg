@@ -4,6 +4,9 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parse } from '@babel/parser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NpcType } from '../../../rs/config/npctype/NpcType';
+import { ModelData } from '../../../rs/model/ModelData';
+import { NpcModelLoader } from '../../../rs/model/NpcModelLoader';
 import type { TextureLoader } from '../../../rs/texture/TextureLoader';
 import {
   collectGarbage,
@@ -15,7 +18,13 @@ import { createMockRenderFrame, createMockViewport } from '../../../test/helpers
 import { log } from '../../../util/Logger';
 import { perfFlags } from '../../../util/PerfFlags';
 import { renderStats } from '../../../util/RenderStats';
-import type { Mesh3DCommand, NpcMesh3DCommand, ResidentMesh3DCommand } from '../../core/commands';
+import {
+  createQueue,
+  type Mesh3DCommand,
+  type NpcMesh3DCommand,
+  nextContentsRevision,
+  type ResidentMesh3DCommand,
+} from '../../core/commands';
 import { ImmutableMeshSource, type MeshSourceScope, type MeshUploadData } from '../../core/meshSource';
 import { getRasterDimensions } from '../../core/raster';
 import {
@@ -24,8 +33,11 @@ import {
   type RenderFrame,
   type RenderStatus,
 } from '../../core/renderer';
+import { WINDOW_CORNERS } from '../../core/soupIndexing';
 import { SpotAnimRenderer } from '../../effects/SpotAnimRenderer';
 import { createSpotAnimMeshParts } from '../../effects/spotAnimMeshParts';
+import { makeSnapshot } from '../../npc/__tests__/npcFacingTestHarness';
+import { NpcInstanceManager } from '../../npc/NpcInstanceManager';
 import { Projection3D } from '../../projections/Projection3D';
 import { uploadAtlas } from './instanceAtlas';
 import {
@@ -66,6 +78,15 @@ function createTestMeshCommand(overrides: Partial<TestMeshCommand> = {}): TestMe
     modelMatrix: createIdentityMatrix(),
     positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
     ...overrides,
+  };
+}
+
+/** The test triangle with a texture-ID array, so it draws through the textured program builds. */
+function texturedMeshCommand(overrides: Partial<TestMeshCommand> = {}): TestMeshCommand & NpcMesh3DCommand {
+  return {
+    ...createTestMeshCommand(overrides),
+    perVertexTextureIds: new Float32Array([1, 1, 1]),
+    uvs: new Float32Array([0, 0, 1, 0, 0, 1]),
   };
 }
 
@@ -829,6 +850,98 @@ describe('PicoGLRenderer', () => {
       expect([colorWrite, depthWrite, depthFunction]).toEqual([true, true, mockGL.GREATER]);
     });
 
+    it("writes one sorted body's depth before the next body's color, so the nearer of two hides the other", () => {
+      const [user, partner] = createPositionedCommands([
+        [0, 0, -5],
+        [0, 0, -5],
+      ]);
+      let colorWrite = true;
+      vi.mocked(mockGL.colorMask).mockImplementation((red) => {
+        colorWrite = red;
+      });
+      const draws: [number, boolean][] = [];
+      vi.mocked(mockGL.drawArrays).mockImplementation((_mode, _first, count) => {
+        draws.push([count, colorWrite]);
+      });
+      renderCommands([
+        { ...user, depth: 'sorted' as const },
+        { ...partner, depth: 'sorted' as const, playerBody: 'partner:1' },
+      ]);
+      expect(draws).toEqual([
+        [3, true],
+        [3, false],
+        [6, true],
+        [6, false],
+      ]);
+    });
+
+    it("draws an effect over the sorted player after the player's color and before its depth, opaque parts first", () => {
+      // Queued ahead of the player, as the scene may queue them: the pass, not the queue, orders them.
+      const [scenery, overTranslucent, overOpaque, player, effect] = createPositionedCommands([
+        [0, 0, -5],
+        [0, 0, -5],
+        [0, 0, -5],
+        [0, 0, -5],
+        [0, 0, -5],
+      ]);
+      const commands = [
+        { ...scenery, depth: 'readwrite' as const },
+        { ...overTranslucent, blend: 'normal' as const, drawOverActor: true as const },
+        { ...overOpaque, depth: 'readwrite' as const, drawOverActor: true as const },
+        { ...player, depth: 'sorted' as const },
+        effect,
+      ];
+      let colorWrite = true;
+      let depthWrite = true;
+      let depthTest = false;
+      let blending = false;
+      let discardAlpha = -1;
+      const draws: {
+        count: number;
+        colorWrite: boolean;
+        depthWrite: boolean;
+        depthTest: boolean;
+        blending: boolean;
+        discardAlpha: number;
+      }[] = [];
+      vi.mocked(mockGL.colorMask).mockImplementation((red) => {
+        colorWrite = red;
+      });
+      vi.mocked(mockGL.depthMask).mockImplementation((enabled) => {
+        depthWrite = enabled;
+      });
+      vi.mocked(mockGL.enable).mockImplementation((capability) => {
+        if (capability === mockGL.DEPTH_TEST) depthTest = true;
+        if (capability === mockGL.BLEND) blending = true;
+      });
+      vi.mocked(mockGL.disable).mockImplementation((capability) => {
+        if (capability === mockGL.DEPTH_TEST) depthTest = false;
+        if (capability === mockGL.BLEND) blending = false;
+      });
+      vi.mocked(mockGL.uniform1f).mockImplementation((location, value) => {
+        if (isMockUniformLocation(location) && location.name === 'u_discardAlpha') discardAlpha = value;
+      });
+      vi.mocked(mockGL.drawArrays).mockImplementation((_mode, _first, count) => {
+        draws.push({ count, colorWrite, depthWrite, depthTest, blending, discardAlpha });
+      });
+
+      renderCommands(commands);
+
+      const opaque = { colorWrite: true, depthTest: true, blending: false, discardAlpha: 0 };
+      const translucent = { colorWrite: true, depthWrite: false, depthTest: true, blending: true, discardAlpha: 1 };
+      expect(draws).toEqual([
+        { count: 3, ...opaque, depthWrite: true },
+        // The player's color, without its depth.
+        { count: 12, ...opaque, depthWrite: false },
+        // The effect over it: its opaque part writing depth, then its translucent part blended.
+        { count: 9, ...opaque, depthWrite: true },
+        { count: 6, ...translucent },
+        // The player's depth, which the effect never sees.
+        { count: 12, colorWrite: false, depthWrite: true, depthTest: true, blending: false, discardAlpha: 0 },
+        { count: 15, ...translucent },
+      ]);
+    });
+
     it('keeps several depth pre-pass commands after the rest, far to near among themselves', () => {
       const commands = createPositionedCommands([
         [0, 0, -9],
@@ -1147,6 +1260,123 @@ describe('PicoGLRenderer', () => {
       draw(a);
 
       expect(drawnPositions).toEqual([a, b, a, a].map((command) => Array.from(command.positions)));
+    });
+
+    describe('contents revisions', () => {
+      /** The arrays uploaded since the last call. */
+      const uploads = () => {
+        const data = vi.mocked(mockGL.bufferSubData).mock.calls.map(([, , uploaded]) => uploaded);
+        vi.mocked(mockGL.bufferSubData).mockClear();
+        return data;
+      };
+
+      it('takes an array at a revision it has seen as unchanged without comparing, and any other by its contents', () => {
+        const command: NpcMesh3DCommand = animatedMesh(3, 0, { contentsRevision: nextContentsRevision() });
+        draw(command);
+        draw(command);
+        expect(uploads()).toEqual([]);
+
+        // Breaking the revision's promise is the only way to see from outside that nothing was compared.
+        command.positions[0] = 70;
+        draw(command);
+        expect(uploads()).toEqual([]);
+
+        command.contentsRevision = nextContentsRevision();
+        draw(command);
+        expect(uploads()).toEqual([command.positions]);
+        const [x] = command.positions;
+        command.positions[0] = 80;
+        draw(command);
+        expect(uploads()).toEqual([]);
+        command.positions[0] = x;
+
+        // Another array under the same revision, as a tinted copy of a command has.
+        const tinted = { ...command, perVertexHslColors: new Float32Array([7, 8, 9]) };
+        draw(tinted);
+        expect(uploads()).toEqual([tinted.perVertexHslColors]);
+        draw(tinted);
+        expect(uploads()).toEqual([]);
+
+        // Without a revision every draw compares, also right after one that had it.
+        const plain = { ...tinted, contentsRevision: undefined };
+        plain.positions[0] = 71;
+        draw(plain);
+        expect(uploads()).toEqual([plain.positions]);
+        plain.positions[0] = 72;
+        draw(plain);
+        expect(uploads()).toEqual([plain.positions]);
+      });
+
+      it('uploads for each command in turn when two share a VAO, whatever their revisions', () => {
+        const a = animatedMesh(3, 0, { meshId: 'shared', contentsRevision: nextContentsRevision() });
+        const b = animatedMesh(3, 50, { meshId: 'shared', contentsRevision: nextContentsRevision() });
+        const unrevised = animatedMesh(3, 90, { meshId: 'shared' });
+        const order = [a, b, a, a, b, b, a, a, unrevised, a, unrevised, unrevised, b];
+        for (const command of order) draw(command);
+        expect(drawnPositions).toEqual(order.map((command) => Array.from(command.positions)));
+      });
+
+      it.each([
+        ['the upload', 'bufferSubData', 3],
+        ['the reallocation before it', 'bufferData', 12],
+      ] as const)('uploads an array again after %s threw', (_step, method, vertexCount) => {
+        const held = animatedMesh(3, 0, { contentsRevision: nextContentsRevision() });
+        const next = animatedMesh(vertexCount, 50, { contentsRevision: nextContentsRevision() });
+        draw(held);
+        draw(held);
+        vi.mocked(mockGL[method]).mockImplementationOnce(() => {
+          throw new Error('upload failed');
+        });
+        expect(() => draw(next)).toThrow('upload failed');
+        drawnPositions.length = 0;
+        draw(next);
+        draw(held);
+        expect(drawnPositions).toEqual([Array.from(next.positions), Array.from(held.positions)]);
+      });
+
+      it('uploads a recreated mesh of the same id, on new arrays or on the old ones refilled', () => {
+        const first = animatedMesh(3, 0, { contentsRevision: nextContentsRevision() });
+        draw(first);
+        draw(first);
+        const recreated = animatedMesh(3, 20, { contentsRevision: nextContentsRevision() });
+        draw(recreated);
+        draw(recreated);
+        const refilled = { ...recreated, contentsRevision: nextContentsRevision() };
+        refilled.positions.fill(5);
+        draw(refilled);
+        expect(drawnPositions[2]).toEqual(Array.from(animatedMesh(3, 20).positions));
+        expect(drawnPositions[4]).toEqual(new Array(9).fill(5));
+      });
+
+      it('follows resizes, and indices an unresized draw left alone', () => {
+        const indexed = (vertexCount: number, base: number, indices: number[]) =>
+          ({
+            ...animatedMesh(vertexCount, base, { contentsRevision: nextContentsRevision() }),
+            indices: new Uint16Array(indices),
+          }) as NpcMesh3DCommand & { indices: Uint16Array };
+        const small = indexed(3, 0, [0, 1, 2]);
+        const large = indexed(6, 10, [5, 4, 3, 2, 1, 0]);
+        // The same count as `large`, so its indices are not rewritten here, only once a resize comes.
+        const other = indexed(6, 30, [0, 1, 2, 3, 4, 5]);
+        const indexBuffer = () => {
+          const { slots } = renderer['meshVaoCache'].get(small.meshId)!;
+          return Array.from(slots.find((slot) => slot.attribute === 'indices')!.contents!);
+        };
+        draw(small);
+        draw(large);
+        expect(indexBuffer()).toEqual([5, 4, 3, 2, 1, 0]);
+        draw(other);
+        expect(indexBuffer()).toEqual([5, 4, 3, 2, 1, 0]);
+        draw(small);
+        expect(indexBuffer().slice(0, 3)).toEqual([0, 1, 2]);
+        draw(other);
+        expect(indexBuffer()).toEqual([0, 1, 2, 3, 4, 5]);
+        draw(small);
+        draw(small);
+        draw(large);
+        expect(indexBuffer()).toEqual([5, 4, 3, 2, 1, 0]);
+        expect(residentOf(small.meshId, 'posBuffer')).toEqual(Array.from(large.positions));
+      });
     });
 
     it('keeps the VAO when the vertex count changes, growing storage only when the new count does not fit', () => {
@@ -1590,7 +1820,6 @@ describe('PicoGLRenderer', () => {
       const declaresNormal = /\bin\s+vec3\s+a_normal\b/;
       expect(declaresNormal.test(sceneBaseVertSource)).toBe(false);
       expect(declaresNormal.test(sceneEffectsVertSource)).toBe(true);
-      expect(sceneFragSource).not.toMatch(/\bv_normal\b/);
     });
 
     it('gives a scene-base mesh no normal buffer', () => {
@@ -2027,7 +2256,8 @@ describe('PicoGLRenderer', () => {
       renderer.resize(createMockViewport());
       renderer.loadTextures(createMockTextureLoader());
       const frame = createMockRenderFrame();
-      frame.queue.commands = [createTestMeshCommand()];
+      // Textured: only the textured builds scroll textures.
+      frame.queue.commands = [texturedMeshCommand()];
       const now = vi.spyOn(performance, 'now');
       // 20 ms client cycles: 127.995, a whole wrap, a tiny step and a large uptime.
       for (const ms of [0, 2559.9, 2560, 0.02, 1e13 + 7]) {
@@ -2296,13 +2526,15 @@ describe('PicoGLRenderer', () => {
 
     /**
      * A recorded renderer whose rewrites always upload every attribute, as one without the
-     * unchanged-upload skip would: each rewrite first forgets the copies the skip compares with.
+     * unchanged-upload skip would: each rewrite first forgets the copies the skip compares with, and
+     * the arrays it need not compare.
      */
     function fullUploadRenderer() {
       const reference = recordedRenderer();
       const rewrite = reference.renderer['rewriteMeshVao'].bind(reference.renderer);
       reference.renderer['rewriteMeshVao'] = (gl, cached, cmd, resized) => {
         for (const slot of cached.slots) slot.contents = undefined;
+        reference.renderer['rewrittenFrom'].clear();
         rewrite(gl, cached, cmd, resized);
       };
       return reference;
@@ -2481,6 +2713,461 @@ describe('PicoGLRenderer', () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    describe('arrays drawn again through one VAO', () => {
+      /** `cmd` turned over and drawn after it from the same arrays, as the lobby's glass reflects a figure. */
+      function mirrored(cmd: NpcMesh3DCommand): NpcMesh3DCommand {
+        return {
+          ...cmd,
+          normals: undefined,
+          shaderId: 'scene-effects',
+          uniforms: { u_animParams: [16, 0.5, 0, 400] },
+          cullFace: 'front',
+          depth: 'readwrite',
+          blend: 'normal',
+          transparentOrder: 'first',
+          depthPrepass: true,
+        };
+      }
+
+      /** An animated soup whose alphas and face bias are not constant, so a static build keeps them too. */
+      function pose(vertexCount: number, seed: number, extra: Partial<NpcMesh3DCommand> = {}): NpcMesh3DCommand {
+        return embedded('figure', vertexCount, seed, {
+          animated: true,
+          perVertexAlphas: new Float32Array(vertexCount).map((_, index) => (index % 2 ? 0.5 : 1)),
+          ...extra,
+        });
+      }
+
+      /** One frame through `render`, or through `renderCommands` alone. */
+      function drawFrame(harness: ReturnType<typeof recordedRenderer>, commands: Mesh3DCommand[], direct: boolean) {
+        if (!direct) return recordFrame(harness, commands);
+        const first = harness.recorder.draws.length;
+        harness.renderer['renderCommands'](commands, createIdentityMatrix(), 0, 0.6, 1, 1, 0, 0, 0);
+        return harness.recorder.draws.slice(first);
+      }
+
+      /** The arrays rewritten since the last call. */
+      function takeUploads({ gl }: ReturnType<typeof recordedRenderer>): unknown[] {
+        const uploaded = vi.mocked(gl.bufferSubData).mock.calls.map(([, , data]) => data);
+        vi.mocked(gl.bufferSubData).mockClear();
+        return uploaded;
+      }
+
+      const attributesOf = (draws: string[]) => draws.map((draw) => JSON.parse(draw).attributes);
+
+      it('takes a shared array once per call, and again in the next', () => {
+        const harness = recordedRenderer();
+        const figure = pose(6, 1);
+        const arrays = [figure.positions, figure.perVertexHslColors, figure.perVertexAlphas, figure.perVertexFaceBias];
+        // A VAO built for a static mesh keeps no copies, so every array a rewrite does not skip is uploaded.
+        recordFrame(harness, [{ ...figure, animated: false } as NpcMesh3DCommand]);
+        for (const direct of [false, true, true]) {
+          takeUploads(harness);
+          drawFrame(harness, [figure, mirrored(figure), mirrored(figure)], direct);
+          expect(takeUploads(harness)).toEqual(arrays);
+        }
+        expect(harness.gl.createVertexArray).toHaveBeenCalledOnce();
+      });
+
+      it('draws poses that take turns in one VAO, sharing some arrays', () => {
+        const harness = recordedRenderer();
+        const first = pose(6, 1);
+        const second: NpcMesh3DCommand = { ...first, positions: float32(18, 2) };
+        const recolored: NpcMesh3DCommand = { ...second, perVertexHslColors: float32(6, 5, 10) };
+        const frame = [first, second, first, first, recolored, second, first];
+
+        for (let repeat = 0; repeat < 2; repeat++) {
+          takeUploads(harness);
+          const draws = drawFrame(harness, frame, true);
+          expect(attributesOf(draws).map((read) => [read[0], read[4]])).toEqual(
+            frame.map((cmd) => [Array.from(cmd.positions), Array.from(cmd.perVertexHslColors ?? [])]),
+          );
+          // The first draw finds its pose there already: built from it, then left with it.
+          expect(takeUploads(harness)).toEqual([
+            second.positions,
+            first.positions,
+            recolored.positions,
+            recolored.perVertexHslColors,
+            second.perVertexHslColors,
+            first.positions,
+          ]);
+        }
+        expect(harness.recorder.errors).toEqual([]);
+      });
+
+      it('draws arrays edited in place between calls, by the figure and its reflection alike', () => {
+        const harness = recordedRenderer();
+        const figure = pose(6, 1);
+        const frame = [figure, mirrored(figure)];
+        drawFrame(harness, frame, true);
+        for (const [step, direct] of [true, true, false, false, true].entries()) {
+          takeUploads(harness);
+          figure.positions[step] = 1000 + step;
+          const draws = drawFrame(harness, frame, direct);
+          // The figure, then its reflection's depth and color.
+          expect(attributesOf(draws).map((read) => read[0])).toEqual(
+            Array.from({ length: 3 }, () => Array.from(figure.positions)),
+          );
+          expect(takeUploads(harness)).toEqual([figure.positions]);
+        }
+      });
+
+      it('uploads the indices and tile coordinates a resize needs, though the draw before it had the same arrays', () => {
+        const harness = recordedRenderer();
+        const [indices, tileCoords] = [new Uint16Array([5, 4, 3, 2, 1, 0]), float32(18, 3)];
+        const withIndices = (cmd: NpcMesh3DCommand, own: Uint16Array, tiles: Float32Array) =>
+          ({ ...cmd, indices: own, tileCoords: tiles }) as NpcMesh3DCommand;
+        const built = withIndices(pose(6, 1), new Uint16Array([0, 1, 2, 3, 4, 5]), float32(18, 4));
+        // At the count the VAO has, a rewrite leaves both out.
+        const sameCount = withIndices(pose(6, 2), indices, tileCoords);
+        const resized = withIndices(pose(9, 3), indices, tileCoords);
+
+        const [draw] = drawFrame(harness, [built, sameCount, resized], true).slice(-1);
+        const [alone] = drawFrame(recordedRenderer(), [resized], true);
+        expect(attributesOf([draw ?? ''])).toEqual(attributesOf([alone ?? '']));
+        expect(harness.gl.createVertexArray).toHaveBeenCalledOnce();
+      });
+
+      it('reads what a full upload would as a shared id is reflected, resized and rebuilt within a call', () => {
+        const [harness, reference] = [recordedRenderer(), fullUploadRenderer()];
+        const small = pose(6, 1);
+        const large = pose(9, 2);
+        // The first corners of `large`, drawn with its longer arrays.
+        const shrunk: NpcMesh3DCommand = { ...large, positions: large.positions.subarray(0, 9) };
+        const textured = pose(6, 1, { ...small, uvs: float32(12, 6), perVertexTextureIds: float32(6, 7) });
+        const frames = [
+          [small, mirrored(small), large, mirrored(large)],
+          [large, shrunk, large, mirrored(shrunk)],
+          [small, textured, mirrored(textured), small, mirrored(small)],
+          [small, mirrored(small)],
+        ];
+        for (const [index, commands] of [...frames, ...frames].entries()) {
+          const direct = index % 2 === 1;
+          const actual = drawFrame(harness, commands, direct);
+          expect(attributesOf(actual), `frame ${index}`).toEqual(attributesOf(drawFrame(reference, commands, direct)));
+          expect(storedBytes(harness, 'figure'), `frame ${index}`).toEqual(storedBytes(reference, 'figure'));
+        }
+        expect(harness.recorder.errors).toEqual([]);
+      });
+
+      it('holds no command after a call, also when a draw throws, and then draws the arrays as they are', () => {
+        const harness = recordedRenderer();
+        const figure = pose(6, 1);
+        const frame = [figure, mirrored(figure)];
+        const { renderer, gl } = harness;
+        drawFrame(harness, frame, true);
+        drawFrame(harness, frame, true);
+        expect(renderer['rewrittenFrom'].size).toBe(0);
+
+        vi.mocked(gl.drawArrays).mockImplementationOnce(() => {
+          throw new Error('draw failed');
+        });
+        expect(() => drawFrame(harness, frame, true)).toThrow('draw failed');
+        expect(renderer['rewrittenFrom'].size).toBe(0);
+
+        figure.positions.reverse();
+        const draws = drawFrame(harness, frame, true);
+        expect(attributesOf(draws).map((read) => read[0])).toEqual(
+          Array.from({ length: 3 }, () => Array.from(figure.positions)),
+        );
+      });
+    });
+
+    describe('contents revisions', () => {
+      /** Two renderers handed the same frames, one of them without the revisions: it compares every draw. */
+      function revisionPair() {
+        const revised = recordedRenderer();
+        const comparing = recordedRenderer();
+        const uploadCount = ({ gl }: typeof revised) =>
+          vi.mocked(gl.bufferSubData).mock.calls.length + vi.mocked(gl.bufferData).mock.calls.length;
+        const attributes = (draws: string[]) => draws.map((draw) => JSON.parse(draw).attributes);
+        const storage = (harness: typeof revised) =>
+          Object.fromEntries(
+            [...harness.renderer['meshVaoCache'].keys()].map((meshId) => [meshId, storedBytes(harness, meshId)]),
+          );
+        /** Draws `commands` through both, expecting equal draws, buffers and uploads; returns the number of uploads. */
+        const drawBoth = (commands: NpcMesh3DCommand[], label: string): number => {
+          const before = [revised, comparing].map(uploadCount);
+          const actual = recordFrame(revised, commands);
+          const expected = recordFrame(
+            comparing,
+            commands.map((command) => ({ ...command, contentsRevision: undefined })),
+          );
+          expect(attributes(actual), label).toEqual(attributes(expected));
+          expect(storage(revised), label).toEqual(storage(comparing));
+          const [uploads, reference] = [revised, comparing].map(
+            (harness, index) => uploadCount(harness) - (before[index] as number),
+          );
+          expect(uploads, label).toBe(reference);
+          return uploads as number;
+        };
+        const errors = () => [...revised.recorder.errors, ...comparing.recorder.errors];
+        return { drawBoth, errors };
+      }
+
+      it.each([
+        1, 2, 3,
+      ])('leaves the same buffers as comparing through random poses, sorts, sizes and sharing (%i)', (seed) => {
+        vi.useFakeTimers();
+        try {
+          let state = seed * 0x9e3779b9;
+          const random = (limit: number) => {
+            state = Math.imul(state ^ (state >>> 15), 0x2c1b3c6d) + 0x6d2b79f5;
+            return ((state ^ (state >>> 13)) >>> 0) % limit;
+          };
+          const { drawBoth, errors } = revisionPair();
+          const arrays = ['positions', 'perVertexHslColors', 'perVertexAlphas', 'perVertexFaceBias'] as const;
+          // Few distinct values, so that different writes often leave equal contents.
+          const refill = (command: NpcMesh3DCommand) => {
+            for (const key of arrays) if (random(3) > 0) command[key]?.fill(random(3) - 1, random(4));
+            command.contentsRevision = nextContentsRevision();
+          };
+          const actor = (index: number): NpcMesh3DCommand => {
+            const vertices = 3 * (1 + random(4));
+            return {
+              // Four actors on two VAOs; one of each pair is textured in some lives, which changes the layout.
+              ...embedded(`npc-${index % 2}`, vertices, random(5), { animated: true, depth: 'none' }),
+              ...(index === 3 && random(3) === 0
+                ? { uvs: float32(vertices * 2, random(3)), perVertexTextureIds: float32(vertices, random(3)) }
+                : {}),
+              contentsRevision: nextContentsRevision(),
+            };
+          };
+          const actors = [0, 1, 2, 3].map(actor);
+          let held = 0;
+          let uploads = 0;
+          for (let step = 0; step < 250; step++) {
+            const index = random(actors.length);
+            const command = actors[index] as NpcMesh3DCommand;
+            const operation = random(10);
+            if (operation === 0) actors[index] = actor(index);
+            else if (operation === 1) refill(command);
+            else if (operation === 2) {
+              // A re-sort hands out new views of buffers it writes in place.
+              refill(command);
+              for (const key of arrays) command[key] = (command[key] as Float32Array).subarray(0);
+            } else if (operation === 3) {
+              // Fewer vertices of the same storage, as when faces are culled or turn opaque.
+              const vertices = 3 * (1 + random(command.positions.length / 9));
+              command.positions = command.positions.subarray(0, vertices * 3);
+              for (const key of arrays.slice(1)) command[key] = (command[key] as Float32Array).subarray(0, vertices);
+              command.uvs = command.uvs?.subarray(0, vertices * 2);
+              command.perVertexTextureIds = command.perVertexTextureIds?.subarray(0, vertices);
+              if (random(2) === 0) refill(command);
+            } else if (operation === 4) {
+              // A tinted copy: another color array under the same revision.
+              actors[index] = { ...command, perVertexHslColors: command.perVertexHslColors?.slice().fill(random(3)) };
+            } else if (operation === 5) {
+              // Buffers handed on to another actor, both refilled.
+              const other = actors[(index + 1) % actors.length] as NpcMesh3DCommand;
+              if (other.positions.length === command.positions.length) {
+                for (const key of arrays)
+                  [command[key], other[key]] = [other[key] as Float32Array, command[key] as Float32Array];
+                refill(command);
+                refill(other);
+              }
+            } else if (operation === 6) {
+              refill(command);
+              command.contentsRevision = undefined;
+            }
+            const drawn = Array.from(
+              { length: 1 + random(4) },
+              () => actors[random(actors.length)] as NpcMesh3DCommand,
+            );
+            const count = drawBoth(drawn, `seed ${seed}, step ${step}`);
+            uploads += count;
+            if (count === 0) held++;
+          }
+          expect(errors()).toEqual([]);
+          expect(held).toBeGreaterThan(10);
+          expect(uploads).toBeGreaterThan(100);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('sees every write to an NPC’s meshes', async () => {
+        const cacheInfo = {
+          name: 'osrs-test',
+          game: 'oldschool',
+          environment: 'live',
+          revision: 232,
+          timestamp: '',
+          size: 0,
+        } as const;
+        const actorId = 'npc';
+        const npcTypeId = 999;
+        const manager = new NpcInstanceManager();
+        /** Triangles facing the camera at different depths, the nearest off to the side; the last one opaque. */
+        const loadType = async (offset: number) => {
+          const model = new ModelData();
+          model.verticesCount = model.usedVertexCount = 12;
+          model.faceCount = 4;
+          model.verticesX = new Int32Array([360, 360, 440, -40, -40, 40, -40, -40, 40, -40, -40, 40]).map(
+            (x) => x + offset,
+          );
+          model.verticesY = new Int32Array([-40, 40, -40, -40, 40, -40, -40, 40, -40, -40, 40, -40]);
+          model.verticesZ = new Int32Array([0, 0, 0, 200, 200, 200, 100, 100, 100, 50, 50, 50]);
+          model.indices1 = new Int32Array([0, 3, 6, 9]);
+          model.indices2 = new Int32Array([1, 4, 7, 10]);
+          model.indices3 = new Int32Array([2, 5, 8, 11]);
+          model.faceColors = new Uint16Array([1000, 2000, 3000, 4000]);
+          model.faceAlphas = new Int8Array([64, 100, 120, 0]);
+          model.faceRenderPriorities = new Int8Array(4);
+          model.faceBias = new Int8Array([1, 2, 3, 4]);
+          const npc = new NpcType(npcTypeId, cacheInfo);
+          npc.modelIds = [1];
+          manager['typeRegistry'].delete(npcTypeId);
+          await manager.loadNpcType(
+            npcTypeId,
+            new NpcModelLoader({ load: () => npc, getCount: () => 1, clearCache: () => {} }, { getModel: () => model }),
+          );
+          const type = manager['typeRegistry'].get(npcTypeId)!;
+          // As for a type with clips, whose instances are posed.
+          for (const command of type.baseMeshCommands) command.animated = true;
+          return { model, type };
+        };
+        let { model, type } = await loadType(0);
+        const snapshot = makeSnapshot({ id: actorId, npcTypeId, position: [0, 0], size: 1 });
+        const live = () => manager['instanceRegistry'].get(actorId)!;
+        const pose = (instance = live()) =>
+          manager['applyUpdatedMeshToInstance'](
+            instance,
+            type,
+            manager['buildAnimatedMesh'](type.modelData!, true, null)!,
+          );
+        const camera = (yaw: number) =>
+          manager.setSorterProjection({
+            cameraX: 0,
+            cameraY: 0,
+            cameraZ: -2000,
+            yawSin: Math.sin(yaw),
+            yawCos: Math.cos(yaw),
+            pitchSin: 0,
+            pitchCos: 1,
+          });
+        // As `applyLobbyBossTransforms` tints a locked statue: arrays built once, put on the commands every frame.
+        let tints: Float32Array[] | null = null;
+        const tint = () => {
+          const commands = manager.getInstanceMeshCommands(actorId)!;
+          tints ??= commands.map((command) => command.perVertexHslColors!.map((hsl) => hsl + 5));
+          for (const [index, command] of commands.entries()) command.perVertexHslColors = tints[index];
+        };
+
+        vi.useFakeTimers();
+        try {
+          const { drawBoth, errors } = revisionPair();
+          const drawScene = (label: string) => {
+            manager.updateTransparentSort();
+            const queue = createQueue();
+            manager.renderAll(queue);
+            return drawBoth(queue.commands as NpcMesh3DCommand[], label);
+          };
+          const writes: [name: string, write: () => void][] = [
+            [
+              'the first pose, from the shared base arrays',
+              () => {
+                model.verticesX[9] -= 7;
+                pose();
+              },
+            ],
+            [
+              'a pose in the same buffers',
+              () => {
+                model.verticesX[9] -= 7;
+                model.verticesX[0] -= 20;
+                pose();
+              },
+            ],
+            [
+              'a sort under a moved camera',
+              () => {
+                // Turned, the camera has the triangle off to the side farthest, not nearest.
+                camera(-0.6);
+              },
+            ],
+            [
+              'a color change',
+              () => {
+                type.modelData!.litColors!.faceColors1.fill(1234);
+                pose();
+              },
+            ],
+            [
+              'a face turning translucent, which changes the split and both sizes',
+              () => {
+                live().alphaAnimated = true;
+                model.faceAlphas.set([0, 100, 120, 90]);
+                pose();
+              },
+            ],
+            [
+              'a fade within the same split',
+              () => {
+                model.faceAlphas.set([0, 50, 60, 70]);
+                pose();
+              },
+            ],
+            ['the lobby’s tint', tint],
+            [
+              'a pose under the tint',
+              () => {
+                model.verticesX[0] -= 9;
+                pose();
+                tint();
+              },
+            ],
+            ['the tint gone with a new pose', () => pose()],
+            [
+              'a recreated instance under the same mesh ids',
+              () => {
+                manager.syncInstances([]);
+                manager.syncInstances([snapshot]);
+              },
+            ],
+            [
+              'a corpse beside its respawned NPC, sharing mesh ids',
+              () => {
+                pose();
+                manager.syncInstances([{ ...snapshot, alive: false }]);
+                manager.syncInstances([snapshot]);
+              },
+            ],
+            [
+              'a pose of the corpse alone',
+              () => {
+                model.verticesX[1] -= 11;
+                pose(manager['dyingInstances'].get(actorId)!.instance);
+              },
+            ],
+          ];
+
+          manager.syncInstances([snapshot]);
+          camera(0);
+          drawScene('spawn');
+          for (const [name, write] of writes) {
+            write();
+            expect(drawScene(name), name).toBeGreaterThan(0);
+            // Held: alone on its VAOs a mesh uploads nothing; a corpse and its respawn alternate on theirs.
+            if (manager['dyingInstances'].size === 0) expect(drawScene(`${name}, held`), name).toBe(0);
+          }
+
+          manager.removePresentation(actorId);
+          vi.useRealTimers();
+          ({ model, type } = await loadType(25));
+          vi.useFakeTimers();
+          manager.syncInstances([snapshot]);
+          expect(drawScene('a reloaded model')).toBeGreaterThan(0);
+          pose();
+          drawScene('its pose');
+          expect(drawScene('its pose, held')).toBe(0);
+          expect(errors()).toEqual([]);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
     });
 
     describe('indexed immutable soups', () => {
@@ -2674,6 +3361,254 @@ describe('PicoGLRenderer', () => {
       });
     });
 
+    describe('resident parts sharing a VAO', () => {
+      /** A static part: positions and colors, with alphas all 1 and face bias all +0, neither uploaded. */
+      function packablePart(positions: readonly number[], colors: readonly number[]): MeshUploadData {
+        return {
+          positions: new Float32Array(positions),
+          perVertexHslColors: new Float32Array(colors),
+          perVertexAlphas: new Float32Array(colors.length).fill(1),
+          perVertexFaceBias: new Float32Array(colors.length),
+        };
+      }
+
+      /**
+       * A quad (two corners repeated), a triangle repeating one of its vertices and holding a -0
+       * coordinate, and another quad: 15 corners over 10 distinct vertices, so the run is indexed.
+       */
+      function repeatingParts(): MeshUploadData[] {
+        return [
+          packablePart([0, 0, 0, 64, 0, 0, 0, 0, 64, 0, 0, 64, 64, 0, 0, 64, 0, 64], [10, 11, 12, 12, 11, 13]),
+          packablePart([64, 0, 64, -0, 32, 0, 32, 32, 0], [13, 14, 15]),
+          packablePart(
+            [0, 0, 128, 64, 0, 128, 0, 64, 128, 0, 64, 128, 64, 0, 128, 64, 64, 128],
+            [20, 21, 22, 22, 21, 23],
+          ),
+        ];
+      }
+
+      /** 3, 6 and 3 corners, no two alike, so the run stays the soup it is. */
+      function distinctParts(): MeshUploadData[] {
+        return [3, 6, 3].map((corners, index) =>
+          packablePart(
+            Array.from(distinctFloats(corners * 3), (value) => value + index * 100),
+            Array.from({ length: corners }, (_, corner) => index * 10 + corner),
+          ),
+        );
+      }
+
+      /**
+       * One frame drawing every part through each path a resident draw takes: opaque, the sorted pass
+       * with its depth-only redraw, a translucent draw, the depth pre-pass and no depth. The parts each
+       * pass draws, in order: 0 2 1 | 1 1 | 0 2 2 | 1.
+       */
+      function packedFrameCommands(sourceOf: (part: number) => ImmutableMeshSource, partOf: (part: number) => number) {
+        const resident = (part: number, extra: Partial<Mesh3DCommand> = {}): ResidentMesh3DCommand => ({
+          kind: 'mesh3d',
+          meshId: `fx-${part}`,
+          materialId: 'osrs-npc',
+          modelMatrix: translated(part + 1, 0, 0),
+          meshSource: sourceOf(part),
+          meshSourcePart: partOf(part),
+          ...extra,
+        });
+        return [
+          resident(0),
+          resident(2),
+          resident(1),
+          resident(1, { depth: 'sorted' }),
+          resident(2, { depth: 'read', blend: 'normal', depthPrepass: true, modelMatrix: translated(0, 0, 30) }),
+          resident(0, { depth: 'read', blend: 'normal', modelMatrix: translated(0, 0, 40) }),
+          resident(1, { depth: 'none' }),
+        ];
+      }
+      const PACKED_FRAME_PARTS = [0, 2, 1, 1, 1, 0, 2, 2, 1];
+      const bits = (data: Float32Array) => Array.from(new Uint32Array(data.buffer, data.byteOffset, data.length));
+
+      /**
+       * Everything each draw read, without how it fetched it (a part indexed alone may not be, and a
+       * shared one starts further into its buffers), and with programs numbered by first use: their
+       * object ids count every object created before them.
+       */
+      function read(draws: string[]) {
+        const programs: unknown[] = [];
+        return draws.map((draw) => {
+          const { call: _call, type: _type, offset: _offset, first: _first, program, ...rest } = JSON.parse(draw);
+          if (!programs.includes(program)) programs.push(program);
+          return { ...rest, program: programs.indexOf(program) };
+        });
+      }
+
+      /** Where each recorded draw started, as its call and its first vertex or index byte offset. */
+      const starts = (draws: string[]) =>
+        draws.map((draw) => JSON.parse(draw)).map((draw) => [draw.call, draw.offset ?? draw.first]);
+
+      /** Each corner's raw position and color bits, as a draw of `count` corners from `first` fetches them. */
+      function fetchedBits(cached: unknown, call: string, first: number, count: number) {
+        const { slots } = cached as { slots: { attribute: string; buffer: unknown }[] };
+        const storage = (attribute: string) => {
+          const slot = slots.find((candidate) => candidate.attribute === attribute);
+          if (!slot) throw new Error(`No ${attribute} buffer`);
+          const bytes = (slot.buffer as { storage: Uint8Array }).storage;
+          return { bytes, words: new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength >> 2) };
+        };
+        let vertices = Array.from({ length: count }, (_, corner) => first + corner);
+        if (call === 'drawElements') {
+          const { bytes } = storage('indices');
+          vertices = Array.from(new Uint16Array(bytes.buffer, bytes.byteOffset + first, count));
+        }
+        const positions = storage('positions').words;
+        const colors = storage('perVertexHslColors').words;
+        return {
+          positions: vertices.flatMap((vertex) => Array.from(positions.subarray(vertex * 3, vertex * 3 + 3))),
+          perVertexHslColors: vertices.map((vertex) => colors[vertex] as number),
+        };
+      }
+
+      it.each([
+        ['indexed', repeatingParts, 'drawElements', [0, 12, 18], 10],
+        ['unindexed', distinctParts, 'drawArrays', [0, 3, 9], 12],
+      ] as const)('draws each %s part from its own range of one VAO, reading what a VAO of its own gives it', (_, build, call, firsts, vertices) => {
+        vi.useFakeTimers();
+        try {
+          const packed = recordedRenderer();
+          const reference = recordedRenderer();
+          const shared = new ImmutableMeshSource('fx-packed', build(), build, { scope: 'loader' });
+          // Each part a source of its own: a run of one, uploaded as before.
+          const own = [0, 1, 2].map(
+            (part) => new ImmutableMeshSource(`fx-own-${part}`, [build()[part]!], () => [build()[part]!]),
+          );
+          const packedCommands = packedFrameCommands(
+            () => shared,
+            (part) => part,
+          );
+          const referenceCommands = packedFrameCommands(
+            (part) => own[part]!,
+            () => 0,
+          );
+          for (const step of ['first upload', 'context lost', 'rebuilt']) {
+            if (step === 'context lost') {
+              for (const harness of [packed, reference]) {
+                loseContext(harness.target);
+                harness.recorder.resetContext();
+                restoreContext(harness.target);
+              }
+              continue;
+            }
+            const actual = recordFrame(packed, packedCommands);
+            const expected = recordFrame(reference, referenceCommands);
+            expect(read(actual), step).toEqual(read(expected));
+            expect(starts(actual), step).toEqual(PACKED_FRAME_PARTS.map((part) => [call, firsts[part]]));
+
+            const resident = packed.renderer['residentSources'].get('fx-packed');
+            const vao = resident?.vaos[0]?.vao;
+            expect(resident?.vaos).toHaveLength(1);
+            expect(resident?.vaos[0]?.vertexCount).toBe(vertices);
+            expect(resident?.parts.every((draw) => draw?.vao === vao)).toBe(true);
+            expect(resident?.bytes).toBe(resident?.vaos[0]?.bytes);
+            // The raw bits, -0 included, which the recorded JSON cannot tell apart from +0.
+            for (const [part, arrays] of build().entries()) {
+              const draw = resident?.parts[part];
+              expect(fetchedBits(resident?.vaos[0], call, draw?.first ?? -1, draw?.vertexCount ?? 0)).toEqual({
+                positions: bits(arrays.positions),
+                perVertexHslColors: bits(arrays.perVertexHslColors!),
+              });
+            }
+          }
+          expect(packed.recorder.errors).toEqual([]);
+          expect(reference.recorder.errors).toEqual([]);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('keeps each run uploaded as it was laid out when the next run reuses the staging', () => {
+        vi.useFakeTimers();
+        try {
+          const half = WINDOW_CORNERS / 2;
+          const counting = (corners: number, from: number) =>
+            Array.from({ length: corners }, (_, index) => from + index);
+          // The first run fills a window with two distinct halves, so it stays a soup; the quad and the
+          // triangle after it start the next run, which is indexed.
+          const build = () => [
+            packablePart(counting(half * 3, 0), counting(half, 0)),
+            packablePart(counting(half * 3, half * 3), counting(half, half)),
+            ...repeatingParts().slice(0, 2),
+          ];
+          const packed = recordedRenderer();
+          const reference = recordedRenderer();
+          const shared = new ImmutableMeshSource('fx-packed', build(), build, { scope: 'loader' });
+          const own = [0, 1, 2, 3].map(
+            (part) => new ImmutableMeshSource(`fx-own-${part}`, [build()[part]!], () => [build()[part]!]),
+          );
+          const commands = (sourceOf: (part: number) => ImmutableMeshSource, partOf: (part: number) => number) =>
+            [1, 2, 3].map(
+              (part): ResidentMesh3DCommand => ({
+                kind: 'mesh3d',
+                meshId: `fx-${part}`,
+                materialId: 'osrs-npc',
+                modelMatrix: translated(part, 0, 0),
+                meshSource: sourceOf(part),
+                meshSourcePart: partOf(part),
+              }),
+            );
+
+          const actual = recordFrame(
+            packed,
+            commands(
+              () => shared,
+              (part) => part,
+            ),
+          );
+          const expected = recordFrame(
+            reference,
+            commands(
+              (part) => own[part]!,
+              () => 0,
+            ),
+          );
+
+          expect(read(actual)).toEqual(read(expected));
+          expect(starts(actual)).toEqual([
+            ['drawArrays', half],
+            ['drawElements', 0],
+            ['drawElements', 12],
+          ]);
+          const resident = packed.renderer['residentSources'].get('fx-packed');
+          expect(resident?.vaos).toHaveLength(2);
+          // The first run's positions and colors were uploaded straight from views of the staging, which
+          // the second run then overwrote to lay out its own (indexed, so uploaded from the indexing scratch).
+          const staging = packed.renderer['packStaging'];
+          expect(staging.length).toBe(WINDOW_CORNERS * 4);
+          const fromStaging = vi
+            .mocked(packed.gl.bufferData)
+            .mock.calls.filter(([, data]) => (data as ArrayBufferView).buffer === staging.buffer);
+          expect(fromStaging).toHaveLength(2);
+          // What each VAO's buffers hold, fetched through each part's own range: still every part's bits.
+          for (const [part, arrays] of build().entries()) {
+            const draw = resident?.parts[part];
+            const cached = resident?.vaos[part < 2 ? 0 : 1];
+            const call = draw?.indexCount === undefined ? 'drawArrays' : 'drawElements';
+            expect(fetchedBits(cached, call, draw?.first ?? -1, draw?.vertexCount ?? 0), `part ${part}`).toEqual({
+              positions: bits(arrays.positions),
+              perVertexHslColors: bits(arrays.perVertexHslColors!),
+            });
+          }
+          // Nothing resident keeps a copy of, or a view into, what was uploaded.
+          expect(resident?.vaos.flatMap((cached) => cached.slots).some((slot) => slot.contents !== undefined)).toBe(
+            false,
+          );
+          expect(packed.recorder.errors).toEqual([]);
+          expect(reference.recorder.errors).toEqual([]);
+
+          packed.renderer.dispose();
+          expect(packed.renderer['packStaging'].length).toBe(0);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+    });
+
     it('draws an all +0 face bias from the 0.0 constant, keeps -0 and non-zero buffers, and switches between them', () => {
       vi.useFakeTimers();
       try {
@@ -2716,7 +3651,7 @@ describe('PicoGLRenderer', () => {
       }
     });
 
-    it('leaves every buffer byte a full upload would: NaN payloads, negative zero, shrinking and regrowing', () => {
+    it('leaves every buffer byte a full upload would: NaN payloads, negative zero, offset views, shrinking and regrowing', () => {
       vi.useFakeTimers();
       try {
         const [skipping, reference] = [recordedRenderer(), fullUploadRenderer()];
@@ -2734,6 +3669,12 @@ describe('PicoGLRenderer', () => {
           new DataView(positions.buffer).setUint32(4, payload, true);
           return positions;
         };
+        /** `data`'s values in a view starting 3 floats into a larger array, between other values. */
+        const offsetView = (data: Float32Array) => {
+          const backing = new Float32Array(data.length + 6).fill(77);
+          backing.set(data, 3);
+          return backing.subarray(3, 3 + data.length);
+        };
         const six = values(6, 1);
         const shorter = values(3, 2);
         // The first three vertices of `shorter`, then the tail `six` left in the buffer.
@@ -2747,6 +3688,13 @@ describe('PicoGLRenderer', () => {
             faceBias: new Float32Array(6),
             skipsPositions: false,
           },
+          // A new array with the same payload: the same bytes, so nothing to upload.
+          {
+            label: 'same NaN payload',
+            positions: nan(0x7fc00002),
+            faceBias: new Float32Array(6),
+            skipsPositions: true,
+          },
           { label: 'negative zero', positions: six, faceBias: new Float32Array(6).fill(-0), skipsPositions: false },
           { label: 'positive zero', positions: six, faceBias: new Float32Array(6), skipsPositions: true },
           {
@@ -2758,6 +3706,18 @@ describe('PicoGLRenderer', () => {
           { label: 'shorter overwrite', positions: shorter, faceBias: new Float32Array(3), skipsPositions: false },
           { label: 'regrown onto the tail', positions: regrown, faceBias: new Float32Array(5), skipsPositions: true },
           { label: 'regrown past it', positions: values(6, 3), faceBias: new Float32Array(6), skipsPositions: false },
+          {
+            label: 'the same values at an offset',
+            positions: offsetView(values(6, 3)),
+            faceBias: new Float32Array(6),
+            skipsPositions: true,
+          },
+          {
+            label: 'other values at an offset',
+            positions: offsetView(values(6, 4)),
+            faceBias: new Float32Array(6),
+            skipsPositions: false,
+          },
         ];
         for (const step of steps) {
           const before = vi.mocked(skipping.gl.bufferSubData).mock.calls.length;
@@ -2994,6 +3954,34 @@ describe('PicoGLRenderer', () => {
       return vi.mocked(mockGL.bufferData).mock.calls.map(([, data]) => data);
     }
 
+    /**
+     * A part that may share a VAO: `corners` corners of positions and colors, numbered on from
+     * `seed * 100000`, so no two corners of parts with different seeds are alike and nothing is indexed.
+     */
+    function packable(corners: number, seed: number): MeshUploadData {
+      return {
+        positions: new Float32Array(corners * 3).map((_, index) => seed * 100000 + index),
+        perVertexHslColors: new Float32Array(corners).map((_, index) => seed * 100000 + index),
+      };
+    }
+
+    /**
+     * Records what each later `bufferData` call uploads, copied when it is called, as WebGL copies it:
+     * a shared VAO's arrays are views the renderer reuses for the next run.
+     */
+    function recordUploads(): number[][] {
+      const uploaded: number[][] = [];
+      vi.mocked(mockGL.bufferData).mockImplementation(((_target: number, data: number | ArrayLike<number>) => {
+        uploaded.push(typeof data === 'number' ? [] : Array.from(data));
+      }) as never);
+      return uploaded;
+    }
+
+    /** Each `drawArrays` call's first vertex and count. */
+    function drawnRanges(): number[][] {
+      return vi.mocked(mockGL.drawArrays).mock.calls.map(([, first, count]) => [first, count]);
+    }
+
     it('uploads the first build once, with the attribute layout an embedded batch gets, and draws every part', () => {
       const renderer = initRenderer();
       const { source: scenery, rebuild, firstBuild: first } = source();
@@ -3196,11 +4184,15 @@ describe('PicoGLRenderer', () => {
     });
 
     describe('transactional uploads', () => {
-      /** Three parts: 3, 6 and 3 vertices, with positions and colors. */
+      /**
+       * Three parts: 3, 6 and 3 vertices, with positions and colors. The middle one is translucent, so
+       * no two neighbors share a VAO and each part is built on its own.
+       */
       const threeParts = () =>
-        [3, 6, 3].map((vertexCount) => ({
+        [3, 6, 3].map((vertexCount, index) => ({
           positions: distinctFloats(vertexCount * 3),
           perVertexHslColors: new Float32Array(vertexCount),
+          ...(index === 1 ? { perVertexAlphas: new Float32Array(vertexCount).fill(0.5) } : {}),
         }));
 
       function failOnce(method: 'createVertexArray' | 'createBuffer', call: number): void {
@@ -3212,7 +4204,8 @@ describe('PicoGLRenderer', () => {
       it.each([
         ['the first part', 'createVertexArray', 1, 0, 0],
         ['a middle part', 'createVertexArray', 2, 1, 2],
-        ['a middle part’s second buffer', 'createBuffer', 4, 2, 3],
+        // The first part's two buffers, and the middle part's positions and alphas, built past the failure.
+        ['a middle part’s second buffer', 'createBuffer', 4, 2, 4],
       ] as const)('publishes nothing when %s fails, cleans up, and draws completely on the retry', (_, method, call, vaosDeleted, buffersDeleted) => {
         const renderer = initRenderer();
         vi.spyOn(log, 'warn').mockImplementation(() => {});
@@ -3234,9 +4227,61 @@ describe('PicoGLRenderer', () => {
 
         // The retry uploads the very arrays handed over at the failed attempt: no rebuild.
         expect(rebuild).not.toHaveBeenCalled();
-        expect(uploads()).toEqual(firstBuild?.flatMap((part) => [part.positions, part.perVertexHslColors]));
+        // Each part's arrays in the order they are uploaded: positions, colors, then any alphas.
+        expect(uploads()).toEqual(firstBuild?.flatMap((part) => Object.values(part)));
         expect(getDrawCounts(mockGL)).toEqual([3, 6, 3, 3]);
         expect(renderer['residentSources'].get('spotanim-1')?.parts.every((part) => part !== null)).toBe(true);
+        expect(renderer['pendingSources'].size).toBe(0);
+      });
+
+      it.each([
+        ['its VAO', 'createVertexArray', 1, 0, 0],
+        ['its color buffer', 'createBuffer', 2, 1, 1],
+        // The shared VAO is built by then, and deleted with its two buffers.
+        ['the next part’s VAO', 'createVertexArray', 2, 1, 2],
+      ] as const)('publishes nothing when a shared VAO fails at %s, cleans up, and draws every range on the retry', (_, method, call, vaosDeleted, buffersDeleted) => {
+        const renderer = initRenderer();
+        vi.spyOn(log, 'warn').mockImplementation(() => {});
+        // Three parts sharing a VAO, then a translucent part with its own.
+        const build = () => [
+          packable(3, 0),
+          packable(6, 1),
+          packable(3, 2),
+          { ...packable(3, 3), perVertexAlphas: new Float32Array(3).fill(0.5) },
+        ];
+        const { source: effect, rebuild, firstBuild } = source('spotanim-1', build);
+        const commands = [0, 1, 2, 3].map((part) => residentCommand(effect, part));
+        failOnce(method, call);
+
+        render(renderer, ...commands, createTestMeshCommand());
+
+        expect(renderer['residentSources'].size).toBe(0);
+        expect(getDrawCounts(mockGL)).toEqual([3]);
+        expect(mockGL.deleteVertexArray).toHaveBeenCalledTimes(vaosDeleted);
+        expect(mockGL.deleteBuffer).toHaveBeenCalledTimes(buffersDeleted);
+        expect(renderer['residentSourceBytes']).toBe(0);
+        expect(renderer['pendingSources'].get('spotanim-1')?.arrays).toBe(firstBuild);
+
+        vi.mocked(mockGL.drawArrays).mockClear();
+        const uploaded = recordUploads();
+        render(renderer, ...commands, createTestMeshCommand());
+
+        expect(rebuild).not.toHaveBeenCalled();
+        const [first, second, third, translucent] = firstBuild as MeshUploadData[];
+        const joined = (...arrays: Float32Array[]) => arrays.flatMap((array) => Array.from(array));
+        expect(uploaded).toEqual([
+          joined(first!.positions, second!.positions, third!.positions),
+          joined(first!.perVertexHslColors!, second!.perVertexHslColors!, third!.perVertexHslColors!),
+          ...Object.values(translucent!).map((array) => Array.from(array as Float32Array)),
+        ]);
+        expect(drawnRanges()).toEqual([
+          [0, 3],
+          [3, 6],
+          [9, 3],
+          [0, 3],
+          [0, 3],
+        ]);
+        expect(renderer['residentSources'].get('spotanim-1')?.vaos).toHaveLength(2);
         expect(renderer['pendingSources'].size).toBe(0);
       });
 
@@ -3293,6 +4338,42 @@ describe('PicoGLRenderer', () => {
         expect(renderer['pendingSources'].size).toBe(0);
       });
 
+      it('does not publish a shared VAO whose bufferData ran out of memory, and retries it whole', () => {
+        const renderer = initRenderer();
+        vi.spyOn(log, 'warn').mockImplementation(() => {});
+        const { source: effect, rebuild, firstBuild } = source('spotanim-1', () => [packable(3, 0), packable(6, 1)]);
+        let flag = 0;
+        let allocations = 0;
+        vi.mocked(mockGL.bufferData).mockImplementation(() => {
+          if (++allocations === 2) flag = OUT_OF_MEMORY;
+        });
+        vi.mocked(mockGL.getError).mockImplementation(() => {
+          const raised = flag;
+          flag = 0;
+          return raised;
+        });
+
+        render(renderer, residentCommand(effect, 0), residentCommand(effect, 1));
+
+        expect(renderer['residentSources'].size).toBe(0);
+        expect(renderer['residentSourceBytes']).toBe(0);
+        expect(getDrawCounts(mockGL)).toEqual([]);
+        expect(mockGL.createVertexArray).toHaveBeenCalledOnce();
+        expect(mockGL.deleteVertexArray).toHaveBeenCalledOnce();
+        expect(mockGL.deleteBuffer).toHaveBeenCalledTimes(vi.mocked(mockGL.createBuffer).mock.calls.length);
+        expect(renderer['pendingSources'].get('spotanim-1')?.arrays).toBe(firstBuild);
+
+        render(renderer, residentCommand(effect, 0), residentCommand(effect, 1));
+
+        expect(rebuild).not.toHaveBeenCalled();
+        expect(drawnRanges()).toEqual([
+          [0, 3],
+          [3, 6],
+        ]);
+        expect(renderer['residentSources'].get('spotanim-1')?.vaos).toHaveLength(1);
+        expect(renderer['pendingSources'].size).toBe(0);
+      });
+
       it('does not blame an upload for an error raised before it', () => {
         const renderer = initRenderer();
         let stale = INVALID_ENUM;
@@ -3307,6 +4388,140 @@ describe('PicoGLRenderer', () => {
 
         expect(renderer['residentSources'].get('spotanim-1')?.source).toBe(effect);
         expect(getDrawCounts(mockGL)).toEqual([3]);
+      });
+    });
+
+    describe('shared VAOs', () => {
+      it('shares a VAO only across runs of consecutive packable parts of at most one indexing window', () => {
+        const renderer = initRenderer();
+        const half = WINDOW_CORNERS / 2;
+        const build = (): MeshUploadData[] => [
+          packable(3, 0),
+          packable(6, 1),
+          { ...packable(3, 2), perVertexAlphas: new Float32Array(3).fill(0.5) },
+          packable(3, 3), // A run of one, between parts that cannot share.
+          { ...packable(3, 4), perVertexFaceBias: new Float32Array([0, -0, 0]) },
+          { positions: new Float32Array(0), perVertexHslColors: new Float32Array(0) },
+          packable(3, 6),
+          packable(3, 7),
+          { ...packable(3, 8), uvs: new Float32Array(6) },
+          { ...packable(3, 9), indices: new Uint16Array([0, 1, 2]) },
+          packable(WINDOW_CORNERS + 3, 10), // Larger than a window.
+          packable(half, 11),
+          packable(half, 12), // Fills the window exactly.
+          packable(3, 13),
+          { positions: packable(3, 14).positions }, // No colors.
+          { ...packable(3, 15), perVertexHslColors: new Float32Array(2) }, // Fewer colors than corners.
+          // Each part below that cannot share sits between two that could share with it.
+          packable(3, 16),
+          { ...packable(3, 17), perVertexAlphas: new Float32Array(2).fill(1) }, // Fewer alphas than corners.
+          packable(3, 18),
+          { ...packable(3, 19), perVertexFaceBias: new Float32Array(4) }, // More face biases than corners.
+          packable(3, 20),
+          packable(4, 21), // A triangle and one corner more.
+          packable(3, 22),
+        ];
+        const { source: effect } = source('spotanim-1', build);
+        render(renderer, ...build().map((_, part) => residentCommand(effect, part)));
+
+        const resident = renderer['residentSources'].get('spotanim-1');
+        const vaoOf = (part: number) => resident?.parts[part]?.vao;
+        // Parts drawing from the same VAO, by first part; every other part has its own.
+        const shared = [
+          [0, 1],
+          [6, 7],
+          [11, 12],
+        ];
+        expect(resident?.parts[5]).toBeNull();
+        for (const [first, second] of shared) expect(vaoOf(first!)).toBe(vaoOf(second!));
+        expect(new Set(resident?.parts.filter((draw) => draw !== null).map((draw) => draw.vao)).size).toBe(19);
+        expect(resident?.vaos).toHaveLength(19);
+        expect(mockGL.createVertexArray).toHaveBeenCalledTimes(19);
+        expect(resident?.bytes).toBe(resident?.vaos.reduce((sum, cached) => sum + cached.bytes, 0));
+        expect(renderer['residentSourceBytes']).toBe(resident?.bytes);
+        expect(drawnRanges()).toEqual([
+          [0, 3],
+          [3, 6],
+          [0, 3],
+          [0, 3],
+          [0, 3],
+          [0, 3],
+          [3, 3],
+          [0, 3],
+          [0, WINDOW_CORNERS + 3],
+          [0, half],
+          [half, half],
+          [0, 3],
+          [0, 3],
+          [0, 3],
+          [0, 3],
+          [0, 3],
+          [0, 3],
+          [0, 3],
+          [0, 3],
+          [0, 4],
+          [0, 3],
+        ]);
+        expect(vi.mocked(mockGL.drawElements).mock.calls.map(([, count, , offset]) => [count, offset])).toEqual([
+          [3, 0],
+        ]);
+
+        // Each VAO and buffer is deleted exactly once.
+        const buffers = resident?.vaos.reduce((sum, cached) => sum + cached.slots.length, 0);
+        renderer.releaseSceneMeshes();
+        expect(mockGL.deleteVertexArray).toHaveBeenCalledTimes(19);
+        expect(mockGL.deleteBuffer).toHaveBeenCalledTimes(buffers ?? -1);
+        expect(new Set(vi.mocked(mockGL.deleteVertexArray).mock.calls.map(([vao]) => vao)).size).toBe(19);
+        expect(renderer['residentSourceBytes']).toBe(0);
+      });
+
+      it('builds a dense effect into at least 70% fewer VAOs and buffers than one per frame, drawing every frame', () => {
+        // 64 frames of 300 triangles, as a spotanim's opaque frames are: positions and colors.
+        const frames = (): MeshUploadData[] => Array.from({ length: 64 }, (_, frame) => packable(900, frame));
+        const renderer = initRenderer();
+        const created = () => ({
+          vaos: vi.mocked(mockGL.createVertexArray).mock.calls.length,
+          buffers: vi.mocked(mockGL.createBuffer).mock.calls.length,
+        });
+
+        // Each frame a source of its own, as each would be uploaded alone.
+        const alone = frames().map((_, frame) => source(`alone-${frame}`, () => [packable(900, frame)]).source);
+        render(renderer, ...alone.map((frameSource) => residentCommand(frameSource, 0)));
+        const separate = created();
+        vi.clearAllMocks();
+
+        const { source: effect } = source('spotanim-1', frames, 'loader');
+        const uploaded = recordUploads();
+        render(renderer, ...frames().map((_, frame) => residentCommand(effect, frame)));
+        const packed = created();
+
+        // Each run uploaded exactly its own frames' positions, then colors, although every run was laid
+        // out in the same staging array, grown once to the largest run and bounded by one window.
+        const run = (from: number, to: number) => {
+          const parts = frames().slice(from, to);
+          return [
+            parts.flatMap((part) => Array.from(part.positions)),
+            parts.flatMap((part) => Array.from(part.perVertexHslColors!)),
+          ];
+        };
+        expect(uploaded).toEqual([...run(0, 27), ...run(27, 54), ...run(54, 64)]);
+        expect(renderer['packStaging'].length).toBe(27 * 900 * 4);
+        expect(
+          new Set(vi.mocked(mockGL.bufferData).mock.calls.map(([, data]) => (data as ArrayBufferView).buffer)),
+        ).toEqual(new Set([renderer['packStaging'].buffer]));
+
+        expect(separate).toEqual({ vaos: 64, buffers: 128 });
+        // 27 frames fill a window of 24576 corners: runs of 27, 27 and 10 frames.
+        expect(packed).toEqual({ vaos: 3, buffers: 6 });
+        expect(packed.vaos).toBeLessThanOrEqual(separate.vaos * 0.3);
+        expect(packed.buffers).toBeLessThanOrEqual(separate.buffers * 0.3);
+        expect(drawnRanges()).toEqual(frames().map((_, frame) => [(frame % 27) * 900, 900]));
+        const setVaoCacheSize = vi.spyOn(renderStats, 'setVaoCacheSize');
+        const setEstimatedGpuMemoryBytes = vi.spyOn(renderStats, 'setEstimatedGpuMemoryBytes');
+        renderer['recordMeshStats']();
+        expect(setVaoCacheSize).toHaveBeenLastCalledWith(64 + 3);
+        // GPU bytes are the buffers' alone: 16 bytes per corner of each frame, uploaded twice, and no staging.
+        expect(setEstimatedGpuMemoryBytes).toHaveBeenLastCalledWith(2 * 64 * 900 * 16);
       });
     });
 
@@ -3610,6 +4825,37 @@ describe('PicoGLRenderer', () => {
         expect(getDrawCounts(mockGL)).toHaveLength(3);
       });
 
+      it('uploads a queued source sharing a VAO at its first draw when the frame ran out of budget first', () => {
+        const renderer = initRenderer();
+        const large = source('spotanim-1', sized(6), 'loader');
+        const effect = source('spotanim-2', () => [packable(3, 0), packable(6, 1), packable(3, 2)], 'loader');
+        renderer.prepareResidentSources([large.source, effect.source]);
+        const commands = [0, 1, 2].map((part) => residentCommand(effect.source, part));
+
+        // The 6 MiB source takes the frame's upload-ahead budget; the draws upload the rest.
+        render(renderer, ...commands);
+
+        expect(uploads()[0]).toBe(large.firstBuild[0]?.positions);
+        expect(drawnRanges()).toEqual([
+          [0, 3],
+          [3, 6],
+          [9, 3],
+        ]);
+        expect(effect.source.holdsFirstBuild).toBe(false);
+        expect(effect.rebuild).not.toHaveBeenCalled();
+        expect(renderer['residentSources'].get('spotanim-2')?.vaos).toHaveLength(1);
+        expect(renderer['pendingSources'].size).toBe(0);
+
+        vi.clearAllMocks();
+        render(renderer, ...commands);
+        expect(mockGL.bufferData).not.toHaveBeenCalled();
+        expect(drawnRanges()).toEqual([
+          [0, 3],
+          [3, 6],
+          [9, 3],
+        ]);
+      });
+
       it('never rebuilds: sources already drawn or released are not queued', () => {
         const renderer = initRenderer();
         const drawn = source('spotanim-1');
@@ -3672,7 +4918,7 @@ describe('PicoGLRenderer', () => {
   });
 
   describe('shader program failures', () => {
-    // Compile order is scene-base, then scene-effects.
+    // Compile order is scene-base, then scene-effects, then their untextured builds.
     it('keeps drawing through scene-base when scene-effects fails to link, reporting it once', () => {
       failProgramLink(mockGL, 2);
       vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -3681,15 +4927,60 @@ describe('PicoGLRenderer', () => {
 
       renderer.init(canvas);
       renderer.resize(createMockViewport());
-      const [baseProgram, effectsProgram] = vi.mocked(mockGL.createProgram).mock.results.map(({ value }) => value);
+      // scene-effects gets no untextured build: its draws use scene-base's builds.
+      const [baseProgram, effectsProgram, untexturedBaseProgram, ...others] = vi
+        .mocked(mockGL.createProgram)
+        .mock.results.map(({ value }) => value);
+      expect(others).toEqual([]);
       const frame = createMockRenderFrame();
-      frame.queue.commands = [createTestMeshCommand({ shaderId: 'scene-effects' })];
-      renderer.render(frame);
+      for (const [command, program] of [
+        [texturedMeshCommand({ shaderId: 'scene-effects' }), baseProgram],
+        [createTestMeshCommand({ meshId: 'untextured', shaderId: 'scene-effects' }), untexturedBaseProgram],
+      ] as const) {
+        vi.mocked(mockGL.drawArrays).mockClear();
+        frame.queue.commands = [command];
+        renderer.render(frame);
+        expect(lastNonNullArg(vi.mocked(mockGL.useProgram).mock.calls, 0)).toBe(program);
+        expect(mockGL.drawArrays).toHaveBeenCalledOnce();
+      }
 
       expect(reported).toHaveBeenCalledOnce();
       expect(mockGL.deleteProgram).toHaveBeenCalledWith(effectsProgram);
-      expect(lastNonNullArg(vi.mocked(mockGL.useProgram).mock.calls, 0)).toBe(baseProgram);
-      expect(mockGL.drawArrays).toHaveBeenCalled();
+      expect(renderer.getContextStatus()).toEqual({ kind: 'ok' });
+    });
+
+    it('draws through the textured build of a program whose untextured build fails, warning rather than reporting', () => {
+      // The third and fourth links are scene-base's and scene-effects' untextured builds.
+      let linkChecks = 0;
+      vi.mocked(mockGL.getProgramParameter).mockImplementation(((_program: unknown, pname: number) => {
+        if (pname === LINK_STATUS) return ++linkChecks < 3;
+        return 0;
+      }) as never);
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const warn = vi.spyOn(log, 'warn').mockImplementation(() => {});
+      const reported = vi.spyOn(log, 'error').mockImplementation(() => {});
+      const renderer = new PicoGLRenderer();
+
+      renderer.init(canvas);
+      renderer.resize(createMockViewport());
+      const [baseProgram, effectsProgram, untexturedBase, untexturedEffects] = vi
+        .mocked(mockGL.createProgram)
+        .mock.results.map(({ value }) => value);
+      expect(mockGL.deleteProgram).toHaveBeenCalledWith(untexturedBase);
+      expect(mockGL.deleteProgram).toHaveBeenCalledWith(untexturedEffects);
+      const frame = createMockRenderFrame();
+      for (const [shaderId, program] of [
+        ['scene-base', baseProgram],
+        ['scene-effects', effectsProgram],
+      ] as const) {
+        vi.mocked(mockGL.drawArrays).mockClear();
+        frame.queue.commands = [createTestMeshCommand({ meshId: shaderId, shaderId })];
+        renderer.render(frame);
+        expect(lastNonNullArg(vi.mocked(mockGL.useProgram).mock.calls, 0)).toBe(program);
+        expect(mockGL.drawArrays).toHaveBeenCalledOnce();
+      }
+      expect(warn).toHaveBeenCalledTimes(2);
+      expect(reported).not.toHaveBeenCalled();
       expect(renderer.getContextStatus()).toEqual({ kind: 'ok' });
     });
 
@@ -3698,6 +4989,358 @@ describe('PicoGLRenderer', () => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
 
       expect(() => new PicoGLRenderer().init(canvas)).toThrow('Shader program failed to link');
+    });
+
+    it('treats a context lost while compiling an untextured build as lost, not as a failed build', () => {
+      vi.useFakeTimers();
+      try {
+        // The fifth source is scene-base's untextured vertex shader.
+        let sources = 0;
+        vi.mocked(mockGL.shaderSource).mockImplementation(() => {
+          if (++sources !== 5) return;
+          vi.mocked(mockGL.isContextLost).mockReturnValue(true);
+          throw new Error('lost during shader compilation');
+        });
+        const warn = vi.spyOn(log, 'warn').mockImplementation(() => {});
+        const error = vi.spyOn(log, 'error').mockImplementation(() => {});
+        const renderer = new PicoGLRenderer();
+
+        renderer.init(canvas);
+
+        expect(renderer.getContextStatus()).toEqual({ kind: 'lost' });
+        expect(error).not.toHaveBeenCalled();
+        expect(warn).not.toHaveBeenCalledWith('Renderer', expect.stringContaining('Untextured'), expect.anything());
+        renderer.dispose();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  describe('untextured program builds', () => {
+    /**
+     * `source` as the GLSL preprocessor leaves it with `defines` defined: only the conditionals the
+     * scene shaders use (`#ifdef`, `#ifndef`, `#if` over `&&` of `defined()` and `!defined()`,
+     * `#else`, `#endif`, `#error`).
+     */
+    function preprocess(source: string, defines: readonly string[]): string {
+      const defined = new Set(defines);
+      const stack: boolean[] = [];
+      const active = () => stack.every(Boolean);
+      const kept: string[] = [];
+      for (const line of source.split('\n')) {
+        const [, directive, rest = ''] = /^\s*#\s*(\w+)\s*(.*)$/.exec(line) ?? [];
+        if (directive === 'ifdef' || directive === 'ifndef') {
+          stack.push(defined.has(rest.trim()) === (directive === 'ifdef'));
+        } else if (directive === 'if') {
+          stack.push(
+            rest.split('&&').every((term) => {
+              const [, not, name] = /^\s*(!?)\s*defined\s*\(\s*(\w+)\s*\)\s*$/.exec(term) ?? [];
+              if (name === undefined) throw new Error(`Unsupported #if ${rest}`);
+              return defined.has(name) !== (not === '!');
+            }),
+          );
+        } else if (directive === 'else') {
+          stack.push(!(stack.pop() as boolean));
+        } else if (directive === 'endif') {
+          stack.pop();
+        } else if (directive === 'error') {
+          if (active()) throw new Error(`#error ${rest}`);
+        } else if (active()) {
+          kept.push(line);
+        }
+      }
+      expect(stack).toEqual([]);
+      return kept.join('\n');
+    }
+
+    /** `qualifier type name` of each varying `storage` (`out` or `in`) the preprocessed source declares. */
+    function varyings(source: string, storage: 'in' | 'out'): string[] {
+      const declaration = new RegExp(`^\\s*(flat\\s+)?${storage}\\s+(\\w+)\\s+(v_\\w+)\\s*;`, 'gm');
+      return [...source.matchAll(declaration)].map(([, flat, type, name]) => `${flat ? 'flat ' : ''}${type} ${name}`);
+    }
+
+    const VARIANTS: readonly (readonly [string, string, readonly string[]])[] = [
+      ['scene-base', sceneBaseVertSource, []],
+      ['scene-base untextured', sceneBaseVertSource, ['UNTEXTURED']],
+      ['scene-base instanced', sceneBaseVertSource, ['INSTANCED_ATLAS', 'UNTEXTURED']],
+      ['scene-effects', sceneEffectsVertSource, []],
+      ['scene-effects untextured', sceneEffectsVertSource, ['UNTEXTURED']],
+    ];
+
+    it('gives every build matching stage interfaces, and the untextured builds no flat varying or texture input', () => {
+      for (const [name, vertSource, defines] of VARIANTS) {
+        const untextured = defines.includes('UNTEXTURED');
+        const vertex = preprocess(vertSource, defines);
+        const effects = vertSource === sceneEffectsVertSource;
+        const fragment = preprocess(sceneFragSource, [
+          ...(untextured ? ['UNTEXTURED'] : []),
+          ...(effects ? ['LOBBY_EFFECTS'] : []),
+        ]);
+        const outputs = varyings(vertex, 'out');
+        for (const input of varyings(fragment, 'in')) expect(outputs, `${name}: ${input}`).toContain(input);
+        if (untextured) {
+          expect(`${vertex}\n${fragment}`, name).not.toMatch(/\bflat\b|\ba_textureId\s*;|\bv_textureId\b|u_textures\b/);
+          expect(fragment, name).not.toMatch(/\btexture(Lod)?\s*\(/);
+          // Nor the texture scroll table, clock or lookup, not left to dead-code removal.
+          expect(vertex, name).not.toMatch(
+            /u_textureAnimations|u_textureAnimTime|textureAnimationOffset|TEXTURE_ANIM_/,
+          );
+        } else {
+          expect(outputs, name).toContain('flat float v_textureId');
+          expect(vertex, name).toContain('uniform vec4 u_textureAnimations[TEXTURE_ANIM_VEC4_COUNT];');
+          expect(vertex, name).toContain('uniform float u_textureAnimTime;');
+          expect(vertex, name).toContain('vec2 textureAnimationOffset(int layer) {');
+          expect(vertex, name).toContain('layout(location = 3) in float a_textureId;');
+          expect(fragment, name).toMatch(/\btextureLod\s*\(/);
+        }
+        // The textured and untextured paths share one color expression and one alpha discard.
+        expect(vertex.match(/\bhslToRgb\s*\(\s*hsl\s*\)/g), name).toHaveLength(1);
+        expect(fragment.match(/outColor\s*=\s*v_color\s*;/g), name).toHaveLength(1);
+      }
+      expect(() => preprocess(sceneBaseVertSource, ['INSTANCED_ATLAS'])).toThrow('#error');
+    });
+
+    it('compiles the lobby effects into the scene-effects builds only, leaving scene-base none of them', () => {
+      initRenderer();
+      const sources = vi.mocked(mockGL.shaderSource).mock.calls.map(([, source]) => source);
+      const fragments = sources.filter((source) => source.includes('out vec4 fragColor;'));
+      const vertices = sources.filter((source) => source.includes('gl_Position'));
+      expect([vertices.length, fragments.length]).toEqual([4, 4]);
+      for (const [i, vertex] of vertices.entries()) {
+        const effects = /\bin\s+vec3\s+a_normal\b/.test(vertex);
+        expect(fragments[i].includes('#define LOBBY_EFFECTS\n'), `program ${i}`).toBe(effects);
+      }
+      for (const defines of [[], ['UNTEXTURED']]) {
+        const base = preprocess(sceneFragSource, defines);
+        expect(base).not.toMatch(/\bv_normal\b|\bu_animParams\b|\bEFFECT_\w+/);
+        expect(preprocess(sceneFragSource, [...defines, 'LOBBY_EFFECTS'])).toMatch(/\bu_animParams\b/);
+      }
+    });
+
+    it('keeps the default sources textured, each with one texture-scroll and one HSL expression', () => {
+      for (const source of [sceneBaseVertSource, sceneEffectsVertSource]) {
+        expect(
+          source.match(/a_texCoord\s*\+\s*textureAnimationOffset\s*\(\s*int\s*\(\s*a_textureId\s*\)\s*\)/g),
+        ).toHaveLength(1);
+        expect(source.match(/\bhslToRgb\s*\(\s*hsl\s*\)/g)).toHaveLength(1);
+        expect(preprocess(source, [])).toContain('flat out float v_textureId;');
+      }
+      expect(preprocess(sceneFragSource, [])).toContain('flat in float v_textureId;');
+    });
+
+    /** A renderer after init, with its four program builds in compile order. */
+    function initRenderer() {
+      const renderer = new PicoGLRenderer();
+      renderer.init(canvas);
+      renderer.resize(createMockViewport());
+      const [base, effects, untexturedBase, untexturedEffects, ...others] = vi
+        .mocked(mockGL.createProgram)
+        .mock.results.map(({ value }) => value as WebGLProgram);
+      expect(others).toEqual([]);
+      return { renderer, base, effects, untexturedBase, untexturedEffects };
+    }
+
+    /** The program `useProgram` last bound. */
+    function boundProgram(): unknown {
+      return vi.mocked(mockGL.useProgram).mock.calls.at(-1)?.[0] ?? null;
+    }
+
+    /** The program bound at each later draw, in draw order. */
+    function recordDrawPrograms(): unknown[] {
+      const programs: unknown[] = [];
+      vi.mocked(mockGL.drawArrays).mockImplementation(() => {
+        programs.push(boundProgram());
+      });
+      vi.mocked(mockGL.drawElements).mockImplementation(() => {
+        programs.push(boundProgram());
+      });
+      return programs;
+    }
+
+    function renderCommands(renderer: PicoGLRenderer, commands: Mesh3DCommand[]): void {
+      const frame = createMockRenderFrame();
+      frame.queue.commands = commands;
+      renderer.render(frame);
+    }
+
+    /** No draw may read a texture-ID constant other than the 0 the untextured builds assume. */
+    function expectTextureIdConstantZero(): void {
+      const constants = vi
+        .mocked(mockGL.vertexAttrib1f)
+        .mock.calls.filter(([location]) => location === 3)
+        .map(([, value]) => value);
+      expect(constants.length).toBeGreaterThan(0);
+      expect(new Set(constants)).toEqual(new Set([0]));
+    }
+
+    it('draws each embedded, resident, shared, effects and clip-space command through its uploaded layout’s build, frame after frame', () => {
+      const { renderer, base, effects, untexturedBase, untexturedEffects } = initRenderer();
+      const quad = (seed: number): MeshUploadData => ({
+        positions: new Float32Array(9).map((_, index) => seed * 100 + index),
+        perVertexHslColors: new Float32Array(3).fill(seed),
+      });
+      const build = (): MeshUploadData[] => [
+        quad(1),
+        quad(2),
+        { ...quad(3), perVertexTextureIds: new Float32Array([2, 2, 2]), uvs: new Float32Array(6) },
+      ];
+      const source = new ImmutableMeshSource('mixed-scenery', build(), build);
+      const resident = (part: number): ResidentMesh3DCommand => ({
+        kind: 'mesh3d',
+        meshId: `mixed-scenery-${part}`,
+        materialId: 'osrs-npc',
+        modelMatrix: createIdentityMatrix(),
+        meshSource: source,
+        meshSourcePart: part,
+      });
+      const clipSpaceMatrix = createIdentityMatrix();
+      clipSpaceMatrix[0] = 0.5;
+      const commands: Mesh3DCommand[] = [
+        createTestMeshCommand({ meshId: 'plain' }),
+        texturedMeshCommand({ meshId: 'textured' }),
+        resident(0),
+        resident(1),
+        resident(2),
+        createTestMeshCommand({ meshId: 'fx', shaderId: 'scene-effects', uniforms: { u_animParams: [1, 2, 3, 4] } }),
+        texturedMeshCommand({ meshId: 'fx-textured', shaderId: 'scene-effects' }),
+        createTestMeshCommand({ meshId: 'overlay', clipSpace: true, modelMatrix: clipSpaceMatrix }),
+      ];
+      const programs = recordDrawPrograms();
+      // The program bound whenever u_animParams is set, and every matrix uploaded, copied.
+      const animParams: unknown[] = [];
+      vi.mocked(mockGL.uniform4f).mockImplementation((location) => {
+        if (isMockUniformLocation(location) && location.name === 'u_animParams') animParams.push(boundProgram());
+      });
+      const matrices: number[][] = [];
+      vi.mocked(mockGL.uniformMatrix4fv).mockImplementation(((
+        _location: unknown,
+        _transpose: unknown,
+        value: Float32Array,
+      ) => {
+        matrices.push(Array.from(value));
+      }) as never);
+
+      // The second frame draws every command from its cached VAO or resident upload.
+      for (let frame = 0; frame < 2; frame++) {
+        programs.length = 0;
+        animParams.length = 0;
+        matrices.length = 0;
+        renderCommands(renderer, commands);
+        expect(programs).toEqual([
+          untexturedBase,
+          base,
+          untexturedBase,
+          untexturedBase,
+          base,
+          untexturedEffects,
+          effects,
+          untexturedBase,
+        ]);
+        expect(animParams).toEqual([untexturedEffects, effects]);
+        expect(matrices.at(-1)).toEqual(Array.from(clipSpaceMatrix));
+      }
+      // The first two resident parts share one untextured VAO; the textured part has its own.
+      expect(renderer['residentSources'].get('mixed-scenery')?.vaos.map((vao) => vao.textured)).toEqual([false, true]);
+      expectTextureIdConstantZero();
+    });
+
+    it('writes each sorted command’s depth through the build its color pass used', () => {
+      const { renderer, base, untexturedBase } = initRenderer();
+      const programs: unknown[] = [];
+      const drawColors: boolean[] = [];
+      vi.mocked(mockGL.drawArrays).mockImplementation(() => {
+        programs.push(boundProgram());
+        drawColors.push(vi.mocked(mockGL.colorMask).mock.calls.at(-1)?.[0] ?? true);
+      });
+
+      renderCommands(renderer, [
+        texturedMeshCommand({ meshId: 'player-textured', depth: 'sorted' }),
+        createTestMeshCommand({ meshId: 'player-untextured', depth: 'sorted' }),
+      ]);
+
+      expect(programs).toEqual([base, untexturedBase, base, untexturedBase]);
+      expect(drawColors).toEqual([true, true, false, false]);
+    });
+
+    it('draws both halves of a depth pre-pass through one build, and switches build when a posed mesh’s layout changes', () => {
+      const { renderer, base, untexturedBase } = initRenderer();
+      const programs = recordDrawPrograms();
+      const translucent = { depth: 'read', blend: 'normal', depthPrepass: true } as const;
+
+      renderCommands(renderer, [
+        texturedMeshCommand({ meshId: 'body-textured', ...translucent }),
+        createTestMeshCommand({ meshId: 'body', ...translucent }),
+      ]);
+      expect(programs).toEqual([base, base, untexturedBase, untexturedBase]);
+
+      programs.length = 0;
+      const posed = (textured: boolean) =>
+        textured
+          ? texturedMeshCommand({ meshId: 'npc-1-opaque', animated: true })
+          : createTestMeshCommand({ meshId: 'npc-1-opaque', animated: true });
+      for (const textured of [true, false, true]) renderCommands(renderer, [posed(textured)]);
+      expect(programs).toEqual([base, untexturedBase, base]);
+      expect(mockGL.deleteVertexArray).toHaveBeenCalledTimes(2);
+
+      // A static mesh keeps the VAO it was first uploaded with, and so the build of that layout.
+      programs.length = 0;
+      renderCommands(renderer, [createTestMeshCommand({ meshId: 'static' })]);
+      renderCommands(renderer, [texturedMeshCommand({ meshId: 'static' })]);
+      expect(programs).toEqual([untexturedBase, untexturedBase]);
+      expectTextureIdConstantZero();
+    });
+
+    it('binds no texture and sets no texture uniform for an untextured build', () => {
+      const { renderer, untexturedBase, untexturedEffects } = initRenderer();
+      renderer.loadTextures(createMockTextureLoader());
+      const textureUniformsOf = (program: unknown) =>
+        vi
+          .mocked(mockGL.getUniformLocation)
+          .mock.calls.filter(
+            ([owner, name]) => owner === program && /^u_(textures|hasTextures|textureAnim)/.test(name),
+          );
+      expect(textureUniformsOf(untexturedBase)).toEqual([]);
+      expect(textureUniformsOf(untexturedEffects)).toEqual([]);
+      vi.clearAllMocks();
+
+      renderCommands(renderer, [createTestMeshCommand()]);
+      const arrayBinds = () =>
+        vi.mocked(mockGL.bindTexture).mock.calls.filter(([target]) => target === mockGL.TEXTURE_2D_ARRAY);
+      expect(mockGL.drawArrays).toHaveBeenCalledOnce();
+      expect(arrayBinds()).toEqual([]);
+      expect(getUniform1fValues(mockGL, 'u_hasTextures')).toEqual([]);
+      expect(getUniform1fValues(mockGL, 'u_textureAnimTime')).toEqual([]);
+
+      renderCommands(renderer, [texturedMeshCommand({ meshId: 'textured' })]);
+      expect(arrayBinds()).toHaveLength(1);
+      expect(getUniform1fValues(mockGL, 'u_hasTextures')).toEqual([1]);
+      expect(getUniform1fValues(mockGL, 'u_textureAnimTime')).toHaveLength(1);
+    });
+
+    it('rebuilds every build on a restored context and deletes every build on dispose', () => {
+      vi.useFakeTimers();
+      try {
+        const { renderer } = initRenderer();
+        loseContext(canvas);
+        vi.mocked(mockGL.createProgram).mockClear();
+        restoreContext(canvas);
+        expect(renderer.getContextStatus()).toEqual({ kind: 'ok' });
+        const restored = vi.mocked(mockGL.createProgram).mock.results.map(({ value }) => value);
+        expect(restored).toHaveLength(4);
+        const [base, , untexturedBase] = restored;
+        const programs = recordDrawPrograms();
+        renderCommands(renderer, [createTestMeshCommand(), texturedMeshCommand({ meshId: 'textured' })]);
+        expect(programs).toEqual([untexturedBase, base]);
+
+        vi.mocked(mockGL.deleteProgram).mockClear();
+        renderer.dispose();
+        expect(new Set(vi.mocked(mockGL.deleteProgram).mock.calls.map(([program]) => program))).toEqual(
+          new Set(restored),
+        );
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 
@@ -3931,8 +5574,9 @@ describe('PicoGLRenderer', () => {
       const manager = renderer.getTextureArrayManager();
       const layersBefore = [1, 2, 3].map((id) => manager?.getTextureIndex(id));
       const frame = createMockRenderFrame();
-      // Animated, because that path could bufferSubData into the cached (dead) buffers.
-      frame.queue.commands = [createTestMeshCommand({ animated: true, indices: new Uint16Array([0, 1, 2]) })];
+      // Animated, because that path could bufferSubData into the cached (dead) buffers; textured, so
+      // its program binds the texture array.
+      frame.queue.commands = [texturedMeshCommand({ animated: true, indices: new Uint16Array([0, 1, 2]) })];
 
       renderer.render(frame);
       const isArrayTextureBind = (call: readonly unknown[]) => call[0] === mockGL.TEXTURE_2D_ARRAY;
@@ -4069,14 +5713,14 @@ describe('PicoGLRenderer', () => {
 
       vi.clearAllMocks();
       const frame = createMockRenderFrame();
-      frame.queue.commands = [createTestMeshCommand()];
+      frame.queue.commands = [texturedMeshCommand()];
       renderer.render(frame);
 
       expect(mockGL.drawArrays).toHaveBeenCalled();
       expect(vi.mocked(mockGL.bindTexture).mock.calls.some(([target]) => target === mockGL.TEXTURE_2D_ARRAY)).toBe(
         false,
       );
-      expect(getUniform1fValues(mockGL, 'u_hasTextures')).toContain(0);
+      expect(getUniform1fValues(mockGL, 'u_hasTextures')).toEqual([0]);
     });
 
     it('goes back to waiting when the context is lost again mid-restore, then recovers', () => {
@@ -4395,7 +6039,7 @@ describe('PicoGLRenderer', () => {
       expect([Array.from(staging.subarray(0, 16)), Array.from(staging.subarray(17, 33))]).toEqual(singly);
     });
 
-    it('compiles scene-base with INSTANCED_ATLAS defined once a frame has a run, and samples the atlas on unit 1', () => {
+    it('compiles untextured scene-base with INSTANCED_ATLAS defined once a frame has a run, and samples the atlas on unit 1', () => {
       const source = atlasSource();
       const renderer = initRenderer();
       render(renderer, atlasCommand(source, 0, 1));
@@ -4403,9 +6047,16 @@ describe('PicoGLRenderer', () => {
       render(renderer, atlasCommand(source, 0, 1), atlasCommand(source, 0, 2));
       const sources = vi.mocked(mockGL.shaderSource).mock.calls.map(([, text]) => text);
       expect(sources).toEqual([
-        sceneBaseVertSource.replace('#version 300 es\n', '#version 300 es\n#define INSTANCED_ATLAS\n'),
-        sceneFragSource,
+        sceneBaseVertSource.replace(
+          '#version 300 es\n',
+          '#version 300 es\n#define INSTANCED_ATLAS\n#define UNTEXTURED\n',
+        ),
+        sceneFragSource.replace('#version 300 es\n', '#version 300 es\n#define UNTEXTURED\n'),
       ]);
+      // An untextured build: no texture uniforms are looked up, so none is set.
+      const names = vi.mocked(mockGL.getUniformLocation).mock.calls.map(([, name]) => name);
+      expect(names).toContain('u_instanceAtlas');
+      expect(names.filter((name) => /^u_(textures|hasTextures|textureAnim)/.test(name))).toEqual([]);
       expect(vi.mocked(mockGL.uniform1i).mock.calls).toContainEqual([
         expect.objectContaining({ name: 'u_instanceAtlas' }),
         1,

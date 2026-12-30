@@ -4,7 +4,13 @@
  * The check runs production loading code against the trimmed artifact that ships and records
  * every archive those loaders read. A trimmed-out archive is a zero-length entry, and loaders that
  * swallow the failure still made the read, so any recorded read that comes back empty or does not
- * decode the way production decodes it (stored or gzip, never bzip2) is an asset the trim lost.
+ * decode is an asset the trim lost.
+ *
+ * The trim also blanks files inside archives it keeps: a config entry (index 2) or a texture
+ * definition (9:0) becomes zero-length, its id still listed. Those reads succeed, and production
+ * then uses a default type or draws the face untextured without complaint, so they are watched where
+ * production asks for them: every type loader's config read, and every texture id mapped to a layer.
+ *
  * It deliberately shares nothing with the trimmer's root collection (`scripts/cacheRoots.ts`,
  * `scripts/discoverCacheUsage.ts`, `scripts/trim-cache.ts`): it is an independent witness, so a
  * root the trimmer forgets cannot also be forgotten here.
@@ -18,11 +24,13 @@ import { fileURLToPath } from 'node:url';
 import { vi } from 'vitest';
 import { type CacheMeta, CacheStorage } from '../src/cache/CacheStorage';
 import { type CacheInfo, type DownloadedCache, type KeysData, OpenRS2Client } from '../src/cache/OpenRS2Client';
+import type { ApiType } from '../src/rs/cache/ApiType';
 import { CacheSystem } from '../src/rs/cache/CacheSystem';
 import { Container } from '../src/rs/cache/Container';
-import type { MemoryStore } from '../src/rs/cache/store/MemoryStore';
-import { TracingStore } from '../src/rs/cache/store/TracingStore';
-import { CompressionType } from '../src/rs/compression/CompressionType';
+import type { CacheStore } from '../src/rs/cache/store/CacheStore';
+import { Brotli } from '../src/rs/compression/Brotli';
+import type { Type } from '../src/rs/config/Type';
+import { ArchiveTypeLoader } from '../src/rs/config/TypeLoader';
 import { ByteBuffer } from '../src/rs/io/ByteBuffer';
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -38,7 +46,9 @@ export function readTrimmedManifest(trimmedDir: string): CacheInfo {
 export interface ObservedArchiveRead {
   readonly indexId: number;
   readonly archiveId: number;
-  /** Label of the scenario that first requested the archive. */
+  /** Set for a file inside the archive: a config entry, or a texture definition of 9:0. */
+  readonly fileId?: number;
+  /** Label of the scenario that first requested the archive or file. */
   readonly scenario: string;
   /** Source frames of the first request, innermost first. */
   readonly stack?: string;
@@ -46,26 +56,53 @@ export interface ObservedArchiveRead {
 
 export const archiveKey = (indexId: number, archiveId: number): string => `${indexId}:${archiveId}`;
 
+/** Every {@link ArchiveTypeLoader} reads an archive of this index. */
+export const CONFIG_INDEX = 2;
+/** Archive 0 holds the texture definitions, one file per texture id. */
+export const TEXTURE_INDEX = 9;
+
 /**
- * Collects every archive read made through a {@link RecordingStore}, attributed to the scenario
- * that was running when the archive was first requested. Reads are cumulative across scenarios:
- * loaders cache what they decode, so a later scenario reaching an already-read archive adds nothing.
+ * Collects every archive read made through a {@link RecordingStore}, and every config entry and
+ * texture requested, attributed to the scenario that was running when each was first requested. Reads
+ * are cumulative across scenarios: loaders cache what they decode, so a later scenario reaching an
+ * already-read archive adds nothing.
  */
 export class ArchiveReadRecorder {
   currentScenario = 'cache bootstrap';
+  /** Files requested that the runtime could not use. */
+  readonly fileProblems: ArchiveProblem[] = [];
   private readonly reads = new Map<string, ObservedArchiveRead>();
+  /** Files requested, as `archive:file`, per index. */
+  private readonly files = new Map<number, Set<string>>();
 
   constructor(private readonly captureStacks = true) {}
 
   record(indexId: number, archiveId: number): void {
     const key = archiveKey(indexId, archiveId);
     if (this.reads.has(key)) return;
-    this.reads.set(key, {
-      indexId,
-      archiveId,
+    this.reads.set(key, this.observe({ indexId, archiveId }));
+  }
+
+  /** Records a request for one file of an archive; `loss` says why the runtime cannot use it. */
+  recordFile(indexId: number, archiveId: number, fileId: number, loss?: string): void {
+    const key = `${archiveId}:${fileId}`;
+    const files = this.files.get(indexId) ?? new Set();
+    if (files.has(key)) return;
+    this.files.set(indexId, files.add(key));
+    if (loss) this.fileProblems.push({ read: this.observe({ indexId, archiveId, fileId }), reason: loss });
+  }
+
+  /** Distinct files of the index requested so far. */
+  filesRequested(indexId: number): number {
+    return this.files.get(indexId)?.size ?? 0;
+  }
+
+  private observe(target: Pick<ObservedArchiveRead, 'indexId' | 'archiveId' | 'fileId'>): ObservedArchiveRead {
+    return {
+      ...target,
       scenario: this.currentScenario,
       ...(this.captureStacks ? { stack: requestStack() } : {}),
-    });
+    };
   }
 
   get size(): number {
@@ -102,44 +139,110 @@ function requestStack(): string {
     .join(' <- ');
 }
 
-/** A {@link TracingStore} that also reports each read to a shared recorder. */
-export class RecordingStore extends TracingStore {
+/** Serves another store's reads, reporting each to a recorder. */
+export class RecordingStore implements CacheStore<ApiType.SYNC> {
   constructor(
-    delegate: MemoryStore,
+    private readonly source: CacheStore<ApiType.SYNC>,
     private readonly recorder: ArchiveReadRecorder,
-  ) {
-    super(delegate);
-  }
+  ) {}
 
-  override read(indexId: number, archiveId: number): Int8Array {
+  read(indexId: number, archiveId: number): Int8Array {
     this.recorder.record(indexId, archiveId);
-    return super.read(indexId, archiveId);
+    return this.source.read(indexId, archiveId);
   }
+}
+
+/** The real clock, taken before a fight installs fake timers. */
+const realNow = performance.now.bind(performance);
+
+/** The Brotli chunks decoded while tracing: what the store's limit on kept chunks costs in repeats. */
+export interface ChunkDecodes {
+  decodes: number;
+  /** Where each decoded chunk starts in the pack. */
+  readonly distinct: Set<number>;
+  totalMs: number;
+  slowestMs: number;
 }
 
 /**
  * Wraps every store the production cache stack opens while installed, so reads by the real
  * `CacheManager` are recorded without changing how it builds its `CacheSystem`. The returned
- * `sources` are the unwrapped stores the reads were served from.
+ * `sources` are the unwrapped stores the reads were served from. Also records each config entry a
+ * type loader reads. An id the archive does not list never existed, so asking for it is no loss.
+ * `chunks` counts the pack's chunk decodes.
  */
 export function installArchiveReadTracing(recorder: ArchiveReadRecorder): {
-  readonly sources: MemoryStore[];
+  readonly sources: CacheStore<ApiType.SYNC>[];
+  readonly chunks: ChunkDecodes;
   restore(): void;
 } {
-  const original = CacheSystem.loadIndicesFromStore.bind(CacheSystem);
-  const sources: MemoryStore[] = [];
-  const spy = vi.spyOn(CacheSystem, 'loadIndicesFromStore').mockImplementation((cacheType, store) => {
+  const original = CacheSystem.fromStore.bind(CacheSystem);
+  const sources: CacheStore<ApiType.SYNC>[] = [];
+  const spy = vi.spyOn(CacheSystem, 'fromStore').mockImplementation((store, indexIds) => {
     sources.push(store);
-    return original(cacheType, new RecordingStore(store, recorder));
+    return original(new RecordingStore(store, recorder), indexIds);
   });
-  return { sources, restore: () => spy.mockRestore() };
+  const getDataBuffer = ArchiveTypeLoader.prototype.getDataBuffer;
+  const configSpy = vi.spyOn(ArchiveTypeLoader.prototype, 'getDataBuffer').mockImplementation(function (
+    this: ArchiveTypeLoader<Type>,
+    id,
+  ) {
+    // Before production sees it: the loader throws on a blank entry, and its caller swallows that.
+    const file = this.archive.getFile(id);
+    if (file) {
+      recorder.recordFile(CONFIG_INDEX, this.archive.id, id, file.data.length === 0 ? 'blank entry' : undefined);
+    }
+    return getDataBuffer.call(this, id);
+  });
+  const decompress = Brotli.decompress;
+  const chunks: ChunkDecodes = { decodes: 0, distinct: new Set(), totalMs: 0, slowestMs: 0 };
+  const chunkSpy = vi.spyOn(Brotli, 'decompress').mockImplementation((compressed, size) => {
+    const started = realNow();
+    const data = decompress(compressed, size);
+    const ms = realNow() - started;
+    chunks.decodes++;
+    chunks.distinct.add(compressed.byteOffset);
+    chunks.totalMs += ms;
+    chunks.slowestMs = Math.max(chunks.slowestMs, ms);
+    return data;
+  });
+  return {
+    sources,
+    chunks,
+    restore: () => {
+      chunkSpy.mockRestore();
+      spy.mockRestore();
+      configSpy.mockRestore();
+    },
+  };
 }
 
-/** Serves one in-memory cache zip in place of the network, as the mirror would. */
+/**
+ * The texture-id-to-layer mapper the renderer gives its mesh builders, recording each id it is asked
+ * for. A face or tile whose texture has no layer (-1, as `TextureArrayManager` answers) draws
+ * untextured, so that is a loss.
+ */
+export function recordingTextureMapper(
+  recorder: ArchiveReadRecorder,
+  layers: ReadonlyMap<number, number>,
+): (textureId: number) => number {
+  // Asked per face and per terrain vertex, so a repeat costs one lookup.
+  const recorded = new Set<number>();
+  return (textureId) => {
+    const layer = layers.get(textureId);
+    if (!recorded.has(textureId)) {
+      recorded.add(textureId);
+      recorder.recordFile(TEXTURE_INDEX, 0, textureId, layer === undefined ? 'texture not loaded' : undefined);
+    }
+    return layer ?? -1;
+  };
+}
+
+/** Serves one in-memory cache.pack in place of the network, as the mirror would. */
 export class LocalCacheTransport extends OpenRS2Client {
   constructor(
     private readonly info: CacheInfo,
-    private readonly zipBytes: ArrayBuffer,
+    private readonly pack: ArrayBuffer,
     private readonly keys: KeysData = [],
   ) {
     super('local-cache-transport');
@@ -154,8 +257,8 @@ export class LocalCacheTransport extends OpenRS2Client {
     onProgress?: (percent: number, receivedBytes: number) => void,
   ): Promise<DownloadedCache> {
     if (id !== this.info.id) throw new Error(`LocalCacheTransport only serves cache ${this.info.id}, not ${id}`);
-    onProgress?.(100, this.zipBytes.byteLength);
-    return { data: this.zipBytes, matchesManifest: true };
+    onProgress?.(100, this.pack.byteLength);
+    return { data: this.pack, matchesManifest: true };
   }
 
   override async downloadKeys(): Promise<KeysData> {
@@ -175,16 +278,8 @@ export class InMemoryCacheStorage extends CacheStorage {
   override async getCacheFile(name: string, cacheId = 0): Promise<ArrayBuffer | null> {
     return this.files.get(`${cacheId}/${name}`) ?? null;
   }
-  override async getCacheFilesParallel(names: string[], _onProgress?: unknown, cacheId = 0) {
-    const out = new Map<string, ArrayBuffer>();
-    for (const name of names) {
-      const file = this.files.get(`${cacheId}/${name}`);
-      if (file) out.set(name, file);
-    }
-    return out;
-  }
-  override async hasCacheFile(name: string, cacheId = 0): Promise<boolean> {
-    return this.files.has(`${cacheId}/${name}`);
+  override async deleteCacheFiles(prefix: string, cacheId: number): Promise<void> {
+    for (const key of [...this.files.keys()]) if (key.startsWith(`${cacheId}/${prefix}`)) this.files.delete(key);
   }
   override async storeCacheMeta(meta: CacheMeta): Promise<void> {
     this.metas.set(meta.cacheId, meta);
@@ -214,20 +309,13 @@ export class InMemoryCacheStorage extends CacheStorage {
   override async close(): Promise<void> {}
 }
 
-export interface ArchiveReader {
-  read(indexId: number, archiveId: number): Int8Array;
-}
-
 export interface ArchiveProblem {
   readonly read: ObservedArchiveRead;
   readonly reason: string;
 }
 
-/** Container compressions production decodes: stored and gzip (see gzipCacheContainers.ts). */
-const PRODUCTION_COMPRESSIONS: ReadonlySet<number> = new Set([CompressionType.None, CompressionType.Gzip]);
-
 /** Why `store` cannot serve `indexId:archiveId` to production, or undefined when it can. */
-function archiveProblem(store: ArchiveReader, indexId: number, archiveId: number): string | undefined {
+function archiveProblem(store: CacheStore<ApiType.SYNC>, indexId: number, archiveId: number): string | undefined {
   let raw: Int8Array;
   try {
     raw = store.read(indexId, archiveId);
@@ -235,9 +323,6 @@ function archiveProblem(store: ArchiveReader, indexId: number, archiveId: number
     return `unreadable: ${error instanceof Error ? error.message : String(error)}`;
   }
   if (raw.length === 0) return 'missing (empty entry)';
-  if (!PRODUCTION_COMPRESSIONS.has(raw[0])) {
-    return `undecodable: ${CompressionType[raw[0]] ?? `compression ${raw[0]}`} container; production decodes only stored and gzip`;
-  }
   try {
     Container.decode(new ByteBuffer(raw));
   } catch (error) {
@@ -251,7 +336,10 @@ function archiveProblem(store: ArchiveReader, indexId: number, archiveId: number
  * it. Production code that catches a failed load does not hide the loss: this re-reads what was
  * recorded rather than trusting whether the workload threw.
  */
-export function findArchiveProblems(reads: Iterable<ObservedArchiveRead>, store: ArchiveReader): ArchiveProblem[] {
+export function findArchiveProblems(
+  reads: Iterable<ObservedArchiveRead>,
+  store: CacheStore<ApiType.SYNC>,
+): ArchiveProblem[] {
   const problems: ArchiveProblem[] = [];
   for (const read of reads) {
     const reason = archiveProblem(store, read.indexId, read.archiveId);
@@ -263,7 +351,8 @@ export function findArchiveProblems(reads: Iterable<ObservedArchiveRead>, store:
 export function formatArchiveProblems(problems: readonly ArchiveProblem[], limit = 200): string {
   const lines = problems.slice(0, limit).map(({ read, reason }) => {
     const at = read.stack ? `\n      first requested from ${read.stack}` : '';
-    return `  [${read.scenario}] ${archiveKey(read.indexId, read.archiveId)} ${reason}${at}`;
+    const file = read.fileId === undefined ? '' : `:${read.fileId}`;
+    return `  [${read.scenario}] ${archiveKey(read.indexId, read.archiveId)}${file} ${reason}${at}`;
   });
   if (problems.length > limit) lines.push(`  ... and ${problems.length - limit} more`);
   return lines.join('\n');

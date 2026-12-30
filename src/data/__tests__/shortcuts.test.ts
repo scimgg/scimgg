@@ -89,4 +89,27 @@ describe('getShortcutCategories', () => {
 
     expect(general?.shortcuts).toContainEqual({ keys: 'Ctrl+K', description: 'Quick search' });
   });
+
+  describe('held keys', () => {
+    const mouse = () => getShortcutCategories().find(({ title }) => title === 'Mouse Shortcuts')?.shortcuts ?? [];
+    const keysFor = (description: string) => mouse().find((shortcut) => shortcut.description === description)?.keys;
+
+    it('names Alt for the panels by default, with no Drag camera row', () => {
+      expect(keysFor('Move UI panels')).toBe('Alt+Drag');
+      expect(keysFor('Reset panel scale')).toBe('Alt+Middle-click');
+      expect(mouse().some(({ description }) => /camera/.test(description))).toBe(false);
+    });
+
+    it('names the rebound keys', () => {
+      saveSetting('osrs-unified-keybinds', { ui: { adjustLayout: 'l' }, camera: { dragCamera: 'Control' } });
+      expect(keysFor('Move UI panels')).toBe('L+Drag');
+      expect(keysFor('Resize UI panels')).toBe('L+Scroll');
+      expect(mouse().find(({ description }) => /camera/.test(description))?.keys).toBe('Ctrl+Drag');
+    });
+
+    it('leaves the panel rows out when Adjust layout is unbound', () => {
+      saveSetting('osrs-unified-keybinds', { ui: { adjustLayout: '' } });
+      expect(mouse().map(({ keys }) => keys)).toEqual(['Ctrl+Click', 'Shift+Right-click']);
+    });
+  });
 });

@@ -6,7 +6,9 @@ import { SimulationEngine } from '../../../core/SimulationEngine';
 import { encounterControlsForKind } from '../../../encounters/modules';
 import { SOL_SECTION } from '../../../encounters/solHeredit/controls';
 import { SolHereditEncounter } from '../../../encounters/solHeredit/SolHereditEncounter';
+import { WardensEncounter } from '../../../encounters/wardens/WardensEncounter';
 import type { SetupContextControls } from '../../../types/setupContext';
+import type { DamageHistoryEntry } from '../../../types/simulation';
 import { deleteSetting, loadSetting } from '../../../util/storage';
 import { useHudReadouts, usePracticeControls } from '../../hudModel';
 import { MobilePracticeControls } from '../../MobilePracticeControls';
@@ -62,6 +64,38 @@ it.each([
   const { result } = renderHook(() => useHudReadouts({ simulationState, dpsProjection: null }));
 
   expect(result.current.targetNpc?.id).toBe(shown);
+});
+
+it("counts only the user's hits in the damage readouts, not a simulated partner's", () => {
+  const state = new SimulationEngine({ encounter: new SolHereditEncounter() }).getState();
+  const boss = state.npcs.find((npc) => npc.role === 'boss');
+  if (!boss) throw new Error('Expected Sol');
+  const hit = { targetId: boss.id, attackType: 'melee', activePrayer: null, prayedCorrectly: null } as const;
+  const own = {
+    ...hit,
+    tick: 10,
+    source: 'PlayerAttack',
+    baseDamage: 30,
+    effectiveDamage: 30,
+    expectedHit: 24,
+  } as const;
+  const theirs = { ...own, tick: 5, source: 'PartnerAttack', sourceId: 'partner:1', effectiveDamage: 99 } as const;
+  const hp = { hpBefore: 100, hpAfter: 70 };
+  const readouts = (damageHistory: DamageHistoryEntry[]) => {
+    const simulationState = { ...state, currentTick: 20, attackTarget: boss.id, damageHistory };
+    const { actualText, expectedText } = renderHook(() => useHudReadouts({ simulationState, dpsProjection: null }))
+      .result.current;
+    return [actualText, expectedText];
+  };
+
+  expect(readouts([{ ...own, ...hp }])).toEqual(['5.00', '4.00']);
+  expect(
+    readouts([
+      { ...theirs, ...hp },
+      { ...own, ...hp },
+    ]),
+  ).toEqual(['5.00', '4.00']);
+  expect(readouts([{ ...theirs, ...hp }])).toEqual(['—', '—']);
 });
 
 it('routes pinned whole-fight restart separately and removes it during playback', () => {
@@ -306,5 +340,64 @@ describe('Reset to defaults in Practice', () => {
     expect(undo).toHaveBeenCalledOnce();
     view.rerender(<MobilePracticeControls {...props} setupContext={context(true)} />);
     expect(rows().at(-1)).toBe('Restart fight');
+  });
+});
+
+describe('a setup choice that waits for a restart', () => {
+  const NOTE = 'On restart';
+  const toggles = encounterControlsForKind('wardens')?.mechanicsToggles ?? [];
+
+  it('is noted on the desktop pane, once at the head when the whole section waits', () => {
+    const { props, view } = setup();
+    const engine = new SimulationEngine({ encounter: new WardensEncounter(1) });
+    const running = {
+      ...props,
+      engine,
+      simulationState: engine.getState(),
+      practice: { ...props.practice, inFightMechanicsToggles: toggles },
+    };
+    const saved = engine.getMechanicsConfig();
+    view.rerender(<PracticePane {...running} mechanicsConfig={{ ...saved, wardensStart: '5' }} />);
+    expect(screen.getByText(NOTE).closest('.mechanics-choice')).toContainElement(
+      screen.getByRole('radiogroup', { name: 'Starting rows' }),
+    );
+    view.rerender(
+      <PracticePane {...running} mechanicsConfig={{ ...saved, wardensInsanity: true, wardensDehydration: true }} />,
+    );
+    expect(screen.getByText(NOTE).closest('h3')).toHaveTextContent('Invocations');
+    view.rerender(<PracticePane {...running} mechanicsConfig={{ ...saved, wardensRaidLevel: '450' }} />);
+    expect(screen.getByText(NOTE).closest('.mechanics-choice')).toContainElement(
+      screen.getByRole('slider', { name: 'Raid level' }),
+    );
+    view.rerender(<PracticePane {...running} mechanicsConfig={saved} />);
+    expect(screen.queryByText(NOTE)).toBeNull();
+  });
+
+  it('is noted in Mobile Practice, and cleared by the restart that takes it up', () => {
+    const engine = new SimulationEngine({ encounter: new WardensEncounter(1) });
+    const saved = engine.getMechanicsConfig();
+    const pane = (mechanicsConfig = saved) => (
+      <MobilePracticeControls
+        simulationState={engine.getState()}
+        mechanicsConfig={mechanicsConfig}
+        onMechanicsConfigChange={vi.fn()}
+        mechanicsToggles={toggles}
+        debugActions={[]}
+        onExecuteEncounterCommand={vi.fn()}
+        onSetBossHp={vi.fn()}
+      />
+    );
+    const view = render(pane());
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Practice' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Starting rows' }));
+    expect(screen.queryByText(NOTE)).toBeNull();
+    engine.advanceTick(engine.getState().playerPosition);
+    const changed = { ...saved, wardensStart: '5' };
+    engine.setMechanicsConfig(changed);
+    view.rerender(pane(changed));
+    expect(screen.getByText(NOTE)).toBeInTheDocument();
+    engine.reset();
+    view.rerender(pane(changed));
+    expect(screen.queryByText(NOTE)).toBeNull();
   });
 });

@@ -11,6 +11,7 @@ import {
   getFireballBurstCycleTicks,
   getFireballInstanceId,
   type YamaDuoSide,
+  type YamaFireballAxis,
   type YamaFireballStart,
 } from './constants';
 
@@ -264,6 +265,11 @@ export interface FireballBurstShape {
   side: YamaDuoSide;
 }
 
+/** A burst's shape once the line it opens on is settled: all that decides its three lines (`getFireballAngle`). */
+export interface FireballBurstLines extends FireballBurstShape {
+  start: YamaFireballAxis;
+}
+
 /**
  * Per-burst shape. A resolver rather than one value for the whole call because a burst spans ~11
  * ticks across three sets: with a single value, flipping a practice setting between set 1 and set 3
@@ -420,4 +426,30 @@ export function getFireballDangerTiles(
   }
 
   return [];
+}
+
+/**
+ * What a set does to a player whose tile is `tile` as `tick` begins (it is checked before that tick's
+ * movement): hit by a landing fireball, caught by the explosion, or on a perfect dodge tile as it
+ * explodes. Null for nothing. A perfect dodge pays out only with Mark of Darkness up, which is the
+ * caller's to check. The one rule for the resolver and for anyone planning around a set.
+ */
+export function fireballSetOutcome(
+  set: { readonly center: Coordinate; readonly angle: FireballAngle; readonly startTick: number },
+  tick: number,
+  tile: readonly [number, number],
+): 'impact' | 'explosion' | 'perfect-dodge' | null {
+  const { phase } = getFireballFallProgress(set.startTick, tick);
+  if (phase !== 'impact' && phase !== 'explosion') return null;
+  const tiles =
+    phase === 'impact' ? getFireballImpactTiles(set.center, set.angle) : getExplosionTiles(set.center, set.angle);
+  if (tiles.some(([x, y]) => x === tile[0] && y === tile[1])) return phase;
+  return phase === 'explosion' && isFireballPerfectDodgePosition([tile[0], tile[1]], set.center, set.angle)
+    ? 'perfect-dodge'
+    : null;
+}
+
+/** The one tick shadow waves spare a player whose perfect dodge resolved on `explosionTick`. */
+export function shadowWaveImmunityTickAfter(explosionTick: number): number {
+  return explosionTick + 1;
 }

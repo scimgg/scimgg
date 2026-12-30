@@ -28,6 +28,10 @@ const DEFAULT_POSITION: UIPosition = { x: 359, y: 24, anchorX: 'left', anchorY: 
 
 function selectTargetNpc(state: SimulationState): NpcSnapshot | undefined {
   return (
+    // An encounter that names the game's health overlay keeps it on that NPC whatever the player attacks: the
+    // Doom of Mokhaiotl's shows him alone, his larvae and volatile earth never (RSP: `hpbar_hud_npc` 14707,
+    // 14708 and 14709 only).
+    state.npcs.find((npc) => npc.hudName !== undefined && npc.hp > 0) ??
     state.npcs.find((npc) => npc.id === state.attackTarget && npc.hp > 0) ??
     state.npcs.find((npc) => npc.id === state.lastAttackTarget && npc.hp > 0) ??
     state.npcs.find((npc) => npc.role === 'boss' && isBossPresented(npc, state.currentTick))
@@ -86,7 +90,7 @@ export const BossHealthBarOverlay: React.FC<BossHealthBarOverlayProps> = ({
   exclusionRects,
 }) => {
   const targetNpc = useMemo(() => selectTargetNpc(simulationState), [simulationState]);
-  const bossName = useMemo(() => (targetNpc ? npcDisplayName(targetNpc) : ''), [targetNpc]);
+  const bossName = useMemo(() => (targetNpc ? (targetNpc.hudName ?? npcDisplayName(targetNpc)) : ''), [targetNpc]);
   // The desktop bar shows the whole name: it widens by what the name would otherwise lose to its
   // ellipsis. The mobile bar keeps the client's fixed width.
   const nameRef = useRef<HTMLSpanElement>(null);
@@ -112,6 +116,8 @@ export const BossHealthBarOverlay: React.FC<BossHealthBarOverlayProps> = ({
   );
   const atDefault = slot !== null && !position;
   const compact = atDefault && slot.compact;
+  // A form with another base health changes the readout's width (the Doom of Mokhaiotl's shield, 500 for his 675).
+  const baseHp = (targetNpc?.healthBarVitals ?? targetNpc)?.maxHp;
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-measured whenever the name or the readouts beside it change.
   useLayoutEffect(() => {
     if (compact) return;
@@ -120,7 +126,7 @@ export const BossHealthBarOverlay: React.FC<BossHealthBarOverlayProps> = ({
     if (next > 0) {
       setOverflow((previous) => ({ name: bossName, px: (previous.name === bossName ? previous.px : 0) + next }));
     }
-  }, [bossName, beta, showValues, showPercentage, width, compact]);
+  }, [bossName, baseHp, beta, showValues, showPercentage, width, compact]);
   const defaultPosition = useMemo<UIPosition>(
     () => (slot ? { x: Math.round(slot.x), y: Math.round(slot.y), anchorX: 'left', anchorY: 'top' } : DEFAULT_POSITION),
     [slot],
@@ -152,7 +158,7 @@ export const BossHealthBarOverlay: React.FC<BossHealthBarOverlayProps> = ({
       width={shownWidth}
       height={shownHeight}
       scale={overlayScale}
-      // Sized by Auto alone: Alt+scroll over it is taken and does nothing, so it never
+      // Sized by Auto alone: the wheel resize over it is taken and does nothing, so it never
       // reaches the camera or a panel underneath.
       scaleLocked
       onPositionChange={onPositionChange}
@@ -161,7 +167,7 @@ export const BossHealthBarOverlay: React.FC<BossHealthBarOverlayProps> = ({
       viewportHeight={viewportHeight}
       exclusionRects={exclusionRects}
       pointerPassthrough
-      altHintLabel="Boss HP"
+      layoutHintLabel="Boss HP"
       dataTutorial="boss-health-bar-panel"
     >
       {/* A browser page translation rewriting text nodes React owns tears the live game HUD
@@ -192,7 +198,10 @@ export const BossHealthBarOverlay: React.FC<BossHealthBarOverlayProps> = ({
           </div>
         )}
         <div className="boss-hp__track">
-          <div className="boss-hp__fill" style={{ width: `${pct}%`, minWidth: hp > 0 ? '2px' : '0' }} />
+          <div
+            className={`boss-hp__fill${targetNpc?.hudShieldBar ? ' boss-hp__fill--shield' : ''}`}
+            style={{ width: `${pct}%`, minWidth: hp > 0 ? '2px' : '0' }}
+          />
         </div>
       </div>
     </DraggablePanel>

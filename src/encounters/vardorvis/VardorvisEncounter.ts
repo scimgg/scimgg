@@ -1,12 +1,13 @@
 import type { NpcActor } from '../../core/actors/NpcActor';
 import type { ArenaConfig } from '../../core/arena/ArenaConfig';
 import { scheduleNpcAction } from '../../core/combat/npcActionClock';
-import { getArenaAllowUnboundedFallback, setArenaConfig } from '../../core/constants';
+import { getArenaAllowUnboundedFallback, SIMULATION_START_TICK, setArenaConfig } from '../../core/constants';
 import { exactBearing } from '../../core/coordinates';
 import { ACTIVE_ENCOUNTER_OUTCOME, type EncounterOutcome } from '../../core/encounters/outcome';
 import type { EncounterSnapshot, EncounterSnapshotContext } from '../../core/encounters/snapshot';
 import type {
   Encounter,
+  EncounterCommandContext,
   EncounterCompletionOwnership,
   EncounterContext,
   EncounterEngineContext,
@@ -83,10 +84,17 @@ import {
   VARDORVIS_ID,
   VARDORVIS_NPC_ID,
   vardorvisDefinitions,
+  wakeVardorvis,
 } from '../../npcs/vardorvis/vardorvis';
 import { CLIENT_CYCLES_PER_TICK } from '../../render/core/animation';
 import { type Coordinate, type MechanicsConfig, PrayerType } from '../../types/simulation';
-import { VARDORVIS_SEED_KEY, VARDORVIS_START_PHASE_KEY } from '../../types/vardorvis';
+import {
+  VARDORVIS_AXES_KEY,
+  VARDORVIS_HEADS_KEY,
+  VARDORVIS_SEED_KEY,
+  VARDORVIS_START_PHASE_KEY,
+  VARDORVIS_STRANGLE_KEY,
+} from '../../types/vardorvis';
 import { VARDORVIS_KIND } from '../catalog';
 import { BESIDE_BOSS_TILE, BOSS_SPAWN_TILE, buildArena, HEAD_AREA, RUN_START_TILE } from './arena';
 import { emitVardorvisAudio } from './audioCues';
@@ -319,6 +327,10 @@ export class VardorvisEncounter implements Encounter {
   private spikeHealsDue: number[] = [];
   /** The last tick a player hit on him resolved: only the first splat of a tick decides his hit sound. */
   private lastBossHitTick: number | null = null;
+  /** The practice switches as this tick started (`readMechanics`). */
+  private switchedOn = { axes: true, heads: true, strangle: true };
+  /** See `VardorvisState.cueCutBeforeTick`; null until a practice phase jump. */
+  private cueCutBeforeTick: number | null = null;
 
   constructor(private encounterSeed = newEncounterSeed()) {
     this.random = mulberry32(encounterSeed);
@@ -364,7 +376,23 @@ export class VardorvisEncounter implements Encounter {
     }
     this.random = mulberry32(this.encounterSeed);
     this.axeRandom = mulberry32((this.encounterSeed + AXE_STREAM_SALT) >>> 0);
+    this.headRandom = mulberry32((this.encounterSeed + HEAD_STREAM_SALT) >>> 0);
+    this.strangleRandom = mulberry32((this.encounterSeed + STRANGLE_STREAM_SALT) >>> 0);
+    this.spikeRandom = mulberry32((this.encounterSeed + SPIKE_STREAM_SALT) >>> 0);
     this.outcome = ACTIVE_ENCOUNTER_OUTCOME;
+    this.wallRaisedTick = null;
+    this.wallFallTick = null;
+    this.rockRestoreTick = null;
+    this.wallBlocking = false;
+    this.cueCutBeforeTick = null;
+    // The engine clears the world and the movement bind for a new run.
+    this.clearCombatSequence();
+  }
+
+  /**
+   * Everything a new run and a practice phase jump both start over: what he has under way, his clocks and what they count. What belongs to the run (its seed and streams, its outcome, the wall and the exit rock, the practice switches) is not here, so a jump keeps it. State only: the caller removes the actors (`removeHazards`) and ends the Strangle's movement bind.
+   */
+  private clearCombatSequence(): void {
     this.waves = [];
     this.nextWaveTick = null;
     this.bleed = [];
@@ -373,23 +401,15 @@ export class VardorvisEncounter implements Encounter {
     this.axeHitsDue = [];
     this.healed = 0;
     this.pendingHeals = [];
-    this.headRandom = mulberry32((this.encounterSeed + HEAD_STREAM_SALT) >>> 0);
     this.lastVolleyTick = null;
     this.volleyDue = false;
     this.enraged = false;
     this.queuedHead = null;
     this.heads = [];
-    this.wallRaisedTick = null;
-    this.wallFallTick = null;
-    this.rockRestoreTick = null;
-    this.wallBlocking = false;
-    // The engine clears the movement bind for a new run.
-    this.strangleRandom = mulberry32((this.encounterSeed + STRANGLE_STREAM_SALT) >>> 0);
     this.strangleDue = false;
     this.lastWaveWasStrangle = false;
     this.strangle = null;
     this.strangles = 0;
-    this.spikeRandom = mulberry32((this.encounterSeed + SPIKE_STREAM_SALT) >>> 0);
     this.attacksSinceDash = 0;
     this.dartsLeft = 0;
     this.dart = 0;
@@ -403,6 +423,16 @@ export class VardorvisEncounter implements Encounter {
     this.lastBossHitTick = null;
   }
 
+  /** Takes his tendrils, axes and heads out of the world, for his death and a practice phase jump. */
+  private removeHazards(ctx: Pick<EncounterContext, 'despawnNpc'>): void {
+    for (const wave of this.waves) {
+      for (const id of [...wave.tendrilIds, ...wave.staticIds, ...wave.axes.keys()]) ctx.despawnNpc(id);
+    }
+    this.waves = [];
+    for (const head of this.heads) ctx.despawnNpc(head.id);
+    this.heads = [];
+  }
+
   refineArenaConfig(base: ArenaConfig): ArenaConfig {
     this.arenaBase = base;
     return composeTendrilWallArena(base, this.wallBlocking);
@@ -412,18 +442,25 @@ export class VardorvisEncounter implements Encounter {
     const hp = vardorvisStartHp(mechanics[VARDORVIS_START_PHASE_KEY]);
     if (hp === this.startHp) return;
     this.startHp = hp;
+    // The chip wins whichever came first: a rebuilt run applies the first tick's setup before its chips (`reconstructReplayPrefix`).
+    if (this.chipOpenedRun()) return;
     if (ctx.world.getNpc(VARDORVIS_ID)) {
       ctx.despawnNpc(VARDORVIS_ID);
       ctx.spawnNpc(this.createBoss());
     }
   }
 
+  /** Whether a phase chip picked before the run's first tick put its boss in the world. */
+  private chipOpenedRun(): boolean {
+    return this.cueCutBeforeTick === SIMULATION_START_TICK + 1;
+  }
+
   createNpcs(): NpcActor[] {
     return [this.createBoss()];
   }
 
-  private createBoss(): NpcActor {
-    const boss = createVardorvis(BOSS_SPAWN_TILE, 'player', this.startHp);
+  private createBoss(position: Coordinate = BOSS_SPAWN_TILE, hp = this.startHp): NpcActor {
+    const boss = createVardorvis(position, 'player', hp);
     boss.alwaysShowHealthBar = true;
     return boss;
   }
@@ -432,6 +469,28 @@ export class VardorvisEncounter implements Encounter {
   syncBossHp(_hp: number, ctx: Pick<EncounterContext, 'world'>): void {
     const boss = ctx.world.getNpc(VARDORVIS_ID);
     if (boss) applyVardorvisScaling(boss);
+  }
+
+  /**
+   * A practice phase chip (docs/encounters/vardorvis-policy.md#phase-jumps): the combat sequence starts over at `hp` where he stands, in the same run. The engine has already revived a boss the health slider killed since the last tick; one whose defeat was adjudicated takes no chip (`setBossHp`), so the wall's fall and the exit rock are never pending here.
+   */
+  enterBossHpPhase(hp: number, ctx: Omit<EncounterCommandContext, 'playerPos'>): void {
+    const boss = ctx.world.getNpc(VARDORVIS_ID);
+    if (!boss?.alive) return;
+    const awake = getVardorvisState(boss)?.firstActionTick != null;
+    this.removeHazards(ctx);
+    if (this.strangle) ctx.releasePlayerMovementBind?.();
+    this.clearCombatSequence();
+    // A new actor rather than the old one edited: it has no pose, hold, swing override or cooldown, hits in flight to or from the old one never land (they are bound to the instance), and its removal ends his looping Strangle clip, which his melee clip could not replace.
+    ctx.despawnNpc(VARDORVIS_ID);
+    const replacement = this.createBoss(boss.position, hp);
+    replacement.facing = boss.facing;
+    ctx.spawnNpc(replacement);
+    ctx.resetPlayerHostileTargets?.();
+    // Awake, he goes on as if first hit on this tick, and `scheduleWave` times the first wave from that swing.
+    if (awake) wakeVardorvis(replacement, ctx.tick);
+    // Picked between ticks, so this tick's cues are the replaced fight's.
+    this.cueCutBeforeTick = ctx.tick + 1;
   }
 
   getNpcDamageSourceLabel(): string {
@@ -485,12 +544,7 @@ export class VardorvisEncounter implements Encounter {
     this.bleedHitTick = null;
     this.dartsLeft = 0;
     this.hop = null;
-    for (const wave of this.waves) {
-      for (const id of [...wave.tendrilIds, ...wave.staticIds, ...wave.axes.keys()]) ctx.despawnNpc(id);
-    }
-    this.waves = [];
-    for (const head of this.heads) ctx.despawnNpc(head.id);
-    this.heads = [];
+    this.removeHazards(ctx);
     this.queuedHead = null;
     this.volleyDue = false;
     this.spikes = [];
@@ -575,7 +629,7 @@ export class VardorvisEncounter implements Encounter {
    * Whether his swing now carries a head volley (docs/encounters/vardorvis-policy.md#head-spacing): never while a Strangle holds the player (he hits through it without his swing, OQ 30, and no recording shows a head during one), nor at 1,134 health or more. His first swing below 1,134 carries the first volley; in his enrage a swing carries a pair on a draw (`enragedSwingCarriesPair`); otherwise a volley a wave carries rides his first swing far enough from the last (`headGapTicks`).
    */
   private swingCarriesVolley(hp: number, enraged: boolean, tick: number): boolean {
-    if (this.strangle !== null || hp >= HEAD_START_HP) return false;
+    if (!this.switchedOn.heads || this.strangle !== null || hp >= HEAD_START_HP) return false;
     if (this.lastVolleyTick === null) return true;
     if (enraged) return enragedSwingCarriesPair(this.headRandom);
     if (!this.volleyDue || tick - this.lastVolleyTick < headGapTicks(hp)) return false;
@@ -771,7 +825,8 @@ export class VardorvisEncounter implements Encounter {
   }
 
   /** Swinging Axes, at the start of the tick against the player's tile from the end of the last one (docs/encounters/vardorvis-policy.md#swinging-axes). Each axe is checked on the tile it was put on last tick, its true tile as the player saw it while stepping; its own NPC turn then moves it a step on. A hit lands in `processPostTick`. */
-  resolveHazards(ctx: EncounterContext): EnvironmentalDamage[] {
+  resolveHazards(ctx: EncounterContext, mechanics: Partial<MechanicsConfig>): EnvironmentalDamage[] {
+    this.readMechanics(mechanics);
     const damages: EnvironmentalDamage[] = [];
     // Kill + 5 in the kill recording: the Tendrils go before anyone moves that tick.
     if (ctx.tick === this.wallFallTick) {
@@ -797,6 +852,16 @@ export class VardorvisEncounter implements Encounter {
     // After the axes, which take the overhead the player had before a head drops it (policy).
     this.landHeads(ctx, damages);
     return damages;
+  }
+
+  /** The practice switches (docs/encounters/vardorvis-policy.md#practice-switches) stop new axes, volleys and Strangles only: whatever is under way finishes, a Strangle a wave has already given way to included. A volley still waiting for his swing has not started, so it goes. */
+  private readMechanics(mechanics: Partial<MechanicsConfig>): void {
+    this.switchedOn = {
+      axes: mechanics[VARDORVIS_AXES_KEY] !== false,
+      heads: mechanics[VARDORVIS_HEADS_KEY] !== false,
+      strangle: mechanics[VARDORVIS_STRANGLE_KEY] !== false,
+    };
+    if (!this.switchedOn.heads) this.volleyDue = false;
   }
 
   processPostTick(ctx: EncounterContext): EnvironmentalDamage[] {
@@ -869,7 +934,9 @@ export class VardorvisEncounter implements Encounter {
     const dashUnderWay = this.dartsLeft > 0 || this.spikes.some((crack) => crack.landTick > ctx.tick);
     const afterStrangle = this.lastWaveWasStrangle;
     const strangle =
-      !dashUnderWay && waveGivesWayToStrangle(boss.vitals.hp, this.lastWaveWasStrangle, this.strangleRandom);
+      this.switchedOn.strangle &&
+      !dashUnderWay &&
+      waveGivesWayToStrangle(boss.vitals.hp, this.lastWaveWasStrangle, this.strangleRandom);
     this.lastWaveWasStrangle = strangle;
     if (strangle) {
       // His next swing is the entangle (`pickSpecial`); the volley moves to the next wave.
@@ -877,6 +944,8 @@ export class VardorvisEncounter implements Encounter {
       return;
     }
     this.scheduleHeads(boss.vitals.hp, afterStrangle);
+    // Only the axes are left out: the heads and the Strangle are timed from the wave.
+    if (!this.switchedOn.axes) return;
     const damageTaken = boss.vitals.maxHp - boss.vitals.hp + this.healed;
     const count = axeCountFor(boss.vitals.hp, damageTaken, this.axeRandom);
     this.waves.push({
@@ -972,7 +1041,7 @@ export class VardorvisEncounter implements Encounter {
 
   /** Whether this wave carries a head volley (docs/encounters/vardorvis-policy.md#head-spacing): only after his first volley, and not in his enrage, whose pairs ride his swings. */
   private scheduleHeads(hp: number, afterStrangle: boolean): void {
-    if (hp >= HEAD_START_HP || this.lastVolleyTick === null || this.enraged) return;
+    if (!this.switchedOn.heads || hp >= HEAD_START_HP || this.lastVolleyTick === null || this.enraged) return;
     this.volleyDue = waveCarriesVolley(hp, afterStrangle, this.headRandom);
   }
 
@@ -1068,7 +1137,7 @@ export class VardorvisEncounter implements Encounter {
         wave.tendrilIds.push(tendril.id);
       }
       emitVardorvisAudio(ctx.tickEvents, 'tendrilSpawn');
-      // Appearing on the player deals damage without a bleed (Wiki, Awakened).
+      // Appearing deals damage without a bleed (Wiki, Awakened) to a player in the 3×3 around path[0], which reaches a tile inward of the tendril's footprint (A2 216); one hit a wave.
       if (wave.routes.some((route) => tendrilHits(route, ctx.playerPos))) {
         this.axeHitsDue.push(this.axeHit(ctx));
         emitVardorvisAudio(ctx.tickEvents, 'axeSpawnHit');
@@ -1150,6 +1219,7 @@ export class VardorvisEncounter implements Encounter {
         headsInFlight: this.heads.filter((head) => head.landTick > ctx.tick).length,
         exitRockLocId: this.exitRockLocId(ctx.tick),
         strangle: this.strangleSnapshot(ctx.tick),
+        ...(this.cueCutBeforeTick === null ? {} : { cueCutBeforeTick: this.cueCutBeforeTick }),
       },
       visuals: { tendrilWall: standingTendrils(this.wallRaisedTick, this.wallFallTick, ctx.tick) },
     };

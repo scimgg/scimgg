@@ -33,6 +33,7 @@ import {
   createCrystal,
   crystalDefinition,
   crystalTile,
+  rollCrystalSpawn,
 } from '../../../npcs/colosseum/crystal';
 import {
   acceptsSolParry,
@@ -42,13 +43,14 @@ import {
   startSolGrapple,
 } from '../../../npcs/colosseum/grapple';
 import { solDefinition } from '../../../npcs/colosseum/sol';
-import { INITIAL_SOL_VARIANT_MEMORY, selectSolVariant } from '../../../npcs/colosseum/solAttacks';
+import { INITIAL_SOL_VARIANT_MEMORY, isInsideArena, selectSolVariant } from '../../../npcs/colosseum/solAttacks';
 import { createEncounterActorOps } from '../../../test/helpers/encounterActorOps';
 import { runEncounterNpcActions } from '../../../test/helpers/encounterNpcBand';
 import { createUnusedPlayerControlOps } from '../../../test/helpers/playerControlStubs';
 import type { Coordinate } from '../../../types/simulation';
 import { SolBeamRounds } from '../beams';
 import {
+  BEAM_INSTANT_HIT_TILES,
   BEAM_PREPARATION_LEAD_TICKS,
   SAND_DAMAGE_ONSET_TICKS,
   SAND_MAX_DAMAGE,
@@ -523,8 +525,8 @@ describe('molten sand', () => {
     function strikeUnderfoot() {
       const engine = new SimulationEngine({ encounter: new SolHereditEncounter(7), combatRandom: () => 0.5 });
       engine.setMechanicsConfig({ solHereditAttacks: false, solHereditBeams: false });
-      const start = engine.getState().playerPosition;
-      const strikeTick = engine.getState().currentTick;
+      const start = engine.playerPosition;
+      const strikeTick = engine.currentTick;
       engine.executeEncounterCommand({ encounter: 'sol_heredit', type: 'strike-sand' });
       const sandHits = () => engine.getDamageHistory().filter((hit) => hit.source === 'SolMoltenSand');
       return { engine, start, strikeTick, sandHits };
@@ -535,7 +537,7 @@ describe('molten sand', () => {
       const { engine, start, sandHits } = strikeUnderfoot();
       engine.advanceTick(start); // E+1: the white pool appears; the click lands this tick
       engine.advanceTick(offTile(start)); // E+2: moved off
-      for (let tick = 0; tick < 4; tick++) engine.advanceTick(engine.getState().playerPosition);
+      for (let tick = 0; tick < 4; tick++) engine.advanceTick(engine.playerPosition);
       expect(sandHits()).toEqual([]);
     });
 
@@ -548,15 +550,20 @@ describe('molten sand', () => {
     });
   });
 
-  it('keeps every pool inside the arena', () => {
-    const sand = new MoltenSand();
-    sand.strike([SOL_ARENA.minX, SOL_ARENA.minY], 6, 0, rolls(0.01, 0.01, 0.2, 0.2, 0.9, 0.9));
-    sand.advance(SAND_POOL_DELAY_TICKS);
-    for (const [x, y] of sand.getActivePools()) {
-      expect(x).toBeGreaterThanOrEqual(SOL_ARENA.minX);
-      expect(x).toBeLessThanOrEqual(SOL_ARENA.maxX);
-      expect(y).toBeGreaterThanOrEqual(SOL_ARENA.minY);
-      expect(y).toBeLessThanOrEqual(SOL_ARENA.maxY);
+  it('draws each enrage single evenly from the arena tiles around the player, losing none to the edge', () => {
+    const player: Coordinate = [SOL_ARENA.minX, SOL_ARENA.minY + 1];
+    // Beside the south-west corner the 9x9 keeps 5 columns and 6 rows, less the missing corner tile and the player's own.
+    const reachable = 5 * 6 - 2;
+    const struck = Array.from({ length: reachable }, (_, index) => {
+      const { tiles } = new MoltenSand().strike(player, 1, 0, () => index / reachable + 1e-9, false);
+      expect(tiles).toHaveLength(1);
+      return tiles[0];
+    });
+    expect(new Set(struck.map(String)).size).toBe(reachable);
+    expect(struck).not.toContainEqual(player);
+    for (const tile of struck) {
+      expect(isInsideArena(tile, SOL_ARENA)).toBe(true);
+      expect(Math.max(tile[0] - player[0], tile[1] - player[1])).toBeLessThanOrEqual(SAND_PLACEMENT_RADIUS);
     }
   });
 });
@@ -568,7 +575,7 @@ const FIRST_CHARGE = WARNING + BEAM_PREPARATION_LEAD_TICKS;
 describe('beam crystals', () => {
   function setupBeam() {
     const beams = new SolBeamRounds();
-    const crystals = [createCrystal({ id: 'crystal_0', index: 0, tick: 0, charging: false })];
+    const crystals = [createCrystal({ id: 'crystal_0', index: 0, tick: 0, charging: false, spawnAlong: 29 })];
     beams.enroll(0);
     const definition = crystalDefinition.register(undefined);
     const context = {
@@ -625,7 +632,7 @@ describe('beam crystals', () => {
 
   it.each(
     BEAM_CRYSTAL_EDGES.flatMap((edge, index) =>
-      [...new Set<number>([edge.from, edge.from + 1, edge.spawn])].map((spawnAlong) => ({
+      [edge.from, edge.from + 1, edge.from + 2].map((spawnAlong) => ({
         index,
         edge: edge.edge,
         spawnAlong,
@@ -655,6 +662,16 @@ describe('beam crystals', () => {
     expect(along).toBe(spawnAlong === edge.from ? spawnAlong + 1 : spawnAlong - 1);
   });
 
+  it('spawns evenly on the three lowest tiles of its edge', () => {
+    for (const [index, { from }] of BEAM_CRYSTAL_EDGES.entries())
+      expect([0, 0.34, 0.67, 0.999].map((roll) => rollCrystalSpawn(index, () => roll))).toEqual([
+        from,
+        from + 1,
+        from + 2,
+        from + 2,
+      ]);
+  });
+
   it('refuses a spawn tile off its edge', () => {
     const edge = BEAM_CRYSTAL_EDGES[0];
     expect(() => createCrystal({ id: 'c', index: 0, tick: 0, charging: false, spawnAlong: edge.from - 1 })).toThrow(
@@ -681,17 +698,17 @@ describe('beam crystals', () => {
   });
 
   it.each([
-    { phase: 0, roll: 0, delay: 22 },
+    { phase: 0, roll: 0, delay: 21 },
     { phase: 1, roll: 0.999, delay: 29 },
-    { phase: 3, roll: 0.5, delay: 26 },
-    { phase: 4, roll: 0, delay: 22 },
+    { phase: 3, roll: 0.5, delay: 25 },
+    { phase: 4, roll: 0, delay: 21 },
     { phase: 4, roll: 0.999, delay: 29 },
     { phase: 5, roll: 0.999, delay: 5 },
   ] as const)('is ready again $delay ticks after a phase-$phase fire (roll $roll)', ({ phase, roll, delay }) => {
     const setup = setupBeam();
     const round = chargeFirstRound(setup);
     if (!round) throw new Error('expected a charged round');
-    // One 22-29 range in phases 0-4 (L refutes per-phase ranges), 5 once enraged.
+    // One 21-29 range in phases 0-4 (L refutes per-phase ranges), 5 once enraged.
     let draws = 0;
     setup.beams.fireIfDue(setup.crystals, {
       tick: round.fireTick,
@@ -762,7 +779,7 @@ describe('beam crystals', () => {
       const beams: SolBeamRounds = encounter['beams'];
       const crystals = world.getNpcs().filter(crystalDefinition.isActor);
       expect(crystals).toHaveLength(4);
-      const taunt = engine.getState().currentTick + 10;
+      const taunt = engine.currentTick + 10;
       // As if the last phase-4 fire rolled long: idle until well after the taunt's resume slot.
       beams['readyTick'] = taunt + 20;
       sol.state.scheduler.nextAttackTick = taunt;
@@ -810,84 +827,68 @@ describe('beam crystals', () => {
     expect(beams.startChargeIfDue(crystals, 23)?.fireTick).toBe(26);
   });
 
-  it('tests the tile the player starts the fire tick on and lands the hit one tick later (L:5583->5584)', () => {
-    const { beams, crystals } = setupBeam();
-    const round = chargeFirstRound({ ...setupBeam(), beams, crystals });
-    if (!round) throw new Error('expected a charged round');
-    const onBeam = round.lines[0].tiles[0];
-    expect(
-      beams.fireIfDue(crystals, { tick: round.fireTick - 1, playerPos: onBeam, phase: 0, random: () => 0 }),
-    ).toBeNull();
-    expect(beams.takeHitIfDue(round.fireTick, onBeam, NO_ROLL)).toEqual([]);
-
-    const safe = setupBeam();
-    const safeRound = chargeFirstRound(safe);
-    if (!safeRound) throw new Error('expected a charged round');
-    const offBeam: Coordinate = [safeRound.lines[0].tiles[0][0] + 1, safeRound.lines[0].tiles[0][1]];
-    safe.beams.fireIfDue(safe.crystals, { tick: safeRound.fireTick, playerPos: offBeam, phase: 0, random: () => 0 });
-    expect(safe.beams.takeHitIfDue(safeRound.fireTick + 1, safeRound.lines[0].tiles[0], NO_ROLL)).toEqual([]);
-
-    const hit = setupBeam();
-    const hitRound = chargeFirstRound(hit);
-    if (!hitRound) throw new Error('expected a charged round');
-    const struck = hit.beams.fireIfDue(hit.crystals, {
-      tick: hitRound.fireTick,
-      playerPos: hitRound.lines[0].tiles[0],
-      phase: 0,
-      random: () => 0,
-    });
-    expect(struck?.round).toBe(hitRound);
-    expect(hit.beams.takeHitIfDue(hitRound.fireTick, hitRound.lines[0].tiles[0], NO_ROLL)).toEqual([]);
-    // It lands even though the player is moving off by then, once.
-    // Two rolls over 40..75: 0.1 -> 43 and 0.9 -> 72; the hit is the higher one.
-    const rolls = [0.1, 0.9];
-    expect(
-      hit.beams.takeHitIfDue(hitRound.fireTick + 1, offBeam, { random: () => rolls.shift()!, relentless: 0 }),
-    ).toEqual([{ baseDamage: 72, attackType: 'typeless', source: 'SolLightBeam', playerPosition: offBeam }]);
-    expect(rolls).toEqual([]);
-    expect(hit.beams.takeHitIfDue(hitRound.fireTick + 2, offBeam, NO_ROLL)).toEqual([]);
-  });
-
-  it('adds the Relentless max-hit bonus to the beam roll (40..75+bonus, unverified model)', () => {
-    for (const [relentless, max] of [
-      [0, 75],
-      [2, 78],
-      [3, 81],
-    ] as const) {
-      const setup = setupBeam();
-      const round = chargeFirstRound(setup);
-      if (!round) throw new Error('expected a charged round');
-      const onBeam = round.lines[0].tiles[0];
-      setup.beams.fireIfDue(setup.crystals, { tick: round.fireTick, playerPos: onBeam, phase: 0, random: () => 0 });
-      const top = setup.beams.takeHitIfDue(round.fireTick + 1, onBeam, { random: () => 0.9999, relentless });
-      expect(top[0]?.baseDamage).toBe(max);
-    }
+  /** Fires the first round at a player starting the fire tick `distance` tiles from the crystal. */
+  function fireAt(distance: number) {
     const setup = setupBeam();
     const round = chargeFirstRound(setup);
     if (!round) throw new Error('expected a charged round');
-    const onBeam = round.lines[0].tiles[0];
-    setup.beams.fireIfDue(setup.crystals, { tick: round.fireTick, playerPos: onBeam, phase: 0, random: () => 0 });
-    expect(
-      setup.beams.takeHitIfDue(round.fireTick + 1, onBeam, { random: () => 0, relentless: 3 })[0]?.baseDamage,
-    ).toBe(40);
+    const tile = round.lines[0].tiles[distance - 1];
+    const fire = (tick: number, playerPos: Coordinate) =>
+      setup.beams.fireIfDue(setup.crystals, { tick, playerPos, phase: 0, random: () => 0 });
+    expect(fire(round.fireTick - 1, tile)).toBeNull();
+    expect(fire(round.fireTick, tile)?.round).toBe(round);
+    return { ...setup, tile, fireTick: round.fireTick };
+  }
+
+  it('hits within five tiles of the crystal on the fire tick, once', () => {
+    const { beams, tile, fireTick } = fireAt(BEAM_INSTANT_HIT_TILES);
+    // Two rolls over 40..75: 0.1 -> 43 and 0.9 -> 72; the hit is the higher one.
+    const hitRolls = [0.1, 0.9];
+    expect(beams.takeHitIfDue(fireTick, tile, { random: () => hitRolls.shift()!, relentless: 0 })).toEqual([
+      { baseDamage: 72, attackType: 'typeless', source: 'SolLightBeam', playerPosition: tile },
+    ]);
+    expect(hitRolls).toEqual([]);
+    expect(beams.takeHitIfDue(fireTick + 1, tile, NO_ROLL)).toEqual([]);
+  });
+
+  it('hits farther out a tick later, unless the player has moved, even along the line (L:5584, A:5184)', () => {
+    const stayed = fireAt(BEAM_INSTANT_HIT_TILES + 1);
+    expect(stayed.beams.takeHitIfDue(stayed.fireTick, stayed.tile, NO_ROLL)).toEqual([]);
+    expect(stayed.beams.takeHitIfDue(stayed.fireTick + 1, stayed.tile, NO_ROLL)).toHaveLength(1);
+
+    const moved = fireAt(BEAM_INSTANT_HIT_TILES + 1);
+    const alongLine: Coordinate = [moved.tile[0], moved.tile[1] - 1];
+    expect(moved.beams.takeHitIfDue(moved.fireTick + 1, alongLine, NO_ROLL)).toEqual([]);
+    // Coming back does not revive it.
+    expect(moved.beams.takeHitIfDue(moved.fireTick + 2, moved.tile, NO_ROLL)).toEqual([]);
+  });
+
+  it('adds the Relentless max-hit bonus to the beam roll (40..75+bonus, unverified model)', () => {
+    const roll = (value: number, relentless: 0 | 2 | 3) => {
+      const { beams, tile, fireTick } = fireAt(1);
+      return beams.takeHitIfDue(fireTick, tile, { random: () => value, relentless })[0]?.baseDamage;
+    };
+    expect(roll(0.9999, 0)).toBe(75);
+    expect(roll(0.9999, 2)).toBe(78);
+    expect(roll(0.9999, 3)).toBe(81);
+    expect(roll(0, 3)).toBe(40);
   });
 
   it('drops a hit still owed when beams are switched off or the clock resets', () => {
     for (const drop of ['cancel', 'reset'] as const) {
-      const setup = setupBeam();
-      const round = chargeFirstRound(setup);
-      if (!round) throw new Error('expected a charged round');
-      const onBeam = round.lines[0].tiles[0];
-      setup.beams.fireIfDue(setup.crystals, { tick: round.fireTick, playerPos: onBeam, phase: 0, random: () => 0 });
-      if (drop === 'cancel') setup.beams.cancelRound(setup.crystals);
-      else setup.beams.reset();
-      expect(setup.beams.takeHitIfDue(round.fireTick + 1, onBeam, NO_ROLL)).toEqual([]);
+      const { beams, crystals, tile, fireTick } = fireAt(BEAM_LINE_LENGTH);
+      if (drop === 'cancel') beams.cancelRound(crystals);
+      else beams.reset();
+      expect(beams.takeHitIfDue(fireTick + 1, tile, NO_ROLL)).toEqual([]);
     }
   });
 
   describe('in the engine, against the tile the player starts the fire tick on', () => {
-    /** Plays a lone crystal's first round to `ticksBefore` ticks before it fires, the player beside its line. */
-    function beforeFire(ticksBefore = 1) {
+    /**
+     * Plays a lone north crystal's first round to `ticksBefore` ticks before it fires, the player beside its
+     * line in row `y`: 11 tiles from the crystal by default. Both rows are clear of Sol's footprint.
+     */
+    function beforeFire(ticksBefore = 1, y = 30) {
       const engine = new SimulationEngine({ encounter: new SolHereditEncounter(7), combatRandom: () => 0.5 });
       engine.setMechanicsConfig({ infiniteHealth: true, solHereditAttacks: false, solHereditSand: false });
       engine.executeEncounterCommand({ encounter: 'sol_heredit', type: 'spawn-crystal' });
@@ -898,14 +899,13 @@ describe('beam crystals', () => {
         if (encounter.kind !== 'sol_heredit') throw new Error('wrong snapshot');
         return encounter.state;
       };
-      // Far from Sol's footprint, so only the beam can reach these tiles.
-      const off: Coordinate = [28, 30];
+      while (snapshot().beamTiles.length === 0) engine.advanceTick(player.position);
+      const fireTick = engine.currentTick + 4;
+      const onBeam = snapshot().beamTiles.find((tile) => tile[1] === y);
+      if (!onBeam) throw new Error(`expected the line to cross row ${y}`);
+      const off: Coordinate = [onBeam[0] - 1, y];
       player.position = [...off];
-      while (snapshot().beamTiles.length === 0) engine.advanceTick(off);
-      const fireTick = engine.getState().currentTick + 4;
-      const onBeam = snapshot().beamTiles.find(([, y]) => y === off[1]);
-      if (!onBeam || onBeam[0] !== off[0] + 1) throw new Error(`expected the line beside ${off}`);
-      while (engine.getState().currentTick < fireTick - ticksBefore) engine.advanceTick(off);
+      while (engine.currentTick < fireTick - ticksBefore) engine.advanceTick(off);
       const beamHits = () => engine.getDamageHistory().filter((hit) => hit.source === 'SolLightBeam');
       return { engine, player, snapshot, fireTick, onBeam, off, beamHits };
     }
@@ -920,11 +920,25 @@ describe('beam crystals', () => {
       expect(beamHits()).toEqual([expect.objectContaining({ tick: fireTick + 1 })]);
     });
 
+    it('spares a distant player who steps off during F, but not one near the crystal (Blert 6/6, 4/4)', () => {
+      for (const { y, hits } of [
+        { y: 30, hits: 0 },
+        { y: 38, hits: 1 },
+      ]) {
+        const { engine, player, fireTick, onBeam, off, beamHits } = beforeFire(1, y);
+        player.position = [...onBeam];
+        engine.advanceTick(off); // F: starts on the line, leaves
+        expect(beamHits().map((hit) => hit.tick)).toEqual(Array(hits).fill(fireTick));
+        engine.advanceTick(off);
+        expect(beamHits()).toHaveLength(hits);
+      }
+    });
+
     it('spares a player who steps onto the line during F and stays there (L:5409/5446/5744)', () => {
       const { engine, fireTick, onBeam, beamHits } = beforeFire();
       engine.advanceTick(onBeam); // F: starts beside the line, ends on it
-      expect(engine.getState().currentTick).toBe(fireTick);
-      expect(engine.getState().playerPosition).toEqual(onBeam);
+      expect(engine.currentTick).toBe(fireTick);
+      expect(engine.playerPosition).toEqual(onBeam);
       for (let tick = 0; tick < 3; tick++) engine.advanceTick(onBeam);
       expect(beamHits()).toEqual([]);
     });
@@ -960,7 +974,7 @@ describe('beam crystals', () => {
       const { engine, player, fireTick, onBeam, off, beamHits } = beforeFire(2);
       player.position = [...onBeam];
       engine.advanceTick(off); // F-1: starts on the line, leaves
-      expect(engine.getState().currentTick).toBe(fireTick - 1);
+      expect(engine.currentTick).toBe(fireTick - 1);
       for (let tick = 0; tick < 3; tick++) engine.advanceTick(off);
       expect(beamHits()).toEqual([]);
     });

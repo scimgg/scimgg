@@ -10,8 +10,9 @@ import type {
   RangedDefenceType,
 } from './formulas';
 import type {
-  AccurateHitBonus,
+  BoltEffect,
   BranchSelectionMode,
+  HitBonusSpec,
   NonEmptyReadonlyArray,
   PlayerDamageApplication,
 } from './playerAttackTypes';
@@ -43,6 +44,13 @@ export type MaxHitProfile =
   | {
       readonly kind: 'staged';
       readonly stages: readonly [FormulaRatio, ...FormulaRatio[]];
+    }
+  | {
+      /**
+       * `floor(0.5 + (ranged level + 10) × (ammo ranged strength + 64) / 640)`, from the boosted level and
+       * the fired ammunition alone: prayers, void, other gear and Slayer bonuses never move it (Snapshot).
+       */
+      readonly kind: 'rangedLevelAndAmmo';
     };
 
 export type FractionBound = {
@@ -94,7 +102,8 @@ export type HitProcProfile = (
       readonly damageCap: number;
     }
   | {
-      readonly kind: 'diamondBolt';
+      /** Diamond's effect lands whatever the accuracy roll; onyx's needs an accurate one. */
+      readonly kind: 'diamondBolt' | 'onyxBolt';
       readonly chancePercent: number;
       /** Damage rolls from 0 to this percent of the max hit, floored. */
       readonly maxHitPercent: number;
@@ -109,7 +118,8 @@ export type HitRollProfile = {
   readonly accuracy: FormulaAccuracyProfile;
   readonly damage: DamageRollProfile;
   readonly proc?: HitProcProfile;
-  readonly accurateHitBonus?: AccurateHitBonus;
+  readonly hitBonus?: HitBonusSpec;
+  readonly boltEffect?: BoltEffect;
 };
 
 /** A hit of `fraction` of the reference hit's damage as dealt, floored, dealt as is. */
@@ -210,6 +220,8 @@ export type PlayerAttackRequest = {
   readonly target: NpcFormulaActor;
   readonly formulaStyle: CombatFormulaStyle;
   readonly equipmentStats: Readonly<EquipmentStats>;
+  /** The fired ammunition's own ranged strength; required by a `rangedLevelAndAmmo` max hit. */
+  readonly ammoRangedStrength?: number;
   readonly prayerMultipliers: PrayerMultipliers;
   readonly attackSpeedTicks: number;
   readonly delivery: PlayerAttackDelivery;

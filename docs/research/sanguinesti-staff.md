@@ -36,7 +36,7 @@ built-in spell.
 
 ## Timing
 
-The leech is part of the cast's attack plan, an `accurateHitBonus` on its hit
+The leech is part of the cast's attack plan, an `hitBonus` on its hit
 (`src/core/combat/player/playerAttackProfileSelection.ts`): rolled when the cast is made, after an
 accurate hit's damage, so the +8 is in the splat, the XP, the max hit and the DPS projection alike.
 The heal is applied on the cast tick (`launchPlayerAttack` in

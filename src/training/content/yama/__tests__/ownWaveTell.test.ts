@@ -1,9 +1,11 @@
-// @vitest-environment happy-dom
+// @vitest-environment node
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setStorageNamespace } from '../../../../util/storage';
 import { type DisplacedRun, playDisplaced } from '../../../__tests__/displaced';
+import { memoryStorage } from '../../../__tests__/memoryStorage';
 import { saveArena } from '../../../__tests__/testEngine';
+import { NOTHING_ANSWERS } from '../../../guided';
 import type { Tile } from '../../../model';
 import mageWaves from '../mage-waves.tech';
 import shadowWaves from '../shadow-waves.tech';
@@ -11,12 +13,12 @@ import shadowWaves from '../shadow-waves.tech';
 let restoreArena: () => void = () => {};
 beforeEach(() => {
   restoreArena = saveArena();
+  vi.stubGlobal('localStorage', memoryStorage());
   setStorageNamespace('');
-  localStorage.clear();
 });
 afterEach(() => {
   restoreArena();
-  localStorage.clear();
+  vi.unstubAllGlobals();
 });
 
 /** The wave checks a ground click answers, known before a run's first decision. */
@@ -81,7 +83,7 @@ describe('a wave that reaches the learner before the lesson’s tell for it', ()
     expect(run.tells[0]).toMatchObject({
       kind: 'said',
       tick: 40,
-      words: 'No tile you can reach in time answers this from where you stand.',
+      words: NOTHING_ANSWERS,
       failed: ['42 shadow wave skip'],
     });
     expect(run.tells.filter((tell) => tell.kind === 'held' && tell.tick < 42)).toEqual([]);
@@ -97,7 +99,7 @@ describe('a wave that reaches the learner before the lesson’s tell for it', ()
       kind: 'said',
       tick: 40,
       learner: [31, 36],
-      words: 'No tile you can reach in time answers this from where you stand.',
+      words: NOTHING_ANSWERS,
       failed: ['42 shadow wave skip'],
     });
     expect(run.violations).toEqual([]);

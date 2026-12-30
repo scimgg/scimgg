@@ -1,7 +1,7 @@
 import type React from 'react';
 
 /**
- * The launcher icons ("Glyph 12"): three bars (Menu), a bullseye (Practice), a bolt (Actions),
+ * The launcher icons ("Glyph 12"): three bars (Menu), a bullseye (Practice), a spyglass (Explore), a bolt (Actions),
  * a full helm (Loadout), horizontal sliders (Modifiers) and a rewind (Replay), plus the sidebar headers' magnifier (Search), keyboard and close X,
  * and the Discord and GitHub marks of the community links, drawn from bitmaps (`#` is ink). The row shows them together in its icon form;
  * in its labeled form every launcher is its label.
@@ -162,6 +162,26 @@ export const LAUNCHER_GLYPHS = {
       '#.##.#.....#',
       '#....#.....#',
       '############',
+    ],
+  },
+  // 14x13: a spyglass on its tripod, raised to the right, in three widening sections with a clear
+  // pixel between them. Odd tall: one pixel more below.
+  explore: {
+    origin: [1, 1],
+    rows: [
+      '...........#..',
+      '.........###..',
+      '........#####.',
+      '.......#.####.',
+      '.....###.#####',
+      '.....####.####',
+      '..###.###.##..',
+      '#####.##......',
+      '#####.........',
+      '.##....##.....',
+      '......#..#....',
+      '.....#....#...',
+      '....#......#..',
     ],
   },
   // 13x12: odd wide, so one pixel more on the right.

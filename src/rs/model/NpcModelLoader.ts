@@ -92,10 +92,17 @@ type ModelToMeshCallOptions = ModelToMeshOptions & {
   normals?: boolean;
 };
 
+/**
+ * An earlier unlit result whose arrays the conversion may write over instead of allocating its
+ * own: taken only when they are exactly the new soup's size, else ignored. The caller lends them,
+ * and must no longer read that earlier result: the new one holds the same arrays.
+ */
+type ReuseOption = { reuse?: UnlitNpcMeshData };
+
 export function modelDataToMesh(
   model: ModelData,
   litColors: LitColors | undefined,
-  options: ModelToMeshCallOptions & { normals: false },
+  options: ModelToMeshCallOptions & { normals: false } & ReuseOption,
 ): UnlitNpcMeshData;
 export function modelDataToMesh(
   model: ModelData,
@@ -111,7 +118,7 @@ export function modelDataToMesh(
 export function modelDataToMesh(
   model: ModelData,
   litColors?: LitColors,
-  options?: ModelToMeshCallOptions,
+  options?: ModelToMeshCallOptions & ReuseOption,
 ): NpcMeshData | UnlitNpcMeshData {
   const faceCount = model.faceCount;
   const withNormals = options?.normals !== false;
@@ -133,12 +140,22 @@ export function modelDataToMesh(
   }
 
   const vertexCount = emittedFaces * 3;
-  const positions = new Float32Array(vertexCount * 3);
+  // The write loop below sets every element of these for each emitted face, so reused arrays
+  // need no clearing.
+  const reuse = options?.reuse;
+  const reusable =
+    reuse !== undefined &&
+    reuse.positions.length === vertexCount * 3 &&
+    reuse.hslColors.length === vertexCount &&
+    reuse.alphas.length === vertexCount &&
+    reuse.faceBias.length === vertexCount &&
+    reuse.modelFaceIndices.length === emittedFaces;
+  const positions = reusable ? reuse.positions : new Float32Array(vertexCount * 3);
   const normals = withNormals ? new Float32Array(vertexCount * 3) : undefined;
-  const hslColors = new Float32Array(vertexCount);
-  const alphas = new Float32Array(vertexCount);
-  const faceBias = new Float32Array(vertexCount);
-  const modelFaceIndices = new Uint32Array(emittedFaces);
+  const hslColors = reusable ? reuse.hslColors : new Float32Array(vertexCount);
+  const alphas = reusable ? reuse.alphas : new Float32Array(vertexCount);
+  const faceBias = reusable ? reuse.faceBias : new Float32Array(vertexCount);
+  const modelFaceIndices = reusable ? reuse.modelFaceIndices : new Uint32Array(emittedFaces);
   const hasTextures = resolveTextureLayer !== undefined && modelHasTextures(model.faceTextures, faceCount);
   const uvs = hasTextures ? new Float32Array(vertexCount * 2) : undefined;
   const textureIds = hasTextures ? new Float32Array(vertexCount) : undefined;
@@ -222,7 +239,8 @@ export class NpcModelLoader {
     }
   }
 
-  loadNpcModelData(npcId: number): NpcModelData | undefined {
+  /** `recolorTo` takes the place of the type's own replacement colors, as the server can have it. */
+  loadNpcModelData(npcId: number, recolorTo?: readonly number[]): NpcModelData | undefined {
     profiler.start(`NpcModelLoader.loadNpcModelData(${npcId})`);
     const npcType = this.loadNpcType(npcId);
     if (!npcType) {
@@ -247,7 +265,7 @@ export class NpcModelLoader {
           `model ${modelId} loaded, vertexSkins: ${!!model.vertexSkins}, faceSkins: ${!!model.faceSkins}, animMayaGroups: ${!!model.animMayaGroups}, mayaGroupCount: ${model.animMayaGroups?.filter((g) => g && g.length > 0).length ?? 0}`,
         );
         if (npcType.recolorFrom && npcType.recolorTo) {
-          this.applyRecoloring(model, npcType.recolorFrom, npcType.recolorTo);
+          this.applyRecoloring(model, npcType.recolorFrom, recolorTo ?? npcType.recolorTo);
         }
         if (npcType.retextureFrom && npcType.retextureTo) {
           for (let i = 0; i < npcType.retextureFrom.length; i++) {
@@ -303,7 +321,7 @@ export class NpcModelLoader {
     };
   }
 
-  private applyRecoloring(model: ModelData, from: number[], to: number[]): void {
+  private applyRecoloring(model: ModelData, from: number[], to: readonly number[]): void {
     for (let i = 0; i < model.faceCount; i++) {
       const color = model.faceColors[i];
       const idx = from.indexOf(color);

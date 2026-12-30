@@ -67,6 +67,25 @@ describe('interfaceClearArea', () => {
     expect(shifted.chrome[0].x).toBe(area.chrome[0].x - 10);
   });
 
+  it('adds the HUD drawn over the view (the boss HP bar) to the chrome while it is shown, in the slot box’s own pixels', () => {
+    const view = { x: 240, y: 10, width: 1200, height: 800 };
+    const bar = { x: 736, y: 14, width: 208, height: 42 };
+    expect(interfaceClearArea(view, null, [bar])).toEqual({
+      bounds: { x: 0, y: 0, width: 1200, height: 800 },
+      chrome: [{ x: 496, y: 4, width: 208, height: 42 }],
+    });
+    // Hidden (toggled off, or no boss), it is not passed, and nothing is dodged.
+    expect(interfaceClearArea(view, null, []).chrome).toEqual([]);
+    // Dragged off the view, it is not chrome over it.
+    expect(interfaceClearArea(view, null, [{ ...bar, x: 0 }]).chrome).toEqual([]);
+    // In Mobile it joins the native chrome.
+    const phone = { x: 0, y: 0, width: 844, height: 390 };
+    const insets = { top: 0, right: 47, bottom: 21, left: 47 };
+    const native = interfaceClearArea(phone, mobile(phone, true, insets)).chrome;
+    const mobileBar = { x: 347, y: 4, width: 150, height: 42 };
+    expect(interfaceClearArea(phone, mobile(phone, true, insets), [mobileBar]).chrome).toEqual([...native, mobileBar]);
+  });
+
   it('divides into interface pixels', () => {
     const area = { bounds: { x: 10, y: 20, width: 300, height: 400 }, chrome: [{ x: 2, y: 4, width: 6, height: 8 }] };
     expect(scaleClearArea(area, 2)).toEqual({

@@ -1,6 +1,8 @@
 import type { LocWithType } from '../../cache/CacheManager';
 import { isGreatOlmSnapshot } from '../../core/encounters/snapshot';
 import type { EncounterGraphicCue } from '../../core/events/encounterVisual';
+import { PLAYER_ACTOR_ID } from '../../core/players/playerIds';
+import { olmCameraShake } from '../../encounters/greatOlm/cameraShake';
 import {
   buildOlmArenaConfig,
   isInOlmFov,
@@ -11,13 +13,15 @@ import {
   OLM_WEST_ALCOVE,
   type OlmSide,
 } from '../../encounters/greatOlm/constants';
-import type { GreatOlmPublicState } from '../../encounters/greatOlm/snapshot';
+import { type OlmPresentationState, olmPresentationState } from '../../encounters/greatOlm/presentationState';
 import {
   OLM_HEAD_ACTIVE_LOC_ID,
   OLM_HEAD_ACTOR_ID,
   OLM_LEFT_CLAW_ACTOR_ID,
   OLM_RIGHT_CLAW_ACTOR_ID,
   OLM_SIZE,
+  OLM_SPOT_ANIM_IDS,
+  OLM_SPOTANIMS,
 } from '../../npcs/olm/constants';
 import type {
   AnimatedLocPartPoseFrame,
@@ -29,9 +33,11 @@ import { rgbToHsl } from '../../rs/util/ColorUtil';
 import type { Coordinate, SimulationState } from '../../types/simulation';
 import { DEFAULT_TILE_MARKER_WIDTH } from '../../types/tileMarkers';
 import { CLIENT_TICK_MS, GAME_TICK_MS } from '../core/animation';
+import { frameStepLoopFrame, resolveFrameTween } from '../core/animationSmoothing';
 import type { Projection2D, Viewport } from '../core/camera';
 import type { RenderQueue } from '../core/commands';
 import { rgbaFromHex } from '../core/types';
+import type { EncounterEffectFilter } from '../effects/NpcProjectileFlights';
 import { FLOOR_EFFECT_DEPTH_BIAS } from '../effects/spotAnimRenderPolicy';
 import type { SpotAnimStyle } from '../effects/spotAnimTypes';
 import {
@@ -40,14 +46,43 @@ import {
   normalizeCardinalRotation,
   resolveLocPlacement,
 } from '../environment/locPlacement';
-import { resolveSeqFrameIndex } from '../graphics/SceneObjectRenderer';
+import { resolveSeqPlayhead } from '../graphics/SceneObjectRenderer';
 import { SceneCompositor } from './SceneCompositor';
-import type { NpcHitTestData, RenderContext } from './types';
+import type { NpcHitTestData, RenderContext, SceneCutsceneFrame } from './types';
 
 const CLIENT_TICKS_PER_GAME_TICK = GAME_TICK_MS / CLIENT_TICK_MS;
 /** Sub-model 0 of LOC 29881 is Olm's animated head (sub-model 1 is the static cave wall). */
 const OLM_BODY_SUBMODEL_INDEX = 0;
-const FLOOR_STYLE: SpotAnimStyle = { depthBias: FLOOR_EFFECT_DEPTH_BIAS };
+/**
+ * The douse splashes that reach under the floor from their sent height (32): Water Bolt's (122) by
+ * 17 units, Water Wave's and Water Surge's (163, 1460) by 49 and Water Blast's (137) by 133. They are
+ * volumes, not floor discs, so they keep the floor bias. Water Strike's (95) only touches the floor.
+ * The other raised tile cues (the crystal shatters 1353 and 1358, the crystal bomb's explosion 40)
+ * stay 3 or more units above it, and a cue at height 0 is a ground graphic (`EncounterCuePlayer`).
+ */
+const SUNKEN_DOUSE_SPLASH_IDS: ReadonlySet<number> = new Set([122, 137, 163, 1460]);
+const SUNKEN_DOUSE_SPLASH_STYLE: SpotAnimStyle = { depthBias: FLOOR_EFFECT_DEPTH_BIAS };
+/** Deep Burn's flame on the player, which would sit hidden inside the torso (`SpotAnimStyle.drawOverActor`). */
+const OVER_WEARER_STYLE: SpotAnimStyle = { drawOverActor: true };
+/** The head's autos (and a missed one's splash), which still land after its death. */
+const OLM_AUTO_SPOT_ANIM_IDS: ReadonlySet<number> = new Set([
+  OLM_SPOTANIMS.magicAuto,
+  OLM_SPOTANIMS.rangeAuto,
+  OLM_SPOTANIMS.magicSplash,
+]);
+/** Olm's cues an `OlmCueCut` can drop: all but the exit's and a landed Life Siphon's on the player. */
+const OLM_STALE_CUE_SPOT_ANIM_IDS: ReadonlySet<number> = new Set(
+  OLM_SPOT_ANIM_IDS.filter((id) => id !== OLM_SPOTANIMS.exitCrystalShatter && id !== OLM_SPOTANIMS.lifeSiphonHit),
+);
+
+/**
+ * The arena's floor per active wall, without Flame Walls: the overlays' tiles. Built once, since
+ * `buildOlmArenaConfig` also builds the room's collision map, which only the simulation needs.
+ */
+const OLM_FLOOR_TILES: Readonly<Record<OlmSide, ReadonlySet<string>>> = {
+  east: new Set(buildOlmArenaConfig('east').walkableTiles),
+  west: new Set(buildOlmArenaConfig('west').walkableTiles),
+};
 
 /** Full 5×5 tile half-extent (`2.5 * 128 = 320` OSRS units) for Olm claw clickboxes. */
 const OLM_CLAW_CLICKBOX_HALF_EXTENT = (OLM_SIZE * 128) / 2;
@@ -84,7 +119,7 @@ const OLM_CLAW_BOX_INDICES_3 = new Int32Array([2, 3, 4, 4, 1, 5, 6, 2, 3, 7, 5, 
  * triangles active would let buried claw arms steal clicks on walkable floor tiles in front of Olm.
  */
 function stripUndergroundFaces(pose: AnimatedLocPartPoseFrames): AnimatedLocPartPoseFrames {
-  const frames: AnimatedLocPartPoseFrame[] = pose.frames.map((frame) => {
+  const strip = (frame: AnimatedLocPartPoseFrame): AnimatedLocPartPoseFrame => {
     const faceColors3 = new Int32Array(frame.faceColors3);
     const { verticesY, indices1, indices2, indices3, faceCount } = frame;
     for (let f = 0; f < faceCount; f++) {
@@ -94,8 +129,20 @@ function stripUndergroundFaces(pose: AnimatedLocPartPoseFrames): AnimatedLocPart
       }
     }
     return { ...frame, faceColors3 };
-  });
-  return { frames, ...(pose.seqType ? { seqType: pose.seqType } : {}) };
+  };
+  const { tween: poseTween } = pose;
+  let last: { readonly key: string; readonly frame: AnimatedLocPartPoseFrame } | undefined;
+  return {
+    ...pose,
+    frames: pose.frames.map(strip),
+    ...(poseTween && {
+      tween: (frameIndex, tween) => {
+        const key = `${frameIndex}:${tween.interval}`;
+        if (last?.key !== key) last = { key, frame: strip(poseTween(frameIndex, tween)) };
+        return last.frame;
+      },
+    }),
+  };
 }
 
 function overlayColor(hex: string, alpha: number) {
@@ -106,6 +153,13 @@ function overlayColor(hex: string, alpha: number) {
 }
 
 const OVERLAY_COLORS = {
+  acid: overlayColor('#4ADE80', 0.28),
+  crystal: overlayColor('#38BDF8', 0.28),
+  bomb: overlayColor('#F97316', 0.34),
+  lightning: overlayColor('#FACC15', 0.36),
+  portal: overlayColor('#C084FC', 0.34),
+  siphon: overlayColor('#2DD4BF', 0.34),
+  flame: overlayColor('#EF4444', 0.24),
   fov: overlayColor('#38BDF8', 0.11),
 };
 const FOV_BORDER = {
@@ -116,12 +170,14 @@ const FOV_BORDER = {
 
 /**
  * Great Olm's scene compositor: combines animated wall-pocket LOCs (via `OlmSceneObjectController`),
- * invisible 5×5 clickbox NPCs (`7553`/`7554`/`7555`), shared one-shot cues (`encounter_visual`),
+ * invisible 5×5 clickbox NPCs (`7553`/`7554`/`7555`), Fire Wall NPCs (`7558`), shared one-shot cues
+ * (`encounter_visual`, which carry every hazard graphic as the game re-sends it), 2D hazard tiles,
  * and the Head FOV overlay.
  */
 export class OlmSceneCompositor extends SceneCompositor {
-  private currentOlmState: GreatOlmPublicState | null = null;
+  private currentOlmState: OlmPresentationState | null = null;
   private currentInterpolatedTick = 0;
+  private animationSmoothing = false;
   private locModelLoader: LocModelLoader | null = null;
   private readonly olmPartPoseCache = new Map<string, AnimatedLocPartPoseFrames | null>();
   private readonly olmPlacementMatrixCache = new Map<string, Float32Array>();
@@ -147,24 +203,44 @@ export class OlmSceneCompositor extends SceneCompositor {
 
   override build(ctx: RenderContext, projection: Projection2D, viewport: Viewport): RenderQueue {
     this.currentOlmState = isGreatOlmSnapshot(ctx.simulationState.encounter)
-      ? ctx.simulationState.encounter.state
+      ? olmPresentationState(ctx.simulationState.encounter.state)
       : null;
     this.currentInterpolatedTick = ctx.interpolatedTick;
+    this.animationSmoothing = ctx.options.animationSmoothing === true;
     return super.build(ctx, projection, viewport);
   }
 
-  protected override encounterGraphicStyle(cue: EncounterGraphicCue): SpotAnimStyle | undefined {
-    return cue.target.kind === 'tile' ? FLOOR_STYLE : undefined;
+  /** The falling-crystal waves' shake of the player's own camera (`olmCameraShake`); no fade or scripted view. */
+  getCutsceneFrame(state: SimulationState, interpolatedTick: number): SceneCutsceneFrame | null {
+    if (!isGreatOlmSnapshot(state.encounter)) return null;
+    const shake = olmCameraShake(olmPresentationState(state.encounter.state), state.currentTick, interpolatedTick);
+    if (!shake) return null;
+    // OSRS axes 0-2 are east, height (negative up) and north.
+    return { fadeOpacity: 0, camera: null, orbitShake: { x: shake[0] / 128, y: shake[2] / 128, z: -shake[1] / 128 } };
   }
 
   /**
-   * Replaces Great Olm's invisible 5×5 clickbox dummy (`model 32709`, an 8-vertex 3.77×4.03-tile cube):
-   * - Head (`7554`) binds to its posed animated LOC body sub-model (`32523` of LOC `29881`) with
-   *   underground vertices excluded so its tall cube does not steal clicks from the hands.
-   * - Left and Right Claws (`7555` / `7553`) bind to full 5×5-tile boxes at their cache-scaled
-   *   heights (`155` / `96` OSRS units) with `useBoundingBox: true` so the entire 5×5 square above
-   *   each hand is clickable without diagonal-triangle spillover onto walkable tiles or Head.
+   * Drops the cues of a fight a phase jump replaced, and of the hazards the head's death cleared,
+   * which the cue player was already handed (`OlmCueCut`). The exit's and a landed siphon's stay.
    */
+  protected override encounterEffectFilter(state: SimulationState): EncounterEffectFilter | undefined {
+    if (!isGreatOlmSnapshot(state.encounter)) return undefined;
+    const cut = olmPresentationState(state.encounter.state).cueCut;
+    if (cut === null) return undefined;
+    return (spotAnimId, tick) =>
+      tick >= cut.beforeTick ||
+      !OLM_STALE_CUE_SPOT_ANIM_IDS.has(spotAnimId) ||
+      (!cut.includesAutos && OLM_AUTO_SPOT_ANIM_IDS.has(spotAnimId));
+  }
+
+  protected override encounterGraphicStyle(cue: EncounterGraphicCue): SpotAnimStyle | undefined {
+    if (cue.target.kind === 'tile')
+      return SUNKEN_DOUSE_SPLASH_IDS.has(cue.spotAnimId) ? SUNKEN_DOUSE_SPLASH_STYLE : undefined;
+    if (cue.target.kind !== 'attached' || cue.spotAnimId !== OLM_SPOTANIMS.burnSpot) return undefined;
+    const { actorId } = cue.target;
+    return actorId === PLAYER_ACTOR_ID ? OVER_WEARER_STYLE : { ...OVER_WEARER_STYLE, playerBody: actorId };
+  }
+
   protected override getNpcHitTestEntries(): Array<{ actorId: string; hitTestData: NpcHitTestData }> {
     const entries = super.getNpcHitTestEntries();
     const state = this.currentOlmState;
@@ -254,11 +330,15 @@ export class OlmSceneCompositor extends SceneCompositor {
     }
     if (!pose) return null;
 
-    const elapsedClientTicks = Math.floor(
-      Math.max(0, this.currentInterpolatedTick - seqStartTick) * CLIENT_TICKS_PER_GAME_TICK,
-    );
-    const frameIndex = pose.seqType ? resolveSeqFrameIndex(pose.seqType, pose.frames.length, elapsedClientTicks) : 0;
-    const frame = pose.frames[frameIndex] ?? pose.frames[0];
+    const elapsedClientTicks = Math.max(0, this.currentInterpolatedTick - seqStartTick) * CLIENT_TICKS_PER_GAME_TICK;
+    let frame = pose.frames[0];
+    if (pose.seqType) {
+      const playhead = resolveSeqPlayhead(pose.seqType, pose.frames.length, elapsedClientTicks);
+      const tween = this.animationSmoothing
+        ? resolveFrameTween(pose.seqType, playhead.frame, playhead.cycles, frameStepLoopFrame(pose.seqType))
+        : null;
+      frame = (tween && pose.tween?.(playhead.frame, tween)) ?? pose.frames[playhead.frame] ?? frame;
+    }
     if (!frame) return null;
 
     const modelMatrix = this.getOlmPartPlacementMatrix(
@@ -333,14 +413,42 @@ export class OlmSceneCompositor extends SceneCompositor {
   ): void {
     if (!isGreatOlmSnapshot(simulationState.encounter)) return;
     if (!is2D && !this.terrainHeights) return;
-    const { state, visuals } = simulationState.encounter;
+    const { visuals } = simulationState.encounter;
+    const state = olmPresentationState(simulationState.encounter.state);
+
+    if (is2D) {
+      const toCoord = (p: { readonly x: number; readonly y: number }): Coordinate => [p.x, p.y];
+      // Every arena tile on the corridor row scorches at expiry, the active Shadow alcove included.
+      const flameCorridorTiles: Coordinate[] = [];
+      const floor = OLM_FLOOR_TILES[state.side];
+      for (const fw of state.flameWalls) {
+        for (let x = OLM_WEST_ALCOVE[0]; x <= OLM_EAST_ALCOVE[0]; x++) {
+          if (floor.has(`${x},${fw.corridorY}`)) flameCorridorTiles.push([x, fw.corridorY]);
+        }
+      }
+      // Painted in this order (2D draws same-z commands in queue order): the Flame corridor's wide tint
+      // under the smaller hazards, so it never hides a burst, bolt, portal or crystal on its row.
+      const hazardLayers = [
+        [state.acidPools.map(toCoord), OVERLAY_COLORS.acid, 'olm-acid', 0.006],
+        [flameCorridorTiles, OVERLAY_COLORS.flame, 'olm-flame', 0.007],
+        [state.crystalBursts.map(toCoord), OVERLAY_COLORS.crystal, 'olm-cburst', 0.008],
+        [state.crystalBombs.map(toCoord), OVERLAY_COLORS.bomb, 'olm-cbomb', 0.009],
+        [state.lightningBolts.map(toCoord), OVERLAY_COLORS.lightning, 'olm-lightning', 0.01],
+        [state.portals.map(toCoord), OVERLAY_COLORS.portal, 'olm-portal', 0.011],
+        [state.fallingCrystals.map(toCoord), OVERLAY_COLORS.crystal, 'olm-fcrystal', 0.01],
+        [state.lifeSiphons.map(toCoord), OVERLAY_COLORS.siphon, 'olm-siphon', 0.011],
+      ] as const;
+      for (const [tiles, color, meshKey, lift] of hazardLayers) {
+        this.paintOverlayTiles(queue, projection, is2D, tiles, color.fill, color.hsl, meshKey, lift);
+      }
+    }
 
     if (visuals.showFovOverlay && state.head.state === 'active') {
-      const walkable = buildOlmArenaConfig(state.side).walkableTiles;
+      const floor = OLM_FLOOR_TILES[state.side];
       const fovTiles: Coordinate[] = [];
       for (let x = OLM_WEST_ALCOVE[0]; x <= OLM_EAST_ALCOVE[0]; x++) {
         for (let y = OLM_ENTRANCE_Y; y <= OLM_ARENA_RECT.maxY; y++) {
-          if (!walkable?.has(`${x},${y}`)) continue;
+          if (!floor.has(`${x},${y}`)) continue;
           if (isInOlmFov(state.headDirection, state.side, [x, y])) {
             fovTiles.push([x, y]);
           }

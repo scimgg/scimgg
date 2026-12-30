@@ -16,10 +16,12 @@ import type {
   EncounterCompletionOwnership,
   EncounterContext,
   EncounterEngineRules,
+  EncounterInput,
   EncounterNpcDefeat,
   EncounterPlayerAttackContext,
   EncounterPlayerAttackInfo,
   EncounterPlayerAttackResolvedContext,
+  EncounterPlayerAttackStartedContext,
   EncounterPlayerAttackStartedInfo,
   EncounterTickResult,
   EnvironmentalDamage,
@@ -28,7 +30,7 @@ import type {
 } from '../core/encounters/types';
 import { TickEvents } from '../core/events/TickEvents';
 import { isCoreEvent } from '../core/events/types';
-import { reviveNpc } from '../core/npcDeath';
+import { recordNpcLethalTransition, reviveNpc } from '../core/npcDeath';
 import { createNpcStepOccupancyPredicate } from '../core/npcOccupancy';
 import { createNpcDefinition, NpcDefinitionCollection } from '../core/npcs';
 import { VENOM_THRESHOLD } from '../core/poison';
@@ -275,6 +277,26 @@ class ProtectionDropProbeEncounter extends TrackingNpcEncounter {
 
   completeNpcBand(ctx: EncounterContext): EnvironmentalDamage[] {
     return this.armed ? this.drop(ctx) : [];
+  }
+}
+
+/** Returns each tick's queued environmental hits from the NPC band, once armed. */
+class EnvironmentalHitProbeEncounter extends TrackingNpcEncounter {
+  readonly kind = 'environmental-hit-test';
+  next: EnvironmentalDamage[] = [];
+
+  constructor() {
+    super(createTrackingNpc([20, 20], 0));
+  }
+
+  override createNpcs(): NpcActor[] {
+    return [];
+  }
+
+  completeNpcBand(): EnvironmentalDamage[] {
+    const hits = this.next;
+    this.next = [];
+    return hits;
   }
 }
 
@@ -528,6 +550,61 @@ class AutoAttackPauseProbeEncounter extends TrackingNpcEncounter {
   }
 }
 
+/** Four-tick attacks, with the player's attack delay reset by the attack started on `resetOnTick`, if any. */
+class AttackDelayResetProbeEncounter extends TrackingNpcEncounter {
+  constructor(
+    npc: NpcActor,
+    private readonly resetOnTick: number | null,
+    private readonly resetOnResolve = false,
+  ) {
+    super(npc);
+  }
+
+  getEngineRules() {
+    return {
+      modifyPlayerCombatParams: () => ({ attackSpeed: 4, attackRange: 1 }),
+    };
+  }
+
+  onPlayerAttackStarted(info: EncounterPlayerAttackStartedInfo, ctx: EncounterPlayerAttackContext): void {
+    if (info.tick === this.resetOnTick && !this.resetOnResolve) ctx.resetPlayerAttackDelay();
+  }
+
+  onPlayerAttackResolved(info: EncounterPlayerAttackInfo, ctx: EncounterPlayerAttackResolvedContext): void {
+    if (this.resetOnResolve && info.tick === this.resetOnTick) ctx.resetPlayerAttackDelay();
+  }
+}
+
+/**
+ * Attacks of `speed` ticks on a target that may be attacked while the delay runs on the ticks in `freeTicks`, with
+ * attacks of `speedOnFreeTicks` whose own delay is waived if `waive` is set.
+ */
+class AttackOnDelayProbeEncounter extends TrackingNpcEncounter {
+  constructor(
+    npc: NpcActor,
+    private readonly freeTicks: readonly number[],
+    private readonly waive: boolean,
+    private readonly speedOnFreeTicks = 4,
+    private readonly speed = 4,
+  ) {
+    super(npc);
+  }
+
+  getEngineRules(): EncounterEngineRules {
+    return {
+      modifyPlayerCombatParams: (_params, ctx) => ({
+        attackSpeed: this.freeTicks.includes(ctx.tick) ? this.speedOnFreeTicks : this.speed,
+        attackRange: 1,
+      }),
+      playerAttackIgnoresDelay: (_attack, ctx) => this.freeTicks.includes(ctx.tick),
+    };
+  }
+
+  onPlayerAttackStarted(info: EncounterPlayerAttackStartedInfo, ctx: EncounterPlayerAttackStartedContext): void {
+    if (this.waive && this.freeTicks.includes(info.tick)) ctx.waivePlayerAttackDelay();
+  }
+}
+
 class SurvivingPostTickEncounter extends TrackingNpcEncounter {
   override processPostTick(): EnvironmentalDamage[] {
     return [{ baseDamage: 4, attackType: 'typeless', source: 'TookDamage' }];
@@ -669,6 +746,48 @@ describe('SimulationEngine', () => {
       expect(player.activePrayer).toBe(infinitePrayer ? PrayerType.ProtectMagic : null);
       expect(player.boostPrayers).toEqual(infinitePrayer ? [PrayerType.Piety] : []);
     });
+
+    it('mirrors an encounter prayer drain into stats.prayer at once, by hook result or ctx.drainPlayerPrayer', () => {
+      engine.setMechanicsConfig({ infiniteHealth: true });
+      engine.advanceTick(PLAYER_START_POS);
+      const player = engine['worldState'].getPlayer()!;
+      const max = player.prayerState.maxPoints;
+      engine['processHookResult']({ prayerPointsDelta: -5 });
+      expect([player.prayerState.points, player.stats.prayer.current]).toEqual([max - 5, max - 5]);
+
+      // From the NPC band, which no vitals sync follows when nothing hits the player.
+      const seen: number[][] = [];
+      const encounter = new InputProbeEncounter((ctx) => {
+        ctx.drainPlayerPrayer(3);
+        const drained = ctx.world.getPlayer()!;
+        seen.push([drained.prayerState.points, drained.stats.prayer.current]);
+      });
+      const probe = new SimulationEngine({ encounter, startPos: PLAYER_START_POS });
+      probe.setMechanicsConfig({ infiniteHealth: true });
+      const probeMax = probe['worldState'].getPlayer()!.prayerState.maxPoints;
+      probe.advanceTick(PLAYER_START_POS);
+      expect(seen).toEqual([[probeMax - 3, probeMax - 3]]);
+      expect(probe.getState().prayerState.points).toBe(probeMax - 3);
+    });
+
+    it('floors an encounter stat drain at level 1 while the same hook still empties Prayer points', () => {
+      engine.setMechanicsConfig({ infiniteHealth: true });
+      engine.advanceTick(PLAYER_START_POS);
+      const player = engine['worldState'].getPlayer()!;
+      player.stats.attack.current = 1;
+      player.stats.strength.current = 5;
+      player.stats.magic.current = 9;
+      const max = player.prayerState.maxPoints;
+      // Duke's orb drains 8 from every skill alongside 8 Prayer points.
+      engine['processHookResult']({
+        playerStatDrains: { attack: 8, strength: 8, magic: 8 },
+        prayerPointsDelta: -(max + 1),
+      });
+      expect(player.stats.attack.current).toBe(1);
+      expect(player.stats.strength.current).toBe(1);
+      expect(player.stats.magic.current).toBe(1);
+      expect(player.prayerState.points).toBe(0);
+    });
   });
 
   describe('NPC and player turn ordering', () => {
@@ -768,7 +887,14 @@ describe('SimulationEngine', () => {
       expect(processAttackSpy).toHaveBeenCalledOnce();
       expect(encounter.resolvedPlayerAttacks).toEqual([
         {
-          contextKeys: ['despawnNpc', 'pausePlayerAutoAttack', 'spawnNpc', 'tickEvents', 'world'],
+          contextKeys: [
+            'despawnNpc',
+            'pausePlayerAutoAttack',
+            'resetPlayerAttackDelay',
+            'spawnNpc',
+            'tickEvents',
+            'world',
+          ],
           info: {
             tick: 1,
             sourceId: 'player',
@@ -783,6 +909,141 @@ describe('SimulationEngine', () => {
         },
       ]);
       expect(encounter.phaseOrder).toEqual(['attackResolved', 'processPostTick']);
+    });
+
+    it.each([
+      { resetOnTick: null, expected: [1, 5, 9], label: 'holds the weapon delay without a reset' },
+      // The reset lands after the attack's own delay is written, so it wins: the next attack is tick + 1, then the
+      // weapon's delay applies again.
+      { resetOnTick: 1, expected: [1, 2, 6], label: 'lets the player attack on the next tick after a reset' },
+    ])('$label', ({ resetOnTick, expected }) => {
+      const npc = createTrackingNpc([10, 10], 0);
+      npc.vitals = { hp: 1000, maxHp: 1000 };
+      const testEngine = new SimulationEngine({
+        encounter: new AttackDelayResetProbeEncounter(npc, resetOnTick),
+        startPos: [10, 11],
+      });
+      testEngine.setAttackTarget(npc.id);
+      const attackTicks: number[] = [];
+      for (let i = 0; i < 9; i++) {
+        testEngine.advanceTick([10, 11]);
+        for (const event of testEngine.getLastTickEvents()) {
+          if (isCoreEvent(event, 'attack_started') && event.sourceId === 'player') attackTicks.push(event.tick);
+        }
+      }
+      expect(attackTicks).toEqual(expected);
+    });
+
+    it.each([
+      // Attacks at 1, 5, 9 with a four-tick weapon. Tick 2 is inside the first attack's delay.
+      { freeTicks: [], waive: false, expected: [1, 5, 9], label: 'holds an attack while the delay runs' },
+      // The target may be attacked on the delay: the attack starts, and adds its own delay from its tick.
+      {
+        freeTicks: [2],
+        waive: false,
+        expected: [1, 2, 6],
+        label: 'starts an attack the encounter lets through the delay, which then adds its own',
+      },
+      // Waived, that attack adds none: the first attack's delay runs on to tick 5.
+      {
+        freeTicks: [2],
+        waive: true,
+        expected: [1, 2, 5, 9],
+        label: 'adds no delay for a waived attack: the earlier delay runs on',
+      },
+      // Two waived attacks running: still the first attack's delay.
+      {
+        freeTicks: [2, 3],
+        waive: true,
+        expected: [1, 2, 3, 5, 9],
+        label: 'keeps the earlier delay through several waived attacks',
+      },
+      // Waived with no delay running (tick 5 is due anyway): the next attack is the tick after.
+      {
+        freeTicks: [5],
+        waive: true,
+        expected: [1, 5, 6],
+        label: 'lets the next attack come the tick after a waived attack that was due',
+      },
+    ])('$label', ({ freeTicks, waive, expected }) => {
+      const npc = createTrackingNpc([10, 10], 0);
+      npc.vitals = { hp: 1000, maxHp: 1000 };
+      const testEngine = new SimulationEngine({
+        encounter: new AttackOnDelayProbeEncounter(npc, freeTicks, waive),
+        startPos: [10, 11],
+      });
+      testEngine.setAttackTarget(npc.id);
+      const attackTicks: number[] = [];
+      for (let i = 0; i < 9; i++) {
+        testEngine.advanceTick([10, 11]);
+        for (const event of testEngine.getLastTickEvents()) {
+          if (isCoreEvent(event, 'attack_started') && event.sourceId === 'player') attackTicks.push(event.tick);
+        }
+      }
+      expect(attackTicks).toEqual(expected);
+    });
+
+    it.each([
+      // The first attack, on tick 1, leaves five ticks: ready on 6. A waived attack on tick 2 with another weapon.
+      ['on the same tick', 4],
+      ['later', 6],
+      ['sooner', 2],
+    ])('gives the earlier delay back, its own cycle included, after a waived attack that would be ready %s', (_label, waivedSpeed) => {
+      const npc = createTrackingNpc([10, 10], 0);
+      npc.vitals = { hp: 1000, maxHp: 1000 };
+      const testEngine = new SimulationEngine({
+        encounter: new AttackOnDelayProbeEncounter(npc, [2], true, waivedSpeed, 5),
+        startPos: [10, 11],
+      });
+      testEngine.setAttackTarget(npc.id);
+      testEngine.advanceTick([10, 11]);
+      expect([testEngine.getPlayerNextAttackTick('player'), testEngine.getPlayerAttackSpeed('player')]).toEqual([6, 5]);
+      testEngine.advanceTick([10, 11]);
+      expect([testEngine.getPlayerNextAttackTick('player'), testEngine.getPlayerAttackSpeed('player')]).toEqual([6, 5]);
+    });
+
+    it('leaves a one-tick cycle after a waived attack with no earlier delay running', () => {
+      const npc = createTrackingNpc([10, 10], 0);
+      npc.vitals = { hp: 1000, maxHp: 1000 };
+      const testEngine = new SimulationEngine({
+        encounter: new AttackOnDelayProbeEncounter(npc, [1], true),
+        startPos: [10, 11],
+      });
+      testEngine.setAttackTarget(npc.id);
+      testEngine.advanceTick([10, 11]);
+      expect(testEngine.getPlayerNextAttackTick('player')).toBe(2);
+      expect(testEngine.getPlayerAttackSpeed('player')).toBe(1);
+    });
+
+    it('never delays an attack that is already due when the reset is called from the attack-resolved hook', () => {
+      // A hit resolving on tick 5 runs ahead of the autoattack band, on the very tick the attack (1, 5, 9) is due.
+      const npc = createTrackingNpc([10, 10], 0);
+      npc.vitals = { hp: 1000, maxHp: 1000 };
+      const testEngine = new SimulationEngine({
+        encounter: new AttackDelayResetProbeEncounter(npc, 5, true),
+        startPos: [10, 11],
+      });
+      testEngine.setAttackTarget(npc.id);
+      const attackTicks: number[] = [];
+      for (let i = 0; i < 9; i++) {
+        testEngine.advanceTick([10, 11]);
+        if (testEngine.currentTick === 1) {
+          enqueueEnginePendingHit(testEngine, {
+            sourceId: 'player',
+            targetId: npc.id,
+            style: 'range',
+            attackKind: 'range_arrow',
+            launchTick: 1,
+            impactTick: 5,
+            rolledDamage: 77,
+            accuracySucceeded: true,
+          });
+        }
+        for (const event of testEngine.getLastTickEvents()) {
+          if (isCoreEvent(event, 'attack_started') && event.sourceId === 'player') attackTicks.push(event.tick);
+        }
+      }
+      expect(attackTicks).toEqual([1, 5, 9]);
     });
 
     it('applies the due hit before the attack, so the pause it raises blocks that same tick', () => {
@@ -852,7 +1113,14 @@ describe('SimulationEngine', () => {
       // Then: the miss still resolves once with unchanged post-damage HP before processPostTick.
       expect(encounter.resolvedPlayerAttacks).toEqual([
         {
-          contextKeys: ['despawnNpc', 'pausePlayerAutoAttack', 'spawnNpc', 'tickEvents', 'world'],
+          contextKeys: [
+            'despawnNpc',
+            'pausePlayerAutoAttack',
+            'resetPlayerAttackDelay',
+            'spawnNpc',
+            'tickEvents',
+            'world',
+          ],
           info: {
             tick: 1,
             sourceId: 'player',
@@ -1945,7 +2213,7 @@ describe('SimulationEngine', () => {
         const testEngine = new SimulationEngine({ encounter, startPos: PLAYER_START_POS });
         testEngine.queueQuickPrayerToggle([PrayerType.ProtectMagic]);
         testEngine.advanceTick(PLAYER_START_POS);
-        expect(testEngine['protectionPrayerActivatedTick']).not.toBeNull();
+        expect(testEngine['user'].protectionPrayerActivatedTick).not.toBeNull();
         encounter.armed = true;
         testEngine.advanceTick(PLAYER_START_POS);
         const state = testEngine.getState();
@@ -1954,7 +2222,7 @@ describe('SimulationEngine', () => {
           activePrayer: state.activePrayer,
           quickPrayersActive: state.quickPrayersActive,
           drainingPrayers: testEngine['player']().prayerState.activePrayers,
-          activationClock: testEngine['protectionPrayerActivatedTick'],
+          activationClock: testEngine['user'].protectionPrayerActivatedTick,
           logged: testEngine
             .getEventLog()
             .filter((event) => event.type === EventType.PRAYER_CHANGE && event.tick === state.currentTick),
@@ -1982,7 +2250,14 @@ describe('SimulationEngine', () => {
         activationClock: null,
         logged: [{ tick: callback.tick, type: EventType.PRAYER_CHANGE, from: PrayerType.ProtectMagic, to: null }],
         emitted: [
-          { type: 'prayer_changed', tick: callback.tick, actorId: 'player', from: PrayerType.ProtectMagic, to: null },
+          {
+            type: 'prayer_changed',
+            tick: callback.tick,
+            actorId: 'player',
+            from: PrayerType.ProtectMagic,
+            to: null,
+            forced: true,
+          },
         ],
       });
       expect(disablingHit).toEqual(callback);
@@ -2246,8 +2521,8 @@ describe('SimulationEngine', () => {
   describe('Red-X: a red-X interaction from underneath suppresses NPC movement', () => {
     // 5x5 NPC at [10,10] (footprint [10,10]-[14,14]) whose moveNpcs always steps its SW
     // corner east to [11,10] and targets the player. Red-X stalls that step only when the
-    // player is BOTH under the footprint AND has an active red-X interaction that does not
-    // target another NPC (an attack on this one, or a pending Take).
+    // player is BOTH under the footprint AND has an active red-X interaction (with anything),
+    // AND this is the NPC the player last interacted with (Mod Kieren, 2022).
     const makeRedXEngine = (opts: { attack: boolean; under: boolean }): SimulationEngine => {
       const npc: NpcActor = { ...createTrackingNpc([10, 10], 0), size: 5 };
       const testEngine = new SimulationEngine({
@@ -2301,6 +2576,58 @@ describe('SimulationEngine', () => {
       expect(npcPosition(testEngine)).toEqual([11, 10]); // moved
     });
 
+    /**
+     * The player under the tracking NPC and attacking it, with a second NPC to the east that is
+     * then removed (a click buffered past its removal), dead on its kill tick, or attack-blocked.
+     */
+    const makeStaleClickEngine = (other: 'removed' | 'dead' | 'attack-blocked'): SimulationEngine => {
+      const npc: NpcActor = { ...createTrackingNpc([10, 10], 0), size: 5 };
+      const second: NpcActor = { ...createTrackingNpc([20, 10], 0), id: 'other-npc', role: 'minion' };
+      class TwoNpcEncounter extends TrackingNpcEncounter {
+        override createNpcs(): NpcActor[] {
+          return [...super.createNpcs(), second];
+        }
+      }
+      const testEngine = new SimulationEngine({ encounter: new TwoNpcEncounter(npc, [[11, 10]]), startPos: [12, 12] });
+      testEngine.setAttackTarget(npc.id);
+      const world = getWorldState(testEngine);
+      const registered = world.getNpc(second.id);
+      if (!registered) throw new Error('No second NPC');
+      if (other === 'removed') world.removeActor(second.id);
+      else if (other === 'dead') recordNpcLethalTransition(registered, world.tick, 'hit-queue');
+      else registered.attackBlockedUntilTick = world.tick + 100;
+      return testEngine;
+    };
+
+    it.each([
+      'removed',
+      'dead',
+      'attack-blocked',
+    ] as const)('lets the NPC move, still the one last interacted with, after an attack click on another NPC that is %s', (other) => {
+      const testEngine = makeStaleClickEngine(other);
+
+      testEngine.applyAction({ type: 'attackTarget', targetId: 'other-npc' });
+      testEngine.advanceTick([12, 12]);
+
+      // The click dropped the attack on the tracking NPC and started none: no interaction holds it.
+      expect(getWorldState(testEngine).getPlayer()).toMatchObject({
+        attackTarget: null,
+        attackInteractionActive: false,
+        lastInteractedNpcId: 'tracking-npc',
+      });
+      expect(npcPosition(testEngine)).toEqual([11, 10]);
+    });
+
+    it('takes a manual cast on an NPC on its kill tick as an interaction with it', () => {
+      const testEngine = makeStaleClickEngine('dead');
+
+      testEngine.applyAction({ type: 'manualCast', targetId: 'other-npc', spellName: 'Ice Barrage' });
+      testEngine.advanceTick([12, 12]);
+
+      expect(getWorldState(testEngine).getPlayer()?.lastInteractedNpcId).toBe('other-npc');
+      expect(npcPosition(testEngine)).toEqual([11, 10]);
+    });
+
     // The fixture NPC keeps targeting the player after the Take clears the player's attack.
     const placePile = (testEngine: SimulationEngine, position: Coordinate): string => {
       const world = getWorldState(testEngine);
@@ -2334,7 +2661,7 @@ describe('SimulationEngine', () => {
       expect(npcPosition(testEngine)).toEqual([11, 10]);
     });
 
-    it('holds the NPC through a Take that replaces an attack on a different NPC', () => {
+    it('lets the NPC move through a Take that replaces an attack on a different NPC, the one last interacted with', () => {
       const testEngine = makeOtherTargetEngine();
       const pileTile: Coordinate = [14, 12];
       const pileId = placePile(testEngine, pileTile);
@@ -2342,8 +2669,58 @@ describe('SimulationEngine', () => {
       take(testEngine, pileId);
       testEngine.advanceTick(pileTile);
 
+      expect(getWorldState(testEngine).getPlayer()).toMatchObject({ lastInteractedNpcId: 'other-npc' });
       expect(getWorldState(testEngine).getPlayer()?.pendingItemPickup).not.toBeNull();
+      expect(npcPosition(testEngine)).toEqual([11, 10]);
+    });
+
+    it('lets the NPC move through a Take when the player never interacted with it', () => {
+      const testEngine = makeRedXEngine({ attack: false, under: true });
+      const pileTile: Coordinate = [14, 12];
+      take(testEngine, placePile(testEngine, pileTile));
+
+      testEngine.advanceTick(pileTile);
+
+      expect(getWorldState(testEngine).getPlayer()?.pendingItemPickup).not.toBeNull();
+      expect(npcPosition(testEngine)).toEqual([11, 10]);
+    });
+
+    it('holds the NPC through a Take after talking to it', () => {
+      const npc: NpcActor = { ...createTrackingNpc([10, 10], 0), size: 5 };
+      class TalkingEncounter extends TrackingNpcEncounter {
+        acceptsInput(input: EncounterInput): boolean {
+          return input.kind === 'npcInteraction';
+        }
+      }
+      const testEngine = new SimulationEngine({ encounter: new TalkingEncounter(npc, [[11, 10]]), startPos: [12, 12] });
+      testEngine.applyAction({ type: 'npcInteraction', targetId: npc.id });
+      const pileTile: Coordinate = [14, 12];
+      take(testEngine, placePile(testEngine, pileTile));
+
+      testEngine.advanceTick(pileTile);
+
+      expect(getWorldState(testEngine).getPlayer()).toMatchObject({ lastInteractedNpcId: npc.id });
       expect(npcPosition(testEngine)).toEqual([10, 10]);
+    });
+
+    it('remembers the NPC last interacted with through walking and eating, until a new run or its removal', () => {
+      const testEngine = makeRedXEngine({ attack: true, under: false });
+      testEngine.setInventory([{ id: 385 }]);
+      const player = (): PlayerActor | null => getWorldState(testEngine).getPlayer();
+      expect(player()?.lastInteractedNpcId).toBe('tracking-npc');
+
+      testEngine.applyAction({ type: 'attackTarget', targetId: null });
+      testEngine.advanceTick([10, 24]);
+      testEngine.applyAction({ type: 'itemAction', inventoryIndex: 0 });
+      testEngine.advanceTick([10, 24]);
+      expect(player()).toMatchObject({ attackTarget: null, lastInteractedNpcId: 'tracking-npc' });
+
+      getWorldState(testEngine).removeActor('tracking-npc');
+      expect(player()?.lastInteractedNpcId).toBeUndefined();
+
+      const fresh = makeRedXEngine({ attack: true, under: false });
+      fresh.reset([10, 20]);
+      expect(getWorldState(fresh).getPlayer()?.lastInteractedNpcId).toBeUndefined();
     });
 
     it('releases the NPC on the tick a walk click replaces a pending Take', () => {
@@ -2380,6 +2757,57 @@ describe('SimulationEngine', () => {
       expect(state.primaryNpcHistory.get(SIMULATION_START_TICK + 1)).toEqual(YAMA_START_POS);
       expect(state.primaryNpcHistory.get(SIMULATION_START_TICK + 2)).toEqual(YAMA_START_POS);
       expect(state.primaryNpcHistory.get(SIMULATION_START_TICK + 3)).toEqual(YAMA_START_POS);
+    });
+  });
+
+  describe('environmental damage with a calculation point', () => {
+    /** A player on 10 HP with an anglerfish (heals 22), the hit landing on the next tick. */
+    function fixture(hit: EnvironmentalDamage) {
+      const encounter = new EnvironmentalHitProbeEncounter();
+      const simulation = new SimulationEngine({ encounter, startPos: PLAYER_START_POS });
+      simulation.setInventory([{ id: 13441 }]);
+      simulation.advanceTick(PLAYER_START_POS);
+      const player = simulation['player']();
+      player.vitals.hp = 10;
+      player.stats.hitpoints.current = 10;
+      encounter.next = [hit];
+      return simulation;
+    }
+
+    it.each([
+      [undefined, false, 0, 46],
+      [undefined, true, 0, 46],
+      [10, false, 0, 10],
+      [10, true, 22, 10],
+    ] as const)('with hpAtCalculation %s and eating %s leaves %i HP, dealing %i', (hpAtCalculation, eat, hp, dealt) => {
+      const simulation = fixture({
+        baseDamage: 46,
+        attackType: 'typeless',
+        source: 'Environmental',
+        ...(hpAtCalculation === undefined ? {} : { hpAtCalculation }),
+      });
+      if (eat) simulation.queueItemAction(0);
+      simulation.advanceTick(PLAYER_START_POS);
+      expect(simulation.getState()).toMatchObject({ playerHP: hp, isAlive: hp > 0 });
+      expect(simulation.getState().damageHistory).toContainEqual(
+        expect.objectContaining({ baseDamage: 46, effectiveDamage: dealt }),
+      );
+    });
+
+    it('caps after protection-prayer mitigation, as an NPC hit does', () => {
+      // 16 halved by the prayer is 8, under the cap of 10; capping first would give 5.
+      const simulation = fixture({
+        baseDamage: 16,
+        attackType: 'magic',
+        source: 'Environmental',
+        prayerReduction: { type: 'reduce', value: 0.5 },
+        checkedPrayer: PrayerType.ProtectMagic,
+        hpAtCalculation: 10,
+      });
+      simulation.advanceTick(PLAYER_START_POS);
+      expect(simulation.getState().damageHistory).toContainEqual(
+        expect.objectContaining({ baseDamage: 16, effectiveDamage: 8 }),
+      );
     });
   });
 
@@ -3750,6 +4178,7 @@ describe('SimulationEngine', () => {
       tick(eng);
 
       expect(eng.getAttackTarget()).toBe(YAMA_ACTOR_ID);
+      expect(eng.isAttackInteractionActive()).toBe(true);
     });
 
     it('eating food + clicking attack same tick preserves the attack target', () => {
@@ -3777,6 +4206,8 @@ describe('SimulationEngine', () => {
       expect(eng.getAttackTarget()).toBe(YAMA_ACTOR_ID);
       const player = getWorldState(eng).getPlayer()!;
       expect(player.attackInteractionActive).toBe(false);
+      // Read-only, as training samples it: the target is kept, the attack is not on.
+      expect(eng.isAttackInteractionActive()).toBe(false);
     });
 
     it('clicking attack with null target after equip clears the attack target', () => {
@@ -4944,23 +5375,28 @@ describe('SimulationEngine', () => {
       eng.queueItemAction(0);
       eng.advanceTick(safePos);
 
-      // Then the cure ran in the input band, ahead of the timer band that would
-      // have dealt the hit — poison damage is driven from a normal timer, and
-      // every timer runs after the tick's ops have been applied.
+      // Then the cure ran in the input band, ahead of the timer band that would have stepped the counter:
+      // every timer runs after the tick's ops have been applied. So no hit follows either.
+      eng.advanceTick(safePos);
       expect(eng.getState().poisonVarp).toBeLessThanOrEqual(0);
       expect(eng.getState().playerHP).toBe(hpBefore);
     });
 
-    it('still takes the hit when nothing was drunk', () => {
-      // Given the same due poison timer and no input
+    it.each([
+      ['poison', 30, 29, 6],
+      ['venom', VENOM_THRESHOLD, VENOM_THRESHOLD + 1, 6],
+    ])('steps the %s counter on the due tick, and hits once, on the tick after', (_kind, severity, stepped, damage) => {
       const eng = makePoisonedEngine();
+      const player = getWorldState(eng).getPlayer()!;
+      player.poisonState = { ...player.poisonState, poisonVarp: severity };
       const hpBefore = eng.getState().playerHP;
 
-      // When the tick advances
       eng.advanceTick(safePos);
-
-      // Then the timer lands its damage
-      expect(eng.getState().playerHP).toBeLessThan(hpBefore);
+      expect(eng.getState()).toMatchObject({ poisonVarp: stepped, playerHP: hpBefore });
+      eng.advanceTick(safePos);
+      expect(eng.getState().playerHP).toBe(hpBefore - damage);
+      eng.advanceTick(safePos);
+      expect(eng.getState()).toMatchObject({ poisonVarp: stepped, playerHP: hpBefore - damage });
     });
 
     it('gives a poison applied by this tick a full first cycle', () => {
@@ -4987,6 +5423,41 @@ describe('SimulationEngine', () => {
 
       expect(player.poisonState.poisonVarp).toBe(30);
       expect(player.poisonState.poisonTickCounter).toBe(POISON_TICK_INTERVAL);
+    });
+
+    it('says "You have been poisoned!" on the poisoning hit, but not when a later hit refreshes it', () => {
+      const eng = new SimulationEngine({ encounter: new YamaEncounter(), startPos: safePos });
+      eng.setMechanicsConfig({ yamaMageRange: false, waves: false, fireballs: false, voidFlares: false });
+      const world = getWorldState(eng);
+      const poisonedLines = () =>
+        eng
+          .getLastTickEvents()
+          .filter(
+            (event) => event.type === 'game_message' && JSON.stringify(event).includes('You have been poisoned!'),
+          );
+      const poisonHit = () =>
+        enqueueEnginePendingHit(eng, {
+          sourceId: 'yama',
+          targetId: 'player',
+          style: 'melee',
+          attackKind: 'melee_crush',
+          launchTick: world.tick,
+          impactTick: world.tick + 1,
+          rolledDamage: 0,
+          accuracySucceeded: true,
+          applyPoison: 30,
+        });
+
+      poisonHit();
+      eng.advanceTick(safePos);
+      expect(poisonedLines()).toEqual([
+        expect.objectContaining({ kind: 'game', segments: [{ text: 'You have been poisoned!' }] }),
+      ]);
+
+      poisonHit();
+      eng.advanceTick(safePos);
+      expect(getWorldState(eng).getPlayer()!.poisonState.poisonVarp).toBe(30);
+      expect(poisonedLines()).toEqual([]);
     });
 
     it('lets venom through once a drunk cure counts up to the venom cutoff', () => {

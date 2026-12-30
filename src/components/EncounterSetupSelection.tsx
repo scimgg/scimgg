@@ -2,9 +2,10 @@ import { useId, useState } from 'react';
 import type { EncounterModifierDefinition, EncounterModifierSelection } from '../core/encounters/encounterFactory';
 import type { EncounterVariant } from '../core/encounters/types';
 import { PixelSprite } from './PixelSprite';
+import { hasTrainingForEncounter } from './trainingCourses';
 import { DisclosureChevron } from './ui/DisclosureChevron';
 import { OsrsButton } from './ui/OsrsButton';
-import { BetaBadge } from './ui/StatusBadge';
+import { BetaBadge, EncounterBadges } from './ui/StatusBadge';
 import { WikiLink } from './WikiLink';
 
 const OVERVIEW_ICON_BOX = { maxWidth: 20, maxHeight: 20 } as const;
@@ -75,11 +76,10 @@ export function EncounterSetupSelection({
                 }}
               >
                 {v.name}
-                {v.isWorkInProgress && (
-                  <span className="variant-item-badge">
-                    <BetaBadge compact />
-                  </span>
-                )}
+                <EncounterBadges
+                  beta={v.isWorkInProgress}
+                  training={v.available && hasTrainingForEncounter(v.encounterKind)}
+                />
               </button>
             ))}
           </div>
@@ -91,9 +91,7 @@ export function EncounterSetupSelection({
               open={termsOpen}
               onToggle={(event) => setTermsOpen(event.currentTarget.open)}
             >
-              {/* The Beta caveat rides the summary rather than a heading inside the panel, so
-                  it is readable without opening anything. The dense list keeps its compact
-                  mark; this is the one in open space. */}
+              {/* The Beta caveat is readable without expanding the terms. */}
               <summary tabIndex={-1}>
                 <DisclosureChevron />
                 <span>Contract terms</span>

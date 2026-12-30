@@ -1,6 +1,12 @@
 import type { ActorCueLife } from './actorCueLife';
 import type { ReplayEffectDestination } from './replayEffectIndex';
-import { canReplacePrimary, type PrimarySample, type PrimarySpec, primaryPhase } from './replayPrimaryIndex';
+import {
+  canReplacePrimary,
+  continuesPrimary,
+  type PrimarySample,
+  type PrimarySpec,
+  primaryPhase,
+} from './replayPrimaryIndex';
 
 /** A clip due on the actor at `cycle`, for the actor's `life` when it was emitted for one. */
 type DeferredCue = { readonly cycle: number; readonly clipId: string; readonly life?: ActorCueLife };
@@ -112,6 +118,7 @@ export class ReplayDeferredPrimaryIndex<Clip> {
       if (cue.life?.isEndedBy(destination)) continue;
       sweep.first ??= cue;
       const current = sweep.current && sampleTimed(sweep.current, cue.cycle) ? sweep.current.spec : undefined;
+      if (continuesPrimary(current, cue.spec)) continue;
       if (cue.spec.replaces || canReplacePrimary(current?.priority, cue.spec.priority)) sweep.current = cue;
     }
     sweep.cycle = destination.cycle;

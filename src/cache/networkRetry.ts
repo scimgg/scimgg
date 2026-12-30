@@ -13,23 +13,18 @@ export class NetworkError extends Error {
   }
 }
 
-/**
- * The browser lacks a capability the app requires (e.g. WebAssembly under iOS Lockdown
- * Mode). The browser-support gate already tells the user, so this is not a defect to report.
- */
-export class UnsupportedBrowserError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'UnsupportedBrowserError';
-  }
-}
-
 export interface RetryPolicy {
   readonly attempts: number;
   readonly baseDelayMs: number;
 }
 
 export const DEFAULT_RETRY_POLICY: RetryPolicy = { attempts: 3, baseDelayMs: 1000 };
+
+/** Prefixes the message while keeping the network/non-network distinction callers report on. */
+export function withContext(error: unknown, context: string): Error {
+  const message = `${context}: ${error instanceof Error ? error.message : 'Unknown error'}`;
+  return error instanceof NetworkError ? new NetworkError(message) : new Error(message);
+}
 
 function isRetryableStatus(status: number): boolean {
   return status === 408 || status === 429 || status >= 500;
@@ -76,10 +71,12 @@ export async function fetchBody(
   url: string,
   options: {
     readonly idleTimeoutMs?: number;
+    /** `'reload'` bypasses the HTTP cache and replaces what it holds. */
+    readonly cache?: RequestCache;
     readonly onProgress?: (receivedBytes: number, totalBytes: number | null) => void;
   } = {},
 ): Promise<FetchedBody> {
-  const { idleTimeoutMs = DEFAULT_IDLE_TIMEOUT_MS, onProgress } = options;
+  const { idleTimeoutMs = DEFAULT_IDLE_TIMEOUT_MS, cache = 'default', onProgress } = options;
   const controller = new AbortController();
   let timedOut = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -93,7 +90,7 @@ export async function fetchBody(
 
   restartIdleTimer();
   try {
-    const response = await networkStep(fetch(url, { signal: controller.signal }));
+    const response = await networkStep(fetch(url, { signal: controller.signal, cache }));
     if (!response.ok) {
       const message = `${response.status} ${response.statusText}`;
       throw isRetryableStatus(response.status) ? new NetworkError(message) : new Error(message);
@@ -139,8 +136,8 @@ export async function fetchBody(
 }
 
 /** Reads a JSON document with {@link fetchBody}; malformed JSON is a content error, not retried. */
-export async function fetchJson(url: string): Promise<unknown> {
-  const { bytes } = await fetchBody(url);
+export async function fetchJson(url: string, cache?: RequestCache): Promise<unknown> {
+  const { bytes } = await fetchBody(url, { cache });
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 
@@ -161,9 +158,9 @@ export async function retryTransient<T>(
   }
 }
 
-/** Logs load failures that are not code defects (network, unsupported browser) as warnings, not errors. */
+/** Logs a network failure, which is not a code defect, as a warning, and anything else as an error. */
 export function logLoadFailure(category: LogCategory, message: string, error: unknown): void {
-  if (error instanceof NetworkError || error instanceof UnsupportedBrowserError) {
+  if (error instanceof NetworkError) {
     log.warn(category, message, error);
   } else {
     log.error(category, message, error);

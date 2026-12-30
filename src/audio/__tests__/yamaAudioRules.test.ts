@@ -182,4 +182,33 @@ describe('yamaAudioRules', () => {
     expect(mockAudioEngine.play).toHaveBeenCalledTimes(1);
     expect(mockAudioEngine.play).toHaveBeenCalledWith(soundId, { channel: 'sfx', volume: 1 }, 'event:attack_started');
   });
+
+  it.each([
+    'magic_fire',
+    'melee_crush',
+  ])('sends no event sound for his %s at the user and a simulated partner', (attackKind) => {
+    const attack = { type: 'attack_started', eventId: 1, tick: 0, sourceId: 'yama', targetId: 'player', attackKind };
+    createPlayer().onEvents(
+      [{ ...attack, alsoTargetIds: ['partner:1'] }],
+      [31, 37],
+      [{ id: 'partner:1', position: [31, 37] }],
+    );
+    expect(mockAudioEngine.play).not.toHaveBeenCalled();
+  });
+
+  it('plays the user’s own barrage once, and never a simulated partner’s', () => {
+    const crash = { type: 'fireball_spawned', tick: 0, sourceId: 'yama', targetPosition: [31, 37] };
+    const events: GameEvent[] = [
+      { ...crash, eventId: 1, fireballIndex: 0 },
+      { ...crash, eventId: 2, fireballIndex: 1, actorId: 'partner:1' },
+    ];
+
+    createPlayer().onEvents(events, [31, 37], [{ id: 'partner:1', position: [31, 37] }]);
+
+    expect(vi.mocked(mockAudioEngine.play).mock.calls.map(([id]) => id)).toEqual([9335, 10255, 10268]);
+
+    vi.mocked(mockAudioEngine.play).mockClear();
+    createPlayer().onEvents([events[1]], [31, 37], [{ id: 'partner:1', position: [31, 37] }]);
+    expect(mockAudioEngine.play).not.toHaveBeenCalled();
+  });
 });

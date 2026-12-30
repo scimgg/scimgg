@@ -11,7 +11,7 @@ import { YamaEncounter } from '../../../encounters/yamaP3/YamaEncounter';
 import { voidFlareDefinition, voidFlareExplosionHeal } from '../../../npcs/yama/voidFlare';
 import { createEncounterActorOps } from '../../../test/helpers/encounterActorOps';
 import { runEncounterNpcActions } from '../../../test/helpers/encounterNpcBand';
-import { createUnusedPlayerControlOps } from '../../../test/helpers/playerControlStubs';
+import { createSoloParty, createUnusedPlayerControlOps } from '../../../test/helpers/playerControlStubs';
 import { createEmptyStats } from '../../../types/equipmentStats';
 import { createDefaultStats } from '../../../types/playerState';
 import type { Coordinate, TickNumber } from '../../../types/simulation';
@@ -95,6 +95,7 @@ function makeEncounterContext(world: WorldState, tick: number, playerPos: Coordi
     grantNextAttackSpeedup: () => {},
     ...createEncounterActorOps(world),
     ...createUnusedPlayerControlOps(),
+    party: createSoloParty(world, playerPos),
   };
 }
 
@@ -347,7 +348,7 @@ describe('YamaEncounter — Void Flares', () => {
   });
 
   describe('natural explosion', () => {
-    it('alive void flare produces 10-27 typeless damage one tick after explodeTick', () => {
+    it('an untouched void flare deals 23-27 typeless damage one tick after explodeTick', () => {
       const world = setupEncounterWithPlayer(encounter);
 
       const spawnTick = 10;
@@ -390,7 +391,7 @@ describe('YamaEncounter — Void Flares', () => {
 
       const flareDamages = damages.filter((d) => d.source === 'VoidFlare');
       expect(flareDamages.length).toBe(1);
-      expect(flareDamages[0].baseDamage).toBeGreaterThanOrEqual(10);
+      expect(flareDamages[0].baseDamage).toBeGreaterThanOrEqual(23);
       expect(flareDamages[0].baseDamage).toBeLessThanOrEqual(27);
       expect(flareDamages[0].attackType).toBe('typeless');
     });
@@ -492,7 +493,7 @@ describe('YamaEncounter — Void Flares', () => {
         { id: 'vf-1', index: 1 },
       ]);
       const expectedDamage = (seed: number, tick: number, flareIndex: number) => {
-        const hash = (((seed * 2654435761 + (tick * 100 + flareIndex) * 340573321) >>> 0) % 18) + 10;
+        const hash = (((seed * 2654435761 + (tick * 100 + flareIndex) * 340573321) >>> 0) % 5) + 23;
         return hash;
       };
 
@@ -529,7 +530,8 @@ describe('YamaEncounter — Void Flares', () => {
       expect(secondDamage).toHaveLength(1);
       expect(secondDamage[0].baseDamage).toBe(expectedDamage(seed, secondExplodeTick, 1));
 
-      expect(expectedDamage(seed, firstExplodeTick, 0)).not.toBe(expectedDamage(seed, secondExplodeTick, 1));
+      // So the second roll above could not have come from the first flare's index.
+      expect(expectedDamage(seed, secondExplodeTick, 0)).not.toBe(expectedDamage(seed, secondExplodeTick, 1));
     });
 
     it('void flare explosion damages player regardless of position', () => {
@@ -565,7 +567,7 @@ describe('YamaEncounter — Void Flares', () => {
 
       const flareDamages = damages.filter((d) => d.source === 'VoidFlare');
       expect(flareDamages.length).toBe(1);
-      expect(flareDamages[0].baseDamage).toBeGreaterThanOrEqual(10);
+      expect(flareDamages[0].baseDamage).toBeGreaterThanOrEqual(23);
       expect(flareDamages[0].baseDamage).toBeLessThanOrEqual(27);
       expect(flareDamages[0].attackType).toBe('typeless');
     });
@@ -659,7 +661,7 @@ describe('YamaEncounter — Void Flares', () => {
 
       const { damage, event, splats } = explodeOneFlare(encounter, world);
 
-      const expected = voidFlareExplosionHeal(damage);
+      const expected = voidFlareExplosionHeal(damage, 1);
       expect(expected).toBeGreaterThan(0);
       expect(yama.vitals.hp).toBe(before + expected);
       expect(event).toMatchObject({ damage, heal: expected });
@@ -714,8 +716,10 @@ describe('YamaEncounter — Void Flares', () => {
     });
 
     it('reproduces every damage/heal pair the captures contain', () => {
-      expect([10, 22, 23, 26, 27, 38].map(voidFlareExplosionHeal)).toEqual([26, 58, 61, 69, 72, 101]);
-      expect(voidFlareExplosionHeal(0)).toBe(0);
+      expect([10, 22, 23, 26, 27, 38].map((damage) => voidFlareExplosionHeal(damage, 1))).toEqual([
+        26, 58, 61, 69, 72, 101,
+      ]);
+      expect(voidFlareExplosionHeal(0, 1)).toBe(0);
     });
   });
 

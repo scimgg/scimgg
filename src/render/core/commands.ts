@@ -106,14 +106,28 @@ export interface Mesh3DCommand {
   transparentOrder?: 'first';
   /**
    * Transparent pass only, for a translucent body that should read as one surface. The command
-   * draws after every other translucent command (far to near among such commands), first its depth
-   * alone (color writes off), then its color where a fragment lies at the depth it wrote. For faces
+   * draws its depth alone (color writes off), then its color where a fragment lies at the depth it
+   * wrote. These commands draw last, far to near, unless `transparentOrder: 'first'` gives them
+   * an explicit place in submission order (e.g. reflections under the glass). For faces
    * at distinct depths each pixel blends the body's nearest surface once; faces at exactly that
    * depth all blend, in command order, and a fragment tied with depth already in the scene may
-   * show. Drawing last means it can tint a translucent effect that is nearer the camera, but never
-   * hides one. Needs `depth: 'readwrite'`. Ignored on a command with an `instanceAtlas`.
+   * show. Drawing last means it can tint a nearer translucent effect. Drawing first writes depth
+   * that can hide later effects. Needs `depth: 'readwrite'`. Ignored on a command with an `instanceAtlas`.
    */
   depthPrepass?: true;
+  /**
+   * Draws over the `'sorted'` actors (the player) while still depth-tested against the rest of the
+   * scene: after their color and before their depth is written, opaque commands first (writing
+   * depth), then translucent ones blended, in queue order. For an effect riding the player that
+   * would otherwise sit hidden inside the body (`SpotAnimStyle.drawOverActor`). Ignored with
+   * `depth: 'none'` or `'sorted'`.
+   */
+  drawOverActor?: true;
+  /**
+   * The simulated partner whose body a `'sorted'` command is part of, or a `drawOverActor` effect rides; absent is
+   * the user's. Each body's color, effects and depth draw before the next body's, so bodies occlude each other.
+   */
+  playerBody?: string;
   /**
    * The command's own geometry again, as part `instanceAtlasPart` of an instancing atlas: a source
    * whose parts share a few index layouts. The renderer may draw a run of consecutive commands of
@@ -156,7 +170,21 @@ export type NpcMesh3DCommand = Mesh3DCommand & {
   /** Texture-array layer per vertex; 0 = untextured (shade from HSL instead). */
   perVertexTextureIds?: Float32Array;
   animated?: boolean;
+  /**
+   * For an animated mesh: names the contents of the arrays above, from {@link nextContentsRevision}. The renderer takes
+   * the same array at the same revision to hold the same bytes and does not look at them again, so whoever writes into
+   * an array this command holds must give it a new revision. A copy that swaps in another array may keep the revision,
+   * as long as that array is never written. Without one the renderer compares the contents on every draw.
+   */
+  contentsRevision?: number;
 };
+
+let lastContentsRevision = 0;
+
+/** A `contentsRevision` never handed out before, to any command, so no two writes can share one. */
+export function nextContentsRevision(): number {
+  return ++lastContentsRevision;
+}
 
 export interface Text2DCommand {
   kind: 'text2d';
@@ -206,7 +234,24 @@ export interface HitsplatOverlay {
   screenY: number;
   /** Damage number to display (0 = blue block splat) */
   amount: number;
-  type: 'damage' | 'block' | 'poison' | 'venom' | 'heal' | 'doom' | 'burn' | 'bleed';
+  /**
+   * `max`: a damage splat that is its hit's maximum (`hitsplat_spawned.maxHit`). `damage-other` and
+   * `block-other`: another source's damage and block (`hitsplat_spawned.otherSource`).
+   */
+  type:
+    | 'damage'
+    | 'damage-other'
+    | 'max'
+    | 'block'
+    | 'block-other'
+    | 'poison'
+    | 'venom'
+    | 'heal'
+    | 'doom'
+    | 'burn'
+    | 'bleed'
+    | 'sanity_drain'
+    | 'sanity_restore';
   /** Unique key for DOM recycling */
   key: string;
   /** 0..1 progress through the hitsplat lifecycle */
@@ -222,7 +267,7 @@ export interface HitsplatOverlay {
 export interface HealthBarOverlay {
   /** Screen X of the health bar center */
   screenX: number;
-  /** Screen Y of the health bar top-left */
+  /** Screen Y of the health bar center */
   screenY: number;
   /** Current HP ratio 0..1 */
   ratio: number;
@@ -230,6 +275,9 @@ export interface HealthBarOverlay {
   width: number;
   /** Height of the health bar in pixels */
   height: number;
+  /** The bar's filled and empty sprites, both `width` wide (`headBarSprites`). */
+  frontUrl: string;
+  backUrl: string;
   /** Unique key for DOM recycling */
   key: string;
   /** 0..1 progress through the health bar lifecycle (for fade-out) */
@@ -290,11 +338,12 @@ export interface TickCounterOverlay {
  * canvas. Each layer is created lazily on the first frame that needs it, so
  * without explicit z-indices their paint order is whichever appeared first.
  *
- * Three orderings have to hold at once. The tick counter sits ON the prayer
+ * Four orderings have to hold at once. The tick counter sits ON the prayer
  * overhead icon unless the player opts into `tickCounterAbovePrayerIcon`, so it
  * must outrank the icon layer. Forced chat outranks everything here: a large or
  * offset counter must not cover speech. Hitsplats must outrank health and timer
- * bars when their rectangles overlap on short NPCs.
+ * bars when their rectangles overlap on short NPCs. XP drops shown on their target rise
+ * over its bars and splats, as the RuneLite plugin's overlay does.
  *
  * A cutscene's fade to black outranks every layer, so it covers the scene's
  * prayers, bars and splats along with the scene.
@@ -303,6 +352,7 @@ export const OVERLAY_LAYER_Z_INDEX = {
   healthBars: 1,
   timerBars: 2,
   hitsplats: 3,
+  xpDrops: 4,
   overheadIcons: 8,
   tickCounters: 9,
   overheadTexts: 10,
@@ -317,6 +367,11 @@ export interface TileMarkerLabelOverlay {
   key: string;
 }
 
+export interface ScreenPoint {
+  readonly x: number;
+  readonly y: number;
+}
+
 export interface RenderQueue {
   replayPresentationReady: boolean;
   clear?: { color: ColorRGBA };
@@ -328,6 +383,8 @@ export interface RenderQueue {
   timerBars?: TimerBarOverlay[];
   tickCounters?: TickCounterOverlay[];
   tileMarkerLabels?: TileMarkerLabelOverlay[];
+  /** Where each NPC's attached XP drops stand, by actor id, while the XP Drops plugin asks for it. */
+  xpDropAnchors?: ReadonlyMap<string, ScreenPoint>;
   tick?: number;
   brightness?: number;
   contrast?: number;
@@ -356,6 +413,7 @@ export function resetQueue(queue: RenderQueue, clear?: ColorRGBA): RenderQueue {
   queue.timerBars = undefined;
   queue.tickCounters = undefined;
   queue.tileMarkerLabels = undefined;
+  queue.xpDropAnchors = undefined;
   queue.tick = undefined;
   queue.brightness = undefined;
   queue.contrast = undefined;

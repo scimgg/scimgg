@@ -21,6 +21,10 @@ export interface VardorvisState {
     readonly resolvedTick?: number;
     readonly spores: readonly { readonly x: number; readonly y: number; readonly destroyedCycle: number | null }[];
   } | null;
+  /**
+   * The first tick after the last practice phase jump: cues issued before it are the replaced fight's, for the renderer to drop. Left out until a jump, and kept after his death, so a replay seek still drops them.
+   */
+  readonly cueCutBeforeTick?: number;
 }
 
 export interface VardorvisVisuals {

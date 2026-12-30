@@ -11,7 +11,7 @@ export interface LiveSetting<T> {
 }
 
 /**
- * A setting that changes faster than it should be stored: Alt+scroll resize steps.
+ * A setting that changes faster than it should be stored: wheel-resize steps.
  * The live value updates every step; storage is written once the burst goes quiet (and
  * flushed on tab hide / pagehide / unmount, see useDebouncedPersist).
  *

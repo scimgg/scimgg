@@ -69,6 +69,11 @@ export interface NpcDefinitionSpec<State extends object, Config> {
    * `queued` NPC keeps the turn it was killed on unless the hit queue promotes its death to K.
    */
   readonly deathPolicy?: NpcDeathPolicy;
+  /**
+   * A `queued` NPC's death animation starts no sooner than this many ticks after its last step.
+   * Defaults to `DEATH_ANIMATION_AFTER_STEP_TICKS` (`npcDeath.ts`).
+   */
+  readonly deathAnimationAfterStepTicks?: number;
   readonly onDamageResolved?: (input: NpcDamageResolvedInput<State, Config>) => void;
   readonly onDefeated?: (input: NpcDefeatedInput<State, Config>) => void;
   /**

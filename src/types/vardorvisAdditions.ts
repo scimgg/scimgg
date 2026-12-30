@@ -1,10 +1,12 @@
 import { HEAD_SPOTANIMS } from '../npcs/vardorvis/head';
+import { type ProjectileStyle, parseProjectileStyle, projectileSwapsByStyle } from './projectileStyles';
 import { NO_SCENE_DISPLAY_EDITS, type SceneDisplayEdits } from './sceneDisplayEdits';
 
 /**
  * Vardorvis Additions: display options players use at Vardorvis, drawn only. Hiding a LOC keeps its
  * collision and line-of-sight blocking, and a replaced projectile keeps the head's flight (15-cycle
- * delay, 75-cycle flight), its style and its prayer; nothing here reaches the fight or a recording.
+ * delay, 75-cycle flight), its style and its prayer; nothing here reaches the fight. A recording
+ * carries it for display (`ReplayPluginSettings`).
  *
  * - Hide pillars mirrors DT2 Boss Utilities' "Hide pillars" (BSD-2, DominickCobb-rs/DT2-Boss-Failure
  *   e6792347a8f36bc3e70943f8ba10b478232c5172, `vardorvisUtils/VardorvisPillarHider.java`), which
@@ -17,15 +19,12 @@ import { NO_SCENE_DISPLAY_EDITS, type SceneDisplayEdits } from './sceneDisplayEd
  * - Hide ground clutter is Scim.GG's own: it stops drawing the arena's unnamed ground decorations.
  */
 
-/** The styles of Vardorvis Projectiles' `Style` setting (`VardorvisProjectilesConfig.java`). */
-export type HeadProjectileStyle = 'inferno' | 'cox' | 'tob' | 'toa';
-
 export interface VardorvisAdditionsOptions {
   readonly hidePillars: boolean;
   /** Outlines the pillar tiles while {@link VardorvisAdditionsOptions.hidePillars} hides the pillars. */
   readonly drawPillars: boolean;
   readonly replaceHeadProjectiles: boolean;
-  readonly headProjectileStyle: HeadProjectileStyle;
+  readonly headProjectileStyle: ProjectileStyle;
   readonly hideGroundClutter: boolean;
 }
 
@@ -40,24 +39,6 @@ export const DEFAULT_VARDORVIS_ADDITIONS_OPTIONS: VardorvisAdditionsOptions = {
   headProjectileStyle: 'cox',
   hideGroundClutter: false,
 };
-
-/** Each style's ranged and magic replacement spotanims, as Vardorvis Projectiles' `Style` lists them. */
-export const HEAD_PROJECTILE_STYLES: readonly {
-  readonly value: HeadProjectileStyle;
-  readonly label: string;
-  readonly ranged: number;
-  readonly magic: number;
-}[] = [
-  { value: 'inferno', label: 'Inferno', ranged: 1378, magic: 1380 },
-  { value: 'cox', label: 'CoX', ranged: 1343, magic: 1341 },
-  { value: 'tob', label: 'ToB', ranged: 1607, magic: 1606 },
-  { value: 'toa', label: 'ToA', ranged: 2241, magic: 2224 },
-];
-
-/** Every replacement, for the render config to load (and so the trimmed cache to keep). */
-export const HEAD_PROJECTILE_REPLACEMENT_SPOT_ANIM_IDS: readonly number[] = HEAD_PROJECTILE_STYLES.flatMap(
-  ({ ranged, magic }) => [ranged, magic],
-);
 
 /**
  * The arena's eight pillars, DT2 Boss Utilities' `HIDE` set: in cache 2772's map square (17, 53),
@@ -85,15 +66,10 @@ const PILLARS_AND_CLUTTER: ReadonlySet<number> = new Set([
 ]);
 const NO_LOC_IDS: ReadonlySet<number> = new Set();
 const NO_SWAPS: ReadonlyMap<number, number> = new Map();
-const SWAPS_BY_STYLE: ReadonlyMap<HeadProjectileStyle, ReadonlyMap<number, number>> = new Map(
-  HEAD_PROJECTILE_STYLES.map(({ value, ranged, magic }) => [
-    value,
-    new Map([
-      [HEAD_SPOTANIMS.ranged.projectile, ranged],
-      [HEAD_SPOTANIMS.magic.projectile, magic],
-    ]),
-  ]),
-);
+const SWAPS_BY_STYLE = projectileSwapsByStyle({
+  ranged: HEAD_SPOTANIMS.ranged.projectile,
+  magic: HEAD_SPOTANIMS.magic.projectile,
+});
 const editsCache = new Map<string, SceneDisplayEdits>();
 
 /**
@@ -109,6 +85,7 @@ export function vardorvisDisplayEdits(options: VardorvisAdditionsOptions | null)
   let edits = editsCache.get(key);
   if (!edits) {
     edits = {
+      ...NO_SCENE_DISPLAY_EDITS,
       hiddenLocIds: hidePillars
         ? hideGroundClutter
           ? PILLARS_AND_CLUTTER
@@ -133,9 +110,7 @@ export function parseVardorvisAdditionsOptions(value: unknown): VardorvisAdditio
     hidePillars: flag('hidePillars'),
     drawPillars: flag('drawPillars'),
     replaceHeadProjectiles: flag('replaceHeadProjectiles'),
-    headProjectileStyle:
-      HEAD_PROJECTILE_STYLES.find((style) => style.value === source.headProjectileStyle)?.value ??
-      defaults.headProjectileStyle,
+    headProjectileStyle: parseProjectileStyle(source.headProjectileStyle, defaults.headProjectileStyle),
     hideGroundClutter: flag('hideGroundClutter'),
   };
 }

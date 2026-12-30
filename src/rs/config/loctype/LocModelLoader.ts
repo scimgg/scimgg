@@ -7,7 +7,9 @@ import type { CacheInfo } from '../../cache/CacheInfo';
 import { ModelData } from '../../model/ModelData';
 import { IndexModelLoader, type ModelLoader } from '../../model/ModelLoader';
 import { IndexSeqBaseLoader } from '../../model/seq/SeqBaseLoader';
+import type { SeqFrame } from '../../model/seq/SeqFrame';
 import { Dat2SeqFrameLoader, type SeqFrameLoader } from '../../model/seq/SeqFrameLoader';
+import { type FrameTween, loadTweenedFrame } from '../../model/seq/tweenSeqFrame';
 import {
   type FaceTextureGeometry,
   faceTextureLayer,
@@ -191,9 +193,15 @@ export function locModelDataToMesh(
 /** Animated LOC frames draw with scene-base, which reads no normals, so their meshes carry none. */
 const ANIMATED_FRAME_MESH = { normals: false } as const;
 
-export interface AnimatedLocMeshData {
-  frames: LocMeshData[];
-  seqType: SeqType;
+export interface LocFrames<T> {
+  readonly frames: readonly T[];
+  readonly seqType?: SeqType;
+  /** Poses `frames[frameIndex]` part of the way to its next frame. Absent when no sequence poses the frames. */
+  readonly tween?: (frameIndex: number, tween: FrameTween) => T;
+}
+
+export interface AnimatedLocMeshData extends LocFrames<LocMeshData> {
+  readonly seqType: SeqType;
 }
 
 /** Posed vertex/index geometry for one animated sub-model of a LOC (in OSRS model space). */
@@ -209,10 +217,7 @@ export interface AnimatedLocPartPoseFrame {
   readonly faceColors3: Int32Array;
 }
 
-export interface AnimatedLocPartPoseFrames {
-  readonly frames: readonly AnimatedLocPartPoseFrame[];
-  readonly seqType?: SeqType;
-}
+export type AnimatedLocPartPoseFrames = LocFrames<AnimatedLocPartPoseFrame>;
 
 export class LocModelLoader {
   private locTypeLoader: LocTypeLoader;
@@ -473,7 +478,7 @@ export class LocModelLoader {
       const litColors = model.computeLitColors(ambient, contrast, -50, -10, -50);
       return locModelDataToMesh(model, litColors, this.resolveTextureLayer, ANIMATED_FRAME_MESH);
     });
-    return frames ? { frames, seqType } : undefined;
+    return frames ? { ...frames, seqType } : undefined;
   }
 
   /**
@@ -520,7 +525,7 @@ export class LocModelLoader {
     if (!frames) {
       return undefined;
     }
-    return { frames, ...(seqType ? { seqType } : {}) };
+    return { ...frames, ...(seqType ? { seqType } : {}) };
   }
 
   /**
@@ -536,7 +541,7 @@ export class LocModelLoader {
     subModelIndex: number | undefined,
     seqType: SeqType | undefined,
     toFrame: (model: ModelData) => T,
-  ): T[] | undefined {
+  ): LocFrames<T> | undefined {
     const baseModelData = this.getLocModelData(locType, type, rotation, subModelIndex);
     if (!baseModelData) {
       return undefined;
@@ -552,15 +557,10 @@ export class LocModelLoader {
       if (type === LocModelType.NORMAL && rotation > 3) {
         baseModelData.rotate(256);
       }
-      return [toFrame(baseModelData)];
+      return { frames: [toFrame(baseModelData)] };
     }
 
-    const frames: T[] = [];
-    let framesWithAnimation = 0;
-    for (let i = 0; i < seqType.frameIds.length; i++) {
-      const frameId = seqType.frameIds[i];
-      const seqFrame = this.seqFrameLoader?.load(frameId);
-
+    const pose = (seqFrame: SeqFrame | undefined): T => {
       // A single-model `baseModelData` shares faceAlphas with the cached raw model, and every frame
       // shares them with `baseModelData`: deep-copy them when the frame animates alpha, or animate()
       // fades the cached model and every later frame and load.
@@ -590,13 +590,22 @@ export class LocModelLoader {
         } else if (rot === 3) {
           modelCopy.rotate270();
         }
-        framesWithAnimation++;
       }
       if (type === LocModelType.NORMAL && rotation > 3) {
         modelCopy.rotate(256);
       }
 
-      frames.push(toFrame(modelCopy));
+      return toFrame(modelCopy);
+    };
+
+    const { frameIds } = seqType;
+    const load = (frameId: number) => this.seqFrameLoader?.load(frameId);
+    const frames: T[] = [];
+    let framesWithAnimation = 0;
+    for (const frameId of frameIds) {
+      const seqFrame = load(frameId);
+      if (seqFrame) framesWithAnimation++;
+      frames.push(pose(seqFrame));
     }
 
     if (framesWithAnimation === 0) {
@@ -606,6 +615,6 @@ export class LocModelLoader {
       );
     }
 
-    return frames;
+    return { frames, tween: (frameIndex, tween) => pose(loadTweenedFrame(load, frameIds[frameIndex], tween)) };
   }
 }

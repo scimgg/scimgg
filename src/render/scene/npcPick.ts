@@ -43,6 +43,13 @@ export type NpcActorResolver = (
   rawActorId: string,
 ) => { actorId: string; npcTypeId: number; position: Coordinate } | null;
 
+interface ModelHit {
+  /** Client-equivalent integer depth of the nearest hit face. */
+  readonly depth: number;
+  /** Whether a face lies under the cursor itself, not just within the margin. Only `prefersDrawnFaces` models ask. */
+  readonly onDrawnFace: boolean;
+}
+
 /**
  * OSRS-faithful screen-space hit test (narrowphase).
  *
@@ -69,8 +76,22 @@ export function screenNpcModelHitDepth(
   viewportWidth: number,
   viewportHeight: number,
 ): number | null {
+  return hitTestModel(screenPx, hitData, viewMatrix, projMatrix, viewportWidth, viewportHeight)?.depth ?? null;
+}
+
+/** {@link screenNpcModelHitDepth}, and whether the hit is on a drawn face, from the one projection. */
+function hitTestModel(
+  screenPx: { x: number; y: number },
+  hitData: NpcHitTestData,
+  viewMatrix: number[],
+  projMatrix: number[],
+  viewportWidth: number,
+  viewportHeight: number,
+  aboveGroundOnly = false,
+): ModelHit | null {
   if (hitData.useBoundingBox === true) {
-    return screenNpcAabbHitDepth(screenPx, hitData, viewMatrix, projMatrix, viewportWidth, viewportHeight);
+    const depth = screenNpcAabbHitDepth(screenPx, hitData, viewMatrix, projMatrix, viewportWidth, viewportHeight);
+    return depth === null ? null : { depth, onDrawnFace: false };
   }
 
   const {
@@ -84,6 +105,7 @@ export function screenNpcModelHitDepth(
     faceCount,
     faceColors3,
     modelMatrix: mm,
+    prefersDrawnFaces = false,
   } = hitData;
 
   // VM = view × model (column-major 4×4)
@@ -117,6 +139,10 @@ export function screenNpcModelHitDepth(
   const cameraDistances = scratchCameraDistances;
   const halfW = viewportWidth * 0.5;
   const halfH = viewportHeight * 0.5;
+  let modelMinX = Number.POSITIVE_INFINITY;
+  let modelMinY = Number.POSITIVE_INFINITY;
+  let modelMaxX = Number.NEGATIVE_INFINITY;
+  let modelMaxY = Number.NEGATIVE_INFINITY;
 
   for (let i = 0; i < verticesCount; i++) {
     const vx = verticesX[i];
@@ -140,15 +166,28 @@ export function screenNpcModelHitDepth(
     const ndcX = px * invW;
     const ndcY = py * invW;
 
-    screenCoords[i * 2] = (ndcX + 1) * halfW;
-    screenCoords[i * 2 + 1] = (1 - ndcY) * halfH;
+    const screenX = (ndcX + 1) * halfW;
+    const screenY = (1 - ndcY) * halfH;
+    screenCoords[i * 2] = screenX;
+    screenCoords[i * 2 + 1] = screenY;
+    if (screenX < modelMinX) modelMinX = screenX;
+    if (screenX > modelMaxX) modelMaxX = screenX;
+    if (screenY < modelMinY) modelMinY = screenY;
+    if (screenY > modelMaxY) modelMaxY = screenY;
     cameraDistances[i] = cameraX * cameraX + cameraY * cameraY + cameraZ * cameraZ;
   }
 
   const EXPAND = 5;
   const mx = screenPx.x;
   const my = screenPx.y;
+
+  // No face reaches past the vertices just projected, so outside their padded bounds none can be hit.
+  const nearModel =
+    mx >= modelMinX - EXPAND && mx <= modelMaxX + EXPAND && my >= modelMinY - EXPAND && my <= modelMaxY + EXPAND;
+  if (!nearModel) return null;
+
   let nearestDepth = Number.POSITIVE_INFINITY;
+  let onDrawnFace = false;
 
   for (let f = 0; f < faceCount; f++) {
     if (faceColors3 !== null && faceColors3[f] === -2) continue;
@@ -156,6 +195,14 @@ export function screenNpcModelHitDepth(
     const ia = indices1[f];
     const ib = indices2[f];
     const ic = indices3[f];
+    if (aboveGroundOnly) {
+      // The face's world height over the model's origin, which stands on the ground.
+      const height =
+        mm[2] * (verticesX[ia] + verticesX[ib] + verticesX[ic]) +
+        mm[6] * (verticesY[ia] + verticesY[ib] + verticesY[ic]) +
+        mm[10] * (verticesZ[ia] + verticesZ[ib] + verticesZ[ic]);
+      if (height < 0) continue;
+    }
 
     const ax = screenCoords[ia * 2];
     const ay = screenCoords[ia * 2 + 1];
@@ -179,12 +226,17 @@ export function screenNpcModelHitDepth(
     if (mx >= minX && mx <= maxX && my >= minY && my <= maxY) {
       const faceDepth = (cameraDistances[ia] + cameraDistances[ib] + cameraDistances[ic]) / 3;
       nearestDepth = Math.min(nearestDepth, faceDepth);
+      if (prefersDrawnFaces && !onDrawnFace) {
+        // A face an animation collapses to a line or a point draws nothing.
+        const area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+        onDrawnFace = area !== 0 && insideTriangle(mx, my, ax, ay, bx, by, cx, cy);
+      }
     }
   }
 
   return nearestDepth === Number.POSITIVE_INFINITY
     ? null
-    : Math.trunc(nearestDepth * CLIENT_UNITS_PER_TILE * CLIENT_UNITS_PER_TILE);
+    : { depth: Math.trunc(nearestDepth * CLIENT_UNITS_PER_TILE * CLIENT_UNITS_PER_TILE), onDrawnFace };
 }
 
 /** Quad faces of a box, as corner indices (bit0 = +X, bit1 = +Y, bit2 = +Z). */
@@ -312,10 +364,33 @@ function triangleContains(
   const cx = screenX[c];
   const cy = screenY[c];
   if (Number.isNaN(ax) || Number.isNaN(bx) || Number.isNaN(cx)) return false;
-  const crossAB = (bx - ax) * (point.y - ay) - (by - ay) * (point.x - ax);
-  const crossBC = (cx - bx) * (point.y - by) - (cy - by) * (point.x - bx);
-  const crossCA = (ax - cx) * (point.y - cy) - (ay - cy) * (point.x - cx);
+  return insideTriangle(point.x, point.y, ax, ay, bx, by, cx, cy);
+}
+
+/** Whether a point is inside a screen triangle of either winding, its edges included. */
+function insideTriangle(
+  x: number,
+  y: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  cx: number,
+  cy: number,
+): boolean {
+  const crossAB = (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+  const crossBC = (cx - bx) * (y - by) - (cy - by) * (x - bx);
+  const crossCA = (ax - cx) * (y - cy) - (ay - cy) * (x - cx);
   return (crossAB >= 0 && crossBC >= 0 && crossCA >= 0) || (crossAB <= 0 && crossBC <= 0 && crossCA <= 0);
+}
+
+/** Whether the cursor's ray meets the ground within the `size` tiles an NPC centered on `modelMatrix`'s origin stands on. */
+function isOverFootprint({ origin, direction }: Ray3D, modelMatrix: Float32Array, size: number): boolean {
+  const along = (modelMatrix[14] - origin.z) / direction.z;
+  return (
+    Math.abs(origin.x + direction.x * along - modelMatrix[12]) <= size / 2 &&
+    Math.abs(origin.y + direction.y * along - modelMatrix[13]) <= size / 2
+  );
 }
 
 /**
@@ -325,7 +400,8 @@ function triangleContains(
  * and adds identically — there is no primary-NPC singleton path and no idle-pose
  * broadphase. Runs the OSRS-faithful narrowphase on each animated pose and
  * returns EVERY hit resolved to its sim/lobby identity, nearest first by the
- * integer depth of the nearest hit face.
+ * integer depth of the nearest hit face. Models that ask for it (`prefersDrawnFaces`)
+ * come first where they are drawn under the cursor, nearest first among themselves.
  *
  * Returning every hit is what lets the right-click menu list stacked NPCs the way
  * OSRS does: in game a right-click on a stack lists every actor whose clickbox
@@ -347,18 +423,20 @@ export function pickNpcsAtScreen(
   viewportHeight: number,
   resolveActor: NpcActorResolver,
 ): PickedNpc[] {
-  const hits: PickedNpc[] = [];
+  const hits: Array<{ npc: PickedNpc; onDrawnFace: boolean }> = [];
 
   for (const { actorId, hitTestData } of entries) {
-    const distance = screenNpcModelHitDepth(
+    const { sunkenSize, modelMatrix } = hitTestData;
+    const modelHit = hitTestModel(
       screenPx,
       hitTestData,
       viewMatrix,
       projMatrix,
       viewportWidth,
       viewportHeight,
+      sunkenSize !== undefined && !isOverFootprint(ray, modelMatrix, sunkenSize),
     );
-    if (distance === null) {
+    if (modelHit === null) {
       continue;
     }
 
@@ -374,20 +452,25 @@ export function pickNpcsAtScreen(
     if (!resolved) continue;
 
     hits.push({
-      actorId: resolved.actorId,
-      npcTypeId: resolved.npcTypeId,
-      position: resolved.position,
-      distance,
+      npc: {
+        actorId: resolved.actorId,
+        npcTypeId: resolved.npcTypeId,
+        position: resolved.position,
+        distance: modelHit.depth,
+      },
+      onDrawnFace: modelHit.onDrawnFace,
     });
   }
 
-  hits.sort((a, b) => a.distance - b.distance);
+  hits.sort((a, b) => Number(b.onDrawnFace) - Number(a.onDrawnFace) || a.npc.distance - b.npc.distance);
 
-  // Dedupe after sorting so a repeated identity keeps its nearest hit.
+  // Dedupe after sorting so a repeated identity keeps its first hit.
   const seen = new Set<string>();
-  return hits.filter((hit) => {
-    if (seen.has(hit.actorId)) return false;
-    seen.add(hit.actorId);
-    return true;
-  });
+  const picks: PickedNpc[] = [];
+  for (const { npc } of hits) {
+    if (seen.has(npc.actorId)) continue;
+    seen.add(npc.actorId);
+    picks.push(npc);
+  }
+  return picks;
 }

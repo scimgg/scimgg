@@ -1,4 +1,5 @@
 import type { SeqType } from '../../rs/config/seqtype/SeqType';
+import type { FrameTween } from '../../rs/model/seq/tweenSeqFrame';
 import type { SkeletalSeq } from '../../rs/model/skeletal/SkeletalSeq';
 
 export const CLIENT_TICK_MS = 20;
@@ -16,6 +17,8 @@ export interface SkeletalClipRef {
   skeletalEnd: number;
   /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.loopingAttackClips}. */
   loops?: boolean;
+  /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.resentAttackClipsPlayOn}. */
+  playsOnWhenResent?: boolean;
 }
 
 export interface FrameClipRef {
@@ -27,6 +30,8 @@ export interface FrameClipRef {
   frameLengths: readonly number[];
   /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.loopingAttackClips}. */
   loops?: boolean;
+  /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.resentAttackClipsPlayOn}. */
+  playsOnWhenResent?: boolean;
 }
 
 export type AnimClipRef = SkeletalClipRef | FrameClipRef;
@@ -40,6 +45,8 @@ export interface NpcAnimationSet {
   walk?: AnimClipRef;
   attack?: AnimClipRef;
   attackClips?: Record<string, AnimClipRef>;
+  /** `attackClips` keys that skip the forced-priority check (`EncounterNpcTypeRenderConfig.interruptClips`). */
+  interruptClips?: ReadonlySet<string>;
   death?: AnimClipRef;
   /** Death clips keyed by snapshot `deathCause`, played instead of `death` for that cause. */
   deathClips?: Record<string, AnimClipRef>;
@@ -57,8 +64,15 @@ export interface NpcAnimationSet {
    * loop behavior, for effect NPCs whose idle has a distinct one-time intro.
    */
   idlePlayMode?: AnimPlayMode;
+  /**
+   * The idle is a scripted sequence timed from the fight (e.g. a cutscene pose) rather than an
+   * ordinary looping stance, so a fight-start countdown hold leaves it on the sim clock.
+   */
+  scriptedIdle?: boolean;
   /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.holdFinishedClips}. */
   holdFinishedClips?: boolean;
+  /** See {@link import('../scene/encounterRenderConfig').EncounterNpcTypeRenderConfig.keepsBasePhase}. */
+  keepsBasePhase?: boolean;
 }
 
 export interface TurnState {
@@ -76,6 +90,9 @@ export interface NpcAnimationUpdateInput {
   speedMultiplier: number;
   turn: TurnState;
   movement: MovementState;
+  animationSmoothing?: boolean;
+  /** The model is not drawn: its clips play on, but it is posed only by the next update without this. */
+  skipPose?: boolean;
 }
 
 export interface AttackSignal {
@@ -84,6 +101,8 @@ export interface AttackSignal {
   durationClientTicks?: number;
   delayClientTicks?: number;
   source?: string;
+  /** Takes the slot whatever is playing (`NpcAnimationSet.interruptClips`). */
+  interrupts?: boolean;
 }
 
 export type AnimationSignal = AttackSignal;
@@ -93,12 +112,14 @@ export interface TriggerAttackOptions {
   durationClientTicks?: number;
   delayClientTicks?: number;
   source?: string;
+  /** Takes the slot whatever is playing (`NpcAnimationSet.interruptClips`). */
+  interrupts?: boolean;
 }
 
 export interface NpcAnimModelAdapter {
   resetPose(): void;
   applySkeletal(seq: SkeletalSeq, frame: number): void;
-  applyFrame(frameId: number): void;
+  applyFrame(frameId: number, tween?: FrameTween | null): void;
   /** Interleave a primary (attack) frame over a secondary (pose) frame using the primary's masks. */
   applyFrameInterleaved(primaryFrameId: number, secondaryFrameId: number, masks: number[]): void;
   resize(): void;

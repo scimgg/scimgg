@@ -73,6 +73,7 @@ export class ReplayFrameStore {
   private capture: ReplayCapture | undefined;
   private renderConsumers = 0;
   private renderEpoch = 0;
+  private seekRevision = 0;
   private renderedFrameIndex = -1;
   private renderedPlayheadMs = -1;
   private renderFailure: ReplayRenderFailure | undefined;
@@ -102,6 +103,21 @@ export class ReplayFrameStore {
     this.renderEpoch++;
     this.renderedFrameIndex = -1;
     this.renderedPlayheadMs = -1;
+  }
+
+  /**
+   * Changes each time the viewer puts the playhead somewhere (a step, jump, scrub or preview, or a new
+   * recording) rather than playing up to it. Two positions a tick apart look the same either way, so a
+   * renderer that moves things from frame to frame reads this to place them as recorded instead.
+   */
+  getSeekRevision(): number {
+    return this.seekRevision;
+  }
+
+  /** Call as the playhead is put somewhere, before moving it. Pausing and resuming are not seeks. */
+  markSeek(): void {
+    this.seekRevision++;
+    this.resetRenderProgress();
   }
 
   acknowledgeRender(epoch: number, frameIndex: number, playheadMs: number): void {
@@ -161,7 +177,7 @@ export class ReplayFrameStore {
     ) {
       return;
     }
-    this.resetRenderProgress();
+    this.markSeek();
     this.snapshot = { ...prev, preview };
     this.emit();
   }
@@ -180,7 +196,7 @@ export class ReplayFrameStore {
     this.capture = nextCapture;
     if (this.menuEvents !== nextMenuEvents) this.menuTimeline = buildReplayMenuTimeline(nextMenuEvents ?? []);
     this.menuEvents = nextMenuEvents;
-    this.resetRenderProgress();
+    this.markSeek();
     this.snapshot = { ...this.snapshot, history, preview: undefined };
     this.emit();
   }

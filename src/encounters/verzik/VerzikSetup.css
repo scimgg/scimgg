@@ -1,0 +1,105 @@
+/* Verzik's Webs health field, under the Start choices on the encounter rail and under the phase jumps
+   in Practice. Both hosts are opaque, so nothing here paints a fill or an outer shadow. It follows
+   the Colosseum's start-wave form (ColosseumSetup.css): the configurer's label face on the rail, the
+   pane's Plain 11 in Practice. */
+
+.verzik-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.verzik-webs-hp {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+.verzik-webs-hp__label {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--color-secondary);
+  font:
+    16px / 20px "RuneScape Bold 12",
+    sans-serif;
+}
+
+.verzik-webs-hp__label > label {
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.verzik-webs-hp__hitpoints {
+  color: var(--color-text-muted);
+  font:
+    16px / 20px "RuneScape Plain 12",
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.verzik-webs-hp__input .num-input__field {
+  /* Below 16px iOS Safari zooms the whole panel on focus. */
+  font-size: 16px;
+}
+
+.verzik-webs-hp--practice {
+  justify-content: space-between;
+  gap: 0 8px;
+}
+
+.verzik-webs-hp--practice .verzik-webs-hp__label {
+  color: var(--hud-label, var(--color-secondary));
+  font:
+    16px / 16px "RuneScape Plain 11",
+    sans-serif;
+}
+
+.verzik-webs-hp--practice .verzik-webs-hp__input {
+  flex-shrink: 0;
+  min-height: 28px;
+  box-sizing: border-box;
+  box-shadow: none;
+}
+
+.verzik-webs-hp--practice .num-input__field {
+  box-sizing: border-box;
+  min-height: 26px;
+  padding-block: 0;
+}
+
+/* `.num-input` stretches its field to a coarse pointer's 44px; the field's own min-height and
+   padding would stack on top of that. */
+@media (max-width: 720px), (pointer: coarse) {
+  .verzik-webs-hp__input .num-input__field {
+    min-height: 0;
+    padding-block: 0;
+    text-align: right;
+  }
+
+  .verzik-webs-hp--practice .verzik-webs-hp__input {
+    min-height: 44px;
+  }
+
+  .verzik-webs-hp--practice .num-input__field {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* The Mobile layout is a touch layout whatever the pointer reports. */
+:root[data-mobile-ui] .verzik-webs-hp--practice .verzik-webs-hp__input {
+  min-height: 44px;
+}
+
+:root[data-mobile-ui] .verzik-webs-hp--practice .num-input__field {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+:root[data-mobile-ui] .verzik-webs-hp--practice .num-input__arrows {
+  display: none;
+}

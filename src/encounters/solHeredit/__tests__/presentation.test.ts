@@ -27,7 +27,7 @@ import { MANTICORE_NPC_ID } from '../../../npcs/colosseum/manticore';
 import { MINOTAUR_NPC_ID } from '../../../npcs/colosseum/minotaur';
 import { COLOSSEUM_SPOT_ANIM_IDS } from '../../../npcs/colosseum/visualEvents';
 import { createQueue, type NpcMesh3DCommand } from '../../../render/core/commands';
-import { FLOOR_EFFECT_DEPTH_BIAS } from '../../../render/effects/spotAnimRenderPolicy';
+import { GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS } from '../../../render/effects/spotAnimRenderPolicy';
 import { type SceneObjectLocModelLoader, SceneObjectRenderer } from '../../../render/graphics/SceneObjectRenderer';
 import type { SceneObjectFrameContext } from '../../../render/graphics/sceneObjectTypes';
 import { CLIENT_TICK_MS, type FrameClipRef, type NpcAnimationSet } from '../../../render/npc/animationTypes';
@@ -95,7 +95,7 @@ function runFight(ticks = 200): RunResult {
     if (tick > 0 && tick % 4 === 0 && sol.vitals.hp > 1) {
       sol.vitals.hp = Math.max(1, sol.vitals.hp - 40);
     }
-    engine.advanceTick(engine.getState().playerPosition);
+    engine.advanceTick(engine.playerPosition);
     const events = engine.getLastTickEvents();
     for (const event of events) {
       if (isCoreEvent(event, 'overhead_text')) {
@@ -134,7 +134,7 @@ describe('Sol Heredit overhead speech', () => {
     engine.setMechanicsConfig({ infiniteHealth: true });
     const events: ReturnType<SimulationEngine['getLastTickEvents']> = [];
     for (let tick = 0; tick < 5; tick++) {
-      engine.advanceTick(engine.getState().playerPosition);
+      engine.advanceTick(engine.playerPosition);
       events.push(...engine.getLastTickEvents());
     }
     const overhead = events.filter((event) => isCoreEvent(event, 'overhead_text'));
@@ -189,7 +189,7 @@ describe('Sol Heredit chat messages', () => {
     if (!sol) throw new Error('Sol did not spawn');
     const context: EncounterContext = {
       tick: 7,
-      playerPos: engine.getState().playerPosition,
+      playerPos: engine.playerPosition,
       world,
       tickEvents: new TickEvents(),
       logEvent: () => {},
@@ -474,7 +474,7 @@ describe('molten sand pools', () => {
     expect(first.map((spec) => spec.id)).toEqual(['sol-sand-30-33', 'sol-sand-31-34']);
     for (const spec of first) {
       expect(spec.classification).toBe('groundDecal');
-      expect(spec.style?.depthBias).toBe(FLOOR_EFFECT_DEPTH_BIAS);
+      expect(spec.style?.depthBias).toBe(GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS);
       expect(spec.data?.locId).toBe(MOLTEN_SAND_LOC_ID);
       expect(spec.lifecycle).toEqual({ kind: 'sync' });
     }
@@ -514,7 +514,7 @@ describe('molten sand pools', () => {
     ]);
     for (const spec of specs) {
       expect(spec.classification).toBe('groundDecal');
-      expect(spec.style?.depthBias).toBe(FLOOR_EFFECT_DEPTH_BIAS);
+      expect(spec.style?.depthBias).toBe(GROUND_GRAPHIC_TIE_BREAK_DEPTH_BIAS);
       expect(spec.lifecycle).toEqual({ kind: 'sync' });
     }
   });
@@ -552,10 +552,10 @@ describe('molten sand pools', () => {
     if (!sol) throw new Error('Sol did not spawn');
     engine.executeEncounterCommand({ encounter: 'sol_heredit', type: 'strike-sand' });
     const deathTick = 7;
-    while (engine.getState().currentTick < deathTick) engine.advanceTick(engine.getState().playerPosition);
+    while (engine.currentTick < deathTick) engine.advanceTick(engine.playerPosition);
     const context: EncounterContext = {
       tick: deathTick,
-      playerPos: engine.getState().playerPosition,
+      playerPos: engine.playerPosition,
       world,
       tickEvents: new TickEvents(),
       logEvent: () => {},

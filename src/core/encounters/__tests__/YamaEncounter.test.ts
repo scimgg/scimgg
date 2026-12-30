@@ -11,6 +11,7 @@ import {
   YAMA_VICTORY_COMPLETION_DELAY_TICKS,
 } from '../../../encounters/yamaP3/constants';
 import {
+  BASE_YAMA_CONFIG,
   FORFEIT_BREATH_CONFIG,
   MELEE_VOID_FLARE_CHARGE_TICKS,
   VOID_FLARE_CHARGE_TICKS,
@@ -24,7 +25,7 @@ import type { ArenaBounds } from '../../../rs/collision/WalkabilityAnalyzer';
 import { createEncounterActorOps } from '../../../test/helpers/encounterActorOps';
 import { runEncounterNpcActions } from '../../../test/helpers/encounterNpcBand';
 import { enqueueEnginePendingHit } from '../../../test/helpers/pendingHits';
-import { createUnusedPlayerControlOps } from '../../../test/helpers/playerControlStubs';
+import { createSoloParty, createUnusedPlayerControlOps } from '../../../test/helpers/playerControlStubs';
 import { withYamaOpening } from '../../../test/helpers/yamaOpening';
 import { createEmptyStats } from '../../../types/equipmentStats';
 import { createDefaultStats } from '../../../types/playerState';
@@ -648,6 +649,7 @@ function makeEncounterContext(world: WorldState, tick: number, playerPos: Coordi
     grantNextAttackSpeedup: () => {},
     ...createEncounterActorOps(world),
     ...createUnusedPlayerControlOps(),
+    party: createSoloParty(world, playerPos),
   };
 }
 
@@ -697,13 +699,6 @@ describe('contract mechanics config', () => {
     expect(defaults).toHaveProperty('infiniteStamina', false);
   });
 
-  it('includes the Infinite Stamina toggle for FORFEIT_BREATH_CONFIG', () => {
-    const toggles = buildYamaControls(FORFEIT_BREATH_CONFIG).mechanicsToggles;
-    const toggle = toggles.find((entry) => entry.key === 'infiniteStamina');
-
-    expect(toggle?.label).toBe('Infinite Stamina');
-  });
-
   it('does not include infiniteStamina in base defaults', () => {
     const encounter = new YamaEncounter();
     const defaults = encounter.getDefaultMechanicsConfig();
@@ -711,8 +706,11 @@ describe('contract mechanics config', () => {
     expect(defaults).not.toHaveProperty('infiniteStamina');
   });
 
-  it('does not include the Infinite Stamina toggle in base encounter', () => {
-    const toggles = buildYamaControls().mechanicsToggles;
+  it.each([
+    ['the base fight', BASE_YAMA_CONFIG],
+    ['Forfeit Breath', FORFEIT_BREATH_CONFIG],
+  ])('leaves Infinite Run Energy to the encounter manifest for %s, which adds it to every fight', (_name, config) => {
+    const toggles = buildYamaControls(config).mechanicsToggles;
 
     expect(toggles.some((entry) => entry.key === 'infiniteStamina')).toBe(false);
   });
@@ -1564,7 +1562,7 @@ describe('YamaEncounter victory lifecycle', () => {
         event.type === 'voidflare_exploded' && typeof event.damage === 'number' ? [event.damage] : [],
       );
     if (typeof rolled !== 'number') throw new TypeError('Expected the flare to detonate on tick 1');
-    expect(yama.vitals.hp).toBe(1 + voidFlareExplosionHeal(rolled) - 5);
+    expect(yama.vitals.hp).toBe(1 + voidFlareExplosionHeal(rolled, 1) - 5);
     expect(yama.alive).toBe(true);
     expect(engine.getEncounterOutcome().phase).toBe('active');
   });

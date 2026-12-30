@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { GameEvent } from '../../core/events/types';
-import type { SimulationState } from '../../types/simulation';
-import { PrayerType } from '../../types/simulation';
+import type { SceneNpcHighlight } from '../../types/npcHighlight';
+import type { MechanicsConfig, SimulationState } from '../../types/simulation';
 import {
   presentationTimelineKey,
+  replayNpcHighlightResolver,
   resolveDisplayLayers,
   resolveFightStartCountdownForDisplay,
   resolveInputPresentationForDisplay,
@@ -12,37 +13,52 @@ import {
 const LIVE_PRESENTATION = {
   armedSpell: 'Ice Barrage',
   inputPresentation: {
-    runEnabled: false,
-    specialAttackActive: true,
-    selectedAttackStyleIndex: 2,
-    selectedSpell: 'Wind Strike',
+    subscribe: () => () => {},
+    getRevision: () => 0,
+    resolve: () => expect.fail('Nothing is resolved here'),
     getTargetTile: () => [32, 37] as [number, number],
     getStartPositionPreparation: () => null,
   },
-  prayerPresentation: {
-    protection: PrayerType.ProtectMagic,
-    boost: [],
-    independent: [],
-    visualOverrides: { [PrayerType.ProtectMelee]: true },
-    anyLit: true,
-  },
-  quickPrayersActive: true,
   targetTile: [32, 37] as [number, number],
 };
 
 describe('resolveInputPresentationForDisplay', () => {
   it('preserves live input presentation during live play', () => {
-    expect(resolveInputPresentationForDisplay(false, false, LIVE_PRESENTATION)).toBe(LIVE_PRESENTATION);
+    expect(resolveInputPresentationForDisplay(false, LIVE_PRESENTATION)).toBe(LIVE_PRESENTATION);
   });
 
   it('isolates a replay from live input presentation', () => {
-    expect(resolveInputPresentationForDisplay(true, false, LIVE_PRESENTATION)).toEqual({
+    expect(resolveInputPresentationForDisplay(true, LIVE_PRESENTATION)).toEqual({
       armedSpell: null,
       inputPresentation: undefined,
-      prayerPresentation: undefined,
-      quickPrayersActive: false,
       targetTile: null,
     });
+  });
+});
+
+describe('replayNpcHighlightResolver', () => {
+  const outline: SceneNpcHighlight = { npcName: 'Axe', npcTypeId: 1, mode: 'trueTile', color: '#ffffff' };
+  const DECLARED = [outline];
+  const NONE: SceneNpcHighlight[] = [];
+  const mechanics = (axes: boolean) => ({ mechanicsConfig: { infiniteHealth: false, axes } });
+
+  it('rebuilds the list only when the frame declares another, and starts afresh for other highlights', () => {
+    const declare = vi.fn((options: Readonly<Partial<MechanicsConfig>>) => (options.axes ? DECLARED : NONE));
+    const withDeclared = vi.fn((declared: readonly SceneNpcHighlight[]) => [...declared]);
+    const resolve = replayNpcHighlightResolver(declare, withDeclared);
+    const frame = mechanics(true);
+    const drawn = resolve(frame);
+    expect(drawn).toEqual(DECLARED);
+    for (let rendered = 0; rendered < 5; rendered++) expect(resolve(frame)).toBe(drawn);
+    expect(declare).toHaveBeenCalledOnce();
+    // The next tick's own copy of the same options, then a frame recorded with them off, and back.
+    expect(resolve(mechanics(true))).toBe(drawn);
+    expect(withDeclared).toHaveBeenCalledOnce();
+    expect(resolve(mechanics(false))).toEqual([]);
+    expect(resolve(frame)).toEqual(DECLARED);
+    // GridProviders makes a new one when the player's or the recorder's highlights change.
+    const own = { ...outline, npcTypeId: 2 };
+    expect(replayNpcHighlightResolver(declare, (declared) => [own, ...declared])(frame)).toEqual([own, outline]);
   });
 });
 

@@ -1,5 +1,4 @@
 import { ZULRAH_CLOUD_LOC_ID } from '../../npcs/zulrah/constants';
-import { FLOOR_EFFECT_DEPTH_BIAS } from '../../render/effects/spotAnimRenderPolicy';
 import type { SceneObjectLocData } from '../../render/graphics/SceneObjectRenderer';
 import type {
   SceneObjectController,
@@ -37,8 +36,9 @@ function cloudSpec(center: readonly [number, number], landTick: number): SceneOb
     materialId: 'osrs-npc',
     modelMatrix: IDENTITY,
     lifecycle: { kind: 'sync' },
-    classification: 'groundDecal',
-    style: { depthBias: FLOOR_EFFECT_DEPTH_BIAS },
+    // A volume, not a decal: contoured to the island, it stays over 7.5 units above the terrain and
+    // clear of the decorations under it at every site, so it takes no depth bias.
+    classification: 'sceneMesh',
     data: {
       kind: 'loc',
       locId: ZULRAH_CLOUD_LOC_ID,

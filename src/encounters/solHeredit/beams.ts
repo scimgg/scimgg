@@ -6,6 +6,7 @@ import {
   BEAM_CHARGE_TICKS,
   BEAM_ENRAGE_CHARGE_TICKS,
   BEAM_ENRAGE_READY_DELAY_TICKS,
+  BEAM_INSTANT_HIT_TILES,
   BEAM_MAX_HIT,
   BEAM_MIN_HIT,
   BEAM_PREPARATION_LEAD_TICKS,
@@ -25,6 +26,8 @@ export interface BeamRound {
     readonly tiles: readonly Coordinate[];
   }[];
 }
+
+const isSameTile = (a: Readonly<Coordinate>, b: Readonly<Coordinate>): boolean => a[0] === b[0] && a[1] === b[1];
 
 interface PreparedRound {
   readonly chargeTick: number;
@@ -47,8 +50,8 @@ export class SolBeamRounds {
   private readyTick: number | null = null;
   /** The round that last fired and its fire tick, for the debug overlay. */
   private fired: { readonly tick: number; readonly round: BeamRound } | null = null;
-  /** When a fire that caught the player lands its hit; null when none is owed. */
-  private hitTick: number | null = null;
+  /** The hit a fire owes the player, who must still start `tick` on `tile`; null when none is owed. */
+  private owedHit: { readonly tick: number; readonly tile: Readonly<Coordinate> } | null = null;
 
   /** Also drops a hit still owed, as Sol's own attacks are dropped on his death (unobserved). */
   reset(): void {
@@ -56,7 +59,7 @@ export class SolBeamRounds {
     this.prepared = null;
     this.readyTick = null;
     this.fired = null;
-    this.hitTick = null;
+    this.owedHit = null;
   }
 
   /** Whether crystals must hold still: from the warning until the round fires. */
@@ -137,7 +140,7 @@ export class SolBeamRounds {
     this.round = null;
     this.prepared = null;
     this.fired = null;
-    this.hitTick = null;
+    this.owedHit = null;
     for (const crystal of crystals) {
       crystal.state.charging = false;
       if (resumeFrom !== null) crystal.state.nextStepTick = resumeFrom;
@@ -147,7 +150,7 @@ export class SolBeamRounds {
   /**
    * Enrage makes an idle clock ready at once, so Sol's next attack after the taunt warns. VERIFIED
    * that it accelerates (K 4206, N 7731, L 5755 warn on that attack, 11-16 ticks after the last fire,
-   * which a 22-29 roll cannot produce; M 8508 is consistent); MODEL that the reset is immediate.
+   * which a 21-29 roll cannot produce; M 8508 is consistent); MODEL that the reset is immediate.
    * A round already warned or charging is left alone and its fire rolls the enraged delay.
    */
   enrage(tick: number): void {
@@ -156,11 +159,10 @@ export class SolBeamRounds {
   }
 
   /**
-   * Fires the charged round on its fire tick. The tile tested is the one the player starts the fire
-   * tick on (`playerPos` is pre-movement), and a struck player takes the hit one tick later; see
-   * `takeHitIfDue`. VERIFIED from one hit and three misses: start-of-F on the line, 67 at F+1
-   * (L:5583->5584, splat shown while moving off); stepping on during F is safe (L:5409, L:5446,
-   * L:5744 began F+1 on the line, no hit). UNVERIFIED: A:5184 started F on the line, untouched.
+   * Fires the charged round on its fire tick F. The tile tested is the one the player starts F on
+   * (`playerPos` is pre-movement); stepping on during F is safe (L:5409, L:5446, L:5744). Near the crystal
+   * the hit lands on F (Blert 4/4, one while stepping off); farther out it lands on F+1 (L:5583->5584)
+   * unless the player moved during F (A:5184, Blert 6/6). See `takeHitIfDue`.
    */
   fireIfDue(
     crystals: readonly CrystalActor[],
@@ -180,24 +182,30 @@ export class SolBeamRounds {
       crystal.state.charging = false;
       crystal.state.nextStepTick = input.tick + round.resumeAfterFireTicks;
     }
-    const struck = round.lines.some((line) =>
-      line.tiles.some(([x, y]) => x === input.playerPos[0] && y === input.playerPos[1]),
-    );
-    if (struck) this.hitTick = input.tick + 1;
+    const distances = round.lines
+      .map((line) => line.tiles.findIndex((tile) => isSameTile(tile, input.playerPos)) + 1)
+      .filter((distance) => distance > 0);
+    if (distances.length > 0) {
+      const delay = Math.min(...distances) <= BEAM_INSTANT_HIT_TILES ? 0 : 1;
+      this.owedHit = { tick: input.tick + delay, tile: [...input.playerPos] };
+    }
     return { round };
   }
 
   /**
-   * Lands the hit a fire decided on the previous tick, wherever the player now is. One hit per fire,
-   * however many lines covered the tile. Rolls only when a hit lands.
+   * Lands the hit a fire owes, if the player starts its tick on the tile the fire caught them on. Ask
+   * after `fireIfDue`, whose near hits land at once. One hit per fire, however many lines covered the
+   * tile. Rolls only when a hit lands.
    */
   takeHitIfDue(
     tick: number,
     playerPos: Readonly<Coordinate>,
     damage: { readonly random: () => number; readonly relentless: ColosseumRelentlessRank },
   ): EnvironmentalDamage[] {
-    if (this.hitTick === null || tick < this.hitTick) return [];
-    this.hitTick = null;
+    const owed = this.owedHit;
+    if (owed === null || tick < owed.tick) return [];
+    this.owedHit = null;
+    if (!isSameTile(owed.tile, playerPos)) return [];
     // UNVERIFIED model (BEAM_MIN_HIT): higher of two rolls over 40..75 + the Relentless bonus.
     const max = BEAM_MAX_HIT + RELENTLESS_MAX_HIT_BONUS[damage.relentless];
     const roll = () => BEAM_MIN_HIT + Math.floor(damage.random() * (max - BEAM_MIN_HIT + 1));

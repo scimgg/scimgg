@@ -58,6 +58,69 @@ describe('priorityLayerFaceBias', () => {
     expect(bias(model)).toEqual([0, 0, PRIORITY_LAYER_FACE_BIAS, 0, 0]);
   });
 
+  it('finds the same layers wherever the model lies, negative coordinates included', () => {
+    const model = layeredModel([1, 3, 4, 5, 9]);
+    model.verticesX = model.verticesX.map((x) => x - 5000);
+    model.verticesY = model.verticesY.map((y) => y - 300);
+    model.verticesZ = model.verticesZ.map((z) => z - 7000);
+    expect(bias(model)).toEqual([0, 1, 2, 0, 0].map((layer) => layer * PRIORITY_LAYER_FACE_BIAS));
+  });
+
+  it('builds planes from the heights it is given, not the model’s own', () => {
+    const model = layeredModel([1, 3, 4, 5, 9]);
+    // Contoured heights that lift the decals off the base's plane: they now only lie on each other.
+    const contoured = model.verticesY.map((y, vertex) => (vertex >= 3 && vertex <= 5 ? y - 8 : y));
+    const layers = priorityLayerFaceBias(model, contoured, new Int32Array(model.faceCount));
+    expect(layers && Array.from(layers)).toEqual([0, 0, PRIORITY_LAYER_FACE_BIAS, 0, 0]);
+  });
+
+  it('skips degenerate faces', () => {
+    const model = layeredModel([1, 3, 4, 5, 9]);
+    // The base collapses to a line: nothing lies under the decals but each other.
+    model.indices3 = new Int32Array([1, 5, 5, 2, 7]);
+    expect(bias(model)).toEqual([0, 0, PRIORITY_LAYER_FACE_BIAS, 0, 0]);
+  });
+
+  it('keeps many nearby planes apart and carries no state between models', () => {
+    // A base and a decal on each of 300 floors one unit apart, all overlapping when seen from above.
+    const floors = 300;
+    const stacked = new ModelData();
+    stacked.verticesX = new Int32Array(floors * 6);
+    stacked.verticesY = new Int32Array(floors * 6);
+    stacked.verticesZ = new Int32Array(floors * 6);
+    stacked.indices1 = new Int32Array(floors * 2);
+    stacked.indices2 = new Int32Array(floors * 2);
+    stacked.indices3 = new Int32Array(floors * 2);
+    stacked.faceRenderPriorities = new Int8Array(floors * 2);
+    stacked.faceCount = floors * 2;
+    for (let floor = 0; floor < floors; floor++) {
+      for (const [face, size] of [
+        [floor * 2, 128],
+        [floor * 2 + 1, 64],
+      ] as const) {
+        stacked.verticesX.set([0, size, 0], face * 3);
+        stacked.verticesY.fill(-floor, face * 3, face * 3 + 3);
+        stacked.verticesZ.set([0, 0, size], face * 3);
+        stacked.indices1[face] = face * 3;
+        stacked.indices2[face] = face * 3 + 1;
+        stacked.indices3[face] = face * 3 + 2;
+        stacked.faceRenderPriorities[face] = face % 2 === 0 ? floor % 7 : (floor % 7) + 1;
+      }
+    }
+    const expected = Array.from({ length: floors * 2 }, (_, face) => (face % 2) * PRIORITY_LAYER_FACE_BIAS);
+
+    const first = bias(stacked);
+    expect(first).toEqual(expected);
+    expect(bias(layeredModel([1, 3, 4, 5, 9]))).toEqual(
+      [0, 1, 2, 0, 0].map((layer) => layer * PRIORITY_LAYER_FACE_BIAS),
+    );
+    const again = priorityLayerFaceBias(stacked, stacked.verticesY, new Int32Array(stacked.faceCount));
+    expect(again && Array.from(again)).toEqual(expected);
+    // Each result is the caller's own.
+    again?.fill(9);
+    expect(bias(stacked)).toEqual(expected);
+  });
+
   it('prefers a model’s own face bias, with -1 meaning none', () => {
     const model = layeredModel([1, 3, 4, 5, 9]);
     model.faceBias = new Int8Array([-1, 0, 7, -2, 3]);
