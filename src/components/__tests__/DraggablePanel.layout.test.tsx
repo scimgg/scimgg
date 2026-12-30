@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ReplayPresentationProvider } from '../../contexts/ReplayPresentationContext';
 import type { ReplayPresentationState } from '../../core/replayPresentation';
 import type { UIPosition } from '../../hooks/usePersistedSettings';
+import { recordInlineStyleWrites } from '../../test/helpers/inlineStyleWrites';
 import { CHROME_RESIZE_TIMING } from '../chromeZoom';
 import { DraggablePanel } from '../DraggablePanel';
 import * as layoutSolver from '../snap/layoutSolver';
@@ -49,7 +50,9 @@ type AnimationCall = {
 let animations: AnimationCall[];
 let oldAnimate: PropertyDescriptor | undefined;
 let oldElementFromPoint: PropertyDescriptor | undefined;
+let styles: ReturnType<typeof recordInlineStyleWrites>;
 beforeEach(() => {
+  styles = recordInlineStyleWrites(['transform', 'translate', 'width', 'height', 'zoom']);
   animations = [];
   oldAnimate = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'animate');
   Object.defineProperty(HTMLElement.prototype, 'animate', {
@@ -83,6 +86,7 @@ afterEach(() => {
   else Reflect.deleteProperty(document, 'elementFromPoint');
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  styles.restore();
 });
 
 function workspace(definitions: Definition[], geometry: Geometry = initial, replay = false) {
@@ -148,19 +152,21 @@ function workspace(definitions: Definition[], geometry: Geometry = initial, repl
   }
   const view = render(<Workspace panels={definitions} frame={geometry} />);
   const element = (id: string) => view.container.querySelector<HTMLElement>(`[data-tutorial="${id}"]`)!;
+  // From the values the panel wrote, not their six-digit CSS serialization.
   const rect = (id: string, painted = false) => {
     const el = element(id);
-    const [x, y] = /translate3d\(([-\d.e]+)px, ([-\d.e]+)px/.exec(el.style.transform)!.slice(1).map(Number);
-    const [dx, dy] = el.style.translate.split(' ').map(Number.parseFloat);
+    const [x, y] = /translate3d\(([-\d.e]+)px, ([-\d.e]+)px/.exec(styles.read(el, 'transform'))!.slice(1).map(Number);
+    const [dx, dy] = styles.read(el, 'translate').split(' ').map(Number.parseFloat);
     const content = el.firstElementChild as HTMLElement;
+    const zoom = Number(styles.read(content, 'zoom'));
     const left = x + (painted ? dx : 0);
     const top = y + (painted ? dy : 0);
     const width = painted
-      ? Number.parseFloat(el.style.width)
-      : Number.parseFloat(content.style.width) * Number(content.style.zoom);
+      ? Number.parseFloat(styles.read(el, 'width'))
+      : Number.parseFloat(styles.read(content, 'width')) * zoom;
     const height = painted
-      ? Number.parseFloat(el.style.height)
-      : Number.parseFloat(content.style.height) * Number(content.style.zoom);
+      ? Number.parseFloat(styles.read(el, 'height'))
+      : Number.parseFloat(styles.read(content, 'height')) * zoom;
     return { left, top, right: left + width, bottom: top + height, width, height };
   };
   return {

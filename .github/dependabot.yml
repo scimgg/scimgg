@@ -21,6 +21,12 @@ updates:
     # build, which a test checks. Changing it takes a deliberate change to both.
     ignore:
       - dependency-name: "@foxglove/wasm-bz2"
+      # pako 3 no longer ships lib/zlib/README, the Zlib half of its (MIT AND Zlib) license, which
+      # scripts/licenseNotices.ts reproduces. It also drops the default export Gzip.ts imports.
+      - dependency-name: "pako"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/pako"
+        update-types: ["version-update:semver-major"]
       # Locked at 2.3.2 and 2.2.0: they decode the game cache, a test pins their exact packages, and
       # the license notices list the crates compiled into brotli-dec-wasm's build.
       - dependency-name: "brotli-dec-wasm"
