@@ -1484,7 +1484,7 @@ describe('capture conformance: void flares', () => {
           .find(({ npcTypeId }) => npcTypeId === VOID_FLARE_NPC_ID);
         if (!flare) throw new Error('Expected a flare');
         flare.vitals.hp = flareHp;
-        while (engine.currentTick < VOID_FLARE_CHARGE_TICKS + 2) engine.advanceTick(engine.getState().playerPosition);
+        while (engine.currentTick < VOID_FLARE_CHARGE_TICKS + 2) engine.advanceTick(engine.playerPosition);
         const hits = engine.getDamageHistory().filter(({ source }) => source === 'VoidFlare');
         expect(hits).toHaveLength(1);
         rolled.add(hits[0].baseDamage);

@@ -359,10 +359,19 @@ describe('the thrall turn', () => {
     expect(f.thrallHits()[0]).toMatchObject({ tick: 4 + delay, targetId: 'dummy' });
   });
 
+  let played: ReturnType<typeof fixture> | null = null;
+  /** One run of 1,000 thrall attacks, which the two tests below only read. */
+  const thousandAttacks = () => {
+    if (played === null) {
+      played = fixture({ combatSeed: 12345, durationTicks: 5000 });
+      played.playerAttacksAt(3, 'dummy');
+      played.runTo(3 + 4 * 1000);
+    }
+    return played;
+  };
+
   it('rolls 0 to its max hit on every attack, always accurate, credited to the player', () => {
-    const f = fixture({ combatSeed: 12345, durationTicks: 5000 });
-    f.playerAttacksAt(3, 'dummy');
-    f.runTo(3 + 4 * 1000);
+    const f = thousandAttacks();
     const credited = f.encounter.started.filter((info) => info.via === 'thrall');
     expect(credited).toHaveLength(1000);
     expect(credited.every((info) => info.accurate && info.sourceId === f.thrall.id)).toBe(true);
@@ -372,9 +381,7 @@ describe('the thrall turn', () => {
 
   // /w/Thrall: a uniform, always-accurate 0..max roll, so its expected hit is maxHit / 2 and the HUD's expected rate rises with its actual damage.
   it('logs each hit as a credited thrall hit expecting half its max, so actual and expected rise together', () => {
-    const f = fixture({ combatSeed: 12345, durationTicks: 5000 });
-    f.playerAttacksAt(3, 'dummy');
-    f.runTo(3 + 4 * 1000);
+    const f = thousandAttacks();
     const hits = f.thrallHits();
     expect(hits).toHaveLength(1000);
     expect(
@@ -996,7 +1003,7 @@ describe('a thrall in the Zuk wave', () => {
     const events: GameEvent[] = [];
     const advance = (until: number): void => {
       while (engine.currentTick < until) {
-        engine.advanceTick(engine.getState().playerPosition);
+        engine.advanceTick(engine.playerPosition);
         events.push(...engine.getLastTickEvents());
       }
     };

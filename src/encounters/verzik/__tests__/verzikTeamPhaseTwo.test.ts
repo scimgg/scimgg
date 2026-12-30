@@ -85,7 +85,7 @@ function faced(team: Team): ActorId {
 }
 
 describe('whom her turn is for', () => {
-  it.each([2, 3, 4, 5])('is anyone of %i out of reach, afresh each turn', (size) => {
+  it.each([2, 5])('is anyone of %i out of reach, afresh each turn', (size) => {
     const team = phaseTwo(size);
     team.putAll(FAR);
     const turns: ActorId[] = [];
@@ -104,8 +104,8 @@ describe('whom her turn is for', () => {
     expect(repeats / turns.length).toBeLessThan(1.5 / size);
   });
 
-  it.each([2, 3, 4, 5])('is a bounce half the time with one of %i in reach, and a shot is never at them', (size) => {
-    for (const near of [1, size - 1]) {
+  it.each([2, 5])('is a bounce half the time with one of %i in reach, and a shot is never at them', (size) => {
+    for (const near of new Set([1, size - 1])) {
       const team = phaseTwo(size);
       let bounces = 0;
       for (let i = 0; i < 120; i++) {

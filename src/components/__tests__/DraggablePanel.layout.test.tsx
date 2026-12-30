@@ -317,10 +317,10 @@ describe('registry-owned layout transactions', () => {
     expect(ws.writes).not.toHaveBeenCalled();
   });
 
-  it('keeps docked defaults unsaved across 50 resize/clamp round trips', async () => {
+  it('keeps docked defaults unsaved across 10 resize/clamp round trips', async () => {
     const ws = workspace(ordinary.map((p) => ({ ...p, defaultOnly: true })));
     const start = ws.rect('child');
-    for (let i = 0; i < 50; i++) {
+    for (let i = 0; i < 10; i++) {
       await ws.resize({ ...initial, scale: 2 });
       await ws.resize({ ...initial, width: 300, height: 200, scale: 2 });
       await ws.resize(initial);

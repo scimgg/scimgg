@@ -152,6 +152,8 @@ const maxHp = (engine: SimulationEngine) => engine['worldState'].getNpc(XARPUS_I
 
 describe('a recorded Xarpus fight with four partners', () => {
   const TICKS = 160;
+  /** How long a takeover is played on: its state is compared whole, and a wanderer that forgot anything it saw chooses otherwise at once. */
+  const PLAYED_ON = 40;
 
   it.each<XarpusPhase>(['base', 'enrage'])('is taken over exactly, from %s', (phase) => {
     const engine = newRun(4, { [XARPUS_START_KEY]: phase });
@@ -162,12 +164,13 @@ describe('a recorded Xarpus fight with four partners', () => {
     expect(new Set(struck.map(({ targetId }) => targetId)).size).toBe(4);
 
     for (const handoff of [0, 5, 17, 60, 121]) {
-      const continued = playOn(takeOver(recorder.exportData(), handoff), TICKS);
+      const until = Math.min(handoff + PLAYED_ON, TICKS);
+      const continued = playOn(takeOver(recorder.exportData(), handoff), until);
       expect(
         continued.findIndex((line, index) => line !== trace[handoff + index]),
         `from tick ${handoff}`,
       ).toBe(-1);
-      expect(continued).toHaveLength(TICKS - handoff);
+      expect(continued).toHaveLength(until - handoff);
     }
   });
 

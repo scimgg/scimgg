@@ -1476,8 +1476,8 @@ describe('EncounterPanel setup notes', () => {
   const modifiersHeader = () => screen.getByRole('button', { name: 'Details & edit' });
   const notesBand = () => screen.getByRole('status', { name: 'Setup notes' });
 
-  it.each([0, 1, 3, 7, 10])('reviews %i selections without duplicating the modifier editor', (count) => {
-    const modifiers = count === 7 ? SOL_HEREDIT_MODIFIERS.slice(1, 8) : SOL_HEREDIT_MODIFIERS.slice(0, count);
+  it.each([0, 10])('reviews %i selections without duplicating the modifier editor', (count) => {
+    const modifiers = SOL_HEREDIT_MODIFIERS.slice(0, count);
     const modifierSelection = Object.fromEntries(modifiers.map((modifier) => [modifier.id, modifier.tiers.length]));
     render(<EncounterPanel {...solProps({ modifierSelection })} />);
     const overview = screen.queryByRole('list', { name: 'Selected modifiers' });

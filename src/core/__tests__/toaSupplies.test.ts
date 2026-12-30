@@ -98,7 +98,7 @@ function setVitals(engine: SimulationEngine, { hp, prayer }: { hp?: number; pray
 }
 
 function advance(engine: SimulationEngine, ticks = 1): void {
-  for (let tick = 0; tick < ticks; tick++) engine.advanceTick(engine.getState().playerPosition);
+  for (let tick = 0; tick < ticks; tick++) engine.advanceTick(engine.playerPosition);
 }
 
 function use(engine: SimulationEngine, slot = 0): void {
@@ -326,7 +326,7 @@ describe("Tumeken's Light", () => {
     ];
     advance(engine);
     const ready = combat.getNextAttackTick('player');
-    expect(ready).toBeGreaterThan(engine.getState().currentTick);
+    expect(ready).toBeGreaterThan(engine.currentTick);
     special(engine);
     expect(actor(engine).specialAttack.energy).toBe(25);
     expect(combat.getNextAttackTick('player')).toBe(ready);

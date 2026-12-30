@@ -27,7 +27,7 @@ function setup(modifiers: EncounterModifierSelection) {
     solHereditBeams: false,
   });
   const world = engine['worldState'];
-  const advance = () => engine.advanceTick(engine.getState().playerPosition);
+  const advance = () => engine.advanceTick(engine.playerPosition);
   const snapshot = () => {
     const state = engine.getState().encounter;
     if (state.kind !== 'sol_heredit') throw new Error('Expected Sol snapshot');
@@ -105,7 +105,7 @@ describe('Solarflare capture conformance', () => {
     let walks = 0;
     let compared = 0;
     for (const { tick, updates } of RUN_A_SOLARFLARE_TICKS) {
-      while (engine.getState().currentTick < tick - 4976) advance();
+      while (engine.currentTick < tick - 4976) advance();
       for (const [op, index, x, y] of updates) {
         expected.set(index, [x, y]);
         if (op === 'walk') walks++;
@@ -132,7 +132,7 @@ describe('Solarflare capture conformance', () => {
     let crawls = 0;
     let compared = 0;
     for (const { tick, updates } of M_SOLARFLARE_TICKS) {
-      while (engine.getState().currentTick < tick - 8273) advance();
+      while (engine.currentTick < tick - 8273) advance();
       for (const [op, index, x, y] of updates) {
         if (op === 'del') expected.delete(index);
         else {
@@ -261,7 +261,7 @@ describe('modifier damage in the engine', () => {
     }
     if (scenario === 'lethal blast') player.stats.hitpoints.current = player.vitals.hp = 10;
     advance();
-    expect(engine.getState().currentTick).toBe(9);
+    expect(engine.currentTick).toBe(9);
     expect(engine.getDamageHistory().at(-1)).toMatchObject({ tick: 9, source: 'Volatility', baseDamage: 20 });
     expect(player.alive).toBe(scenario === 'survives');
     expect(encounter.getOutcome().phase).toBe(scenario === 'survives' ? 'victory' : 'resolving');
@@ -328,12 +328,12 @@ describe('Volatility capture conformance and lifecycle', () => {
       }
     }
     expect(encounter.getOutcome()).toMatchObject({ phase: 'victory', completionTick: 9 });
-    expect(engine.getState().currentTick).toBe(9);
+    expect(engine.currentTick).toBe(9);
     expect(engine.getDamageHistory()).toEqual([
       expect.objectContaining({ tick: 9, source: 'Volatility', baseDamage: 20, effectiveDamage: 20 }),
     ]);
     advance();
-    expect(engine.getState().currentTick).toBe(9);
+    expect(engine.currentTick).toBe(9);
   });
 
   it('keeps D+9 completion with orbs, reports their later cleanup boundary, and clears pending effects on reset', () => {
@@ -350,7 +350,7 @@ describe('Volatility capture conformance and lifecycle', () => {
     expect(blast.filter((cue) => cue.spotAnimId === 131)).toHaveLength(81);
     expect(snapshot().sandTiles).toEqual([]); // No tier-III pool.
     advance();
-    expect(engine.getState().currentTick).toBe(15);
+    expect(engine.currentTick).toBe(15);
     engine.reset(undefined, engine.getRunConfig());
     expect(snapshot().solarflareTiles).toEqual([]);
     for (let tick = 0; tick < 6; tick++) advance();

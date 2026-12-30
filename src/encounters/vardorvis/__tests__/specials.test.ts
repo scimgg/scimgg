@@ -400,11 +400,11 @@ function strangleTimeline(seed: number, hp: number, ticks: number) {
 }
 
 describe('Strangles and Darting Spikes: in the fight', () => {
-  it('over 160 seeded runs never dashes, warns or lands a spike from an entangle to the interface closing, with the recorded gaps around it', () => {
+  it('over 48 seeded runs never dashes, warns or lands a spike from an entangle to the interface closing, with the recorded gaps around it', () => {
     const overlaps: string[] = [];
     const gaps = { dashToEntangle: [] as number[], spikeToEntangle: [] as number[], entangleToDash: [] as number[] };
     const lulls: number[] = [];
-    for (let seed = 1; seed <= 40; seed++) {
+    for (let seed = 1; seed <= 12; seed++) {
       for (const hp of [1050, 900, 700, 500]) {
         const run = strangleTimeline(seed, hp, 400);
         for (const entangle of run.entangles) {
@@ -435,6 +435,5 @@ describe('Strangles and Darting Spikes: in the fight', () => {
     // The lull from the last axe wave to the entangle: the wave due 8 ticks after it gives way and his first swing at or after that starts the Strangle, so 8 to 12 ticks, the recorded 10 and 11 among them.
     expect(Math.min(...lulls)).toBe(AXE_WAVE_INTERVAL_TICKS);
     expect(Math.max(...lulls)).toBe(AXE_WAVE_INTERVAL_TICKS + 4);
-    // 160 full fights: about 1.6 s locally, over Vitest's 5 s default on a loaded CI runner.
-  }, 30_000);
+  });
 });

@@ -126,14 +126,20 @@ function candidates(center: Tile): { readonly name: string; readonly click: Take
   return near;
 }
 
-const WORLDS = [crashRead, perfectDodge].flatMap((tech) => variationsOf(tech).map((world) => ({ tech, world })));
-
 describe('ordinary avoidance and the perfect dodge agree with what the fight resolves', () => {
-  for (const { tech, world } of WORLDS) {
+  // The clicks below are played in one lesson's worlds, and stand for the other's while this holds.
+  it('is one fight in both lessons: the same worlds, played by the same example', () => {
+    const fights = [crashRead, perfectDodge].map((tech) =>
+      variationsOf(tech).map((world) => ({ situation: world.situation, take: exampleTake(world) })),
+    );
+    expect(fights[1]).toEqual(fights[0]);
+  });
+
+  for (const world of variationsOf(crashRead)) {
     for (const [index, aim] of AIMS.entries()) {
       const declared = world.situation.baseline.reliesOnItemStats === true;
       it.skipIf(declared && !itemStatsAvailable())(
-        `${tech.id}, world ${world.variation ?? 0}, line ${index + 1}`,
+        `world ${world.variation ?? 0}, line ${index + 1}`,
         async () => {
           const { set: own } = await play(world, aim, null);
           const mismatches: string[] = [];

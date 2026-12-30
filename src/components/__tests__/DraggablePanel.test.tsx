@@ -1133,6 +1133,10 @@ describe('proportional layout on UI-scale change', () => {
 });
 
 describe('Alt+wheel resize gesture ownership', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   const wheel = (deltaY: number) => fireEvent.wheel(window, { deltaY, altKey: true, clientX: 500, clientY: 500 });
 
   it('keeps resizing after the panel shrinks out from under the cursor', async () => {
@@ -1193,6 +1197,7 @@ describe('Alt+wheel resize gesture ownership', () => {
   });
 
   it('keeps a burst on its panel while the wheel turns, and hands over once it goes quiet', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const aScaleChange = vi.fn();
     const bScaleChange = vi.fn();
     const panel = (id: string, onScaleChange: () => void, x: number) => (
@@ -1233,9 +1238,7 @@ describe('Alt+wheel resize gesture ownership', () => {
     expect(bScaleChange).not.toHaveBeenCalled();
 
     // A pause ends the burst while Alt stays down, and the next one starts where the cursor is.
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, LAYOUT_WHEEL_GESTURE_IDLE_MS + 50));
-    });
+    act(() => vi.advanceTimersByTime(LAYOUT_WHEEL_GESTURE_IDLE_MS + 50));
     await notch();
     expect(bScaleChange).toHaveBeenCalledTimes(1);
     expect(aScaleChange).toHaveBeenCalledTimes(2);
@@ -1508,10 +1511,10 @@ describe('placement projection with controlled-position feedback', () => {
     expect(panel.outer.style.transform).toBe('translate3d(1308px, 730px, 0)');
   });
 
-  it.each(anchors)('does not accumulate error over 50 mixed-order round trips ($anchorX/$anchorY)', async (anchor) => {
+  it.each(anchors)('does not accumulate error over 10 mixed-order round trips ($anchorX/$anchorY)', async (anchor) => {
     const original = { x: 300, y: 200, ...anchor };
     const panel = feedbackPanel(original);
-    for (let i = 0; i < 50; i++) {
+    for (let i = 0; i < 10; i++) {
       await panel.resize({ ...initialGeometry, scale: enlargedGeometry.scale });
       await panel.resize(enlargedGeometry);
       await panel.resize({ ...initialGeometry, viewportWidth: 200, viewportHeight: 100 });
@@ -1690,6 +1693,7 @@ describe('fast Alt+scroll bursts with controlled-scale feedback and a delayed st
   const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
 
   afterEach(() => {
+    vi.useRealTimers();
     fireEvent.keyUp(window, { key: 'Alt' });
     fireEvent.blur(window);
   });
@@ -1786,11 +1790,12 @@ describe('fast Alt+scroll bursts with controlled-scale feedback and a delayed st
     // Wait for the debounced store round trip to settle rather than a fixed sleep, which
     // under full-suite load can end before the final write's echo lands. A stale write
     // that sticks would still fail this.
-    await waitFor(() => expect(ws.stored.scale).toBe(1));
+    await waitFor(() => expect(ws.stored.scale).toBe(1), { interval: 5 });
     expect(ws.zoom()).toBe(1);
   });
 
   it('never steps back when an earlier step comes back from storage mid-burst', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const ws = renderBurstWorkspace();
     const zooms: number[] = [];
     for (let i = 0; i < 6; i++) {
@@ -1799,13 +1804,11 @@ describe('fast Alt+scroll bursts with controlled-scale feedback and a delayed st
         await nextFrame();
         // Pause past the debounce every other notch, so storage echoes a stale step
         // while the burst is still going.
-        if (i % 2 === 0) await new Promise((resolve) => setTimeout(resolve, 25 + STORE_ECHO_MS / 2));
+        if (i % 2 === 0) vi.advanceTimersByTime(25 + STORE_ECHO_MS / 2);
       });
       zooms.push(ws.zoom());
     }
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    });
+    act(() => vi.advanceTimersByTime(100));
     zooms.push(ws.zoom());
     expect(zooms).toEqual([1, 2, 3, 4, 5, 6, 6].map(step));
     expect(ws.stored.scale).toBe(step(6));

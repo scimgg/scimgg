@@ -527,16 +527,21 @@ describe('Great Olm against a team, as recorded', () => {
       const pairsOf = (pairs: readonly (readonly string[])[]) => pairs.map((pair) => [...pair].sort().join('')).sort();
       for (const cast of OLM_TEAM_PORTALS) {
         for (const recorder of Object.keys(cast.told) as OlmTeamPlayer[]) {
-          const drawn = Array.from({ length: 40 }, (_, seed) => {
-            const team = castingAt(cast, OLM_CLAW_SPECIAL.TELEPORT_PORTALS, recorder, seed + 1);
+          const wanted = pairsOf(cast.pairs);
+          let drawn: { pairs: string[]; told: boolean } | undefined;
+          for (let seed = 1; seed <= 40 && drawn?.pairs.join() !== wanted.join(); seed++) {
+            const team = castingAt(cast, OLM_CLAW_SPECIAL.TELEPORT_PORTALS, recorder, seed);
             team.step();
             const pairs = (olmState(team.engine).portalPairs ?? []).map(({ playerIds }) =>
               playerIds.map((id) => team.letterOf(id)),
             );
-            return { pairs: pairsOf(pairs), told: team.chat.some((line) => line.startsWith('You have been paired')) };
-          }).find(({ pairs }) => pairs.join() === pairsOf(cast.pairs).join());
+            drawn = {
+              pairs: pairsOf(pairs),
+              told: team.chat.some((line) => line.startsWith('You have been paired')),
+            };
+          }
           expect(drawn, `${cite(cast)}, told ${recorder}`).toEqual({
-            pairs: pairsOf(cast.pairs),
+            pairs: wanted,
             told: cast.told[recorder],
           });
         }

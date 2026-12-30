@@ -82,7 +82,9 @@ const OPENING_LOCKOUT_ATTACKS = 3;
 const TICKS_PER_ATTACK = 8;
 
 const STAND: [number, number] = [33, 44];
-const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8];
+/** 150 head attacks each: enough for the least gaps of an elemental phase. The Head Phase's rate takes twice as many. */
+const PHASE_SEEDS = [1, 2, 3, 4];
+const HEAD_SEEDS = [1, 2, 3, 4, 5, 6, 7, 8];
 
 interface HeadAttackLog {
   /** Head attack indices of each elemental attack's casts, by name. */
@@ -129,7 +131,7 @@ const minGap = (values: readonly number[]) => Math.min(...gaps(values));
 /** Run from a `beforeAll`, so it restores the arena globals itself. */
 function runs(element: OlmElement, phase: '1' | 'head'): HeadAttackLog[] {
   return withArenaGlobalsRestored(() =>
-    SEEDS.map((seed) =>
+    (phase === 'head' ? HEAD_SEEDS : PHASE_SEEDS).map((seed) =>
       logHeadAttacks(
         createOlmTestEngine(STAND, { olmSpecials: true, olmElement: element, olmStartPhase: phase }, seed),
         1200,

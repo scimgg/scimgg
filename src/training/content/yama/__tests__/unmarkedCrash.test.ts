@@ -58,8 +58,10 @@ describe('a Shadow Crash set the example needed no step for', () => {
   });
 
   it('is held, with a marker beside them, for a learner who stands elsewhere when it is aimed', async () => {
-    // Every move the contract makes before every decision of this world: some leave the learner under such a set.
-    const runs = await displacedRuns(mageWaves, 0, null);
+    // Every move the contract makes, before the wave step the example dodges the set with: some leave
+    // the learner under it. The contract itself (`displaced/`) plays the lesson's other decisions.
+    const runs = await displacedRuns(mageWaves, 0, null, (tell) => tell.tick === wave);
+    expect(runs).toHaveLength(13);
     const sets = runs
       .flatMap((run) => run.tells)
       .filter((tell) => tell.key.endsWith(':unmarked') && /^Fireballs /.test(tell.prompt));

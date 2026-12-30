@@ -112,7 +112,7 @@ describe('Sol composes Colosseum rules', () => {
     const { engine, encounter } = setup();
     engine['applyDamage'](1, 'typeless', 'TestHazard', 0);
     engine.setBossHp(0);
-    engine.advanceTick(engine.getState().playerPosition);
+    engine.advanceTick(engine.playerPosition);
     expect(engine.getState().encounter).toMatchObject({ state: { doomStacks: 1 } });
     for (let n = 0; n < 4; n++) engine['applyDamage'](1, 'typeless', 'TestHazard', 1);
     expect(engine.getState().failedCondition).toBe('Doom');

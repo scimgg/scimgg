@@ -51,7 +51,7 @@ Keep searches scoped and respect `.ignore`, which excludes dependencies, build o
 
 Escalation path:
 
-1. `npx vitest run <path>` for the module or test you changed.
+1. `npx vitest run <path>` for the module or test you changed. `npm run test:changed` runs every test file that imports something changed since `origin/main`: a handful for a UI change, but hundreds for an encounter or the engine, because the encounter catalog imports every encounter. It follows imports only, so it misses tests that read files from disk or scan the source tree.
 2. `npm run test:unit` for a pure-logic domain-wide change, or `npm run test:integration` for changes reaching the real SimulationEngine and cache.
 3. `npm test` before merging, or earlier when the change warrants it. Component, hook, and render suites are not all covered by the two domain commands.
 
@@ -59,9 +59,11 @@ The default Vitest environment is `node`. DOM tests opt in with `// @vitest-envi
 
 To measure runtime performance in a dev build, use the console tools installed by `src/main.tsx`: `window.__renderProfile` ([`renderProfiler.tsx`](../src/debug/renderProfiler.tsx)) attributes React render time to the viewport and game panel, and `window.__inputLatency` ([`inputLatencyProfiler.ts`](../src/debug/inputLatencyProfiler.ts)) reports slow input events, frame pacing, and long animation frames with their costliest scripts. Call `start()`, play the same stretch of a fight, then `stop()`; compare branches by alternating runs in one browser session.
 
-The worker cap stays at 8 in [`vite.config.ts`](../vite.config.ts): many machines have few cores and suite cost is mostly per-file setup. Do not raise the cap, delete cases, or set `isolate: false`. Compare CPU time against an interleaved same-session baseline, not wall time.
+The worker cap stays at 8 in [`vite.config.ts`](../vite.config.ts): many machines have few cores and suite cost is mostly per-file setup. Do not raise the cap or set `isolate: false`. Compare CPU time against an interleaved same-session baseline, not wall time.
 
-Vitest runs files in parallel and `npm test -- --shard=i/N` splits them by file, so a test file must not depend on another file running in the same process.
+Keep the suite fast as it grows. Aim for well under a second per test on a dev machine; CI is two to three times slower. Play a simulated fight once and share it between tests that only read it, stop it after the last tick asserted, and use only the seeds, tiles and team sizes the assertion needs. Remove a case only when another test would fail for the same regression. The 20-second test timeout in `vite.config.ts` guards against hangs; it is not a budget.
+
+Vitest runs files in parallel, and CI splits them by file over four machines (`npm test -- --shard=i/4`), so a test file must not depend on another file running in the same process.
 
 Documentation-only changes need link and content checks, not a build or test run.
 

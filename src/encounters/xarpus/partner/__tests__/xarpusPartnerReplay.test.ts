@@ -183,10 +183,12 @@ describe.each(Object.keys(SCENARIOS))('a recorded fight: %s', (name) => {
       if (rebuilt === null) throw new Error(`tick ${tick} could not be taken over`);
       rebuilt.releaseReplayTakeoverLimits();
       const { input } = frames[tick];
-      const continued = playOn(rebuilt, scenario.ticks, [input[0], input[1]]);
+      // Longer than acid is in the air or he stares one way.
+      const until = Math.min(scenario.ticks, tick + 40);
+      const continued = playOn(rebuilt, until, [input[0], input[1]]);
       // By index: a whole tick's text says nothing a reader can use.
       expect(continued.findIndex((line, index) => line !== trace[tick + index])).toBe(-1);
-      expect(continued).toHaveLength(scenario.ticks - tick);
+      expect(continued).toHaveLength(until - tick);
     }
 
     const { version, encounterVersion, partnerVersion } = runConfig.bootstrap ?? {};

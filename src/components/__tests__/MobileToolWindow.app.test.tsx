@@ -4,6 +4,7 @@
 // without the app in MobileToolWindow.test.tsx.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { SimulationEngine } from '../../core/SimulationEngine';
 import { registerMountedAppEnvironment, waitForHarnessBoot } from '../../harness/ui/__tests__/mountedAppEnvironment';
 import { installHarnessEnvironment, uninstallHarnessEnvironment } from '../../harness/ui/harnessEnvironment';
 import { HARNESS_DEFAULT_OPTIONS } from '../../harness/ui/harnessOptions';
@@ -51,19 +52,48 @@ async function mountMobile(
 }
 
 describe('MobileToolWindow in the app', () => {
-  it('opens the current course from the Lessons shortcut with Tools closed', async () => {
-    await mountMobile(0);
+  it('opens Lessons from its shortcut with Tools closed, and from the main Menu, relinquishing the tool window', async () => {
+    const { toolTab } = await mountMobile(0);
+    const chooser = () => document.querySelector<HTMLElement>('[data-training-menu]');
     const shortcut = document.querySelector('.osm-tools__training') ?? expect.fail('Missing Lessons shortcut');
     expect(shortcut).toHaveAccessibleName('Lessons');
+    fireEvent.click(toolTab('menu'));
+    const menu = document.querySelector<HTMLElement>('.osm-tools__menu')!;
+    expect(menu).not.toHaveClass('osm-tools__menu--browse');
+    const training = within(menu).getByRole('button', { name: 'Lessons Start here' });
+    expect(training.querySelector('[data-glyph="training"]')).not.toBeNull();
+    fireEvent.click(training);
+    await waitFor(() => expect(chooser(), 'from the Menu').not.toBeNull());
+    expect(document.querySelector('.osm-tools__window'), 'from the Menu').toHaveAttribute('hidden');
+    fireEvent.click(within(chooser()!).getByRole('button', { name: 'Close lessons' }));
+    expect(chooser()).toBeNull();
+
     fireEvent.click(shortcut);
-    expect(screen.getByRole('heading', { name: 'Yama lessons' })).toBeInTheDocument();
-    expect(document.querySelector('.osm-tools__window')).toHaveAttribute('hidden');
+    expect(within(chooser()!).getByRole('heading', { name: 'Yama lessons' })).toBeInTheDocument();
+    expect(document.querySelector('.osm-tools__window'), 'from the shortcut').toHaveAttribute('hidden');
   }, 30_000);
 
-  it.each([false, true])('keeps every tab in the aligned left slot with left panels %s', async (left) => {
+  it('gives empty quick-prayer feedback and routes Set up through the existing prayer setup view', async () => {
+    const toggle = vi.spyOn(SimulationEngine.prototype, 'queueQuickPrayerToggle');
+    await mountMobile(0);
+    expect(document.querySelector('[data-tutorial="mobile-hotkeys"]')).not.toBeNull();
+    expect(document.querySelector('nav.launcher-row')).toBeNull();
+    // The minimap and Hotkeys share this App callback. GamePanel's suite pins the
+    // hotkey binding; use the orb here so the test does not depend on frame measurement.
+    const orb = screen.getByRole('img', { name: 'Prayer' }).closest('div')?.querySelector('button');
+    expect(orb).toBeTruthy();
+    fireEvent.mouseDown(orb as HTMLButtonElement, { button: 0 });
+    expect(screen.getByText(/No quick-prayers selected/)).toBeTruthy();
+    expect(toggle).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Set up' }));
+    expect(screen.getByRole('button', { name: 'Done' })).toBeTruthy();
+    expect(toggle).not.toHaveBeenCalled();
+  }, 20_000);
+
+  it('keeps every tab in the aligned left slot with left panels, and ends playback on leaving Replay', async () => {
     vi.stubGlobal('innerWidth', 844);
     vi.stubGlobal('innerHeight', 390);
-    const { toolTab } = await mountMobile(12, { mobileHotkeysOpenOnLeft: left });
+    const { toolTab } = await mountMobile(6, { mobileHotkeysOpenOnLeft: true });
     const anchor = () => {
       const style = document.querySelector<HTMLElement>('.osm-tools__window')!.style;
       return [style.left, style.top, style.width, style.height];
@@ -83,12 +113,14 @@ describe('MobileToolWindow in the app', () => {
     expect(Number.parseFloat(original[1]) + Number.parseFloat(original[3])).toBe(
       Number.parseFloat(dock[1]) + Number.parseFloat(dock[3]),
     );
-    for (const name of ['menu', 'replay', 'practice']) {
+    for (const name of ['menu', 'replay', 'menu', 'practice']) {
       fireEvent.click(toolTab(name));
       await waitFor(() => expect(toolTab(name)).toHaveAttribute('aria-pressed', 'true'));
-      expect(anchor()).toEqual(original);
-      expect(dockPosition()).toEqual(dock);
+      expect(anchor(), name).toEqual(original);
+      expect(dockPosition(), name).toEqual(dock);
+      await waitFor(() => expect(document.querySelector('.replay-bar') !== null, name).toBe(name === 'replay'));
     }
+    expect(document.querySelector('.osm-tools[data-replay-viewer-chrome]')).toBeNull();
   });
   it.each([false, true])('protects the actual right-side panel in portrait with left hotkeys %s', async (left) => {
     vi.stubGlobal('innerWidth', 390);
@@ -109,18 +141,6 @@ describe('MobileToolWindow in the app', () => {
       expect(panel.style.width).toBe(left ? '158px' : '121px');
       expect(toggle.getAttribute('style')).toBe(dockBefore);
     }
-  });
-  it('opens Lessons from the main Menu, relinquishing the tool window on that press', async () => {
-    const { toolTab } = await mountMobile(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Open tools' }));
-    fireEvent.click(toolTab('menu'));
-    const menu = document.querySelector<HTMLElement>('.osm-tools__menu')!;
-    expect(menu).not.toHaveClass('osm-tools__menu--browse');
-    const training = within(menu).getByRole('button', { name: 'Lessons Start here' });
-    expect(training.querySelector('[data-glyph="training"]')).not.toBeNull();
-    fireEvent.click(training);
-    await waitFor(() => expect(document.querySelector('[data-training-menu]')).not.toBeNull());
-    expect(document.querySelector('.osm-tools__window')).toHaveAttribute('hidden');
   });
   it('starts practice directly, then takes over later without moving its restart point', async () => {
     const { toolTab } = await mountMobile(12);
@@ -238,35 +258,23 @@ describe('MobileToolWindow in the app', () => {
     // Plugins is the Menu's in Mobile: no button sits over the minimap.
     expect(document.querySelector('.right-nav')).toBeNull();
 
+    // A followed link closes the window, as any menu choice does. The new tab itself is the
+    // browser's; the test stops short of opening it.
+    const stayOnPage = (event: Event) => event.preventDefault();
+    document.addEventListener('click', stayOnPage);
+    try {
+      fireEvent.click(within(menu).getByRole('link', { name: 'Join the Scim.GG Discord' }));
+    } finally {
+      document.removeEventListener('click', stayOnPage);
+    }
+    await waitFor(() => expect(document.querySelector('.osm-tools__window'), 'after a link').toHaveAttribute('hidden'));
+    fireEvent.click(toolTab('menu'));
+    expect(document.querySelector('.osm-tools__window')).not.toHaveAttribute('hidden');
+
     fireEvent.click(within(menu).getByRole('button', { name: 'Plugins' }));
     await waitFor(() => expect(document.querySelector('.plugins-overlay.open')).not.toBeNull());
     // The window docks behind the drawer it opened.
     expect(document.querySelector('.osm-tools__window')).toHaveAttribute('hidden');
-  }, 20_000);
-
-  it('closes the window behind a followed community link, as behind any menu choice', async () => {
-    const { toolTab } = await mountMobile(0);
-    fireEvent.click(toolTab('menu'));
-    expect(document.querySelector('.osm-tools__window')).not.toHaveAttribute('hidden');
-    // The new tab itself is the browser's; the test stops short of opening it.
-    const stayOnPage = (event: Event) => event.preventDefault();
-    document.addEventListener('click', stayOnPage);
-    try {
-      fireEvent.click(screen.getByRole('link', { name: 'Join the Scim.GG Discord' }));
-    } finally {
-      document.removeEventListener('click', stayOnPage);
-    }
-    await waitFor(() => expect(document.querySelector('.osm-tools__window')).toHaveAttribute('hidden'));
-  }, 20_000);
-
-  it('plays the last fight back on the Replay tab, and ends it on leaving the tab', async () => {
-    const { toolTab } = await mountMobile(6);
-    fireEvent.click(toolTab('replay'));
-    await waitFor(() => expect(document.querySelector('.replay-bar')).not.toBeNull());
-    fireEvent.click(toolTab('menu'));
-    await waitFor(() => expect(document.querySelector('.replay-bar')).toBeNull());
-    expect(document.querySelector('.osm-tools[data-replay-viewer-chrome]')).toBeNull();
-    expect(toolTab('menu')).toHaveAttribute('aria-pressed', 'true');
   }, 20_000);
 });
 
@@ -359,7 +367,7 @@ describe('MobileToolWindow around a desktop recording on a phone', () => {
     await waitFor(() => expect(toolTab('practice')).toHaveAttribute('aria-pressed', 'true'));
     expect(document.querySelector('[data-tutorial="mobile-hotkeys"]')).not.toBeNull();
     // Nothing takes the window back into replay mode once the frame is Mobile again.
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    act(() => vi.advanceTimersByTime(100));
     expect(replayBar()).toBeNull();
     expect(toolTab('practice')).toHaveAttribute('aria-pressed', 'true');
   }, 30_000);

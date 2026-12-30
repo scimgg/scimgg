@@ -71,15 +71,15 @@ function cuesOf(phase: string, ticks: number, startPos?: Coordinate, seed = 7) {
     mechanics: { infiniteHealth: true, [WHISPERER_START_PHASE_KEY]: phase },
     ...(startPos ? { startPos } : {}),
   });
-  const started = engine.getState().currentTick;
+  const started = engine.currentTick;
   const cues: { tick: number; cue: EncounterVisualEvent }[] = [];
   for (let i = 0; i < ticks; i++) {
-    engine.advanceTick(engine.getState().playerPosition);
+    engine.advanceTick(engine.playerPosition);
     for (const event of engine.getLastTickEvents()) {
       if (event.type !== ENCOUNTER_VISUAL_EVENT) continue;
       // The scene drops a batch with a value out of range without a word.
       if (!isEncounterVisualEvent(event)) throw new TypeError(`The scene drops ${JSON.stringify(event)}`);
-      cues.push({ tick: engine.getState().currentTick - started, cue: event });
+      cues.push({ tick: engine.currentTick - started, cue: event });
     }
   }
   return cues;
@@ -437,7 +437,7 @@ describe('recorded facts of the Awakened fight', () => {
           bound = step().includes(C.SPECIAL_SPOTANIMS.bind);
         },
       );
-      const cast = engine.getState().currentTick;
+      const cast = engine.currentTick;
       freezeTick = cast + freeze;
       let moved: number | null = null;
       let fired: number | null = null;
@@ -471,13 +471,13 @@ describe('recorded facts of the Awakened fight', () => {
         spellbook: 'ancient',
         runePouch: { kind: 'divine', slots: [{ id: RUNE.water }, { id: RUNE.blood }, { id: RUNE.death }, null] },
       });
-      const tick = () => engine.getState().currentTick;
+      const tick = () => engine.currentTick;
       const spots = () =>
         engine
           .getLastTickEvents()
           .filter(isEncounterVisualEvent)
           .flatMap(({ projectiles }) => projectiles.map(({ spotAnimId }) => spotAnimId));
-      const stay = () => engine.advanceTick(engine.getState().playerPosition);
+      const stay = () => engine.advanceTick(engine.playerPosition);
       const boss = () => engine.getState().npcs.find(({ id }) => id === WHISPERER_ID);
       playUntil("the bind's cast", () => spots().includes(C.SPECIAL_SPOTANIMS.bind), stay);
       const cast = tick();
@@ -487,12 +487,12 @@ describe('recorded facts of the Awakened fight', () => {
       expect(engine.getLastTickEvents()).toContainEqual(
         expect.objectContaining({ type: 'attack_started', sourceId: 'player', spellId: 'Ice Barrage' }),
       );
-      const held = { boss: boss()?.position, player: engine.getState().playerPosition };
+      const held = { boss: boss()?.position, player: engine.playerPosition };
       // Let go as her turn finds her frozen, from the tick after it.
       engine.setAttackTarget(null);
       engine.advanceTick([32, 44]);
       engine.advanceTick([32, 44]);
-      expect(engine.getState().playerPosition, 'the bind is gone').not.toEqual(held.player);
+      expect(engine.playerPosition, 'the bind is gone').not.toEqual(held.player);
       const shot = () =>
         spots().some((id) => id === C.WHISPERER_SPOTANIMS.ranged || id === C.WHISPERER_SPOTANIMS.magic);
       playUntil('her next volley', shot, () => engine.advanceTick([32, 44]));
@@ -526,7 +526,7 @@ describe('recorded facts of the Awakened fight', () => {
           .filter(isEncounterVisualEvent)
           .flatMap(({ projectiles }) => projectiles.map(({ spotAnimId }) => spotAnimId));
       const boss = () => engine.getState().npcs.find(({ id }) => id === WHISPERER_ID);
-      const stay = () => engine.advanceTick(engine.getState().playerPosition);
+      const stay = () => engine.advanceTick(engine.playerPosition);
       playUntil("the bind's cast", () => fired().includes(C.SPECIAL_SPOTANIMS.bind), stay);
       const moved: number[] = [];
       let shot = 0;

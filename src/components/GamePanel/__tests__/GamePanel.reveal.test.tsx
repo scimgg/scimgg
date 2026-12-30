@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ComponentProps, ReactNode } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ReplayPresentationProvider } from '../../../contexts/ReplayPresentationContext';
 import type {
   ReplayPanelModes,
@@ -75,6 +75,17 @@ function reveal(id: string): RevealStatus {
   return status;
 }
 
+// A reveal marks its target once it has held still for a moment, counted in frames.
+beforeEach(() => {
+  vi.useFakeTimers({
+    toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'setTimeout', 'clearTimeout'],
+  });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+const settle = () => act(() => vi.advanceTimersByTime(300));
+
 const settingsTab = () => screen.getByRole('button', { name: /^Keybinds/ });
 const keybindingsPage = () => screen.queryByRole('button', { name: 'Keybindings' });
 const categoryTab = (name: 'Panel' | 'Camera' | 'Plugins') =>
@@ -127,7 +138,7 @@ function replayPresentation(
 }
 
 describe('GamePanel as a reveal destination', () => {
-  it('opens the wrench tab on Keybindings, Panel group, from any tab', async () => {
+  it('opens the wrench tab on Keybindings, Panel group, from any tab', () => {
     renderPanel();
     expect(settingsTab()).toHaveAttribute('aria-pressed', 'false');
 
@@ -137,16 +148,18 @@ describe('GamePanel as a reveal destination', () => {
     expect(keybindingsPage()).toHaveAttribute('aria-pressed', 'true');
     expect(categoryTab('Panel')).toHaveAttribute('aria-selected', 'true');
     const editor = document.querySelector<HTMLElement>(`[data-search-id="${GAMEPANEL_KEYBINDS_ID}"]`);
-    await waitFor(() => expect(editor?.dataset.revealHighlight).toBe('on'));
+    settle();
+    expect(editor?.dataset.revealHighlight).toBe('on');
   });
 
-  it('picks the Camera group for the camera id and marks its tab, not the whole editor', async () => {
+  it('picks the Camera group for the camera id and marks its tab, not the whole editor', () => {
     renderPanel();
     reveal(GAMEPANEL_KEYBINDS_CAMERA_ID);
 
     expect(categoryTab('Camera')).toHaveAttribute('aria-selected', 'true');
     const camera = categoryTab('Camera') as HTMLElement;
-    await waitFor(() => expect(camera.dataset.revealHighlight).toBe('on'));
+    settle();
+    expect(camera.dataset.revealHighlight).toBe('on');
     const editor = document.querySelector<HTMLElement>(`[data-search-id="${GAMEPANEL_KEYBINDS_ID}"]`);
     expect(editor?.dataset.revealHighlight).toBeUndefined();
   });
@@ -158,13 +171,14 @@ describe('GamePanel as a reveal destination', () => {
     expect(screen.queryByRole('tab', { name: 'Simulation' })).toBeNull();
   });
 
-  it('reveals plugin keys in Plugins with its groups already open', async () => {
+  it('reveals plugin keys in Plugins with its groups already open', () => {
     renderPanel();
     expect(reveal(GAMEPANEL_KEYBINDS_PLUGINS_ID)).toEqual({ ok: true });
     expect(categoryTab('Plugins')).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('button', { name: 'Rebind Zuk Set Timer: Advance timer' })).toBeVisible();
     const plugins = categoryTab('Plugins') as HTMLElement;
-    await waitFor(() => expect(plugins.dataset.revealHighlight).toBe('on'));
+    settle();
+    expect(plugins.dataset.revealHighlight).toBe('on');
     reveal(GAMEPANEL_KEYBINDS_ID);
     expect(categoryTab('Panel')).toHaveAttribute('aria-selected', 'true');
   });
@@ -280,22 +294,24 @@ describe('GamePanel Audio page as a reveal destination', () => {
     }
   });
 
-  it('opens the wrench tab on Audio from any tab, and from the Keybindings page', async () => {
+  it('opens the wrench tab on Audio from any tab, and from the Keybindings page', () => {
     renderPanel();
     expect(reveal(GAMEPANEL_AUDIO_ID)).toEqual({ ok: true });
     expect(settingsTab()).toHaveAttribute('aria-pressed', 'true');
     expect(audioPage()).toHaveAttribute('aria-pressed', 'true');
-    await waitFor(() => expect(anchor(GAMEPANEL_AUDIO_ID)?.dataset.revealHighlight).toBe('on'));
+    settle();
+    expect(anchor(GAMEPANEL_AUDIO_ID)?.dataset.revealHighlight).toBe('on');
 
     fireEvent.click(keybindingsPage() as HTMLElement);
     reveal(GAMEPANEL_AUDIO_IDS.areaVolume);
     expect(audioPage()).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it.each(controls)('marks the %s control itself, not the page', async (_key, id) => {
+  it.each(controls)('marks the %s control itself, not the page', (_key, id) => {
     renderPanel();
     reveal(id);
-    await waitFor(() => expect(anchor(id)?.dataset.revealHighlight).toBe('on'));
+    settle();
+    expect(anchor(id)?.dataset.revealHighlight).toBe('on');
     expect(anchor(GAMEPANEL_AUDIO_ID)?.dataset.revealHighlight).toBeUndefined();
   });
 
@@ -354,14 +370,15 @@ describe('GamePanel Audio page as a reveal destination', () => {
       expect(settingsTab()).toHaveAttribute('aria-pressed', 'false');
     });
 
-    it('marks a control the replay is already showing, whose volumes stay the viewer’s, without navigating', async () => {
+    it('marks a control the replay is already showing, whose volumes stay the viewer’s, without navigating', () => {
       const onActiveTabChange = vi.fn();
       renderPanel(
         { replayActiveTab: 'settings', onActiveTabChange },
         replayPresentation('settings', { settingsSubTab: 'audio' }),
       );
       expect(reveal(GAMEPANEL_AUDIO_IDS.sfxVolume)).toEqual({ ok: true });
-      await waitFor(() => expect(anchor(GAMEPANEL_AUDIO_IDS.sfxVolume)?.dataset.revealHighlight).toBe('on'));
+      settle();
+      expect(anchor(GAMEPANEL_AUDIO_IDS.sfxVolume)?.dataset.revealHighlight).toBe('on');
       expect(onActiveTabChange).not.toHaveBeenCalled();
       // The keybind editor stays out of reach: the replay keeps it read-only.
       expect(getRevealAvailability(GAMEPANEL_KEYBINDS_ID)).toEqual({ ok: false, reason: REVEAL_REPLAY_REASON });

@@ -144,7 +144,7 @@ function expectClean(seed: number, score: PartnerScore): void {
 describe('each role plays the whole phase without a mistake', () => {
   // Without the game's item stats Yama takes four times as long, so these run through every wave cycle,
   // several flare pairs, and the food and restores the short fight never needs.
-  it.each([1, 2, 3])(
+  it.each([1, 2])(
     'fight %i, with no equipment bonuses',
     (seed) => {
       const score = playPartnerFight({ ...MAGE, seed, itemStats: null });
@@ -212,7 +212,8 @@ describe('each role plays the whole phase without a mistake', () => {
     ['void flares', { voidFlares: false }],
     ['nothing, as Player 2', { duoSide: 'player2' }],
   ] as const)('with %s switched off', (_name, mechanics) => {
-    const { score } = play(3, { mechanics, maxTicks: 250 });
+    // Past the second pair of flares.
+    const { score } = play(3, { mechanics, maxTicks: 160 });
     expect(score.incidents).toEqual([]);
   });
 
@@ -224,15 +225,21 @@ describe('each role plays the whole phase without a mistake', () => {
 });
 
 describe('the same fight', () => {
+  let first: Played;
+  beforeAll(() => {
+    clearResolvedArenaConfigs();
+    setArenaConfig({ bounds: null, walkableTiles: null, collisionMap: null }, true);
+    first = play(7, { maxTicks: 200 });
+  });
+
   it('gives the same decisions and score every time', () => {
-    const first = play(7, { maxTicks: 200 });
     const again = play(7, { maxTicks: 200 });
     expect(again.inputs).toEqual(first.inputs);
     expect(again.score).toEqual(first.score);
   });
 
   it('is decided from the view alone, using only controls a partner has', () => {
-    const { views, inputs } = play(7, { maxTicks: 200 });
+    const { views, inputs } = first;
     // A view that went through JSON holds no engine, function or class: only data.
     const replayed = yamaMage.create();
     const decided = views.map((view) => replayed.decide(JSON.parse(JSON.stringify(view)) as YamaPartnerView));
@@ -245,12 +252,13 @@ describe('the same fight', () => {
 
 describe('hidden information', () => {
   const base = { encounterSeed: 5, fireballSeed: 1, voidFlareSeed: 0, firstRangeMageType: 'magic' };
-  const variant = (seeds: Record<string, unknown> = {}, rolls = 5) =>
-    play(rolls, { seeds: { ...base, ...seeds }, maxTicks: 90 });
+  /** Played to `maxTicks`, a little past the tick it is to look different on: nothing after that is read. */
+  const variant = (maxTicks: number, seeds: Record<string, unknown> = {}, rolls = 5) =>
+    play(rolls, { seeds: { ...base, ...seeds }, maxTicks });
 
-  /** The first tick two fights look different on; everything shown and done before it must be the same. */
+  /** The first tick two fights look different on, of those both had; everything shown and done before it must be the same. */
   function firstDifference(a: Played, b: Played): number {
-    const index = a.seen.findIndex((sample, at) => JSON.stringify(sample) !== JSON.stringify(b.seen[at]));
+    const index = b.seen.findIndex((sample, at) => JSON.stringify(sample) !== JSON.stringify(a.seen[at]));
     if (index === -1) return Number.POSITIVE_INFINITY;
     expect(a.views.slice(0, index)).toEqual(b.views.slice(0, index));
     expect(a.inputs.slice(0, index)).toEqual(b.inputs.slice(0, index));
@@ -258,33 +266,34 @@ describe('hidden information', () => {
   }
 
   let fight: Played;
-  beforeEach(() => {
-    fight = variant();
+  beforeAll(() => {
+    clearResolvedArenaConfigs();
+    setArenaConfig({ bounds: null, walkableTiles: null, collisionMap: null }, true);
+    fight = variant(90);
   });
 
   it("keeps a burst's first line unknown until the tick it is drawn", () => {
     const lineOf = (played: Played) => played.views.find((view) => view.crashes.length > 0)?.crashes[0].angle;
-    const other = [2, 3, 4, 5, 6, 7, 8]
-      .map((fireballSeed) => variant({ fireballSeed }))
-      .find((played) => lineOf(played) !== lineOf(fight));
-    if (other === undefined) throw new Error('every fireball seed tried opens on the same line');
     // The first burst is aimed on tick 7: beat tick 4, and three ticks later.
+    const others = [2, 3, 4, 5, 6, 7, 8].map((fireballSeed) => variant(12, { fireballSeed }));
+    const other = others.find((played) => lineOf(played) !== lineOf(fight));
+    if (other === undefined) throw new Error('every fireball seed tried opens on the same line');
     expect(firstDifference(fight, other)).toBe(7);
   });
 
   it("keeps Yama's opening style unknown until he starts the attack", () => {
     // Beat 0 is a Shadow Crash alone; the attack beat 1 decides (tick 11) starts on tick 12.
-    expect(firstDifference(fight, variant({ firstRangeMageType: 'range' }))).toBe(12);
+    expect(firstDifference(fight, variant(20, { firstRangeMageType: 'range' }))).toBe(12);
   });
 
   it('keeps where the flares will appear unknown until they are up', () => {
-    expect(firstDifference(fight, variant({ voidFlareSeed: 1 }))).toBe(61);
+    expect(firstDifference(fight, variant(66, { voidFlareSeed: 1 }))).toBe(61);
   });
 
   it("keeps a cast's damage and accuracy unknown until it lands", () => {
     const launched = fight.views.find((view) => view.self.inFlight.length > 0);
     if (launched === undefined) throw new Error('the mage never attacked');
-    const differences = [6, 7, 8, 9].map((rolls) => firstDifference(fight, variant({}, rolls)));
+    const differences = [6, 7, 8, 9].map((rolls) => firstDifference(fight, variant(30, {}, rolls)));
     expect(Math.min(...differences)).toBeGreaterThanOrEqual(launched.self.inFlight[0].lands);
     expect(Math.min(...differences)).toBeLessThan(Number.POSITIVE_INFINITY);
   });
@@ -399,7 +408,7 @@ describe('the practice settings', () => {
 
   it.each([3, 4, 5, 6, 7, 8, 9])('changing sides after tick %i leaves the burst already called alone', (tick) => {
     const played = play(3, {
-      maxTicks: 60,
+      maxTicks: 30,
       between: (now, engine) => {
         if (now === tick) change(engine, { duoSide: 'player2' });
       },

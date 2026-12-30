@@ -202,12 +202,12 @@ describe('the Colosseum modifier set across start waves', () => {
     const { current, setWave, saved, enter, pickerRestart, engine } = renderSetup();
     setWave(2);
     enter();
-    engine().advanceTick(engine().getState().playerPosition);
+    engine().advanceTick(engine().playerPosition);
     expect(engine().getConfiguredModifiers()).toEqual({ blasphemy: 1 });
     // The next start is edited while the wave-2 run goes on; the picker still shows its Blasphemy I.
     setWave(8);
     pickerRestart();
-    expect(engine().getState().currentTick).toBe(0);
+    expect(engine().currentTick).toBe(0);
     expect(engine().getConfiguredModifiers()).toEqual({ blasphemy: 3 });
     expect(saved()).toBe(false);
     expect(current().modifiersPerEncounter).not.toHaveProperty(KIND);

@@ -32,12 +32,12 @@ function createEngine(itemId: number): SimulationEngine {
 
 function drinkCurrentSlot(engine: SimulationEngine): void {
   engine.queueItemAction(0);
-  engine.advanceTick(engine.getState().playerPosition);
+  engine.advanceTick(engine.playerPosition);
 }
 
 function advanceTicks(engine: SimulationEngine, count: number): void {
   for (let tick = 0; tick < count; tick++) {
-    engine.advanceTick(engine.getState().playerPosition);
+    engine.advanceTick(engine.playerPosition);
   }
 }
 

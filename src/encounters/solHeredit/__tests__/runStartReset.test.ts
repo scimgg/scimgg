@@ -61,7 +61,7 @@ function reference(config: EngineRunConfig) {
 function expectSameRun(expected: SimulationEngine, actual: SimulationEngine, ticks: number): string[] {
   const eventTypes: string[] = [];
   for (let tick = 1; tick <= ticks; tick++) {
-    const target = expected.getState().playerPosition;
+    const target = expected.playerPosition;
     expected.advanceTick(target);
     actual.advanceTick(target);
     expect([tick, diffResumableState(expected.getState(), actual.getState())]).toEqual([tick, []]);
@@ -87,7 +87,7 @@ describe('a tick-zero reset with a recorded run across the start stages', () => 
       run: expect.objectContaining({ stage: 'sol', solControlTick: 0 }),
       visuals: { solControlTick: 0 },
     });
-    expect(engine.getState().playerPosition).toEqual([...SOL_PLAYER_START]);
+    expect(engine.playerPosition).toEqual([...SOL_PLAYER_START]);
     expect(engine.getState()).toMatchObject({ maxHP: 90, playerHP: 90 });
     expect(getArenaConfig()).toEqual(solArena);
     expect(diffResumableState(expected.getState(), engine.getState())).toEqual([]);
@@ -131,7 +131,7 @@ describe('a tick-zero start-wave edit of an installed opening', () => {
     const engine = newRun('12');
     const recorder = new ReplayRecorder();
     recorder.startRun(engine.getRunConfig());
-    recorder.recordFrame(0, engine.getState().playerPosition, engine.getState(), []);
+    recorder.recordFrame(0, engine.playerPosition, engine.getState(), []);
     const preset = halfHpPreset(engine);
     recorder.recordAction(preset);
     engine.applyAction(preset);
@@ -146,8 +146,8 @@ describe('a tick-zero start-wave edit of an installed opening', () => {
     const { engine: fresh } = reference(engine.getRunConfig());
     expect(diffResumableState(fresh.getState(), engine.getState())).toEqual([]);
     for (let tick = 1; tick <= 3; tick++) {
-      engine.advanceTick(engine.getState().playerPosition);
-      recorder.recordFrame(tick, engine.getState().playerPosition, engine.getState(), engine.getLastTickEvents());
+      engine.advanceTick(engine.playerPosition);
+      recorder.recordFrame(tick, engine.playerPosition, engine.getState(), engine.getLastTickEvents());
     }
     // Take Over applies frame 1's setup before its preset, which then finds no boss.
     const { runConfig, frames } = recorder.exportData();

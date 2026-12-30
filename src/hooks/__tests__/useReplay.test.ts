@@ -849,7 +849,8 @@ describe('useReplay core playback', () => {
 
     describe('replay practice', () => {
       async function finishRestore(result: { current: ReturnType<typeof useReplay> }) {
-        await waitFor(() => expect(result.current.replayPractice.busy).toBe(false));
+        // The hook draws nothing, so only the poll sees it: 50 ms, the default, is most of the wait.
+        await waitFor(() => expect(result.current.replayPractice.busy).toBe(false), { interval: 1 });
       }
 
       /** Practice tick `tick` (frame index == tick in these runs): the engine restores `tick − 1`. */

@@ -82,10 +82,10 @@ function wallWithPlayerAt(
   const fires = () => engine.getState().npcs.filter((npc) => npc.npcTypeId === OLM_FIRE_WALL_NPC_ID);
   for (let t = 0; t < 8; t++) {
     engine.advanceTick(stand);
-    const at = engine.getState().playerPosition;
+    const at = engine.playerPosition;
     if (at[0] === stand[0] && at[1] === stand[1] && fires().length > 0) break;
   }
-  expect(engine.getState().playerPosition).toEqual(stand);
+  expect(engine.playerPosition).toEqual(stand);
   expect(fires()).toHaveLength(20);
   return engine;
 }
@@ -94,7 +94,7 @@ function wallWithPlayerAt(
 function douse(engine: SimulationEngine, fire: Coordinate, ticks = 6): { tick: number; fireId: string } {
   const fireId = fireAt(engine, fire);
   engine.applyAction({ type: 'npcInteraction', targetId: fireId });
-  const stand = engine.getState().playerPosition;
+  const stand = engine.playerPosition;
   for (let t = 0; t < ticks; t++) {
     engine.advanceTick(stand);
     const lines = chatLinesOf(engine.getLastTickEvents()).map((line) => line.text);
@@ -177,7 +177,7 @@ describe('Great Olm Douse in the room', () => {
     const clickTick = engine.currentTick + 1;
     const { tick, fireId } = douse(engine, [32, 39]);
     expect(tick).toBe(clickTick);
-    expect(engine.getState().playerPosition).toEqual([32, 47]);
+    expect(engine.playerPosition).toEqual([32, 47]);
     expect(dousedThisTick(engine)).toMatchObject([{ position: [32, 39], method: 'Water Strike' }]);
     const projectiles = engine
       .getLastTickEvents()
@@ -199,7 +199,7 @@ describe('Great Olm Douse in the room', () => {
     const clickTick = engine.currentTick + 1;
     const { tick } = douse(engine, [32, 38]);
     expect(tick).toBe(clickTick);
-    const at = engine.getState().playerPosition;
+    const at = engine.playerPosition;
     expect(at[1]).toBeLessThan(49);
     expect(chebyshevDistance(at, [32, 38])).toBeGreaterThan(1);
     expect(chebyshevDistance(at, [32, 38])).toBeLessThanOrEqual(10);
@@ -209,7 +209,7 @@ describe('Great Olm Douse in the room', () => {
     const engine = wallWithPlayerAt([32, 44], [32, 44], [WATERING_CAN_1], 'arceuus');
     const clickTick = engine.currentTick + 1;
     expect(douse(engine, [33, 45]).tick).toBe(clickTick);
-    expect(engine.getState().playerPosition).toEqual([32, 44]);
+    expect(engine.playerPosition).toEqual([32, 44]);
     expect(dousedThisTick(engine)).toMatchObject([{ method: OLM_DOUSE_ITEM_METHOD }]);
     expect(engine.getLastTickEvents().filter((event) => event.type === 'spell_self_cast')).toMatchObject([
       { animationId: 827, spotAnimId: -1 },
@@ -225,7 +225,7 @@ describe('Great Olm Douse in the room', () => {
     const engine = wallWithPlayerAt([32, 44], [32, 47], [WATERING_CAN_8], 'arceuus');
     const { tick } = douse(engine, [32, 45]);
     expect(tick).toBe(engine.currentTick);
-    expect(chebyshevDistance(engine.getState().playerPosition, [32, 45])).toBe(1);
+    expect(chebyshevDistance(engine.playerPosition, [32, 45])).toBe(1);
     expect(dousedThisTick(engine)).toHaveLength(1);
     expect(inventoryIds(engine)[0]).toBe(WATERING_CAN_DOSE_ITEM_IDS[6]);
   });
@@ -244,7 +244,7 @@ describe('Great Olm Douse in the room', () => {
   it('casts rather than spend a water vessel it also carries', () => {
     const engine = wallWithPlayerAt([32, 44], [32, 47], [WATERING_CAN_8, ...WATER_STRIKE_RUNES]);
     douse(engine, [32, 45]);
-    expect(engine.getState().playerPosition).toEqual([32, 47]);
+    expect(engine.playerPosition).toEqual([32, 47]);
     expect(dousedThisTick(engine)).toMatchObject([{ method: 'Water Strike' }]);
     expect(inventoryIds(engine)[0]).toBe(WATERING_CAN_8);
   });
@@ -254,14 +254,14 @@ describe('Great Olm Douse in the room', () => {
     const engine = wallWithPlayerAt([32, 44], [32, 47], WATER_STRIKE_RUNES, 'arceuus');
     const { tick, fireId } = douse(engine, [32, 45]);
     expect(tick).toBe(engine.currentTick);
-    expect(chebyshevDistance(engine.getState().playerPosition, [32, 45])).toBe(1);
+    expect(chebyshevDistance(engine.playerPosition, [32, 45])).toBe(1);
     expect(engine.getLastTickEvents().filter((event) => event.type === 'game_message')).toMatchObject([
       { kind: 'game', segments: [{ text: DOUSE_FAILED_LINE }] },
     ]);
     expect(dousedThisTick(engine)).toEqual([]);
     // Once a click: nothing more the next ticks, and the Fire stands until its wall goes.
     for (let t = 0; t < 2; t++) {
-      engine.advanceTick(engine.getState().playerPosition);
+      engine.advanceTick(engine.playerPosition);
       expect(chatLinesOf(engine.getLastTickEvents())).toEqual([]);
       expect(fireStands(engine, fireId)).toBe(true);
     }
@@ -270,7 +270,7 @@ describe('Great Olm Douse in the room', () => {
 
 /** The facing toward the Fire on `fire` from where the player stands. */
 const towardFire = (engine: SimulationEngine, [x, y]: Coordinate): number => {
-  const [px, py] = engine.getState().playerPosition;
+  const [px, py] = engine.playerPosition;
   return exactBearing(x - px, y - py);
 };
 const facing = (engine: SimulationEngine): number => engine.getState().playerFacingAngle;
@@ -283,7 +283,7 @@ describe('Great Olm Douse faces the Fire, as an attack does', () => {
     const engine = wallWithPlayerAt([32, 40], [32, 47], WATER_STRIKE_RUNES);
     expect(facing(engine)).toBe(1024);
     douse(engine, [32, 39]);
-    expect(engine.getState().playerPosition).toEqual([32, 47]);
+    expect(engine.playerPosition).toEqual([32, 47]);
     expect(facing(engine)).toBe(0);
   });
 
@@ -301,14 +301,14 @@ describe('Great Olm Douse faces the Fire, as an attack does', () => {
     engine.applyAction({ type: 'npcInteraction', targetId: fireAt(engine, [33, 45]) });
     const steps: [Coordinate, number][] = [];
     for (let t = 0; t < 6; t++) {
-      const from = engine.getState().playerPosition;
+      const from = engine.playerPosition;
       engine.advanceTick(from);
-      const [x, y] = engine.getState().playerPosition;
+      const [x, y] = engine.playerPosition;
       steps.push([[x, y], exactBearing(x - from[0], y - from[1])]);
       expect(facing(engine)).toBe(towardFire(engine, [33, 45]));
       if (chatLinesOf(engine.getLastTickEvents()).some((line) => line.text === DOUSE_FAILED_LINE)) break;
     }
-    expect(chebyshevDistance(engine.getState().playerPosition, [33, 45])).toBe(1);
+    expect(chebyshevDistance(engine.playerPosition, [33, 45])).toBe(1);
     // Not merely the steps' direction: on some tick the two differ.
     expect(steps.some(([at, stepBearing]) => stepBearing !== exactBearing(33 - at[0], 45 - at[1]))).toBe(true);
   });

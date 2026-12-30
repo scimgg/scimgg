@@ -121,8 +121,9 @@ function playOn(engine: SimulationEngine, ticks: number, recorder?: ReplayRecord
   return trace;
 }
 
-const TICKS = 220;
-const HANDOFFS = [0, 5, 31, 90, 151];
+const TICKS = 160;
+/** At the barrier, and in the thick of it. `partnerReplay.test.ts` hands a fight over on every tick. */
+const HANDOFFS = [5, 90];
 
 describe('a recorded Great Olm team fight', () => {
   it.each<{ phase: OlmPhase; element: string }>([

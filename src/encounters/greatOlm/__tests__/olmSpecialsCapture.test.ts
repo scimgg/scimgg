@@ -98,8 +98,8 @@ function makeEngine(seed: number, mechanics: Partial<MechanicsConfig> = {}): Sim
   return createOlmTestEngine(STAND, { olmAttacks: true, olmSpecials: true, infinitePrayer: true, ...mechanics }, seed);
 }
 
-const tick = (engine: SimulationEngine) => engine.getState().currentTick;
-const position = (engine: SimulationEngine): Coordinate => [...engine.getState().playerPosition];
+const tick = (engine: SimulationEngine) => engine.currentTick;
+const position = (engine: SimulationEngine): Coordinate => [...engine.playerPosition];
 const sameTile = (a: Readonly<Coordinate>, b: Readonly<Coordinate>) => a[0] === b[0] && a[1] === b[1];
 const chebyshev = (a: Readonly<Coordinate>, b: Readonly<Coordinate>) =>
   Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]));

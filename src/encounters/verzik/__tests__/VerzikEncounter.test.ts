@@ -193,7 +193,7 @@ function spendOpener(engine: SimulationEngine): SimulationEngine {
 function advance(engine: SimulationEngine, tick: number, tile?: Coordinate): void {
   while (engine.currentTick < tick) {
     const next = engine.currentTick + 1;
-    engine.advanceTick(tile ?? engine.getState().playerPosition);
+    engine.advanceTick(tile ?? engine.playerPosition);
     expect(engine.currentTick).toBe(next);
   }
 }
@@ -399,7 +399,7 @@ describe('Verzik mistake tracker', () => {
       const ticks = record(engine, 1);
       tornado.position = [32, 20];
       ticks.push(...record(engine, 3, (tick) => (tick === 2 ? [34, 20] : undefined)));
-      expect(engine.getState().playerPosition).toEqual([34, 20]);
+      expect(engine.playerPosition).toEqual([34, 20]);
       expect(ticks.find(({ tick }) => tick === 2)!.hits).toEqual(['Verzik tornado']);
       expect(linesOf(ticks)).toEqual([[2, MESSAGES.tornado]]);
       expectSaidOnlyWhenPunished(ticks);
@@ -579,7 +579,7 @@ describe('Verzik mistake tracker', () => {
         // Past the opener, so the first windup here could melee too.
         const engine = spendOpener(setup({ tile: [32, 22], roll: () => roll }));
         const ticks = record(engine, lastTick, (tick) => (tick === stepTick ? [32, 21] : undefined));
-        expect(engine.getState().playerPosition).toEqual([32, 21]);
+        expect(engine.playerPosition).toEqual([32, 21]);
         return { engine, ticks, attack: ticks.find(({ tick }) => tick === lastTick)! };
       };
 
@@ -697,7 +697,7 @@ describe('Verzik tank timing feedback', () => {
     advance(engine, windup + 6);
     expect(feedback(engine)).toEqual([]);
     advance(engine, windup + 7, underneath);
-    expect(engine.getState().playerPosition).toEqual(underneath);
+    expect(engine.playerPosition).toEqual(underneath);
     expect(feedback(engine)).toEqual([
       expect.objectContaining({
         anchor: { kind: 'actor', actorId: 'player' },
@@ -822,7 +822,7 @@ describe('Verzik Phase 3', () => {
     prepared.finalizeStartPosition();
 
     const rebuilt = createSimulationEngineFromRunConfig(prepared.getRunConfig(), null);
-    expect(rebuilt?.getState().playerPosition).toEqual(tile);
+    expect(rebuilt?.playerPosition).toEqual(tile);
     const npcPositions = (engine: SimulationEngine) => engine.getState().npcs.map(({ id, position }) => [id, position]);
     expect(npcPositions(rebuilt!)).toEqual(npcPositions(prepared));
   });
@@ -1068,7 +1068,7 @@ describe('Verzik Phase 3', () => {
     engine.applyAction({ type: 'protectionPrayer', prayer: PrayerType.ProtectMelee });
     advance(engine, t, [32, 20]);
     expect(cue(engine)[0]?.animations[0].clipId).toBe('melee');
-    expect(engine.getState().playerPosition).toEqual([32, 20]);
+    expect(engine.playerPosition).toEqual([32, 20]);
     const meleeHits = () => engine.getDamageHistory().filter(({ tick }) => tick > t);
     expect(meleeHits()).toEqual([]);
     advance(engine, t + 2);
@@ -1102,7 +1102,7 @@ describe('Verzik Phase 3', () => {
     nylo.debuffs = { boundUntilTick: 2 };
     engine['worldState'].registerNpc(nylo);
     advance(engine, 2, [...tile]);
-    expect(engine.getState().playerPosition).toEqual(tile);
+    expect(engine.playerPosition).toEqual(tile);
     expect(engine.getState().npcs).toContainEqual(expect.objectContaining({ id, position }));
     expect(engine.getDamageHistory()).toEqual([]);
     const explosion = 1 + explosionTick - approachTick;
@@ -1325,7 +1325,7 @@ describe('Verzik Phase 3', () => {
     nylo.state.explodesAt = 3;
     engine['worldState'].registerNpc(nylo);
     advance(engine, 3);
-    expect(engine.getState().playerPosition).toEqual(tile);
+    expect(engine.playerPosition).toEqual(tile);
     expect(
       engine
         .getDamageHistory()
@@ -1385,7 +1385,7 @@ describe('Verzik Phase 3', () => {
     engine['worldState'].registerNpc(nylocas(id, trace.npcTypeId, [...trace.position], trace.spawn + offset));
     for (const [i, tile] of trace.escape.entries()) {
       advance(engine, i + 1, [...tile]);
-      expect(engine.getState().playerPosition).toEqual(tile);
+      expect(engine.playerPosition).toEqual(tile);
       expect(engine.getState().npcs).toContainEqual(expect.objectContaining({ id, position: trace.position }));
       expect(cue(engine).flatMap(({ animations }) => animations)).not.toContainEqual(
         expect.objectContaining({ actorId: id, clipId: 'explode' }),
@@ -1411,7 +1411,7 @@ describe('Verzik Phase 3', () => {
     );
     engine['worldState'].registerNpc(nylo);
     advance(engine, 2, [...trace.target]);
-    expect(engine.getState().playerPosition).toEqual(trace.target);
+    expect(engine.playerPosition).toEqual(trace.target);
     expect(engine.getDamageHistory()).toEqual([]);
     advance(engine, 3);
     expect(engine.getDamageHistory()).toContainEqual(
@@ -1466,7 +1466,7 @@ describe('Verzik Phase 3', () => {
 
     engine.applyAction({ type: 'attackTarget', targetId: null });
     advance(engine, spin + 1, [30, 20]);
-    expect(engine.getState().playerPosition).toEqual([30, 20]);
+    expect(engine.playerPosition).toEqual([30, 20]);
   });
 
   it.each(WEB_PUSH_CAPTURES)('pushes an overlapping player from $from to $to and closes the footprint', (trace) => {
@@ -1478,9 +1478,9 @@ describe('Verzik Phase 3', () => {
       to: trace.to,
       sequenceId: trace.sequenceId,
     });
-    expect(engine.getState().playerPosition).toEqual(trace.to);
+    expect(engine.playerPosition).toEqual(trace.to);
     const pathInside = (): void => {
-      const [x, y] = engine.getState().playerPosition;
+      const [x, y] = engine.playerPosition;
       expect(x < 29 || x > 35 || y < 21 || y > 27).toBe(true);
     };
     for (let tick = spin + 1; tick < spin + trace.hold; tick++) {
@@ -1690,7 +1690,7 @@ describe('Verzik Phase 3', () => {
     encounter['webFlights'] = [{ tile: [...trace.tile], landTick: 1 }];
 
     advance(engine, 1, [...trace.to]);
-    expect(engine.getState().playerPosition).toEqual(trace.to);
+    expect(engine.playerPosition).toEqual(trace.to);
     expect(engine.getState().npcs).toContainEqual(expect.objectContaining({ npcTypeId: 8376, position: trace.tile }));
     advance(engine, 15);
     expect(engine.getDamageHistory()).toEqual([]);
@@ -1741,7 +1741,7 @@ describe('Verzik Phase 3', () => {
     const away: Coordinate = [30, 20];
     for (let tick = land + 1; tick < land + 14; tick++) {
       advance(engine, tick, away);
-      expect(engine.getState().playerPosition).toEqual(player);
+      expect(engine.playerPosition).toEqual(player);
     }
     expect(engine.getDamageHistory().filter(({ source }) => source === 'Verzik webs')).toEqual([]);
     advance(engine, land + 14, player);
@@ -1749,7 +1749,7 @@ describe('Verzik Phase 3', () => {
       expect.objectContaining({ tick: land + 14 }),
     ]);
     advance(engine, land + 15, away);
-    expect(engine.getState().playerPosition).toEqual(away);
+    expect(engine.playerPosition).toEqual(away);
   });
 
   it('lets a player run through active webs without binding them', () => {
@@ -1766,14 +1766,14 @@ describe('Verzik Phase 3', () => {
     advance(engine, 1, [33, 34]);
     expect(engine.getState().npcs.filter(({ npcTypeId }) => npcTypeId === 8376)).toHaveLength(2);
     advance(engine, 2, [31, 34]);
-    expect(engine.getState().playerPosition).toEqual([31, 34]);
+    expect(engine.playerPosition).toEqual([31, 34]);
     advance(engine, 3, [29, 34]);
-    expect(engine.getState().playerPosition).toEqual([29, 34]);
+    expect(engine.playerPosition).toEqual([29, 34]);
     expect(engine.getLastTickEvents()).not.toContainEqual(
       expect.objectContaining({ overheadText: 'I was stuck in a web!' }),
     );
     advance(engine, 4, [27, 34]);
-    expect(engine.getState().playerPosition).toEqual([27, 34]);
+    expect(engine.playerPosition).toEqual([27, 34]);
   });
 
   it('can throw a volley that leaves a stationary player’s tile clear', () => {
@@ -1806,7 +1806,7 @@ describe('Verzik Phase 3', () => {
 
     advance(engine, enter - land);
     advance(engine, enter - land + 1, [...tile]);
-    expect(engine.getState().playerPosition).toEqual(tile);
+    expect(engine.playerPosition).toEqual(tile);
     expect(engine.getLastTickEvents()).toContainEqual(
       expect.objectContaining({ overheadText: 'I was stuck in a web!', overheadTextPlugin: 'tobMistakes' }),
     );
@@ -1848,9 +1848,9 @@ describe('Verzik Phase 3', () => {
     const web = engine['worldState'].getNpcs().find(({ npcTypeId }) => npcTypeId === 8376)!;
     queuePlayerHit(engine, web, trace.broken + offset);
     advance(engine, trace.broken + offset, [...trace.to]);
-    expect(engine.getState().playerPosition).toEqual(trace.tile);
+    expect(engine.playerPosition).toEqual(trace.tile);
     advance(engine, trace.move + offset, [...trace.to]);
-    expect(engine.getState().playerPosition).toEqual(trace.to);
+    expect(engine.playerPosition).toEqual(trace.to);
     advance(engine, 15);
     expect(engine.getDamageHistory().filter(({ source }) => source === 'Verzik webs')).toEqual([]);
   });
@@ -1871,11 +1871,11 @@ describe('Verzik Phase 3', () => {
 
     advance(engine, 1);
     advance(engine, 14, second);
-    expect(engine.getState().playerPosition).toEqual(first);
+    expect(engine.playerPosition).toEqual(first);
     advance(engine, 15, second);
-    expect(engine.getState().playerPosition).toEqual(second);
+    expect(engine.playerPosition).toEqual(second);
     advance(engine, 19, third);
-    expect(engine.getState().playerPosition).toEqual(third);
+    expect(engine.playerPosition).toEqual(third);
     advance(engine, 23);
     expect(engine.getDamageHistory().filter(({ source }) => source === 'Verzik webs')).toEqual([
       expect.objectContaining({ tick: 19, effectiveDamage: 26 }),
@@ -1960,7 +1960,7 @@ describe('Verzik Phase 3', () => {
     boss.position = [29, 21];
     queuePlayerHit(engine, boss, defeat);
     advance(engine, trace.morph + offset, exit);
-    expect(engine.getState().playerPosition).toEqual(tile);
+    expect(engine.playerPosition).toEqual(tile);
     expect(engine.getState().npcs).toContainEqual(
       expect.objectContaining({ npcTypeId: VERZIK_DEATH_FORM_NPC_ID, spawnTick: trace.morph + offset }),
     );
@@ -2119,7 +2119,7 @@ describe('Verzik Phase 3', () => {
     let green = 0;
     const protectedAtImpact = movement === 'arrive early' || movement === 'step off on impact';
     for (let t = 1; t < 205; t++) {
-      const beforeMove = engine.getState().playerPosition;
+      const beforeMove = engine.playerPosition;
       let walk: Coordinate | undefined;
       if (yellow > 0 && movement !== 'stay off') {
         const onImpact = t === yellow + CAPTURES.specials.yellowImpact;
@@ -2132,7 +2132,7 @@ describe('Verzik Phase 3', () => {
       }
       advance(engine, t, walk);
       if (yellow > 0 && t === yellow + CAPTURES.specials.yellowImpact && movement !== 'stay off') {
-        expect(engine.getState().playerPosition).toEqual(walk);
+        expect(engine.playerPosition).toEqual(walk);
       }
       const events = cue(engine);
       if (yellow > 0 && t === yellow + CAPTURES.specials.yellowImpact) {
@@ -2626,7 +2626,7 @@ describe('Verzik Phase 3', () => {
     const tornado = registerTornado(engine, [31, 27]);
     advance(engine, spin, inside);
     expect(cue(engine).some(({ animations }) => animations.some(({ clipId }) => clipId === 'web'))).toBe(true);
-    expect(engine.getState().playerPosition).toEqual([28, 24]);
+    expect(engine.playerPosition).toEqual([28, 24]);
     expect(tornado.position).toEqual([30, 27]);
   });
 
@@ -2637,7 +2637,7 @@ describe('Verzik Phase 3', () => {
     const engine = setup({ tile: [...capture.playerBefore], roll: () => 5.5 / (17 * 15 - 9) });
     engine.setBossHp(525);
     advance(engine, 1, [...capture.playerAfter]);
-    expect(engine.getState().playerPosition).toEqual(capture.playerAfter);
+    expect(engine.playerPosition).toEqual(capture.playerAfter);
     expect(engine.getState().npcs).toContainEqual(
       expect.objectContaining({ id: VERZIK_TORNADO_ID, position: capture.position }),
     );
@@ -2996,7 +2996,7 @@ describe('Verzik Phase 2 combat', () => {
 
     it('opens Phase 3 at 27% health and walks to the anchor and spins the webs on arrival', () => {
       const engine = setup({ start: 'webs', tile: [32, 20], mechanics: { infiniteHealth: true } });
-      expect(engine.getState().playerPosition).toEqual([32, 20]);
+      expect(engine.playerPosition).toEqual([32, 20]);
       expect(engine.getState().npcs.map(({ npcTypeId }) => npcTypeId)).toEqual([8374]);
       expectWebOpening(engine, 0);
     });
@@ -3124,7 +3124,7 @@ describe('Verzik Phase 2 combat', () => {
       mechanics: mechanics!,
       enableIntro: false,
     });
-    expect(engine.getState().playerPosition).toEqual([35, 26]);
+    expect(engine.playerPosition).toEqual([35, 26]);
     advance(engine, 1);
     const departure = expect.objectContaining({
       type: 'overhead_text',
@@ -3209,7 +3209,7 @@ describe('Verzik Phase 2 combat', () => {
     expect(edited.getState().npcs).toHaveLength(8);
 
     edited.setMechanicsConfig({ [VERZIK_START_KEY]: 'phase-three' });
-    expect(edited.getState().playerPosition).toEqual([32, 20]);
+    expect(edited.playerPosition).toEqual([32, 20]);
     expect(edited.getState().npcs.map(({ npcTypeId }) => npcTypeId)).toEqual([8374]);
   });
 
@@ -3236,8 +3236,8 @@ describe('Verzik Phase 2 combat', () => {
       if (stepOut.has(tick)) engine.applyAction({ type: 'attackTarget', targetId: null });
       if (stepIn.has(tick)) engine.applyAction({ type: 'attackTarget', targetId: VERZIK_ACTOR_ID });
       advance(engine, tick, stepOut.has(tick) ? [...trace.back] : undefined);
-      if (stepOut.has(tick)) expect(engine.getState().playerPosition).toEqual(trace.back);
-      if (stepIn.has(tick)) expect(engine.getState().playerPosition).toEqual(trace.melee);
+      if (stepOut.has(tick)) expect(engine.playerPosition).toEqual(trace.back);
+      if (stepIn.has(tick)) expect(engine.playerPosition).toEqual(trace.melee);
       const urn = cue(engine)
         .flatMap(({ projectiles }) => projectiles)
         .find(({ spotAnimId }) => spotAnimId === 1583);
@@ -3286,7 +3286,7 @@ describe('Verzik Phase 2 combat', () => {
     const engine = setup({ start: 'phase-two-combat', tile: [28, 29], roll: () => 0.9 });
     advance(engine, 2);
     advance(engine, 3, [30, 27]);
-    expect(engine.getState().playerPosition).toEqual([30, 27]);
+    expect(engine.playerPosition).toEqual([30, 27]);
     expect(engine.getState().npcs[0].facingAngle).toBe(721);
     expect(cue(engine)[0]?.projectiles[0].target).toEqual({ kind: 'tile', position: [28, 29] });
   });
@@ -3352,7 +3352,7 @@ describe('Verzik Phase 2 combat', () => {
     advance(engine, windup);
     expect(sounds()).toEqual([]);
     advance(engine, landing - 1, [37, 25]);
-    expect(engine.getState().playerPosition).not.toEqual(urn.mark);
+    expect(engine.playerPosition).not.toEqual(urn.mark);
     expect(sounds()).toEqual([]);
     advance(engine, landing);
     expect(sounds()).toEqual([expect.objectContaining({ impact: 'urnbomb', position: urn.mark })]);
@@ -3456,7 +3456,7 @@ describe('Verzik Phase 2 combat', () => {
       windupSequenceId,
     );
     expect(engine.getLastTickEvents().some((event) => isCoreEvent(event, 'player_forced_move'))).toBe(false);
-    expect(engine.getState().playerPosition).toEqual(from);
+    expect(engine.playerPosition).toEqual(from);
     expect(engine.getDamageHistory()).toEqual([]);
 
     const landing = 3 + impactTick - windupTick;
@@ -3507,10 +3507,10 @@ describe('Verzik Phase 2 combat', () => {
 
     advance(engine, 3); // The first cabbage turns Verzik east.
     advance(engine, 6, center);
-    expect(engine.getState().playerPosition).toEqual(center);
+    expect(engine.playerPosition).toEqual(center);
     advance(engine, 7);
     expect(cue(engine)[0]?.animations[0]?.clipId).toBe('bounce');
-    expect(engine.getState().playerPosition).toEqual(center);
+    expect(engine.playerPosition).toEqual(center);
 
     advance(engine, 8);
     expect(engine.getLastTickEvents()).toContainEqual(
@@ -3519,9 +3519,9 @@ describe('Verzik Phase 2 combat', () => {
     expect(engine.getState()).toMatchObject({ playerPosition: landing, playerFacingAngle: 0 });
 
     advance(engine, 13, escapeTile);
-    expect(engine.getState().playerPosition).toEqual(landing);
+    expect(engine.playerPosition).toEqual(landing);
     advance(engine, 14, escapeTile);
-    expect(engine.getState().playerPosition).toEqual(escapeTile);
+    expect(engine.playerPosition).toEqual(escapeTile);
   });
 
   it('keeps the player on the cabbage mark through five ticks of bounce recovery', () => {
@@ -3544,12 +3544,12 @@ describe('Verzik Phase 2 combat', () => {
     engine.applyAction({ type: 'protectionPrayer', prayer: PrayerType.ProtectRange });
     advance(engine, 6, [27, 24]);
     expect(engine.getState().activePrayer).toBe(PrayerType.ProtectRange);
-    expect(engine.getState().playerPosition).toEqual([27, 25]);
+    expect(engine.playerPosition).toEqual([27, 25]);
     advance(engine, 9, [27, 24]);
-    expect(engine.getState().playerPosition).toEqual([27, 25]);
+    expect(engine.playerPosition).toEqual([27, 25]);
     expect(engine.getLastTickEvents().filter(({ type }) => type === 'overhead_text')).toEqual([]);
     advance(engine, 10, [27, 24]);
-    expect(engine.getState().playerPosition).toEqual([27, 24]);
+    expect(engine.playerPosition).toEqual([27, 24]);
     expect(engine.getLastTickEvents()).toContainEqual(
       expect.objectContaining({
         type: 'overhead_text',
@@ -3568,14 +3568,14 @@ describe('Verzik Phase 2 combat', () => {
   it('allows a step before a follow-up cabbage with a longer flight', () => {
     const engine = setup({ start: 'phase-two-combat', tile: [33, 26], roll: () => 0.99 });
     advance(engine, 4);
-    expect(engine.getState().playerPosition).toEqual([38, 26]);
+    expect(engine.playerPosition).toEqual([38, 26]);
     advance(engine, 7);
     expect(cue(engine)[0]?.projectiles[0]).toMatchObject({
       endDelayCycles: 120,
       target: { kind: 'tile', position: [38, 26] },
     });
     advance(engine, 10, [38, 27]);
-    expect(engine.getState().playerPosition).toEqual([38, 27]);
+    expect(engine.playerPosition).toEqual([38, 27]);
     advance(engine, 11);
     expect(engine.getDamageHistory().some(({ source }) => source === 'Verzik urnbomb')).toBe(false);
   });
@@ -3595,11 +3595,11 @@ describe('Verzik Phase 2 combat', () => {
     });
     engine.setBossHp(900);
     advance(engine, 16);
-    expect(engine.getState().playerPosition).toEqual([27, 25]);
+    expect(engine.playerPosition).toEqual([27, 25]);
     advance(engine, tick - 1);
     engine.applyAction({ type: 'attackTarget', targetId: 'verzik-matomenos-3' });
     advance(engine, tick);
-    expect(engine.getState().playerPosition).toEqual([27, 25]);
+    expect(engine.playerPosition).toEqual([27, 25]);
     const started = engine
       .getLastTickEvents()
       .some((event) => event.type === 'attack_started' && event.sourceId === 'player');
@@ -3714,7 +3714,7 @@ describe('Verzik Phase 2 combat', () => {
       }),
     );
     advance(engine, 10, [...trace.to]);
-    expect(engine.getState().playerPosition).toEqual(trace.to);
+    expect(engine.playerPosition).toEqual(trace.to);
   });
 
   it.each([
@@ -3747,7 +3747,7 @@ describe('Verzik Phase 2 combat', () => {
     engine.applyAction({ type: 'protectionPrayer', prayer: PrayerType.ProtectRange });
     advance(engine, 6, [32, 20]);
     expect(engine.getDamageHistory()[0]).toMatchObject({ source: 'Verzik urnbomb', tick: 6, effectiveDamage: 24 });
-    expect(engine.getState().playerPosition).toEqual([32, 20]);
+    expect(engine.playerPosition).toEqual([32, 20]);
   });
 
   it('casts lightning after four urns and crosses into Phase 3 on defeat', () => {
@@ -4139,7 +4139,7 @@ describe('Verzik Phase 2 combat', () => {
     random = trace.roll;
     const landing = 19 + flightTicks;
     advance(engine, landing - 1, [...trace.impactTile]);
-    expect(engine.getState().playerPosition).toEqual(trace.impactTile);
+    expect(engine.playerPosition).toEqual(trace.impactTile);
     expect(engine.getDamageHistory().find(({ source }) => source === 'Verzik lightning')).toBeUndefined();
     advance(engine, landing);
     expect(engine.getDamageHistory()).toContainEqual(
@@ -4667,7 +4667,7 @@ describe('Verzik practice jumps and the player targeting', () => {
     const spawnAt = (draw: number) => {
       const engine = setup({ mechanics: { infiniteHealth: true }, roll: () => draw });
       advance(engine, 2);
-      const player = engine.getState().playerPosition;
+      const player = engine.playerPosition;
       engine.queueEncounterCommand({ encounter: 'verzik', type: 'jump-to-phase', phase: 'enrage' });
       advance(engine, 3);
       const tornado = engine['worldState'].getNpc('verzik-tornado');

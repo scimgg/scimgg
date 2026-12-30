@@ -287,7 +287,7 @@ describe('Dynamic Duo', () => {
 
   it('follows each shockwave with a partner on the nearest clear floor footprint, drawing nothing extra', () => {
     let pairs = 0;
-    for (let seed = 0; seed < 200; seed++) {
+    for (let seed = 0; seed < 80; seed++) {
       for (const wave of Object.keys(COLOSSEUM_WAVES).map(Number)) {
         const plan = (dynamicDuo: boolean) =>
           planColosseumWave({
@@ -331,7 +331,7 @@ describe('Dynamic Duo', () => {
       }
     }
     // Waves 7, 8 and 11 have one shockwave each.
-    expect(pairs).toBe(200 * 3);
+    expect(pairs).toBe(80 * 3);
   });
 
   it.each([

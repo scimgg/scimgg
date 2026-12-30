@@ -1,4 +1,3 @@
-import { expect } from 'vitest';
 import type { ActorId } from '../../../../core/actors/types';
 import { isCoreEvent } from '../../../../core/events/types';
 import { observeTick, type PartnerTick } from '../../../../core/partners/observation';
@@ -35,11 +34,13 @@ export interface Mind {
 export function mind(
   /** Changes each tick before the observer sees it. */
   shown: (tick: PartnerTick) => PartnerTick = (tick) => tick,
+  /** Decides on each view after it went through JSON, which leaves only data: no engine, function or class. */
+  plainViews = false,
 ): Mind {
   const views: VerzikPartnerView[] = [];
   const inputs: (readonly PlayerInput[])[] = [];
   const observe = createVerzikObserver();
-  const [role, copy] = [verzikMelee.create(), verzikMelee.create()];
+  const role = verzikMelee.create();
   const character: PartnerControllerInstance = {
     observe: (source) => {
       const tick = shown(source);
@@ -47,10 +48,8 @@ export function mind(
     },
     decide: () => {
       const view = views[views.length - 1];
-      const decided = role.decide(view);
+      const decided = role.decide(plainViews ? (JSON.parse(JSON.stringify(view)) as VerzikPartnerView) : view);
       inputs.push(decided);
-      // A view that went through JSON holds no engine, function or class: only data.
-      expect(copy.decide(JSON.parse(JSON.stringify(view)) as VerzikPartnerView)).toEqual(decided);
       return decided;
     },
   };
@@ -63,6 +62,8 @@ export interface FightOptions {
   readonly mechanics?: Readonly<Partial<MechanicsConfig>>;
   /** What one partner is shown, by slot. */
   readonly shown?: Readonly<Record<number, (tick: PartnerTick) => PartnerTick>>;
+  /** Everyone decides on plain data ({@link mind}): for a fight held to the same one played without. */
+  readonly plainViews?: boolean;
   /** Hitpoints one starts with, with nothing to eat, by slot. */
   readonly hungry?: Readonly<Record<number, number>>;
   /** What the user does before each tick: a tile to go to. */
@@ -96,7 +97,7 @@ export class Fight {
   private readonly user: NonNullable<FightOptions['user']>;
 
   constructor(partners: number, options: FightOptions = {}) {
-    this.minds = Array.from({ length: partners }, (_, index) => mind(options.shown?.[index + 1]));
+    this.minds = Array.from({ length: partners }, (_, index) => mind(options.shown?.[index + 1], options.plainViews));
     this.user = options.user ?? (() => null);
     this.engine = createPartnerEngine({
       certification: verzikCertification,

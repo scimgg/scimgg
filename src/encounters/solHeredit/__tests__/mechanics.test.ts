@@ -525,8 +525,8 @@ describe('molten sand', () => {
     function strikeUnderfoot() {
       const engine = new SimulationEngine({ encounter: new SolHereditEncounter(7), combatRandom: () => 0.5 });
       engine.setMechanicsConfig({ solHereditAttacks: false, solHereditBeams: false });
-      const start = engine.getState().playerPosition;
-      const strikeTick = engine.getState().currentTick;
+      const start = engine.playerPosition;
+      const strikeTick = engine.currentTick;
       engine.executeEncounterCommand({ encounter: 'sol_heredit', type: 'strike-sand' });
       const sandHits = () => engine.getDamageHistory().filter((hit) => hit.source === 'SolMoltenSand');
       return { engine, start, strikeTick, sandHits };
@@ -537,7 +537,7 @@ describe('molten sand', () => {
       const { engine, start, sandHits } = strikeUnderfoot();
       engine.advanceTick(start); // E+1: the white pool appears; the click lands this tick
       engine.advanceTick(offTile(start)); // E+2: moved off
-      for (let tick = 0; tick < 4; tick++) engine.advanceTick(engine.getState().playerPosition);
+      for (let tick = 0; tick < 4; tick++) engine.advanceTick(engine.playerPosition);
       expect(sandHits()).toEqual([]);
     });
 
@@ -779,7 +779,7 @@ describe('beam crystals', () => {
       const beams: SolBeamRounds = encounter['beams'];
       const crystals = world.getNpcs().filter(crystalDefinition.isActor);
       expect(crystals).toHaveLength(4);
-      const taunt = engine.getState().currentTick + 10;
+      const taunt = engine.currentTick + 10;
       // As if the last phase-4 fire rolled long: idle until well after the taunt's resume slot.
       beams['readyTick'] = taunt + 20;
       sol.state.scheduler.nextAttackTick = taunt;
@@ -900,12 +900,12 @@ describe('beam crystals', () => {
         return encounter.state;
       };
       while (snapshot().beamTiles.length === 0) engine.advanceTick(player.position);
-      const fireTick = engine.getState().currentTick + 4;
+      const fireTick = engine.currentTick + 4;
       const onBeam = snapshot().beamTiles.find((tile) => tile[1] === y);
       if (!onBeam) throw new Error(`expected the line to cross row ${y}`);
       const off: Coordinate = [onBeam[0] - 1, y];
       player.position = [...off];
-      while (engine.getState().currentTick < fireTick - ticksBefore) engine.advanceTick(off);
+      while (engine.currentTick < fireTick - ticksBefore) engine.advanceTick(off);
       const beamHits = () => engine.getDamageHistory().filter((hit) => hit.source === 'SolLightBeam');
       return { engine, player, snapshot, fireTick, onBeam, off, beamHits };
     }
@@ -937,8 +937,8 @@ describe('beam crystals', () => {
     it('spares a player who steps onto the line during F and stays there (L:5409/5446/5744)', () => {
       const { engine, fireTick, onBeam, beamHits } = beforeFire();
       engine.advanceTick(onBeam); // F: starts beside the line, ends on it
-      expect(engine.getState().currentTick).toBe(fireTick);
-      expect(engine.getState().playerPosition).toEqual(onBeam);
+      expect(engine.currentTick).toBe(fireTick);
+      expect(engine.playerPosition).toEqual(onBeam);
       for (let tick = 0; tick < 3; tick++) engine.advanceTick(onBeam);
       expect(beamHits()).toEqual([]);
     });
@@ -974,7 +974,7 @@ describe('beam crystals', () => {
       const { engine, player, fireTick, onBeam, off, beamHits } = beforeFire(2);
       player.position = [...onBeam];
       engine.advanceTick(off); // F-1: starts on the line, leaves
-      expect(engine.getState().currentTick).toBe(fireTick - 1);
+      expect(engine.currentTick).toBe(fireTick - 1);
       for (let tick = 0; tick < 3; tick++) engine.advanceTick(off);
       expect(beamHits()).toEqual([]);
     });

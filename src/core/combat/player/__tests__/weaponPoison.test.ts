@@ -54,7 +54,7 @@ describe('a poisoned dagger in combat', () => {
     target.formulaStats = { ...target.formulaStats, poisonResistance: 0 };
     engine.setEquipment({ weapon });
     engine.setAttackTarget(target.id);
-    for (let tick = 0; tick < 20; tick += 1) engine.advanceTick(engine.getState().playerPosition);
+    for (let tick = 0; tick < 20; tick += 1) engine.advanceTick(engine.playerPosition);
     return target;
   }
 

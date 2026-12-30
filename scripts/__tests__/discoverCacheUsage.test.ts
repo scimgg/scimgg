@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SOL_BOUNDARY_LOC_IDS } from '../../src/encounters/solHeredit/arenaBoundary';
-import { XARPUS_POOL_LOC_ID } from '../../src/encounters/xarpus/constants';
 import { COLOSSEUM_SPOTANIMS } from '../../src/npcs/colosseum/constants';
 import { computeTraceSpecHash, discoverCacheUsage, parseMapSquare } from '../discoverCacheUsage';
 
@@ -80,11 +79,6 @@ describe('discoverCacheUsage', () => {
     expect(report.npcIds).toContain(12823);
     expect(report.npcIds).toContain(12825);
     for (const id of [10821, 10822, 10823, 10824, 10827, 10828]) expect(report.seqIds).toContain(id);
-  });
-
-  it("retains Xarpus's acid pool from its actual declaration", async () => {
-    const report = await discoverCacheUsage();
-    expect(report.locIds).toContain(XARPUS_POOL_LOC_ID);
   });
 
   it('reads nested spotanim dictionaries without treating comments or identifier digits as IDs', async () => {

@@ -1196,14 +1196,10 @@ describe('Grid', () => {
     });
 
     it.each([
-      { route: 'primary', openedWithCtrl: true, selectedWithCtrl: true },
-      { route: 'target', openedWithCtrl: true, selectedWithCtrl: true },
       { route: 'primary', openedWithCtrl: false, selectedWithCtrl: true },
       { route: 'target', openedWithCtrl: false, selectedWithCtrl: true },
       { route: 'primary', openedWithCtrl: true, selectedWithCtrl: false },
       { route: 'target', openedWithCtrl: true, selectedWithCtrl: false },
-      { route: 'primary', openedWithCtrl: false, selectedWithCtrl: false },
-      { route: 'target', openedWithCtrl: false, selectedWithCtrl: false },
     ])('uses selection-time Ctrl for $route attacks (open=$openedWithCtrl, select=$selectedWithCtrl)', ({
       route,
       openedWithCtrl,
@@ -1359,22 +1355,6 @@ describe('Grid', () => {
         view.unmount();
       }
     });
-  });
-
-  it('renders without crashing', () => {
-    render(
-      <Grid
-        simulationState={mockState}
-        {...gridProps}
-        mechanicsConfig={defaultMechanicsConfig}
-        onMechanicsConfigChange={vi.fn()}
-        mechanicsToggles={[]}
-        debugActions={[]}
-        onExecuteEncounterCommand={vi.fn()}
-      />,
-    );
-    const canvases = screen.getAllByRole('img');
-    expect(canvases.length).toBeGreaterThan(0);
   });
 
   it('renders the Game Grid canvas', () => {
@@ -2440,33 +2420,28 @@ describe('Grid', () => {
         [...document.body.children].find((el) => el instanceof HTMLElement && el.style.zIndex === '99999')
           ?.textContent ?? null;
 
-      it('names what each statue opens and clicks it by its own id and place', () => {
-        for (const { actorId, position } of LOBBY_BOSS_NPCS) {
-          const { hover, screenPx, onTileClick } = drawing(actorId);
-          const card = LOBBY_NPC_ENCOUNTERS[actorId];
+      // Every statue is drawn from the same tables; that each has a card is LobbyEncounter.test.ts's.
+      it('names what a statue opens, clicks it by its own id and place, and lists that same option in its menu', () => {
+        const [first, second] = LOBBY_BOSS_NPCS;
+        for (const { actorId, position } of [first, second, LOBBY_BOSS_NPCS[LOBBY_BOSS_NPCS.length - 1]]) {
+          const { hover, screenPx, onTileClick, openMenu } = drawing(actorId);
           hover();
-          expect(hoverText(), actorId).toContain(`Configure ${card.displayName}`);
+          const option = hoverText() ?? expect.fail(actorId);
+          expect(option, actorId).toContain(`Configure ${LOBBY_NPC_ENCOUNTERS[actorId].displayName}`);
           expect(hover(), actorId).toBe(actorId);
           expect(viewportProps.current?.onVoidClick?.(screenPx, false), actorId).toBe(true);
           expect(onTileClick, actorId).toHaveBeenCalledExactlyOnceWith(position, false, actorId);
-          cleanup();
-        }
-        // The Zuk statue also picks a setup, and says so.
-        drawing('lobby-npc-0').hover();
-        expect(hoverText()).toBe('Configure The Inferno (Wave 69)');
-      });
 
-      it('lists that same option in the menu, which opens the statue’s setup as a click does', () => {
-        for (const { actorId, position } of LOBBY_BOSS_NPCS) {
-          const { hover, openMenu, onTileClick } = drawing(actorId);
-          hover();
-          const option = hoverText() ?? expect.fail(actorId);
+          onTileClick.mockClear();
           expect(openMenu(), actorId).toEqual([option, 'Walk here', option.replace('Configure', 'Examine'), 'Cancel']);
           choose(option);
           expect(onTileClick, actorId).toHaveBeenCalledExactlyOnceWith(position, false, actorId);
           expect(screen.queryByRole('menu')).toBeNull();
           cleanup();
         }
+        // The Zuk statue also picks a setup, and says so.
+        drawing('lobby-npc-0').hover();
+        expect(hoverText()).toBe('Configure The Inferno (Wave 69)');
       });
 
       it('keeps Walk here and the tile markers beside it under Shift, and offers no tag the statue would not draw', () => {

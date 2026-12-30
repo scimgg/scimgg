@@ -58,11 +58,11 @@ function run(mechanics: Partial<MechanicsConfig> = {}, seed = SEED) {
   const ticks: { tick: number; visuals: EncounterVisualEvent[]; position: Coordinate; clock: number }[] = [];
   const step = (count = 1, walk?: Coordinate): void => {
     for (let index = 0; index < count; index++) {
-      engine.advanceTick(walk ?? engine.getState().playerPosition);
+      engine.advanceTick(walk ?? engine.playerPosition);
       ticks.push({
         tick: engine.currentTick,
         visuals: engine.getLastTickEvents().filter(isEncounterVisualEvent),
-        position: engine.getState().playerPosition,
+        position: engine.playerPosition,
         clock: publicState(engine).clock,
       });
     }
@@ -248,7 +248,7 @@ describe('a row falling', () => {
     const heard: Record<string, number[]> = { rowWarning: [], rowDown: [], rowSettled: [] };
     const flashes: number[] = [];
     while (publicState(engine).clock < 160) {
-      engine.advanceTick(engine.getState().playerPosition);
+      engine.advanceTick(engine.playerPosition);
       const { clock } = publicState(engine);
       for (const event of engine.getLastTickEvents()) {
         if (event.type === WARDENS_AUDIO_EVENT && 'cue' in event) heard[String(event.cue)]!.push(clock);
@@ -294,7 +294,7 @@ describe('lightning', () => {
     const { engine, ticks, step } = run();
     // Chase the bolts: stand on a tile about to be struck on every tick the row allows.
     for (let tick = 0; tick < 120; tick++) {
-      const at = engine.getState().playerPosition;
+      const at = engine.playerPosition;
       const next = graphics(ticks, WARDENS_SPOTANIMS.shadow).get(engine.currentTick - 1) ?? [];
       const near = next
         .map((tile) => tile.split(',').map(Number) as Coordinate)
@@ -317,7 +317,7 @@ describe('lightning', () => {
       .map((tile) => tile.split(',').map(Number) as Coordinate)
       .sort((a, b) => Math.abs(a[0] - 32) - Math.abs(b[0] - 32))[0]!;
     step(1, target);
-    expect(engine.getState().playerPosition).toEqual(target);
+    expect(engine.playerPosition).toEqual(target);
     step(1, target[0] > 32 ? [target[0] - 1, 37] : [target[0] + 1, 37]);
     expect(engine.currentTick).toBe(firstShadow! + 3);
     const hits = engine.getState().damageHistory.filter(({ source }) => source === LIGHTNING_DAMAGE_SOURCE);
@@ -392,10 +392,10 @@ describe('a player on a falling tile', () => {
     // Reach the middle of the back row, which always goes on the row's first tick: H + 6, tick 8.
     step(5, [32, 45]);
     step(2);
-    expect(engine.getState().playerPosition).toEqual([32, 45]);
+    expect(engine.playerPosition).toEqual([32, 45]);
     step(1);
     expect(ticks.at(-1)!.clock).toBe(6);
-    expect(engine.getState().playerPosition).toEqual([31, 44]);
+    expect(engine.playerPosition).toEqual([31, 44]);
     expect(isWalkableTile(32, 45)).toBe(false);
     const hits = engine.getState().damageHistory.filter(({ tick, targetId }) => tick === 8 && targetId === 'player');
     expect(hits.map(({ source }) => source)).toEqual([FALLING_FLOOR_DAMAGE_SOURCE]);
@@ -413,7 +413,7 @@ describe('a player on a falling tile', () => {
   it("draws Ba-Ba's rock to the tile they began the tick on, not the one they were moved to", () => {
     const { engine, ticks, step } = run({ wardensStart: 'enrage' }, 0);
     step(8, [32, 45]);
-    expect(engine.getState().playerPosition).toEqual([31, 44]);
+    expect(engine.playerPosition).toEqual([31, 44]);
     expect(graphics(ticks, WARDENS_PHANTOM_SPOTANIMS.babaRock).get(8)).toEqual(['32,45']);
   });
 
@@ -424,10 +424,10 @@ describe('a player on a falling tile', () => {
     );
     // The middle of the second row goes on tick 26, six ticks after a rock was thrown at it.
     step(25, [32, 44]);
-    expect(engine.getState().playerPosition).toEqual([32, 44]);
+    expect(engine.playerPosition).toEqual([32, 44]);
     expect(graphics(ticks, WARDENS_PHANTOM_SPOTANIMS.babaRock).get(20)).toEqual(['32,44']);
     step(1);
-    expect(engine.getState().playerPosition).toEqual([31, 43]);
+    expect(engine.playerPosition).toEqual([31, 43]);
     const hits = engine.getState().damageHistory.filter(({ tick, targetId }) => tick === 26 && targetId === 'player');
     expect(hits.map(({ source }) => source)).toEqual([FALLING_FLOOR_DAMAGE_SOURCE, BABA_ROCK_DAMAGE_SOURCE]);
   });
@@ -454,7 +454,7 @@ describe('a player on a falling tile', () => {
   it('cannot walk back out onto the collapsed floor', () => {
     const { engine, step } = run();
     step(6, [32, 42]);
-    expect(engine.getState().playerPosition[1]).toBe(37);
+    expect(engine.playerPosition[1]).toBe(37);
   });
 });
 
@@ -885,7 +885,7 @@ describe('the practice switches', () => {
     const { engine } = run({ wardensStart: 'enrage', wardensFallingFloor: false });
     const recorder = new ReplayRecorder();
     recorder.startRun(engine.getRunConfig());
-    recorder.recordFrame(0, engine.getState().playerPosition, engine.getState(), []);
+    recorder.recordFrame(0, engine.playerPosition, engine.getState(), []);
     for (let tick = 1; tick <= LAST; tick++) {
       if (changes[tick]) engine.setMechanicsConfig({ ...engine.getMechanicsConfig(), ...changes[tick] });
       if (tick === 5) {
@@ -893,7 +893,7 @@ describe('the practice switches', () => {
         recorder.recordAction(action);
         engine.applyAction(action);
       }
-      const input = engine.getState().playerPosition;
+      const input = engine.playerPosition;
       engine.advanceTick(input);
       recorder.recordFrame(engine.currentTick, input, engine.getState(), engine.getLastTickEvents());
     }
@@ -1072,7 +1072,7 @@ describe('supplies', () => {
     });
     engine.setEquipment({ weapon: SUN_KERIS });
     const step = (count = 1): void => {
-      for (let tick = 0; tick < count; tick++) engine.advanceTick(engine.getState().playerPosition);
+      for (let tick = 0; tick < count; tick++) engine.advanceTick(engine.playerPosition);
     };
     const use = (slot: number): void => {
       engine.queueItemAction(slot);

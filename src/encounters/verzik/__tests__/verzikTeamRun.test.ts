@@ -430,18 +430,7 @@ describe('a recorded fight with four partners', () => {
     return rebuilt;
   }
 
-  const TICKS = 60;
-  const HANDOFF = 33;
-
-  it.each(STARTS)('is taken over exactly, from %s', (start) => {
-    const engine = newRun({ [VERZIK_START_KEY]: start });
-    const recorder = record(engine);
-    const trace = playOn(engine, TICKS, recorder);
-    const continued = playOn(takeOver(recorder.exportData(), HANDOFF), TICKS);
-    expect(continued.findIndex((line, index) => line !== trace[HANDOFF + index])).toBe(-1);
-    expect(continued).toHaveLength(TICKS - HANDOFF);
-  });
-
+  // Taken over from each of her starts, in `verzikPartnerReplay.test.ts`.
   it('is taken over exactly around a jump made with someone in the webs', () => {
     const engine = newRun({ [VERZIK_START_KEY]: 'webs' });
     const recorder = record(engine);
@@ -465,7 +454,8 @@ describe('a recorded fight with four partners', () => {
     }
   });
 
-  it.each(STARTS)('restarts as the same party and the same fight, from %s', (start) => {
+  // Out of the pillars' fall, and out of the middle of her spin.
+  it.each(['phase-two-entry', 'webs'])('restarts as the same party and the same fight, from %s', (start) => {
     const engine = newRun({ [VERZIK_START_KEY]: start });
     const first = playOn(engine, 25);
     engine.reset(undefined, engine.getRunConfig());

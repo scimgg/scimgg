@@ -798,8 +798,9 @@ Yama's covers each Shadow Crash set aimed at the learner and the step back to th
 are met from (`phase3.guidance`).
 
 Run `npx vitest run src/training/__tests__/displaced` after writing or changing an aim. It plays
-each lesson with the learner walked off before each ground-click decision and prints, per lesson,
-how many were held and marked, said, or quiet, and anything that broke. A new lesson that asks
+each lesson with the learner walked off before each ground-click decision (a long lesson that asks
+the same question on the same tile many times plays a spread of them) and prints, per lesson, how
+many were held and marked, said, or quiet, and anything that broke. A new lesson that asks
 for a ground click needs its own three-line file there,
 `src/training/__tests__/displaced/<lesson id>.test.ts` (copy a sibling): the lessons run side by
 side in the worker pool, and `displacedLearner.test.ts` fails until the file exists. An aim's

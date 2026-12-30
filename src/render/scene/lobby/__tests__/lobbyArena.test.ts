@@ -6,6 +6,7 @@ import {
   LOBBY_FLOOR_RADIUS,
   LOBBY_STATUE_SIZE,
 } from '../../../../encounters/lobby/metadata';
+import { expectSameBytes } from '../../../../test/helpers/sameBytes';
 import { OSRS_TICK_MS } from '../../../../types/simulation';
 import type { Viewport } from '../../../core/camera';
 import type { NpcMesh3DCommand, RenderQueue } from '../../../core/commands';
@@ -31,16 +32,19 @@ it('covers the playable tiles with low-opacity glass panes, not opaque paving', 
   expect(Math.max(...(floor.perVertexAlphas ?? []))).toBeCloseTo(level);
   const panes = new Set<string>();
   const depths = new Set<number>();
+  // Thousands of corners: what breaks the rule is collected, and asserted once.
+  const wrong: string[] = [];
   for (let i = 0; i < floor.positions.length; i += 3) {
     const [x, y, z] = floor.positions.subarray(i, i + 3);
     depths.add(z);
     if (z === baseZ && !Number.isInteger(x) && !Number.isInteger(y)) {
       panes.add(`${Math.floor(x)},${Math.floor(y)}`);
       // Every pane shows, and none as strongly as the brightest line between them.
-      expect(floor.perVertexAlphas?.[i / 3]).toBeGreaterThan(0);
-      expect(floor.perVertexAlphas?.[i / 3]).toBeLessThan(level);
+      const alpha = floor.perVertexAlphas?.[i / 3] ?? 0;
+      if (!(alpha > 0 && alpha < level)) wrong.push(`${x},${y}: ${alpha}`);
     }
   }
+  expect(wrong).toEqual([]);
   expect(depths.size).toBeGreaterThanOrEqual(3);
   expect(panes).toEqual(createLobbyArenaConfig([]).walkableTiles);
 });
@@ -50,15 +54,16 @@ it('rules a fine grid between the panes, brightest in the middle of the plaza an
   const { walkableTiles } = createLobbyArenaConfig([]);
   if (!walkableTiles) throw new Error('Lobby requires walkable tiles');
   const brightest = { foreground: 0, middle: 0 };
+  const wrong: string[] = [];
   let lines = 0;
   for (let i = 0; i < floor.positions.length; i += 3) {
     const [x, y, z] = floor.positions.subarray(i, i + 3);
     if (z <= baseZ) continue;
     lines++;
     // Just above the panes, along the whole-tile edges between them.
-    expect(z - baseZ).toBeLessThan(0.01);
-    expect(Number.isInteger(x) || Number.isInteger(y)).toBe(true);
-    expect(Math.max(Math.abs(x - Math.round(x)), Math.abs(y - Math.round(y)))).toBeLessThan(0.04);
+    const along = Number.isInteger(x) || Number.isInteger(y);
+    const off = Math.max(Math.abs(x - Math.round(x)), Math.abs(y - Math.round(y)));
+    if (!(z - baseZ < 0.01 && along && off < 0.04)) wrong.push(`${x},${y},${z}: not on an edge`);
     const alpha = floor.perVertexAlphas?.[i / 3] ?? 0;
     if (alpha === 0) continue;
     // Lines only show where the glass is: a pane touches the nearest corner.
@@ -69,11 +74,12 @@ it('rules a fine grid between the panes, brightest in the middle of the plaza an
       [cx - 1, cy],
       [cx, cy],
     ].filter(([tx, ty]) => walkableTiles.has(`${tx},${ty}`));
-    expect(touching.length, `${x},${y}`).toBeGreaterThan(0);
+    if (touching.length === 0) wrong.push(`${x},${y}: no glass beside it`);
     const north = y - LOBBY_CENTER.y;
     const zone = north < -12 ? 'foreground' : north > 4 && north < 12 ? 'middle' : null;
     if (zone) brightest[zone] = Math.max(brightest[zone], alpha);
   }
+  expect(wrong).toEqual([]);
   expect(lines).toBeGreaterThan(0);
   expect(brightest.foreground).toBeGreaterThan(0);
   expect(brightest.foreground).toBeLessThan(brightest.middle);
@@ -81,13 +87,14 @@ it('rules a fine grid between the panes, brightest in the middle of the plaza an
 
 it('quiets the grid in a short scene, leaving the panes as they are', () => {
   const [full, compact] = [buildArenaFloor(baseZ), buildArenaFloor(baseZ, true)];
-  expect(compact.positions).toEqual(full.positions);
+  expectSameBytes(compact.positions, full.positions);
+  const wrong: string[] = [];
   for (let v = 0; v < full.positions.length / 3; v++) {
     const [was = 0, is = 0] = [full.perVertexAlphas?.[v], compact.perVertexAlphas?.[v]];
     const line = full.positions[v * 3 + 2] > baseZ;
-    if (line && was > 0) expect(is).toBeLessThan(was);
-    else expect(is).toBe(was);
+    if (line && was > 0 ? !(is < was) : is !== was) wrong.push(`corner ${v}: ${was} to ${is}`);
   }
+  expect(wrong).toEqual([]);
 });
 
 it('rests a soft shadow on the glass under each statue, in roster order', () => {
@@ -569,7 +576,7 @@ it('builds its meshes once, and again only for another floor', () => {
   expect(pathOf(raised)[2] - pathOf(before)[2]).toBeCloseTo(1);
   renderer.dispose();
   const fresh = pathOf(drawArena(renderer));
-  expect(fresh).toEqual(pathOf(before));
+  expectSameBytes(fresh, pathOf(before));
   renderer.setEffectFlags({ lobby_debris: false });
   renderer.dispose();
   expect(drawArena(renderer).map(({ meshId }) => meshId)).toContain('lobby-debris');

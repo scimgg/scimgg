@@ -314,7 +314,7 @@ describe('attacking a larva', () => {
 
     it("counts a thrall's hit for what it rolled, not as the player's attack of its tick", () => {
       let held = 0;
-      for (let seed = 1; seed <= 40; seed++) {
+      for (let seed = 1; seed <= 40 && held < 4; seed++) {
         const run = startDoomRun({ seed, mechanics: SAFE });
         toShield(run);
         castThrall(run, 'Resurrect Greater Skeleton');
@@ -331,7 +331,8 @@ describe('attacking a larva', () => {
 
     it("holds it for a thrall's killing hit too, and never while what is in the air leaves it alive", () => {
       const seen = { doomed: 0, alive: 0 };
-      for (let seed = 1; seed <= 40; seed++) {
+      // Fights until both have been seen well past the counts asked for below.
+      for (let seed = 1; seed <= 40 && (seen.doomed < 8 || seen.alive < 40); seed++) {
         const run = startDoomRun({ seed, mechanics: SAFE });
         toShield(run);
         castThrall(run, 'Resurrect Greater Skeleton');
@@ -751,10 +752,12 @@ describe('the demonic shield', () => {
       }
       return null;
     };
-    const found = Array.from({ length: 40 }, (_, index) => index + 1)
-      .map(leak)
-      .find((entry) => entry !== null && entry.row.phase === 'shield' && entry.before <= DOOM_SHIELD_HP - 30);
-    expect(found).toBeDefined();
+    let found: ReturnType<typeof leak> = null;
+    for (let seed = 1; seed <= 40 && found === null; seed++) {
+      const entry = leak(seed);
+      if (entry?.row.phase === 'shield' && entry.before <= DOOM_SHIELD_HP - 30) found = entry;
+    }
+    expect(found).not.toBeNull();
     // The first leak heals 10, or three times that from a giant that dropped before the shield came up.
     expect([10, 30]).toContain(found!.healed);
     expect(found!.row.bossHp).toBe(found!.before + found!.healed - found!.hurt);
@@ -1174,9 +1177,8 @@ describe('the demonic shield', () => {
       }
       return null;
     };
-    const found = Array.from({ length: 40 }, (_, index) => index + 1)
-      .map(killBeside)
-      .find((damage) => damage !== null);
+    let found: number | null = null;
+    for (let seed = 1; seed <= 40 && found === null; seed++) found = killBeside(seed);
     expect(found).toBeGreaterThanOrEqual(100);
   });
 });
@@ -1864,16 +1866,16 @@ describe('volatile earth and the earthen shield', () => {
     it('is not given on the tick the shield goes after arriving: stepping under it the tick before is too late', () => {
       // A shield that goes on a wave's tick, two ticks after it stops at the first node, and not on the last wave's.
       const timed = () => {
+        // The second node is shot as soon as the first is down: every delay up to 18 ticks is over by then.
+        const delay = 0;
         for (let seed = 12; seed <= 60; seed++) {
-          for (let delay = 0; delay <= 18; delay++) {
-            const made = walking(seed, delay, (seen) => seen + 40);
-            const first = made.seen + SEEN.shockwaveAfterEarth;
-            const gone = made.last.engineTick;
-            const waveIndex = (gone - first) / SEEN.shockwaveSpacing;
-            if (made.last.earthenShield !== null) continue;
-            if (!Number.isInteger(waveIndex) || waveIndex < 0 || waveIndex >= SEEN.shockwaves - 1) continue;
-            return { seed, delay, gone };
-          }
+          const made = walking(seed, delay, (seen) => seen + 40);
+          const first = made.seen + SEEN.shockwaveAfterEarth;
+          const gone = made.last.engineTick;
+          const waveIndex = (gone - first) / SEEN.shockwaveSpacing;
+          if (made.last.earthenShield !== null) continue;
+          if (!Number.isInteger(waveIndex) || waveIndex < 0 || waveIndex >= SEEN.shockwaves - 1) continue;
+          return { seed, delay, gone };
         }
         throw new Error('no seed stops a shield two ticks before a wave');
       };
