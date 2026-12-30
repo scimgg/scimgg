@@ -21,6 +21,21 @@ import { installInputModality } from '../../util/inputModality';
 import { EncounterLoadoutSection } from '../EncounterLoadoutSection';
 import { getByLabel, queryByLabel } from './byLabel';
 
+// Every cell carries a hover card, a third of what a cell renders; only the tests that read one draw it.
+const itemCards = vi.hoisted(() => ({ on: false }));
+vi.mock('../LoadoutItemCard', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../LoadoutItemCard')>();
+  const LoadoutItemCard: typeof actual.LoadoutItemCard = (props) =>
+    itemCards.on ? <actual.LoadoutItemCard {...props} /> : props.children;
+  return { ...actual, LoadoutItemCard };
+});
+const drawItemCards = () => {
+  itemCards.on = true;
+};
+afterEach(() => {
+  itemCards.on = false;
+});
+
 const maxMage = EQUIPMENT_PRESETS.yama_p3['max-mage'];
 const melee = EQUIPMENT_PRESETS.yama_p3.melee;
 const learnerMage = EQUIPMENT_PRESETS.yama_p3['learner-mage'];
@@ -123,13 +138,13 @@ function showPresets() {
   // Within its summary row: a name match on every button in the panel is the slow part.
   const summary = document.querySelector<HTMLElement>('.loadout-phone-summary');
   if (!summary) throw new Error('loadout summary not found');
-  const change = within(summary).getByRole('button', { name: /^(Change|Done)$/ });
+  const change = getByLabel('button', /^(Change|Done)$/, summary);
   if (change.getAttribute('aria-expanded') !== 'true') fireEvent.click(change);
 }
 
 function listbox(): HTMLElement {
   showPresets();
-  return screen.getByRole('listbox', { name: 'Equipment loadout presets' });
+  return getByLabel('[role="listbox"]', 'Equipment loadout presets');
 }
 
 function presetOption(name: string | RegExp) {
@@ -155,24 +170,22 @@ describe('EncounterLoadoutSection — current loadout first', () => {
     inlinePreview(() => true);
     const loadoutSpy = vi.fn();
     render(<Harness stats={createDefaultStats()} initialLoadout={presetLoadout(maxMage)} loadoutSpy={loadoutSpy} />);
-    expect(screen.queryByRole('listbox', { name: 'Equipment loadout presets' })).toBeNull();
+    expect(queryByLabel('[role="listbox"]', 'Equipment loadout presets')).toBeNull();
     expect(currentLabel()).toHaveTextContent('Max Mage');
     const frame = document.querySelector('.loadout-frame');
     fireEvent.click(presetOption('Melee'));
     expect(loadoutSpy).toHaveBeenLastCalledWith(presetLoadout(melee));
     expect(currentLabel()).toHaveTextContent('Melee');
-    expect(screen.getByRole('button', { name: 'Done' })).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('button', { name: /^Head:/ })).toHaveAccessibleName(
-      `Head: ${wornName('head', melee.equipment.head)}`,
-    );
+    expect(getByLabel('button', 'Done')).toHaveAttribute('aria-expanded', 'true');
+    expect(getByLabel('button', /^Head:/)).toHaveAccessibleName(`Head: ${wornName('head', melee.equipment.head)}`);
     // No second Change press: alternatives and the updated kit remain available together.
-    fireEvent.click(screen.getByRole('option', { name: 'Max Mage' }));
+    fireEvent.click(getByLabel('[role="option"]', 'Max Mage'));
     expect(loadoutSpy).toHaveBeenLastCalledWith(presetLoadout(maxMage));
     expect(currentLabel()).toHaveTextContent('Max Mage');
     expect(document.querySelector('.loadout-frame')).toBe(frame);
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    fireEvent.click(getByLabel('button', 'Done'));
     expect(loadoutSpy).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole('button', { name: 'Change' })).toHaveAttribute('aria-expanded', 'false');
+    expect(getByLabel('button', 'Change')).toHaveAttribute('aria-expanded', 'false');
   });
 
   it.each([
@@ -183,8 +196,8 @@ describe('EncounterLoadoutSection — current loadout first', () => {
     render(<Harness stats={createDefaultStats()} initialLoadout={presetLoadout(maxMage)} />);
     fireEvent.click(presetOption('Melee'));
     expect(currentLabel()).toHaveTextContent('Melee');
-    expect(screen.getByRole('button', { name: 'Change' })).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('listbox', { name: 'Equipment loadout presets' })).toBeNull();
+    expect(getByLabel('button', 'Change')).toHaveAttribute('aria-expanded', 'false');
+    expect(queryByLabel('[role="listbox"]', 'Equipment loadout presets')).toBeNull();
   });
 
   it('uses the current layout when a desktop chooser is resized to compact before selection', () => {
@@ -192,10 +205,10 @@ describe('EncounterLoadoutSection — current loadout first', () => {
     inlinePreview(() => inline);
     render(<Harness stats={createDefaultStats()} initialLoadout={presetLoadout(maxMage)} />);
     fireEvent.click(presetOption('Melee'));
-    expect(screen.getByRole('button', { name: 'Done' })).toHaveAttribute('aria-expanded', 'true');
+    expect(getByLabel('button', 'Done')).toHaveAttribute('aria-expanded', 'true');
     inline = false;
-    fireEvent.click(screen.getByRole('option', { name: 'Max Mage' }));
-    expect(screen.getByRole('button', { name: 'Change' })).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(getByLabel('[role="option"]', 'Max Mage'));
+    expect(getByLabel('button', 'Change')).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('keeps draft saving visible with alternatives folded and explains what is not saved', () => {
@@ -203,9 +216,9 @@ describe('EncounterLoadoutSection — current loadout first', () => {
     expect(document.querySelector('.loadout-phone-summary')).toHaveTextContent(
       'This loadout is not saved as a preset. Starting the encounter will not save it.',
     );
-    expect(screen.getByRole('button', { name: 'Save preset' })).toBeInTheDocument();
-    expect(screen.queryByRole('listbox', { name: 'Equipment loadout presets' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+    expect(getByLabel('button', 'Save preset')).toBeInTheDocument();
+    expect(queryByLabel('[role="listbox"]', 'Equipment loadout presets')).toBeNull();
+    fireEvent.click(getByLabel('button', 'Save preset'));
     expect(screen.getByRole('textbox', { name: 'Preset name' })).toBeInTheDocument();
   });
 });
@@ -346,7 +359,7 @@ describe('EncounterLoadoutSection — gear editing is direct', () => {
   /** Strip the head slot: the shortest way to a loadout that matches no set. */
   function clearHead(): void {
     fireEvent.click(slotCell('Head'));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Clear slot' }));
+    fireEvent.click(getByLabel('button', 'Clear slot', screen.getByRole('dialog')));
   }
 
   /** A saved set that is not what the panel is wearing, so its name is simply taken. */
@@ -384,8 +397,8 @@ describe('EncounterLoadoutSection — gear editing is direct', () => {
     const { first, second } = seedEditablePresets();
     renderAtMelee();
     clearHead();
-    fireEvent.click(screen.getByRole('button', { name: /^Inventory slot 1:/ }));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Clear slot' }));
+    fireEvent.click(getByLabel('button', /^Inventory slot 1:/));
+    fireEvent.click(getByLabel('button', 'Clear slot', screen.getByRole('dialog')));
     fireEvent.click(screen.getByRole('radio', { name: 'Ancient' }));
 
     expect(currentLabel()).toHaveTextContent('My melee');
@@ -393,8 +406,8 @@ describe('EncounterLoadoutSection — gear editing is direct', () => {
       'Loadout not saved as a preset.',
     );
     expect(storedPresets()[0]).toEqual(first);
-    expect(screen.getByRole('button', { name: 'Save new preset' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Update preset' }));
+    expect(getByLabel('button', 'Save new preset')).toBeInTheDocument();
+    fireEvent.click(getByLabel('button', 'Update preset'));
 
     const saved = storedPresets();
     expect(saved).toHaveLength(2);
@@ -407,7 +420,7 @@ describe('EncounterLoadoutSection — gear editing is direct', () => {
     expect(currentLabel()).toHaveTextContent('My melee');
     expect(currentLabel()).not.toHaveTextContent('unsaved');
     expect(presetOption('My melee')).toHaveAttribute('aria-selected', 'true');
-    expect(screen.queryByRole('button', { name: 'Update preset' })).toBeNull();
+    expect(queryByLabel('button', 'Update preset')).toBeNull();
     expect(document.querySelector('.loadout-current-state')).toBeNull();
   });
 
@@ -415,9 +428,9 @@ describe('EncounterLoadoutSection — gear editing is direct', () => {
     const { first } = seedEditablePresets();
     renderAtMelee();
     clearHead();
-    fireEvent.click(screen.getByRole('button', { name: 'Save new preset' }));
+    fireEvent.click(getByLabel('button', 'Save new preset'));
     fireEvent.change(screen.getByLabelText('Preset name'), { target: { value: 'New melee' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+    fireEvent.click(getByLabel('button', 'Save preset'));
     expect(storedPresets()).toHaveLength(3);
     expect(storedPresets()[0]).toEqual(first);
     expect(storedPresets()[2]).toMatchObject({ name: 'New melee' });
@@ -435,20 +448,18 @@ describe('EncounterLoadoutSection — gear editing is direct', () => {
     const { first } = seedEditablePresets();
     renderAtMelee();
     clearHead();
-    fireEvent.click(screen.getByRole('button', { name: 'Save new preset' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(getByLabel('button', 'Save new preset'));
+    fireEvent.click(getByLabel('button', 'Cancel'));
     expect(currentLabel()).toHaveTextContent('My melee');
     expect(document.querySelector('.loadout-bar .loadout-current-state')).toHaveTextContent(
       'Loadout not saved as a preset.',
     );
-    expect(screen.getByRole('button', { name: 'Head: empty' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Update preset' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Revert to My melee' }));
-    expect(screen.getByRole('button', { name: /^Head:/ })).toHaveAccessibleName(
-      `Head: ${wornName('head', melee.equipment.head)}`,
-    );
+    expect(getByLabel('button', 'Head: empty')).toBeInTheDocument();
+    expect(getByLabel('button', 'Update preset')).toBeInTheDocument();
+    fireEvent.click(getByLabel('button', 'Revert to My melee'));
+    expect(getByLabel('button', /^Head:/)).toHaveAccessibleName(`Head: ${wornName('head', melee.equipment.head)}`);
     expect(storedPresets()[0]).toEqual(first);
-    expect(screen.queryByRole('button', { name: 'Update preset' })).toBeNull();
+    expect(queryByLabel('button', 'Update preset')).toBeNull();
   });
 
   it('switches edit targets only when a different set is chosen', () => {
@@ -456,19 +467,19 @@ describe('EncounterLoadoutSection — gear editing is direct', () => {
     renderAtMelee();
     clearHead();
     fireEvent.click(presetOption('Spare mage'));
-    expect(screen.queryByRole('button', { name: 'Update preset' })).toBeNull();
+    expect(queryByLabel('button', 'Update preset')).toBeNull();
     clearHead();
     expect(currentLabel()).toHaveTextContent('Spare mage');
     expect(document.querySelector('.loadout-bar .loadout-current-state')).toHaveTextContent(
       'Loadout not saved as a preset.',
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Update preset' }));
+    fireEvent.click(getByLabel('button', 'Update preset'));
     expect(storedPresets()[0]).toEqual(first);
     expect(storedPresets()[1].loadout.equipment.head).toBeUndefined();
     fireEvent.click(presetOption('Melee'));
     clearHead();
-    expect(screen.queryByRole('button', { name: 'Update preset' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Save preset' })).toBeInTheDocument();
+    expect(queryByLabel('button', 'Update preset')).toBeNull();
+    expect(getByLabel('button', 'Save preset')).toBeInTheDocument();
     expect(EQUIPMENT_PRESETS.yama_p3.melee).toBe(melee);
     expect(melee.equipment.head).toBe(first.loadout.equipment.head);
   });
@@ -490,7 +501,7 @@ describe('EncounterLoadoutSection — gear editing is direct', () => {
     expect(document.querySelector('.loadout-bar .loadout-current-state')).toHaveTextContent(
       'Loadout not saved as a preset.',
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Update preset' }));
+    fireEvent.click(getByLabel('button', 'Update preset'));
     expect(storedPresets()[0].loadout.supplies.spellbook).toBe('ancient');
     expect(storedPresets()[1]).toEqual(second);
     expect(presetOption('My melee')).toHaveAttribute('aria-selected', 'true');
@@ -501,20 +512,18 @@ describe('EncounterLoadoutSection — gear editing is direct', () => {
     renderAtMelee();
     clearHead();
     showPresets();
-    fireEvent.click(screen.getByRole('button', { name: 'Delete My melee' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
-    expect(screen.getByRole('button', { name: 'Update preset' })).toBeInTheDocument();
+    fireEvent.click(getByLabel('button', 'Delete My melee'));
+    fireEvent.click(getByLabel('button', 'Keep'));
+    expect(getByLabel('button', 'Update preset')).toBeInTheDocument();
     expect(storedPresets()).toHaveLength(2);
     showPresets();
-    fireEvent.click(screen.getByRole('button', { name: 'Delete My melee' }));
-    fireEvent.click(
-      within(screen.getByRole('group', { name: 'Delete My melee?' })).getByRole('button', { name: 'Delete' }),
-    );
+    fireEvent.click(getByLabel('button', 'Delete My melee'));
+    fireEvent.click(getByLabel('button', 'Delete', screen.getByRole('group', { name: 'Delete My melee?' })));
     expect(storedPresets()).toHaveLength(1);
-    expect(screen.getByRole('button', { name: 'Head: empty' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Update preset' })).toBeNull();
+    expect(getByLabel('button', 'Head: empty')).toBeInTheDocument();
+    expect(queryByLabel('button', 'Update preset')).toBeNull();
     expect(screen.queryByRole('button', { name: /^Revert/ })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Save preset' })).toBeInTheDocument();
+    expect(getByLabel('button', 'Save preset')).toBeInTheDocument();
   });
 
   it('opens a slot with nothing to enter first', () => {
@@ -526,7 +535,7 @@ describe('EncounterLoadoutSection — gear editing is direct', () => {
 
     fireEvent.click(slotCell('Weapon'));
 
-    expect(screen.getByRole('listbox', { name: 'Weapon gear' })).toBeInTheDocument();
+    expect(getByLabel('[role="listbox"]', 'Weapon gear')).toBeInTheDocument();
     expect(slotCell('Weapon')).toHaveAttribute('aria-pressed', 'true');
   });
 
@@ -544,12 +553,12 @@ describe('EncounterLoadoutSection — gear editing is direct', () => {
 
     fireEvent.click(slotCell('Head'));
 
-    expect(screen.getByRole('listbox', { name: 'Head gear' })).toBeInTheDocument();
+    expect(getByLabel('[role="listbox"]', 'Head gear')).toBeInTheDocument();
     expect(slotCell('Head')).toHaveAttribute('aria-pressed', 'true');
 
     fireEvent.click(slotCell('Head'));
 
-    expect(screen.queryByRole('listbox', { name: 'Head gear' })).toBeNull();
+    expect(queryByLabel('[role="listbox"]', 'Head gear')).toBeNull();
     expect(slotCell('Head')).toHaveAttribute('aria-pressed', 'false');
   });
 
@@ -558,22 +567,22 @@ describe('EncounterLoadoutSection — gear editing is direct', () => {
     renderAtMelee(equipmentSpy);
 
     clearHead();
-    expect(screen.getByRole('button', { name: 'Head: empty' })).toBeInTheDocument();
+    expect(getByLabel('button', 'Head: empty')).toBeInTheDocument();
 
     expect(slotCell('Shield')).toHaveAccessibleName(`Shield: ${wornName('shield', melee.equipment.shield)}`);
     fireEvent.click(slotCell('Weapon'));
-    fireEvent.change(screen.getByRole('combobox', { name: 'Search supported weapon gear' }), {
+    fireEvent.change(getByLabel('[role="combobox"]', 'Search supported weapon gear'), {
       target: { value: 'toxic blowpipe' },
     });
     fireEvent.click(presetOption(/^Toxic blowpipe/));
 
     expect(equipmentSpy).toHaveBeenLastCalledWith(expect.objectContaining({ weapon: 12926 }));
     // The rule is not a message: the shield comes off in the picture.
-    expect(screen.getByRole('button', { name: 'Shield: empty' })).toBeInTheDocument();
+    expect(getByLabel('button', 'Shield: empty')).toBeInTheDocument();
     // The weapon is committed before the ammunition prompt. Keyboard dismissal
     // puts the slot down and returns focus to its cell, with Dragon already loaded.
-    expect(screen.queryByRole('listbox', { name: 'Weapon gear' })).toBeNull();
-    expect(screen.getByRole('option', { name: 'Dragon dart' })).toHaveAttribute('aria-selected', 'true');
+    expect(queryByLabel('[role="listbox"]', 'Weapon gear')).toBeNull();
+    expect(getByLabel('[role="option"]', 'Dragon dart')).toHaveAttribute('aria-selected', 'true');
     fireEvent.keyDown(document.body, { key: 'Escape' });
     expect(document.activeElement).toBe(slotCell('Weapon'));
   });
@@ -582,15 +591,15 @@ describe('EncounterLoadoutSection — gear editing is direct', () => {
     renderAtMelee();
 
     // Ammo is edited from the same diagram as the gear; only where it is STORED differs.
-    fireEvent.click(screen.getByRole('button', { name: /^Ammo/ }));
+    fireEvent.click(getByLabel('button', /^Ammo/));
 
-    expect(screen.getByRole('listbox', { name: 'Ammunition' })).toBeInTheDocument();
+    expect(getByLabel('[role="listbox"]', 'Ammunition')).toBeInTheDocument();
   });
 
   it('still says ammunition never runs out while the slot is empty', () => {
     renderAtMelee();
 
-    expect(screen.getByRole('button', { name: /^Ammo/ })).toHaveAccessibleName(/Never runs out/);
+    expect(getByLabel('button', /^Ammo/)).toHaveAccessibleName(/Never runs out/);
     expect(screen.getByRole('img', { name: 'Unlimited' })).toBeInTheDocument();
   });
 
@@ -617,8 +626,8 @@ describe('EncounterLoadoutSection — gear editing is direct', () => {
 
     clearHead();
 
-    expect(screen.getByRole('button', { name: 'Save preset' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Revert to Melee' })).toBeInTheDocument();
+    expect(getByLabel('button', 'Save preset')).toBeInTheDocument();
+    expect(getByLabel('button', 'Revert to Melee')).toBeInTheDocument();
   });
 
   it('asks for the name at the press that saves, and keeps the draft under it', () => {
@@ -627,16 +636,16 @@ describe('EncounterLoadoutSection — gear editing is direct', () => {
 
     // Nothing holds a name field open; the save press is what opens it.
     expect(screen.queryByLabelText('Preset name')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+    fireEvent.click(getByLabel('button', 'Save preset'));
     expect(screen.getByLabelText('Preset name')).toHaveValue('Melee (custom)');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+    fireEvent.click(getByLabel('button', 'Save preset'));
 
     // The field opens on a name its own save accepts, so this never hits the duplicate
     // refusal — and the loadout now matches a set, so it is no longer a draft.
     expect(screen.getByRole('status')).toHaveTextContent('Saved preset: Melee (custom).');
     expect(currentLabel()).toHaveTextContent('Melee (custom)');
-    expect(screen.queryByRole('button', { name: 'Save preset' })).toBeNull();
+    expect(queryByLabel('button', 'Save preset')).toBeNull();
     expect(document.querySelector('.loadout-current-state')).toBeNull();
     showPresets();
     expect(screen.getByRole('heading', { name: /^Saved/ })).toHaveTextContent('Saved presets (1)');
@@ -647,9 +656,9 @@ describe('EncounterLoadoutSection — gear editing is direct', () => {
     renderAtMelee();
     clearHead();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+    fireEvent.click(getByLabel('button', 'Save preset'));
     fireEvent.change(screen.getByLabelText('Preset name'), { target: { value: 'Taken' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+    fireEvent.click(getByLabel('button', 'Save preset'));
 
     // The refusal names the problem and leaves the recovery under the caret: the field is
     // still open, still holding what was typed, and the draft is still there to save.
@@ -657,7 +666,7 @@ describe('EncounterLoadoutSection — gear editing is direct', () => {
     expect(screen.getByLabelText('Preset name')).toHaveValue('Taken');
 
     fireEvent.change(screen.getByLabelText('Preset name'), { target: { value: '   ' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+    fireEvent.click(getByLabel('button', 'Save preset'));
 
     expect(screen.getByRole('status')).toHaveTextContent('Enter a preset name.');
     expect(screen.getByLabelText('Preset name')).toBeInTheDocument();
@@ -667,12 +676,12 @@ describe('EncounterLoadoutSection — gear editing is direct', () => {
     renderAtMelee();
     clearHead();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+    fireEvent.click(getByLabel('button', 'Save preset'));
     fireEvent.keyDown(screen.getByLabelText('Preset name'), { key: 'Escape' });
 
     expect(screen.queryByLabelText('Preset name')).toBeNull();
     expect(currentLabel()).toHaveTextContent('Custom loadout');
-    expect(screen.getByRole('button', { name: 'Save preset' })).toBeInTheDocument();
+    expect(getByLabel('button', 'Save preset')).toBeInTheDocument();
   });
 
   it('puts the last matched set back when the draft is reverted', () => {
@@ -680,7 +689,7 @@ describe('EncounterLoadoutSection — gear editing is direct', () => {
     renderAtMelee(equipmentSpy);
     clearHead();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Revert to Melee' }));
+    fireEvent.click(getByLabel('button', 'Revert to Melee'));
 
     // One press undoes every edit, which is what makes a stray click on a slot safe.
     expect(equipmentSpy).toHaveBeenLastCalledWith(melee.equipment);
@@ -699,18 +708,18 @@ describe('EncounterLoadoutSection — gear editing is direct', () => {
     // Nothing was ever worn here, so there is nothing to name as the way back, and the
     // control is left out rather than inventing a target.
     expect(currentLabel()).toHaveTextContent('Custom loadout');
-    expect(screen.getByRole('button', { name: 'Save preset' })).toBeInTheDocument();
+    expect(getByLabel('button', 'Save preset')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Revert/ })).toBeNull();
   });
 
   it('drops the loadout into a draft when the saved set it matches is deleted', () => {
     renderAtMelee();
     clearHead();
-    fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+    fireEvent.click(getByLabel('button', 'Save preset'));
+    fireEvent.click(getByLabel('button', 'Save preset'));
 
     showPresets();
-    fireEvent.click(screen.getByRole('button', { name: 'Delete Melee (custom)' }));
+    fireEvent.click(getByLabel('button', 'Delete Melee (custom)'));
     fireEvent.click(
       within(screen.getByRole('group', { name: 'Delete Melee (custom)?' })).getByRole('button', { name: 'Delete' }),
     );
@@ -719,7 +728,7 @@ describe('EncounterLoadoutSection — gear editing is direct', () => {
     // it now is — a draft — and Save is right there to file it again.
     expect(screen.getByRole('status')).toHaveTextContent('Deleted preset: Melee (custom).');
     expect(currentLabel()).toHaveTextContent('Custom loadout');
-    expect(screen.getByRole('button', { name: 'Save preset' })).toBeInTheDocument();
+    expect(getByLabel('button', 'Save preset')).toBeInTheDocument();
     // The way back named a set that no longer exists, so it is not offered.
     expect(screen.queryByRole('button', { name: /^Revert/ })).toBeNull();
   });
@@ -751,22 +760,22 @@ describe('EncounterLoadoutSection — gear editing is direct', () => {
     renderAtMelee();
 
     // Ammunition lives on supplies: this edit leaves gear and inventory exactly the set's own.
-    fireEvent.click(screen.getByRole('button', { name: /^Ammo/ }));
-    fireEvent.change(screen.getByRole('combobox', { name: 'Search supported ammunition' }), {
+    fireEvent.click(getByLabel('button', /^Ammo/));
+    fireEvent.change(getByLabel('[role="combobox"]', 'Search supported ammunition'), {
       target: { value: 'dragon arrow' },
     });
     fireEvent.click(screen.getAllByRole('option', { name: 'Dragon arrow' })[0]);
 
     expect(currentLabel()).toHaveTextContent('Custom loadout');
     expect(document.querySelector('.loadout-section--drafting')).not.toBeNull();
-    expect(screen.getByRole('button', { name: 'Save preset' })).toBeInTheDocument();
+    expect(getByLabel('button', 'Save preset')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Revert to Melee' }));
+    fireEvent.click(getByLabel('button', 'Revert to Melee'));
 
     // Revert re-applies the SET, supplies included: the ammo cell reads empty again.
     expect(currentLabel()).toHaveTextContent('Melee');
     expect(document.querySelector('.loadout-section--drafting')).toBeNull();
-    expect(screen.getByRole('button', { name: /^Ammo/ })).toHaveAccessibleName(/empty/);
+    expect(getByLabel('button', /^Ammo/)).toHaveAccessibleName(/empty/);
   });
 
   it('saves a spellbook-only draft into a set the picker then shows as selected', () => {
@@ -778,9 +787,9 @@ describe('EncounterLoadoutSection — gear editing is direct', () => {
     expect(currentLabel()).toHaveTextContent('Custom loadout');
     expect(document.querySelector('.loadout-section--drafting')).not.toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+    fireEvent.click(getByLabel('button', 'Save preset'));
     expect(screen.getByLabelText('Preset name')).toHaveValue('Melee (custom)');
-    fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+    fireEvent.click(getByLabel('button', 'Save preset'));
 
     // The saved set matches on the same complete identity — spellbook included — so the
     // draft ends by being answered, exactly like a gear draft's save.
@@ -924,7 +933,7 @@ describe('EncounterLoadoutSection — the picker opens on the slot', () => {
 
     fireEvent.click(cell('Inventory slot 1: Saradomin brew(4)'));
 
-    expect(screen.getByRole('listbox', { name: 'Inventory items' })).toBeInTheDocument();
+    expect(getByLabel('[role="listbox"]', 'Inventory items')).toBeInTheDocument();
     expect(presetOption('Saradomin brew(4)')).toHaveAttribute('aria-selected', 'true');
     expect(cell('Inventory slot 1: Saradomin brew(4)')).toHaveAttribute('aria-pressed', 'true');
   });
@@ -932,7 +941,7 @@ describe('EncounterLoadoutSection — the picker opens on the slot', () => {
   it('offers the consumables the engine simulates, and the gear a preset switches to', () => {
     renderSavedKit();
     fireEvent.click(cell('Inventory slot 3: empty'));
-    const search = screen.getByRole('combobox', { name: 'Search supported inventory items' });
+    const search = getByLabel('[role="combobox"]', 'Search supported inventory items');
 
     fireEvent.change(search, { target: { value: 'anglerfish' } });
     expect(presetOption('Anglerfish')).toBeInTheDocument();
@@ -946,7 +955,7 @@ describe('EncounterLoadoutSection — the picker opens on the slot', () => {
     renderSavedKit(inventorySpy);
 
     fireEvent.click(cell('Inventory slot 1: Saradomin brew(4)'));
-    fireEvent.change(screen.getByRole('combobox', { name: 'Search supported inventory items' }), {
+    fireEvent.change(getByLabel('[role="combobox"]', 'Search supported inventory items'), {
       target: { value: 'super restore(4)' },
     });
     fireEvent.click(presetOption('Super restore(4)'));
@@ -960,7 +969,7 @@ describe('EncounterLoadoutSection — the picker opens on the slot', () => {
     renderSavedKit(inventorySpy);
 
     fireEvent.click(cell('Inventory slot 3: empty'));
-    fireEvent.change(screen.getByRole('combobox', { name: 'Search supported inventory items' }), {
+    fireEvent.change(getByLabel('[role="combobox"]', 'Search supported inventory items'), {
       target: { value: 'anglerfish' },
     });
     fireEvent.click(presetOption('Anglerfish'));
@@ -973,7 +982,7 @@ describe('EncounterLoadoutSection — the picker opens on the slot', () => {
     renderSavedKit(inventorySpy);
 
     fireEvent.click(cell('Inventory slot 1: Saradomin brew(4)'));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Clear slot' }));
+    fireEvent.click(getByLabel('button', 'Clear slot', screen.getByRole('dialog')));
 
     expect(inventorySpy.mock.lastCall?.[0][0]).toBeNull();
   });
@@ -991,7 +1000,7 @@ describe('EncounterLoadoutSection — the picker opens on the slot', () => {
     const head = cell(/^Head: /);
     fireEvent.click(head);
 
-    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Search supported head gear' }), { key: 'Escape' });
+    fireEvent.keyDown(getByLabel('[role="combobox"]', 'Search supported head gear'), { key: 'Escape' });
 
     expect(document.querySelector('.slot-picker')).toBeNull();
     expect(document.activeElement).toBe(head);
@@ -1013,7 +1022,7 @@ describe('EncounterLoadoutSection — the picker opens on the slot', () => {
     render(<Harness stats={createDefaultStats()} initialLoadout={presetLoadout(melee)} equipmentSpy={equipmentSpy} />);
 
     fireEvent.click(cell(/^Weapon: /));
-    fireEvent.change(screen.getByRole('combobox', { name: 'Search supported weapon gear' }), {
+    fireEvent.change(getByLabel('[role="combobox"]', 'Search supported weapon gear'), {
       target: { value: 'toxic blowpipe' },
     });
     fireEvent.click(presetOption(/^Toxic blowpipe/));
@@ -1133,7 +1142,7 @@ describe('EncounterLoadoutSection — the loadout is buildable from the keyboard
     fireEvent.click(weapon);
     // The caret never leaves the field: down moves a cursor through the list, so the query
     // stays editable the whole time and left/right stay text editing.
-    const search = () => screen.getByRole('combobox', { name: 'Search supported weapon gear' });
+    const search = () => getByLabel('[role="combobox"]', 'Search supported weapon gear');
     fireEvent.keyDown(search(), { key: 'ArrowDown' });
     expect(document.activeElement).toBe(search());
 
@@ -1141,7 +1150,7 @@ describe('EncounterLoadoutSection — the loadout is buildable from the keyboard
     expect(document.activeElement).toBe(search());
 
     // Empty heads a filtered list, so this is the one row a query can never move.
-    fireEvent.click(screen.getByRole('button', { name: 'Clear slot' }));
+    fireEvent.click(getByLabel('button', 'Clear slot'));
 
     expect(equipmentSpy.mock.lastCall?.[0].weapon).toBeUndefined();
     expect(document.activeElement).toBe(cell(/^Weapon: /));
@@ -1157,7 +1166,7 @@ describe('EncounterLoadoutSection — the loadout is buildable from the keyboard
       fireEvent.pointerDown(slot, { pointerType: 'mouse' });
       slot.focus();
       fireEvent.click(slot);
-      fireEvent.keyDown(screen.getByRole('combobox', { name: /^Search supported/ }), { key: 'Escape' });
+      fireEvent.keyDown(getByLabel('[role="combobox"]', /^Search supported/), { key: 'Escape' });
       expect(document.activeElement).toBe(cell(/^Inventory slot 1: /));
 
       fireEvent.keyDown(cell(/^Inventory slot 1: /), { key: 'ArrowRight' });
@@ -1290,8 +1299,8 @@ describe('EncounterLoadoutSection — ammunition slot', () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /^Ammo:/ }));
-    fireEvent.change(screen.getByRole('combobox', { name: 'Search supported ammunition' }), {
+    fireEvent.click(getByLabel('button', /^Ammo:/));
+    fireEvent.change(getByLabel('[role="combobox"]', 'Search supported ammunition'), {
       target: { value: 'dragon arrow' },
     });
     // The catalog ships more than one entry under this name, and which is irrelevant:
@@ -1393,7 +1402,7 @@ describe('EncounterLoadoutSection — the quiver ammunition cell', () => {
 
   function chooseCape(query: string, optionName: string): void {
     fireEvent.click(cell(/^Cape: /));
-    fireEvent.change(screen.getByRole('combobox', { name: 'Search supported cape gear' }), {
+    fireEvent.change(getByLabel('[role="combobox"]', 'Search supported cape gear'), {
       target: { value: query },
     });
     // Aliased ids share a name; which one lands is irrelevant to what the cell does next.
@@ -1458,12 +1467,12 @@ describe('EncounterLoadoutSection — the quiver ammunition cell', () => {
 
     // Worn AND carried: taking the worn one off still leaves one in the bag.
     fireEvent.click(cell(/^Cape: /));
-    fireEvent.click(screen.getByRole('button', { name: 'Clear slot' }));
+    fireEvent.click(getByLabel('button', 'Clear slot'));
     expect(cell(/^Cape: /)).toHaveAccessibleName('Cape: empty');
     expect(quiverCell()).not.toBeNull();
 
     fireEvent.click(cell("Inventory slot 1: Dizana's quiver"));
-    fireEvent.click(screen.getByRole('button', { name: 'Clear slot' }));
+    fireEvent.click(getByLabel('button', 'Clear slot'));
     expect(quiverCell()).toBeNull();
   });
 
@@ -1474,14 +1483,14 @@ describe('EncounterLoadoutSection — the quiver ammunition cell', () => {
 
     // Emptying the worn slot does not reach into the quiver.
     fireEvent.click(cell(/^Ammo: /));
-    fireEvent.click(screen.getByRole('button', { name: 'Clear slot' }));
+    fireEvent.click(getByLabel('button', 'Clear slot'));
     expect(committed()?.equippedAmmo).toBeNull();
     expect(committed()?.quiverAmmo).toEqual({ id: DRAGON_ARROW });
 
     // Restocking the quiver does not reach into the worn slot.
     fireEvent.click(cell(/^Quiver: /));
-    expect(screen.getByRole('listbox', { name: 'Quiver ammunition' })).toBeInTheDocument();
-    const search = () => screen.getByRole('combobox', { name: 'Search supported quiver ammunition' });
+    expect(getByLabel('[role="listbox"]', 'Quiver ammunition')).toBeInTheDocument();
+    const search = () => getByLabel('[role="combobox"]', 'Search supported quiver ammunition');
     // The stack it holds is pinned to the top of its matches, ahead of the aliased ids that share its name.
     fireEvent.change(search(), { target: { value: 'dragon arrow' } });
     expect(screen.getAllByRole('option', { name: 'Dragon arrow' })[0]).toHaveAttribute('aria-selected', 'true');
@@ -1500,7 +1509,7 @@ describe('EncounterLoadoutSection — the quiver ammunition cell', () => {
 
     // And it empties on its own too.
     fireEvent.click(cell(/^Quiver: /));
-    fireEvent.click(screen.getByRole('button', { name: 'Clear slot' }));
+    fireEvent.click(getByLabel('button', 'Clear slot'));
     expect(committed()?.quiverAmmo).toBeNull();
     expect(cell(/^Quiver: /)).toHaveAccessibleName('Quiver: empty. Never runs out');
     // Ammunition has no PlayerEquipment key to land in, so the gear is exactly as it was.
@@ -1586,7 +1595,7 @@ describe('EncounterLoadoutSection — the quiver ammunition cell', () => {
     };
     const { rerender } = render(<EncounterLoadoutSection {...props} encounterEquipment={tbow.equipment} />);
     fireEvent.click(cell(/^Quiver: /));
-    expect(screen.getByRole('listbox', { name: 'Quiver ammunition' })).toBeInTheDocument();
+    expect(getByLabel('[role="listbox"]', 'Quiver ammunition')).toBeInTheDocument();
 
     // The loadout changes under the open picker, from outside the section.
     rerender(<EncounterLoadoutSection {...props} encounterEquipment={{ ...tbow.equipment, cape: AVAS_ASSEMBLER }} />);
@@ -1602,7 +1611,7 @@ describe('EncounterLoadoutSection — the quiver ammunition cell', () => {
 
     expect(currentLabel()).toHaveTextContent('Custom loadout');
     expect(document.querySelector('.loadout-section--drafting')).not.toBeNull();
-    expect(screen.getByRole('button', { name: 'Save preset' })).toBeInTheDocument();
+    expect(getByLabel('button', 'Save preset')).toBeInTheDocument();
     // The set was never worn in this session, so there is no way back to name.
     expect(screen.queryByRole('button', { name: /^Revert/ })).toBeNull();
   });
@@ -1840,7 +1849,7 @@ describe('EncounterLoadoutSection — the rune pouch is editable', () => {
     const readout = row().querySelector('.rune-pouch-readout');
     expect(readout).toHaveTextContent('Fire rune');
 
-    fireEvent.pointerEnter(within(row()).getByRole('option', { name: 'Water rune' }));
+    fireEvent.pointerEnter(getByLabel('[role="option"]', 'Water rune', row()));
     expect(readout).toHaveTextContent('Water rune');
   });
 
@@ -1940,7 +1949,7 @@ describe('EncounterLoadoutSection — the rune pouch is editable', () => {
     renderPouch(loadoutWith({}), loadoutSpy);
 
     fireEvent.click(runeSlot(2));
-    const taken = within(row()).getByRole('option', { name: 'Death rune, in slot 1' });
+    const taken = getByLabel('[role="option"]', 'Death rune, in slot 1', row());
     expect(taken).toHaveAttribute('aria-disabled', 'true');
     expect(taken).toHaveClass('rune-pouch-choice--taken');
     // No corner numeral saying which slot holds it, which would be ornament: the cell's
@@ -1962,7 +1971,7 @@ describe('EncounterLoadoutSection — the rune pouch is editable', () => {
     renderPouch(loadoutWith({}));
 
     fireEvent.click(runeSlot(2));
-    const held = within(row()).getByRole('option', { name: 'Fire rune' });
+    const held = getByLabel('[role="option"]', 'Fire rune', row());
 
     expect(held).toHaveAttribute('aria-selected', 'true');
     expect(held).not.toHaveAttribute('aria-disabled');
@@ -1997,7 +2006,7 @@ describe('EncounterLoadoutSection — the rune pouch is editable', () => {
   it('keeps the noun the card explains on the button itself', () => {
     renderPouch(loadoutWith({}));
 
-    const button = screen.getByRole('button', { name: /^Import Inventory Setup/ });
+    const button = getByLabel('button', /^Import Inventory Setup/);
     expect(button).toHaveAccessibleName('Import Inventory Setup from the clipboard');
   });
 
@@ -2033,7 +2042,7 @@ describe('EncounterLoadoutSection — the rune pouch is editable', () => {
 
   it('still opens the hint on a keyboard focus, which no press preceded', () => {
     renderPouch(loadoutWith({}));
-    const button = screen.getByRole('button', { name: /^Import Inventory Setup/ });
+    const button = getByLabel('button', /^Import Inventory Setup/);
 
     // The guard the test above installs is spent on the pointer's own focus and nothing else:
     // armed on blur instead, it would swallow the user's next Tab into the control.
@@ -2052,10 +2061,10 @@ describe('EncounterLoadoutSection — the rune pouch is editable', () => {
     renderPouch(loadoutWith({}));
 
     // Same panel, 3,605 items: there the field is the only way through, so it stays a popover.
-    fireEvent.click(screen.getByRole('button', { name: /^Inventory slot 1: / }));
+    fireEvent.click(getByLabel('button', /^Inventory slot 1: /));
 
     expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Search supported inventory items' })).toBeInTheDocument();
+    expect(getByLabel('[role="combobox"]', 'Search supported inventory items')).toBeInTheDocument();
   });
 
   it('packs the chosen rune, touching nothing but the pouch', () => {
@@ -2063,7 +2072,7 @@ describe('EncounterLoadoutSection — the rune pouch is editable', () => {
     renderPouch(loadoutWith({}), loadoutSpy);
 
     fireEvent.click(runeSlot(2));
-    fireEvent.click(within(row()).getByRole('option', { name: 'Water rune' }));
+    fireEvent.click(getByLabel('[role="option"]', 'Water rune', row()));
 
     const last = loadoutSpy.mock.lastCall?.[0];
     expect(packedRunes(last)).toEqual([DEATH, WATER, BLOOD, AETHER]);
@@ -2078,7 +2087,7 @@ describe('EncounterLoadoutSection — the rune pouch is editable', () => {
     renderPouch(loadoutWith({}), loadoutSpy);
 
     fireEvent.click(runeSlot(4));
-    fireEvent.click(within(row()).getByRole('option', { name: 'No rune' }));
+    fireEvent.click(getByLabel('[role="option"]', 'No rune', row()));
 
     expect(packedRunes(loadoutSpy.mock.lastCall?.[0])).toEqual([DEATH, FIRE, BLOOD, null]);
   });
@@ -2089,12 +2098,12 @@ describe('EncounterLoadoutSection — the rune pouch is editable', () => {
     expect(currentLabel()).toHaveTextContent('Max Mage');
 
     fireEvent.click(runeSlot(1));
-    fireEvent.click(within(row()).getByRole('option', { name: 'No rune' }));
+    fireEvent.click(getByLabel('[role="option"]', 'No rune', row()));
 
     expect(currentLabel()).toHaveTextContent('Custom loadout');
     expect(document.querySelector('.loadout-section--drafting')).not.toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Revert to Max Mage' }));
+    fireEvent.click(getByLabel('button', 'Revert to Max Mage'));
 
     expect(loadoutSpy.mock.lastCall?.[0].supplies).toEqual(maxMageSupplies);
     expect(currentLabel()).toHaveTextContent('Max Mage');
@@ -2113,8 +2122,8 @@ describe('EncounterLoadoutSection — the rune pouch is editable', () => {
     const loadoutSpy = vi.fn<(loadout: EncounterLoadout) => void>();
     renderPouch(loadoutWith({}), loadoutSpy);
 
-    fireEvent.click(screen.getByRole('button', { name: POUCH_SLOT_LABEL }));
-    fireEvent.change(screen.getByRole('combobox', { name: 'Search supported inventory items' }), {
+    fireEvent.click(getByLabel('button', POUCH_SLOT_LABEL));
+    fireEvent.change(getByLabel('[role="combobox"]', 'Search supported inventory items'), {
       target: { value: 'rune pouch' },
     });
     fireEvent.click(presetOption('Rune pouch'));
@@ -2130,8 +2139,8 @@ describe('EncounterLoadoutSection — the rune pouch is editable', () => {
     fireEvent.click(runeSlot(4));
     expect(row()).toHaveClass('rune-pouch-row--open');
 
-    fireEvent.click(screen.getByRole('button', { name: POUCH_SLOT_LABEL }));
-    fireEvent.change(screen.getByRole('combobox', { name: 'Search supported inventory items' }), {
+    fireEvent.click(getByLabel('button', POUCH_SLOT_LABEL));
+    fireEvent.change(getByLabel('[role="combobox"]', 'Search supported inventory items'), {
       target: { value: 'rune pouch' },
     });
     fireEvent.click(presetOption('Rune pouch'));
@@ -2144,8 +2153,8 @@ describe('EncounterLoadoutSection — the rune pouch is editable', () => {
     const loadoutSpy = vi.fn<(loadout: EncounterLoadout) => void>();
     renderPouch(loadoutWith({}), loadoutSpy);
 
-    fireEvent.click(screen.getByRole('button', { name: POUCH_SLOT_LABEL }));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Clear slot' }));
+    fireEvent.click(getByLabel('button', POUCH_SLOT_LABEL));
+    fireEvent.click(getByLabel('button', 'Clear slot', screen.getByRole('dialog')));
 
     expect(loadoutSpy.mock.lastCall?.[0].supplies.runePouch).toBeNull();
     expect(document.querySelector('.rune-pouch-row')).toBeNull();
@@ -2155,12 +2164,12 @@ describe('EncounterLoadoutSection — the rune pouch is editable', () => {
     renderPouch(loadoutWith({}));
     fireEvent.click(runeSlot(4));
 
-    fireEvent.click(screen.getByRole('button', { name: POUCH_SLOT_LABEL }));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Clear slot' }));
+    fireEvent.click(getByLabel('button', POUCH_SLOT_LABEL));
+    fireEvent.click(getByLabel('button', 'Clear slot', screen.getByRole('dialog')));
     expect(document.querySelector('.rune-pouch-row')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Inventory slot 28: empty' }));
-    fireEvent.change(screen.getByRole('combobox', { name: 'Search supported inventory items' }), {
+    fireEvent.click(getByLabel('button', 'Inventory slot 28: empty'));
+    fireEvent.change(getByLabel('[role="combobox"]', 'Search supported inventory items'), {
       target: { value: 'divine rune pouch' },
     });
     fireEvent.click(presetOption('Divine rune pouch'));
@@ -2175,7 +2184,7 @@ describe('EncounterLoadoutSection — the rune pouch is editable', () => {
     fireEvent.click(runeSlot(4));
     expect(row()).toHaveClass('rune-pouch-row--open');
 
-    fireEvent.click(within(listbox()).getByRole('option', { name: 'Atlatl / RCB (Eclipse)' }));
+    fireEvent.click(getByLabel('[role="option"]', 'Atlatl / RCB (Eclipse)', listbox()));
 
     expect(screen.getAllByRole('button', { name: /^Rune pouch slot / })).toHaveLength(3);
     expect(row()).not.toHaveClass('rune-pouch-row--open');
@@ -2186,8 +2195,8 @@ describe('EncounterLoadoutSection — the rune pouch is editable', () => {
     const inventory = maxMage.inventory.map((slot, index) => (index === 27 ? null : slot));
     renderPouch(loadoutWith({ inventory, supplies: { ...maxMageSupplies, runePouch: null } }), loadoutSpy);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Inventory slot 28: empty' }));
-    fireEvent.change(screen.getByRole('combobox', { name: 'Search supported inventory items' }), {
+    fireEvent.click(getByLabel('button', 'Inventory slot 28: empty'));
+    fireEvent.change(getByLabel('[role="combobox"]', 'Search supported inventory items'), {
       target: { value: 'divine rune pouch' },
     });
     fireEvent.click(presetOption('Divine rune pouch'));
@@ -2203,8 +2212,8 @@ describe('EncounterLoadoutSection — the rune pouch is editable', () => {
     const inventory = maxMage.inventory.map((slot, index) => (index === 27 ? null : slot));
     renderPouch(loadoutWith({ inventory }), loadoutSpy);
 
-    fireEvent.click(screen.getByRole('button', { name: /^Inventory slot 1: / }));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Clear slot' }));
+    fireEvent.click(getByLabel('button', /^Inventory slot 1: /));
+    fireEvent.click(getByLabel('button', 'Clear slot', screen.getByRole('dialog')));
 
     expect(packedRunes(loadoutSpy.mock.lastCall?.[0])).toEqual([DEATH, FIRE, BLOOD, AETHER]);
     expect(runeSlot(1)).toHaveAccessibleName('Rune pouch slot 1: Death rune');
@@ -2216,7 +2225,7 @@ describe('EncounterLoadoutSection — the rune pouch is editable', () => {
     fireEvent.click(runeSlot(1));
     const grid = within(row()).getByRole('listbox', { name: /^Runes/ });
 
-    expect(within(grid).getByRole('option', { name: 'Wrath rune' })).toBeInTheDocument();
+    expect(getByLabel('[role="option"]', 'Wrath rune', grid)).toBeInTheDocument();
     expect(within(grid).queryByRole('option', { name: /^Toxic blowpipe/ })).toBeNull();
     // Membership, where the row test above pins the order: `RUNE_GROUPS` is hand-written, so a
     // rune left out of all three families would silently stop being packable at all.
@@ -2232,7 +2241,7 @@ describe('EncounterLoadoutSection — the rune pouch is editable', () => {
   it('names the pouch items themselves rather than marking them unsupported', () => {
     renderPouch(loadoutWith({}));
 
-    const pouchCell = screen.getByRole('button', { name: POUCH_SLOT_LABEL });
+    const pouchCell = getByLabel('button', POUCH_SLOT_LABEL);
     expect(pouchCell).not.toHaveClass('inventory-slot--unverified');
     expect(pouchCell.querySelector('.loadout-slot-unverified')).toBeNull();
   });
@@ -2258,7 +2267,7 @@ describe('EncounterLoadoutSection — Inventory Setup import', () => {
   it('carries the import action as a labeled control in the bar it acts from', () => {
     render(<Harness stats={createDefaultStats()} initialLoadout={presetLoadout(melee)} />);
 
-    const importButton = screen.getByRole('button', { name: /^Import Inventory Setup/ });
+    const importButton = getByLabel('button', /^Import Inventory Setup/);
     expect(importButton.closest('.loadout-bar-tools')).not.toBeNull();
     expect(importButton.querySelector('.loadout-io-icon')).not.toBeNull();
     // Going back to a bare mark puts what these do inside a card that only exists while the
@@ -2273,7 +2282,7 @@ describe('EncounterLoadoutSection — Inventory Setup import', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText } });
     render(<Harness stats={createDefaultStats()} initialLoadout={presetLoadout(melee)} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /^Import Inventory Setup/ }));
+    fireEvent.click(getByLabel('button', /^Import Inventory Setup/));
 
     await waitFor(() => expect(document.querySelector('.loadout-section--drafting')).not.toBeNull());
     // A clean import reports nothing: the four signals asserted below are the confirmation,
@@ -2282,12 +2291,12 @@ describe('EncounterLoadoutSection — Inventory Setup import', () => {
     expect(document.querySelector('.loadout-section--drafting')).not.toBeNull();
     expect(currentLabel()).toHaveTextContent('Custom loadout');
     expect(screen.queryByRole('heading', { name: /^Saved/ })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Save preset' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Head: Ancestral hat' })).toBeInTheDocument();
+    expect(getByLabel('button', 'Save preset')).toBeInTheDocument();
+    expect(getByLabel('button', 'Head: Ancestral hat')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+    fireEvent.click(getByLabel('button', 'Save preset'));
     expect(screen.getByLabelText('Preset name')).toHaveValue('RuneLite kit');
-    fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+    fireEvent.click(getByLabel('button', 'Save preset'));
 
     expect(currentLabel()).toHaveTextContent('RuneLite kit');
     showPresets();
@@ -2306,9 +2315,9 @@ describe('EncounterLoadoutSection — Inventory Setup import', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText } });
     render(<Harness stats={createDefaultStats()} initialLoadout={presetLoadout(maxMage)} loadoutSpy={loadoutSpy} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /^Import Inventory Setup/ }));
+    fireEvent.click(getByLabel('button', /^Import Inventory Setup/));
     await waitFor(() => expect(readText).toHaveBeenCalledOnce());
-    fireEvent.click(within(listbox()).getByRole('option', { name: melee.name }));
+    fireEvent.click(getByLabel('[role="option"]', melee.name, listbox()));
     expect(currentLabel()).toHaveTextContent(melee.name);
     const callsAfterSelection = loadoutSpy.mock.calls.length;
 
@@ -2318,7 +2327,7 @@ describe('EncounterLoadoutSection — Inventory Setup import', () => {
 
     expect(loadoutSpy).toHaveBeenCalledTimes(callsAfterSelection);
     expect(currentLabel()).toHaveTextContent(melee.name);
-    expect(screen.queryByRole('button', { name: 'Head: Ancestral hat' })).toBeNull();
+    expect(queryByLabel('button', 'Head: Ancestral hat')).toBeNull();
   });
 
   it('does not let a delayed import overwrite a newer slot edit', async () => {
@@ -2332,18 +2341,18 @@ describe('EncounterLoadoutSection — Inventory Setup import', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText } });
     render(<Harness stats={createDefaultStats()} initialLoadout={presetLoadout(melee)} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /^Import Inventory Setup/ }));
+    fireEvent.click(getByLabel('button', /^Import Inventory Setup/));
     await waitFor(() => expect(readText).toHaveBeenCalledOnce());
-    fireEvent.click(screen.getByRole('button', { name: /^Inventory slot 1:/ }));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Clear slot' }));
-    expect(screen.getByRole('button', { name: 'Inventory slot 1: empty' })).toBeInTheDocument();
+    fireEvent.click(getByLabel('button', /^Inventory slot 1:/));
+    fireEvent.click(getByLabel('button', 'Clear slot', screen.getByRole('dialog')));
+    expect(getByLabel('button', 'Inventory slot 1: empty')).toBeInTheDocument();
 
     await act(async () => {
       resolveRead?.(inventorySetupString());
     });
 
-    expect(screen.getByRole('button', { name: 'Inventory slot 1: empty' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Head: Ancestral hat' })).toBeNull();
+    expect(getByLabel('button', 'Inventory slot 1: empty')).toBeInTheDocument();
+    expect(queryByLabel('button', 'Head: Ancestral hat')).toBeNull();
   });
 
   it('lets a newer import win when an older clipboard read resolves last', async () => {
@@ -2358,10 +2367,10 @@ describe('EncounterLoadoutSection — Inventory Setup import', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText } });
     render(<Harness stats={createDefaultStats()} initialLoadout={presetLoadout(melee)} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /^Import Inventory Setup/ }));
+    fireEvent.click(getByLabel('button', /^Import Inventory Setup/));
     await waitFor(() => expect(readText).toHaveBeenCalledOnce());
-    fireEvent.click(screen.getByRole('button', { name: /^Import Inventory Setup/ }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Head: Ancestral hat' })).toBeInTheDocument());
+    fireEvent.click(getByLabel('button', /^Import Inventory Setup/));
+    await waitFor(() => expect(getByLabel('button', 'Head: Ancestral hat')).toBeInTheDocument());
 
     const olderSetup = JSON.parse(inventorySetupString());
     olderSetup.setup.eq[0] = { id: 28254 };
@@ -2369,7 +2378,7 @@ describe('EncounterLoadoutSection — Inventory Setup import', () => {
       resolveFirst?.(JSON.stringify(olderSetup));
     });
 
-    expect(screen.getByRole('button', { name: 'Head: Ancestral hat' })).toBeInTheDocument();
+    expect(getByLabel('button', 'Head: Ancestral hat')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Head: Sanguine torva full helm/ })).toBeNull();
   });
 
@@ -2387,7 +2396,7 @@ describe('EncounterLoadoutSection — Inventory Setup import', () => {
       <Harness stats={createDefaultStats()} initialLoadout={presetLoadout(melee)} loadoutSpy={loadoutSpy} />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /^Import Inventory Setup/ }));
+    fireEvent.click(getByLabel('button', /^Import Inventory Setup/));
     await waitFor(() => expect(readText).toHaveBeenCalledOnce());
     unmount();
     await act(async () => {
@@ -2418,9 +2427,9 @@ describe('EncounterLoadoutSection — Inventory Setup import', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText } });
     render(<Harness stats={createDefaultStats()} initialLoadout={presetLoadout(melee)} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /^Import Inventory Setup/ }));
+    fireEvent.click(getByLabel('button', /^Import Inventory Setup/));
     await waitFor(() => expect(currentLabel()).toHaveTextContent('Custom loadout'));
-    fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+    fireEvent.click(getByLabel('button', 'Save preset'));
 
     expect(screen.getByLabelText('Preset name')).toHaveValue('RuneLite kit 2');
   });
@@ -2432,12 +2441,12 @@ describe('EncounterLoadoutSection — Inventory Setup import', () => {
     render(<Harness stats={createDefaultStats()} initialLoadout={presetLoadout(melee)} />);
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /^Import Inventory Setup/ }));
+      fireEvent.click(getByLabel('button', /^Import Inventory Setup/));
       await Promise.resolve();
     });
     // On the button, in one word, and in a card that costs the column no height. The row this
     // replaced animated 19.5px of text plus an 8px margin in and out again under the bar.
-    const importAction = screen.getByRole('button', { name: /^Import Inventory Setup/ });
+    const importAction = getByLabel('button', /^Import Inventory Setup/);
     expect(importAction).toHaveTextContent('Failed');
     expect(importAction).toHaveClass('loadout-io-btn--failed');
     expect(screen.queryByRole('status')).toBeNull();
@@ -2463,18 +2472,19 @@ describe('EncounterLoadoutSection — Inventory Setup import', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText } });
     render(<Harness stats={createDefaultStats()} initialLoadout={presetLoadout(melee)} />);
 
-    const importAction = screen.getByRole('button', { name: /^Import Inventory Setup/ });
+    const importAction = getByLabel('button', /^Import Inventory Setup/);
     fireEvent.click(importAction);
     await waitFor(() => expect(importAction).toHaveClass('loadout-io-btn--confirmed'));
 
-    fireEvent.click(screen.getByRole('button', { name: /^Inventory slot 1:/ }));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Clear slot' }));
+    fireEvent.click(getByLabel('button', /^Inventory slot 1:/));
+    fireEvent.click(getByLabel('button', 'Clear slot', screen.getByRole('dialog')));
 
     expect(importAction).toHaveTextContent('Import');
     expect(document.querySelector('.loadout-io-sr-status')).toHaveTextContent('');
   });
 
   it('explains unverified equipment when its warning badge is hovered', async () => {
+    drawItemCards();
     // The Dragon pickaxe: checked, and short of verified by one known gap.
     const unverifiedWeapon = getGearCatalog('weapon').find((item) => item.id === 11920);
     if (!unverifiedWeapon || unverifiedWeapon.verified) {
@@ -2489,7 +2499,7 @@ describe('EncounterLoadoutSection — Inventory Setup import', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText } });
 
     render(<Harness stats={createDefaultStats()} initialLoadout={presetLoadout(melee)} />);
-    fireEvent.click(screen.getByRole('button', { name: /^Import Inventory Setup/ }));
+    fireEvent.click(getByLabel('button', /^Import Inventory Setup/));
 
     const weaponSlot = await screen.findByRole('button', {
       name: new RegExp(`Weapon: ${unverifiedWeapon.name}.*unverified`, 'i'),
@@ -2523,6 +2533,7 @@ describe('EncounterLoadoutSection — Inventory Setup import', () => {
   });
 
   it('marks a verified weapon with a known limitation in gray, not with the unverified warning', async () => {
+    drawItemCards();
     const ECLIPSE_ATLATL = 29000;
     const SARACHNIS_CUDGEL = 23528;
     const portable = JSON.parse(inventorySetupString());
@@ -2533,7 +2544,7 @@ describe('EncounterLoadoutSection — Inventory Setup import', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText } });
 
     render(<Harness stats={createDefaultStats()} initialLoadout={presetLoadout(melee)} />);
-    fireEvent.click(screen.getByRole('button', { name: /^Import Inventory Setup/ }));
+    fireEvent.click(getByLabel('button', /^Import Inventory Setup/));
 
     // The note follows the item, and nothing calls the item itself unverified.
     const weaponSlot = await screen.findByRole('button', {
@@ -2549,7 +2560,7 @@ describe('EncounterLoadoutSection — Inventory Setup import', () => {
       expect(slot).not.toHaveClass('inventory-slot--unverified');
     }
     // A fully verified weapon with nothing to note carries no mark at all.
-    const cudgelSlot = screen.getByRole('button', { name: 'Inventory slot 2: Sarachnis cudgel' });
+    const cudgelSlot = getByLabel('button', 'Inventory slot 2: Sarachnis cudgel');
     expect(cudgelSlot.querySelector('.loadout-slot-note, .loadout-slot-unverified')).toBeNull();
 
     // The note turns on the cell's open-on-focus, whose listener an effect attaches after the renamed
@@ -2563,6 +2574,7 @@ describe('EncounterLoadoutSection — Inventory Setup import', () => {
       'Eclipse atlatl',
       'Special attack unavailable.',
     ]);
+    expect(screen.getByRole('tooltip')).not.toHaveClass('loadout-item-card--warning');
     fireEvent.pointerEnter(cudgelSlot, { pointerType: 'mouse' });
     expect(screen.getByRole('tooltip')).toHaveTextContent(/^Sarachnis cudgel$/);
     expect(document.activeElement).toBe(weaponSlot);
@@ -2576,7 +2588,7 @@ describe('EncounterLoadoutSection — Inventory Setup import', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText } });
 
     render(<Harness stats={createDefaultStats()} initialLoadout={presetLoadout(melee)} />);
-    fireEvent.click(screen.getByRole('button', { name: /^Import Inventory Setup/ }));
+    fireEvent.click(getByLabel('button', /^Import Inventory Setup/));
 
     const weaponSlot = await screen.findByRole('button', {
       name: 'Weapon: Toxic blowpipe. Using dragon darts. Click to change.',
@@ -2618,8 +2630,8 @@ describe('EncounterLoadoutSection — the blowpipe darts are editable', () => {
 
   function openDartPicker() {
     fireEvent.click(dartCell());
-    fireEvent.click(screen.getByRole('button', { name: /^Change blowpipe darts:/ }));
-    return screen.getByRole('listbox', { name: 'Blowpipe darts' });
+    fireEvent.click(getByLabel('button', /^Change blowpipe darts:/));
+    return getByLabel('[role="listbox"]', 'Blowpipe darts');
   }
 
   it('puts the loaded dart on the carried blowpipe as a canvas, not a separate button', () => {
@@ -2650,7 +2662,7 @@ describe('EncounterLoadoutSection — the blowpipe darts are editable', () => {
     const inventory = withoutBlowpipe.inventory.map((slot, index) => (index === BLOWPIPE_INDEX ? null : slot));
     const { unmount } = renderDarts({ ...withoutBlowpipe, inventory });
     expect(document.querySelector('.blowpipe-dart-badge')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /^Weapon:/ }));
+    fireEvent.click(getByLabel('button', /^Weapon:/));
     expect(screen.queryByRole('button', { name: /^Change blowpipe darts/ })).toBeNull();
     unmount();
 
@@ -2662,7 +2674,7 @@ describe('EncounterLoadoutSection — the blowpipe darts are editable', () => {
     });
     expect(dartCell().querySelector('.blowpipe-dart-badge canvas')).not.toBeNull();
     const choices = openDartPicker();
-    fireEvent.click(within(choices).getByRole('option', { name: 'Amethyst dart' }));
+    fireEvent.click(getByLabel('[role="option"]', 'Amethyst dart', choices));
     expect(dartCell()).toHaveAccessibleName('Weapon: Blazing blowpipe. Using amethyst darts. Click to change.');
   });
 
@@ -2703,13 +2715,13 @@ describe('EncounterLoadoutSection — the blowpipe darts are editable', () => {
       'Amethyst dart',
       'Dragon dart',
     ]);
-    expect(within(tray).getByRole('option', { name: 'Dragon dart' })).toHaveAttribute('aria-selected', 'true');
+    expect(getByLabel('[role="option"]', 'Dragon dart', tray)).toHaveAttribute('aria-selected', 'true');
     for (const option of within(tray).getAllByRole('option')) {
       expect(option.querySelector('canvas[data-src]')).not.toBeNull();
     }
 
     expect(screen.queryByRole('button', { name: /^Keep / })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Close item picker' }));
+    fireEvent.click(getByLabel('button', 'Close item picker'));
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
@@ -2726,7 +2738,7 @@ describe('EncounterLoadoutSection — the blowpipe darts are editable', () => {
     const loadoutSpy = vi.fn<(loadout: EncounterLoadout) => void>();
     renderDarts(tbowWith({ id: DRAGON_DART }), loadoutSpy);
 
-    fireEvent.click(within(openDartPicker()).getByRole('option', { name: 'Rune dart' }));
+    fireEvent.click(getByLabel('[role="option"]', 'Rune dart', openDartPicker()));
 
     expect(loadoutSpy.mock.lastCall?.[0].supplies.blowpipe).toEqual({ id: RUNE_DART });
     expect(dartCell()).toHaveAccessibleName(/Using rune darts\. Click to change\.$/);
@@ -2736,6 +2748,7 @@ describe('EncounterLoadoutSection — the blowpipe darts are editable', () => {
   });
 
   it('immediately shows the cell’s dart hint on mouse enter, and a tap opens the picker without a hover card', () => {
+    drawItemCards();
     renderDarts(tbowWith({ id: AMETHYST_DART }));
     fireEvent.pointerEnter(dartCell(), { pointerType: 'mouse' });
     const tip = screen.getByRole('tooltip');
@@ -2745,7 +2758,7 @@ describe('EncounterLoadoutSection — the blowpipe darts are editable', () => {
     expect(screen.queryByRole('tooltip')).toBeNull();
     fireEvent.pointerDown(dartCell(), { pointerType: 'touch' });
     fireEvent.click(dartCell());
-    expect(screen.getByRole('button', { name: 'Change blowpipe darts: Amethyst dart' })).toBeInTheDocument();
+    expect(getByLabel('button', 'Change blowpipe darts: Amethyst dart')).toBeInTheDocument();
     expect(screen.queryByRole('tooltip')).toBeNull();
   });
 
@@ -2753,7 +2766,7 @@ describe('EncounterLoadoutSection — the blowpipe darts are editable', () => {
     const loadoutSpy = vi.fn<(loadout: EncounterLoadout) => void>();
     renderDarts(tbowWith(null), loadoutSpy);
 
-    fireEvent.click(within(openDartPicker()).getByRole('option', { name: 'Dragon dart' }));
+    fireEvent.click(getByLabel('[role="option"]', 'Dragon dart', openDartPicker()));
 
     expect(loadoutSpy).not.toHaveBeenCalled();
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -2762,11 +2775,11 @@ describe('EncounterLoadoutSection — the blowpipe darts are editable', () => {
   it('keeps one tray open at a time with the rune pouch', () => {
     renderDarts(tbowWith(null));
 
-    fireEvent.click(screen.getByRole('button', { name: /^Rune pouch slot 1: / }));
+    fireEvent.click(getByLabel('button', /^Rune pouch slot 1: /));
     fireEvent.click(dartCell());
-    expect(screen.getByRole('button', { name: /^Rune pouch slot 1: / })).toHaveAttribute('aria-expanded', 'false');
+    expect(getByLabel('button', /^Rune pouch slot 1: /)).toHaveAttribute('aria-expanded', 'false');
 
-    fireEvent.click(screen.getByRole('button', { name: /^Rune pouch slot 2: / }));
+    fireEvent.click(getByLabel('button', /^Rune pouch slot 2: /));
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
@@ -2774,16 +2787,16 @@ describe('EncounterLoadoutSection — the blowpipe darts are editable', () => {
     renderDarts(tbowWith({ id: AMETHYST_DART }));
     fireEvent.click(dartCell());
 
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Clear slot' }));
+    fireEvent.click(getByLabel('button', 'Clear slot', screen.getByRole('dialog')));
     expect(document.querySelector('.blowpipe-dart-badge')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: `Inventory slot ${BLOWPIPE_INDEX + 1}: empty` }));
-    fireEvent.change(screen.getByRole('combobox', { name: 'Search supported inventory items' }), {
+    fireEvent.change(getByLabel('[role="combobox"]', 'Search supported inventory items'), {
       target: { value: 'toxic blowpipe' },
     });
     fireEvent.click(presetOption(/^Toxic blowpipe/));
 
-    expect(screen.getByRole('option', { name: 'Dragon dart' })).toHaveAttribute('aria-selected', 'true');
+    expect(getByLabel('[role="option"]', 'Dragon dart')).toHaveAttribute('aria-selected', 'true');
     fireEvent.mouseDown(document.body);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(dartCell()).toHaveAccessibleName(/Using dragon darts\. Click to change\.$/);
@@ -2792,8 +2805,8 @@ describe('EncounterLoadoutSection — the blowpipe darts are editable', () => {
   it('keeps the shared darts when a second blowpipe is searched in, then updates both blowpipe badges', () => {
     const loadoutSpy = vi.fn<(loadout: EncounterLoadout) => void>();
     renderDarts(tbowWith({ id: AMETHYST_DART }), loadoutSpy);
-    fireEvent.click(screen.getByRole('button', { name: /^Weapon:/ }));
-    const search = screen.getByRole('combobox', { name: 'Search supported weapon gear' });
+    fireEvent.click(getByLabel('button', /^Weapon:/));
+    const search = getByLabel('[role="combobox"]', 'Search supported weapon gear');
     fireEvent.change(search, { target: { value: 'blazing blowpipe' } });
     fireEvent.keyDown(search, { key: 'Enter' });
 
@@ -2803,8 +2816,8 @@ describe('EncounterLoadoutSection — the blowpipe darts are editable', () => {
       supplies: { blowpipe: { id: AMETHYST_DART } },
     });
     expect(screen.getByText('Shared by all blowpipes in this loadout.')).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'Amethyst dart' })).toHaveAttribute('aria-selected', 'true');
-    fireEvent.click(screen.getByRole('option', { name: 'Rune dart' }));
+    expect(getByLabel('[role="option"]', 'Amethyst dart')).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(getByLabel('[role="option"]', 'Rune dart'));
     expect(screen.getAllByRole('button', { name: /blowpipe\. Using rune darts\. Click to change\.$/ })).toHaveLength(2);
   });
 
@@ -2852,7 +2865,7 @@ describe('EncounterLoadoutSection — the blowpipe darts are editable', () => {
       expect(document.querySelector('.blowpipe-dart-badge')).toBeNull();
 
       fireEvent.click(screen.getByRole('button', { name: `Inventory slot ${BLOWPIPE_INDEX + 1}: empty` }));
-      fireEvent.change(screen.getByRole('combobox', { name: 'Search supported inventory items' }), {
+      fireEvent.change(getByLabel('[role="combobox"]', 'Search supported inventory items'), {
         target: { value: 'toxic blowpipe' },
       });
       fireEvent.click(presetOption(/^Toxic blowpipe/));
@@ -2862,7 +2875,7 @@ describe('EncounterLoadoutSection — the blowpipe darts are editable', () => {
       // The set is back to the shipped max Tbow, dart and all, so it reads as that preset.
       expect(document.querySelector('.loadout-section--drafting')).toBeNull();
 
-      fireEvent.click(screen.getByRole('option', { name: 'Amethyst dart' }));
+      fireEvent.click(getByLabel('[role="option"]', 'Amethyst dart'));
 
       expect(dartCell()).toHaveAccessibleName(/Using amethyst darts\. Click to change\.$/);
       await waitFor(() => expect(savedDart()).toEqual({ id: AMETHYST_DART }));
@@ -2901,7 +2914,7 @@ describe('EncounterLoadoutSection — Inventory Setup export', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText } });
     render(<Harness stats={createDefaultStats()} initialLoadout={presetLoadout(melee)} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /^Import Inventory Setup/ }));
+    fireEvent.click(getByLabel('button', /^Import Inventory Setup/));
     const exportButton = document.querySelector('.loadout-io-btn--export');
     await waitFor(() =>
       expect(exportButton).toHaveAttribute('aria-label', 'Export Inventory Setup, save a preset first'),
@@ -2920,14 +2933,14 @@ describe('EncounterLoadoutSection — Inventory Setup export', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText } });
     render(<Harness stats={createDefaultStats()} initialLoadout={presetLoadout(melee)} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /^Import Inventory Setup/ }));
+    fireEvent.click(getByLabel('button', /^Import Inventory Setup/));
     await waitFor(() => expect(document.querySelector('.loadout-section--drafting')).not.toBeNull());
 
     // Importing opens a draft, and the control that did it must stay mounted for the whole life
     // of that state, or the pair would vanish at the moment it is most likely to be reached for.
     expect(document.querySelectorAll('.loadout-io-btn')).toHaveLength(2);
     // Either of its two names: the mark reads "Imported" for a moment after it succeeds.
-    expect(screen.getByRole('button', { name: /^Import(ed)? Inventory Setup/ })).toBeInTheDocument();
+    expect(getByLabel('button', /^Import(ed)? Inventory Setup/)).toBeInTheDocument();
   });
 
   it('confirms an import on the mark and traces the frame the set landed in', async () => {
@@ -2989,7 +3002,7 @@ describe('EncounterLoadoutSection — Inventory Setup export', () => {
 
     // Export refuses from a draft before it reaches the clipboard, so the import is undone first
     // to leave a saved set the export can actually be attempted from.
-    fireEvent.click(screen.getByRole('button', { name: /^Revert to / }));
+    fireEvent.click(getByLabel('button', /^Revert to /));
     fireEvent.click(document.querySelector('.loadout-io-btn--export') as HTMLElement);
 
     const exportAction = document.querySelector('.loadout-io-btn--export') as HTMLElement;
@@ -3022,7 +3035,7 @@ describe('EncounterLoadoutSection — Inventory Setup export', () => {
     );
 
     expect(currentLabel()).toHaveTextContent(maxMage.name);
-    expect(screen.queryByRole('button', { name: 'Save preset' })).toBeNull();
+    expect(queryByLabel('button', 'Save preset')).toBeNull();
     expect(document.querySelector('.loadout-section--drafting')).toBeNull();
     expect(document.querySelector('.loadout-io-sr-status')).toHaveTextContent(
       `This setup matches ${maxMage.name}, now selected.`,
@@ -3065,9 +3078,9 @@ describe('EncounterLoadoutSection — Inventory Setup export', () => {
     fireEvent.click(document.querySelector('.loadout-io-btn') as HTMLElement);
     await screen.findByRole('button', { name: 'Save preset' });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+    fireEvent.click(getByLabel('button', 'Save preset'));
     fireEvent.change(screen.getByLabelText('Preset name'), { target: { value: maxMage.name } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+    fireEvent.click(getByLabel('button', 'Save preset'));
 
     expect(screen.getByRole('status')).toHaveTextContent(`A preset named ${maxMage.name} already exists`);
     expect(screen.queryByRole('heading', { name: /^Saved/ })).toBeNull();
@@ -3081,15 +3094,15 @@ describe('EncounterLoadoutSection — Inventory Setup export', () => {
     const exportAt = () => document.querySelector('.loadout-io-btn--export');
     expect(exportAt()).not.toHaveAttribute('aria-disabled');
 
-    fireEvent.click(screen.getByRole('button', { name: /^Import Inventory Setup/ }));
+    fireEvent.click(getByLabel('button', /^Import Inventory Setup/));
     await waitFor(() => expect(exportAt()).toHaveAttribute('aria-disabled', 'true'));
 
     expect(exportAt()).toHaveAttribute('aria-disabled', 'true');
     // Export requires a preset, unlike Start, so its accessible name explains that recovery.
     expect(exportAt()).toHaveAttribute('aria-label', 'Export Inventory Setup, save a preset first');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+    fireEvent.click(getByLabel('button', 'Save preset'));
+    fireEvent.click(getByLabel('button', 'Save preset'));
 
     expect(exportAt()).not.toHaveAttribute('aria-disabled');
   });
@@ -3100,7 +3113,7 @@ describe('EncounterLoadoutSection — Inventory Setup export', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText, writeText } });
     render(<Harness stats={createDefaultStats()} initialLoadout={presetLoadout(melee)} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /^Import Inventory Setup/ }));
+    fireEvent.click(getByLabel('button', /^Import Inventory Setup/));
     const exportButton = document.querySelector('.loadout-io-btn--export');
     await waitFor(() => expect(exportButton).toHaveAttribute('aria-disabled', 'true'));
     fireEvent.click(exportButton as HTMLElement);
@@ -3182,8 +3195,8 @@ describe('EncounterLoadoutSection — Inventory Setup export', () => {
     render(<SuppliesHarness />);
 
     fireEvent.click(screen.getByRole('radio', { name: 'Ancient' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+    fireEvent.click(getByLabel('button', 'Save preset'));
+    fireEvent.click(getByLabel('button', 'Save preset'));
     fireEvent.click(screen.getByRole('button', { name: `Export ${maxMage.name} (custom) as an Inventory Setup` }));
 
     await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
@@ -3346,7 +3359,7 @@ describe('EncounterLoadoutSection — inventory slots are rearranged by dragging
     expect(inventory?.[0]).toEqual({ id: ANGLERFISH, quantity: 1 });
     expect(inventory?.[3]).toEqual({ id: SARADOMIN_BREW, quantity: 3 });
     // The whole stack travels, not just the item: a rearranged kit is the same kit.
-    expect(screen.getByRole('button', { name: 'Inventory slot 4: Saradomin brew(4)' })).toBeInTheDocument();
+    expect(getByLabel('button', 'Inventory slot 4: Saradomin brew(4)')).toBeInTheDocument();
   });
 
   it('moves an item into an empty slot, leaving the one it came from empty', () => {
@@ -3375,7 +3388,7 @@ describe('EncounterLoadoutSection — inventory slots are rearranged by dragging
     fireEvent.mouseUp(window, { clientX: x + 2, clientY: y + 1 });
     fireEvent.click(cell);
 
-    expect(screen.getByRole('listbox', { name: 'Inventory items' })).toBeInTheDocument();
+    expect(getByLabel('[role="listbox"]', 'Inventory items')).toBeInTheDocument();
     expect(inventorySpy).not.toHaveBeenCalled();
   });
 
@@ -3386,7 +3399,7 @@ describe('EncounterLoadoutSection — inventory slots are rearranged by dragging
     // A mouse's click counts its presses; only a keyboard's is 0.
     fireEvent.click(slotCell(3), { detail: 1 });
 
-    expect(screen.queryByRole('listbox', { name: 'Inventory items' })).toBeNull();
+    expect(queryByLabel('[role="listbox"]', 'Inventory items')).toBeNull();
   });
 
   it("leaves the next keyboard activation alone when the drag's click landed on the grid around the cells", () => {
@@ -3399,7 +3412,7 @@ describe('EncounterLoadoutSection — inventory slots are rearranged by dragging
     fireEvent.click(grid, { detail: 1 });
     fireEvent.click(slotCell(3), { detail: 0 });
 
-    expect(screen.getByRole('listbox', { name: 'Inventory items' })).toBeInTheDocument();
+    expect(getByLabel('[role="listbox"]', 'Inventory items')).toBeInTheDocument();
   });
 
   it("stops guarding against the drag's click once the release is over", async () => {
@@ -3410,7 +3423,7 @@ describe('EncounterLoadoutSection — inventory slots are rearranged by dragging
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
     fireEvent.click(slotCell(3), { detail: 1 });
 
-    expect(screen.getByRole('listbox', { name: 'Inventory items' })).toBeInTheDocument();
+    expect(getByLabel('[role="listbox"]', 'Inventory items')).toBeInTheDocument();
   });
 
   it('puts the item back when Escape interrupts the drag', () => {
@@ -3421,7 +3434,7 @@ describe('EncounterLoadoutSection — inventory slots are rearranged by dragging
 
     expect(inventorySpy).not.toHaveBeenCalled();
     expect(document.querySelector('.inventory-drag-ghost')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Inventory slot 1: Saradomin brew(4)' })).toBeInTheDocument();
+    expect(getByLabel('button', 'Inventory slot 1: Saradomin brew(4)')).toBeInTheDocument();
   });
 
   it('spends the whole Escape press on the drag, and leaves the next one to the layer underneath', () => {
@@ -3523,7 +3536,7 @@ describe('EncounterLoadoutSection — inventory slots are rearranged by dragging
     dragSlot(0, { x: GRID_ORIGIN.x - 80, y: GRID_ORIGIN.y - 80 });
 
     expect(inventorySpy).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Inventory slot 1: Saradomin brew(4)' })).toBeInTheDocument();
+    expect(getByLabel('button', 'Inventory slot 1: Saradomin brew(4)')).toBeInTheDocument();
   });
 
   it('picks nothing up from an empty slot', () => {
@@ -3534,7 +3547,7 @@ describe('EncounterLoadoutSection — inventory slots are rearranged by dragging
 
     expect(inventorySpy).not.toHaveBeenCalled();
     expect(document.querySelector('.inventory-drag-ghost')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Inventory slot 1: Saradomin brew(4)' })).toBeInTheDocument();
+    expect(getByLabel('button', 'Inventory slot 1: Saradomin brew(4)')).toBeInTheDocument();
   });
 
   it('marks the slot the item left and the slot it would land in while it is in hand', () => {
@@ -3561,11 +3574,11 @@ describe('EncounterLoadoutSection — inventory slots are rearranged by dragging
   it('puts an open picker down when an item is lifted', () => {
     renderDraggable();
     fireEvent.click(slotCell(0));
-    expect(screen.getByRole('listbox', { name: 'Inventory items' })).toBeInTheDocument();
+    expect(getByLabel('[role="listbox"]', 'Inventory items')).toBeInTheDocument();
 
     dragSlot(0, 3);
 
-    expect(screen.queryByRole('listbox', { name: 'Inventory items' })).toBeNull();
+    expect(queryByLabel('[role="listbox"]', 'Inventory items')).toBeNull();
   });
 
   it('commits through the inventory callback when there is no whole-loadout handler', () => {

@@ -91,21 +91,18 @@ const landed = (team: Team) =>
   );
 
 describe('her tank', () => {
-  it.each([2, 5])('is nobody until her first turn, and then any of %i', (size) => {
-    const first = new Map<ActorId, number>();
-    for (let seed = 1; seed <= 40 * size; seed++) {
-      const team = new Team(size, { seed });
-      team.putAll(FAR);
-      team.to(5);
-      expect(team.bossThree.combat.targetId).toBeNull();
-      expect(team.bossThree.position).toEqual([29, 23]);
-      team.step();
-      const tank = team.bossThree.combat.targetId ?? '';
-      first.set(tank, (first.get(tank) ?? 0) + 1);
-    }
-    for (const id of EVERYONE.slice(0, size)) {
-      expect(first.get(id)).toBeGreaterThan(22);
-      expect(first.get(id)).toBeLessThan(62);
+  it.each([2, 5])('is nobody until her first turn, and then any of %i, evenly', (size) => {
+    // Each has an equal share of the roll: its first and its last.
+    for (const [index, id] of EVERYONE.slice(0, size).entries()) {
+      for (const roll of [index / size + 1e-9, (index + 1) / size - 1e-9]) {
+        const team = new Team(size, { roll: () => roll });
+        team.putAll(FAR);
+        team.to(5);
+        expect(team.bossThree.combat.targetId).toBeNull();
+        expect(team.bossThree.position).toEqual([29, 23]);
+        team.step();
+        expect(team.bossThree.combat.targetId, `${roll}`).toBe(id);
+      }
     }
   });
 
@@ -774,29 +771,30 @@ describe('combat Nylocas', () => {
   const crabs = (team: Team) => team.world.getNpcs().filter(isVerzikNylocas);
 
   it.each([1, 2, 5])('are one to %i, evenly, on tiles of their own', (size) => {
-    const counts = new Map<number, number>();
-    const team = phaseThree(size);
-    for (let i = 0; i < 60 * size; i++) {
-      special(team, 'nylocas').step();
-      const wave = crabs(team);
-      counts.set(wave.length, (counts.get(wave.length) ?? 0) + 1);
-      expect(new Set(wave.map(({ position }) => position.join())).size).toBe(wave.length);
-      expect(new Set(wave.map(({ id }) => id)).size).toBe(wave.length);
-      if (wave.length === 1) expect(wave[0].position).toEqual([31, 32]);
-      for (const { id } of wave) team.world.removeActor(id);
-    }
     for (let count = 1; count <= size; count++) {
-      expect(counts.get(count), `${count}`).toBeGreaterThan(35);
-      expect(counts.get(count), `${count}`).toBeLessThanOrEqual(size === 1 ? 60 : 90);
+      // Each count has an equal share of the first roll. The rolls after it place them.
+      for (const share of [(count - 1) / size + 1e-9, count / size - 1e-9]) {
+        for (let place = 0.01; place < 1; place += 0.07) {
+          let rolls: number[] = [];
+          const team = phaseThree(size, { roll: () => rolls.shift() ?? place });
+          rolls = size === 1 ? [] : [share];
+          special(team, 'nylocas').step();
+          expect(rolls).toEqual([]);
+          const wave = crabs(team);
+          expect(wave.length, `${share}`).toBe(count);
+          expect(new Set(wave.map(({ position }) => position.join())).size).toBe(count);
+          expect(new Set(wave.map(({ id }) => id)).size).toBe(count);
+          if (count === 1) expect(wave[0].position).toEqual([31, 32]);
+        }
+      }
     }
-    expect([...counts.keys()].every((count) => count <= size)).toBe(true);
   });
 
   it('pick someone as they set off, once more on the next tick, and then keep to them', () => {
     const team = phaseThree(5);
     const target = () => [...team.encounter['nylocasTargets'].values()].join();
     const seen: string[][] = [];
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 24; i++) {
       special(team, 'nylocas').step();
       for (const { id } of crabs(team).slice(1)) team.world.removeActor(id);
       team.step(2);

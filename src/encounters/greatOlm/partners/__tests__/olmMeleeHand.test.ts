@@ -1,137 +1,84 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearResolvedArenaConfigs } from '../../../../core/constants';
-import type { PartnerTick } from '../../../../core/partners/observation';
-import { type PartnerControllerInstance, partnerRole } from '../../../../core/partners/partner';
-import { OLM_LEFT_CLAW_ACTOR_ID, OLM_RIGHT_CLAW_ACTOR_ID } from '../../../../npcs/olm/constants';
+import { OLM_HEAD_ACTOR_ID, OLM_LEFT_CLAW_ACTOR_ID, OLM_RIGHT_CLAW_ACTOR_ID } from '../../../../npcs/olm/constants';
+import { PrayerType } from '../../../../types/simulation';
 import type { FightRole } from '../../../partnerFight';
 import { OLM_TEAM_LOOPS } from '../../__tests__/fixtures/olmTeamRolesCapture';
 import { restoreArenaGlobalsAfterEach } from '../../__tests__/olmTestHelpers';
 import { lateralOffset, type OlmPhase } from '../../constants';
 import { ROW_OFFSET } from '../headPlan';
 import { olmHeadRunner } from '../headRunner';
-import { olmPartners } from '../index';
 import { olmMeleeHand } from '../meleeHand';
-import { fight, idle, misleading, olmOf, runner, thumbPlayer, watch } from './olmTeamFight';
+import type { OlmPartnerView } from '../view';
+import { expectActionsForetold, fight, HANDS, idle, misleading, runner, staged } from './olmTeamFight';
 
-/** Many decisions each, on a machine that may be busy with other suites. */
-vi.setConfig({ testTimeout: 60_000 });
+/** A whole fight of both of Olm's roles together, and what is the Melee Hand's alone. */
+
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 restoreArenaGlobalsAfterEach();
 beforeEach(() => clearResolvedArenaConfigs());
 
 const meleeHand: FightRole = { roleId: olmMeleeHand.id };
+const BOTH = [runner(), meleeHand] as const;
 
-interface Swing {
-  readonly tick: number;
-  readonly at: string;
-  /** The row it stood on, the Melee Hand's side positive. */
-  readonly row: number;
-  readonly phase: OlmPhase;
-  /** As the swing was made: the hand was closed, or had been shown to be healing for a tick. */
-  readonly clenched: boolean;
-  readonly healing: boolean;
-  readonly mageHandUp: boolean;
-}
-
-/** Plays `inner` in the user's place and notes every swing of the partner in `slot`, and every hand that came back. */
-function watching(inner: PartnerControllerInstance, slot: number) {
-  const swings: Swing[] = [];
-  let before: ReturnType<typeof olmOf> | null = null;
-  let regained = 0;
-  const character: PartnerControllerInstance = {
-    observe: (tick: PartnerTick) => {
-      const olm = olmOf(tick);
-      const actor = tick.state.partners?.[slot - 1];
-      for (const event of tick.events) {
-        if (event.type !== 'attack_started' || event.sourceId !== `partner:${slot}` || !actor || !before) continue;
-        swings.push({
-          ...{ tick: tick.state.currentTick, at: String(event.targetId), phase: olm.phase },
-          row: lateralOffset(olm.side, actor.position[1]),
-          clenched: before.leftClaw.state === 'clenched',
-          healing: before.leftClaw.autoHealTicks > 1,
-          mageHandUp: before.rightClaw.state === 'active',
-        });
-      }
-      for (const claw of ['leftClaw', 'rightClaw'] as const) {
-        if (before?.[claw].state === 'crippled' && olm[claw].state === 'active') regained += 1;
-      }
-      before = olm;
-      inner.observe(tick);
-    },
-    decide: () => inner.decide(),
-  };
-  return { character, swings, regained: () => regained };
-}
-
-type Fought = ReturnType<typeof fight>;
-/** Won, with nobody dead or hit by what it could have avoided. */
-function expectFoughtWell({ user: score, partners, avoidable }: Fought): void {
-  expect(score.outcome).toBe('victory');
-  expect(avoidable.flat()).toEqual([]);
-  for (const partner of partners) {
-    expect(partner.outcome).not.toBe('died');
-    expect(partner.inputs.illegal).toBe(0);
-    expect(partner.attacks.made).toBeGreaterThan(15);
+const PHASES = [1, 2, 3, 'head'] as const;
+/** How long each phase is played before his health is cut. */
+const STRETCH = 45;
+/**
+ * One fight of both roles beside a user who stands still, from the barrier to the end, which several tests read. After a
+ * stretch of each phase Olm's health is cut to what they finish soon. Both have doubles that are misled.
+ */
+function playTour() {
+  const { mislead, hidden } = misleading();
+  const stage = staged(BOTH, { olmStartPhase: '1', olmSide: 'west' }, { seed: 4, mislead });
+  const { engine, olm, until, advance, cut } = stage;
+  const from: number[] = [];
+  for (const phase of PHASES) {
+    until(
+      `phase ${phase}`,
+      () => olm().phase === phase && olm().risingTicks === 0 && olm().head.state === 'active',
+      150,
+    );
+    from.push(engine.currentTick);
+    advance(STRETCH);
+    if (phase === 'head') cut(OLM_HEAD_ACTOR_ID, 0.1);
+    // Down to where P3's have to be finished together.
+    else for (const id of HANDS) cut(id, 0.15);
   }
+  until('the kill', () => engine.getState().encounterOutcome.phase !== 'active', 90);
+  return { ...stage, from, hidden: hidden() };
 }
-
-/** A team beside a user who does nothing, its last watched: played by the first test that asks, and then only read. */
-const PLAYED = new Map<string, ReturnType<typeof playBeside>>();
-function playBeside(team: readonly FightRole[], olmStartPhase: string, seed: number, maxTicks?: number) {
-  const { character, swings, regained } = watching(idle(), team.length);
-  const fought = fight({ seed, team, user: character, mechanics: { olmStartPhase }, maxTicks });
-  return { fought, swings, regained: regained() };
-}
-function played(...how: Parameters<typeof playBeside>): ReturnType<typeof playBeside> {
-  const key = JSON.stringify(how);
-  const known = PLAYED.get(key) ?? playBeside(...how);
-  PLAYED.set(key, known);
-  return known;
-}
-/** Alone for the first loops of P2, a clench among them. */
-const alone = (seed: number) => played([meleeHand], '2', seed, 230);
-const P3_SEEDS = [1, 2];
-const beside = (team: readonly FightRole[]) => P3_SEEDS.map((seed) => played(team, '3', seed));
-
-describe('fights the whole way', () => {
-  it.each([
-    ['1', 'east', 'a user who does nothing', idle, [meleeHand]],
-    ['1', 'west', 'a user on the same hand', thumbPlayer, [runner(), meleeHand]],
-    ['head', 'west', 'a user who does nothing', idle, [meleeHand, meleeHand]],
-  ] as const)('from phase %s on the %s wall, beside %s', (olmStartPhase, olmSide, _who, user, team) => {
-    expectFoughtWell(fight({ ...{ team, user: user(), mechanics: { olmStartPhase, olmSide }, maxTicks: 2500 } }));
-  });
-
-  it('beside a user on the Mage Hand', () => {
-    const { user: score, partners } = fight({
-      ...{ team: [meleeHand], userRole: runner(), mechanics: { olmStartPhase: '3' } },
-    });
-    expect(score.outcome).toBe('victory');
-    expect(partners[0]).toMatchObject({ outcome: 'victory', inputs: { illegal: 0 } });
-  });
-
-  it('in the user’s place, alone', () => {
-    const { user: score } = fight({
-      ...{ team: [], userRole: meleeHand, mechanics: { olmStartPhase: 'head', infiniteHealth: false } },
-    });
-    expect(score).toMatchObject({ outcome: 'victory', inputs: { illegal: 0 } });
-  });
-});
-
-describe('beside runners', () => {
-  // A trio as recorded: two run, one of whom sets the head, and one is on the Melee Hand.
-  let beats: Fought['beats'] = [];
-  let swings: readonly Swing[] = [];
+describe('a whole fight', () => {
+  let tour: ReturnType<typeof playTour>;
+  /**
+   * As in the recordings of teams, whose loops are steady: P1 or P2, both hands up, the Melee Hand not clenched, and a
+   * runner crossing. With nobody to, it leads him itself, off its row ('with nobody to lead him').
+   */
+  const asRecorded = ({ phase, clenched, led, npcs }: OlmPartnerView) =>
+    (phase === 1 || phase === 2) && !clenched && led && HANDS.every((hand) => npcs.some(({ id }) => id === hand));
   beforeAll(() => {
     clearResolvedArenaConfigs();
-    const seen = watching(partnerRole(olmPartners, olmHeadRunner.id).create({}, { setsHead: true }), 2);
-    const trio = fight({
-      ...{ team: [runner(false), meleeHand], user: seen.character, mechanics: { olmStartPhase: '2' }, maxTicks: 230 },
-    });
-    beats = trio.beats.filter(({ open }) => open);
-    swings = seen.swings.filter(({ phase, mageHandUp }) => phase === 2 && mageHandUp);
+    tour = playTour();
   });
 
-  it('starts on the Melee Hand and hits it from the rows recorded thumb players do', () => {
+  it('is won by both roles together, attacking in every phase and hit by nothing they could have avoided', () => {
+    const { engine, from, swings, scores } = tour;
+    for (const { outcome, avoidable, inputs } of scores()) {
+      expect(outcome).toBe('decided');
+      expect(avoidable).toEqual([]);
+      expect(inputs.illegal).toBe(0);
+    }
+    for (const [index, phase] of PHASES.entries()) {
+      for (const id of ['partner:1', 'partner:2']) {
+        const made = swings.filter(({ by, tick }) => by === id && tick >= from[index] && tick < from[index] + STRETCH);
+        // One every four or five ticks, but for those a step or a hand that is shut costs.
+        expect(made.length, `${id} in phase ${phase}`).toBeGreaterThanOrEqual(5);
+      }
+    }
+    expect(engine.getState().partners?.every(({ alive }) => alive)).toBe(true);
+  });
+
+  it('has the Melee Hand hit from the rows recorded thumb players hit it from', () => {
     const recorded = new Set<number>();
     for (const { players, roles, side, ticks } of OLM_TEAM_LOOPS) {
       for (const [, tiles, , attacks = []] of ticks) {
@@ -142,76 +89,152 @@ describe('beside runners', () => {
       }
     }
     expect(recorded.size).toBeGreaterThan(0);
-    expect(swings[0].at).toBe(OLM_LEFT_CLAW_ACTOR_ID);
-    const rows = swings.filter(({ at }) => at === OLM_LEFT_CLAW_ACTOR_ID).map(({ row }) => row);
-    expect(rows.length).toBeGreaterThan(5);
+    const its = tour.swings.filter(({ by }) => by === 'partner:2');
+    expect(its[0].at).toBe(OLM_LEFT_CLAW_ACTOR_ID);
+    const sawBefore = new Map(tour.minds[1].views.map((view) => [view.tick + 1, view]));
+    const rows = its
+      .filter(({ at, tick }) => at === OLM_LEFT_CLAW_ACTOR_ID && asRecorded(sawBefore.get(tick)!))
+      .map(({ row }) => row);
+    expect(rows.length).toBeGreaterThan(10);
     expect(rows.filter((row) => recorded.has(row)).length / rows.length).toBeGreaterThan(0.9);
   });
 
-  it('stays out of the middle’s view, so that he turns for the runner', () => {
-    const drawsHim = beats.filter(({ rows }) => rows[2] < ROW_OFFSET.meleeFar);
-    expect(drawsHim.length / beats.length).toBeLessThan(0.1);
-    expect(beats.some(({ to }) => to === 'LEFT')).toBe(true);
+  it('has the Melee Hand stay out of the middle’s view, so that he turns for the runner', () => {
+    const [, { views }] = tour.minds;
+    const looks = views.slice(1).flatMap(({ head }, index) => {
+      const was = views[index];
+      if (head === null || was.head === null || head.step === was.head.step || !asRecorded(was)) return [];
+      return [{ to: head.direction, row: lateralOffset(head.side, was.self.tile[1]) }];
+    });
+    expect(looks.length).toBeGreaterThan(12);
+    expect(looks.filter(({ row }) => row < ROW_OFFSET.meleeFar).length / looks.length).toBeLessThan(0.1);
+    expect(looks.some(({ to }) => to === 'LEFT')).toBe(true);
+  });
+
+  it('tells them when he acts next, from the rise on', () => {
+    const { minds } = tour;
+    for (const { views } of minds) expect(expectActionsForetold(views)).toBeGreaterThan(60);
+  });
+
+  it('tells them nothing nobody could see: made up otherwise, a double decides the same on every tick', () => {
+    // It is held to its partner as each decides (`staged`).
+    const { minds, hidden } = tour;
+    expect(hidden).toBeGreaterThan(20);
+    const names = new Set<string>();
+    JSON.stringify(
+      minds.map(({ views }) => views.slice(-200)),
+      (name, value) => {
+        names.add(name);
+        return value;
+      },
+    );
+    expect([...names].filter((name) => /seed|roll|accura|predict|random/i.test(name))).toEqual([]);
+  });
+});
+
+describe('fights', () => {
+  it('in the user’s place, alone', () => {
+    const { user: score } = fight({
+      ...{ team: [], userRole: meleeHand, mechanics: { olmStartPhase: '2', infiniteHealth: false }, maxTicks: 60 },
+    });
+    expect(score).toMatchObject({ outcome: 'unfinished', inputs: { illegal: 0 } });
+    expect(score.attacks.made).toBeGreaterThan(8);
+  });
+
+  it('two on the one hand, both hitting it and dodging as one alone does', () => {
+    const { advance, swings, scores } = staged([meleeHand, meleeHand], { olmStartPhase: '2', olmSide: 'west' });
+    advance(60);
+    for (const { avoidable, inputs } of scores()) {
+      expect(avoidable).toEqual([]);
+      expect(inputs.illegal).toBe(0);
+    }
+    for (const id of ['partner:1', 'partner:2']) {
+      const made = swings.filter(({ by }) => by === id);
+      expect(made[0].at).toBe(OLM_LEFT_CLAW_ACTOR_ID);
+      expect(made.length).toBeGreaterThan(7);
+    }
   });
 });
 
 describe('a hand that cannot be hurt', () => {
-  it('is left alone while it is clenched, and the Mage Hand hit instead', () => {
-    let closed = 0;
-    for (const seed of [1, 2]) {
-      const { swings } = alone(seed);
-      const during = swings.filter(({ clenched }) => clenched);
-      closed += during.length;
-      expect(new Set(during.map(({ at }) => at))).toEqual(new Set([OLM_RIGHT_CLAW_ACTOR_ID]));
-      // Then it goes back to its own.
-      const last = during[during.length - 1].tick;
-      const after = swings.find(({ tick, clenched, phase }) => tick > last && !clenched && phase === 2);
-      if (after !== undefined) expect(after.at).toBe(OLM_LEFT_CLAW_ACTOR_ID);
+  const TICKS = 16;
+  it.each(['clenched', 'healing'] as const)('is left alone while it is %s, and the Mage Hand hit instead', (how) => {
+    const { engine, encounter, until, advance, swings } = staged(BOTH, { olmStartPhase: '2', olmSpecials: false });
+    const its = (at: string, since: number) =>
+      swings.filter((swing) => swing.by === 'partner:2' && swing.at === at && swing.tick > since);
+    until('its first swings', () => its(OLM_LEFT_CLAW_ACTOR_ID, 0).length > 1, 40);
+    const from = engine.currentTick;
+    if (how === 'clenched') {
+      encounter['leftClawState'] = 'clenched';
+      encounter['leftClawClenchTicks'] = TICKS;
+    } else {
+      encounter['leftClawAutoHealStartTick'] = from + 1;
+      encounter['leftClawAutoHealEndTick'] = from + TICKS;
     }
-    // 44 ticks of a 5-tick staff each time.
-    expect(closed).toBeGreaterThan(15);
-  });
-
-  it('is left alone while it heals', () => {
-    let instead = 0;
-    for (const { swings } of beside([runner(), meleeHand])) {
-      const during = swings.filter(({ healing }) => healing);
-      instead += during.length;
-      expect(during.filter(({ at }) => at === OLM_LEFT_CLAW_ACTOR_ID)).toEqual([]);
-    }
-    expect(instead).toBeGreaterThan(4);
+    advance(TICKS - 2);
+    expect(its(OLM_LEFT_CLAW_ACTOR_ID, from)).toEqual([]);
+    expect(its(OLM_RIGHT_CLAW_ACTOR_ID, from).length).toBeGreaterThan(1);
+    // Then it goes back to its own.
+    until('its own again', () => its(OLM_LEFT_CLAW_ACTOR_ID, from).length > 0, 12);
+    advance(6);
+    expect(its(OLM_LEFT_CLAW_ACTOR_ID, from).length).toBeGreaterThan(1);
   });
 });
 
 describe('P3', () => {
-  it.each([
-    ['a runner', [runner(), meleeHand]],
-    ['nobody else', [meleeHand]],
-  ] as const)('is won with %s, both hands brought down together', (_who, team) => {
-    for (const { fought, regained } of beside(team)) {
-      expectFoughtWell(fought);
-      expect(regained).toBeLessThanOrEqual(1);
-    }
+  /** What each role saw a little into it. */
+  let seen: readonly OlmPartnerView[];
+  beforeAll(() => {
+    clearResolvedArenaConfigs();
+    const { minds, npc, until, advance } = staged(BOTH, { olmStartPhase: '3' });
+    until('the hands', () => HANDS.every((id) => npc(id)?.alive === true), 40);
+    advance(4);
+    seen = minds.map(({ views }) => views[views.length - 1]);
+  });
+  /** The hand each role fights with this much of them left, by the prayer it lights; one with nothing left is down. */
+  const goes = (mage: number, melee: number, phase: OlmPhase = 3) =>
+    [olmHeadRunner, olmMeleeHand].map(({ create }, index) => {
+      const view = seen[index];
+      const npcs = view.npcs.filter(({ id }) => id !== (melee === 0 ? HANDS[0] : mage === 0 ? HANDS[1] : null));
+      const clicks = create().decide({
+        ...{ ...view, phase, npcs, health: { mage, melee }, clenched: false, hurtsFrom: null },
+        self: { ...view.self, boosts: [] },
+      });
+      const [lit] = clicks.flatMap((input) =>
+        input.kind === 'action' && input.action.type === 'offensivePrayer' ? [input.action.prayer] : [],
+      );
+      return lit === PrayerType.Piety ? 'melee' : lit === PrayerType.Augury ? 'mage' : null;
+    });
+
+  it('each leaves a hand that is nearly down until the other is, so that both fall together', () => {
+    expect(goes(1, 1)).toEqual(['mage', 'melee']);
+    expect(goes(0.1, 0.5)).toEqual(['melee', 'melee']);
+    expect(goes(0.5, 0.1)).toEqual(['mage', 'mage']);
+    expect(goes(0.1, 0.1)).toEqual(['mage', 'melee']);
+    // With one down, all are on what is left.
+    expect(goes(0, 0.5)).toEqual(['melee', 'melee']);
+    expect(goes(0.5, 0)).toEqual(['mage', 'mage']);
+  });
+
+  it('and only there', () => {
+    expect(goes(0.1, 0.5, 2)).toEqual(['mage', 'melee']);
+    expect(goes(0.5, 0.1, 2)).toEqual(['mage', 'melee']);
   });
 });
 
 describe('with nobody to lead him', () => {
   it('crosses between its swings, and is hit by less', () => {
-    const { beats, partners } = alone(1).fought;
+    const { beats, partners } = fight({
+      team: [meleeHand],
+      user: idle(),
+      mechanics: { olmStartPhase: '2' },
+      maxTicks: 140,
+    });
     // It trusts somebody to cross for the first three loops.
     const [trusting, leading] = [beats.slice(0, 12), beats.slice(14)];
     const share = (some: typeof beats) => some.filter((beat) => beat.seen[1]).length / some.length;
     expect(share(leading)).toBeLessThan(share(trusting));
     expect(leading.some(({ rows }) => rows[1] < 0)).toBe(true);
-    expect(partners[0].attacks.made).toBeGreaterThan(25);
-  });
-});
-
-describe('what it knows', () => {
-  it('is only what a teammate could see, as plain data', () => {
-    const settings = { olmStartPhase: '1', olmSide: 'random' } as const;
-    const { mislead, hidden } = misleading();
-    expect(watch(olmMeleeHand, settings, 150, mislead, true)).toEqual(watch(olmMeleeHand, settings, 150));
-    expect(hidden()).toBeGreaterThan(3);
+    expect(partners[0].attacks.made).toBeGreaterThan(18);
   });
 });

@@ -6,7 +6,7 @@ import { setStorageNamespace } from '../../../../util/storage';
 import { engineFor, saveArena } from '../../../__tests__/testEngine';
 import { TECHS } from '../../../catalog';
 import { exampleTake, runAttempt, scriptedPerformer } from '../../../driver';
-import type { Take, Tech } from '../../../model';
+import type { Sample, Take, Tech } from '../../../model';
 import { loadTechProgress, recordSoloVerdict } from '../../../progress';
 import { listTechs } from '../../../sessionView';
 import { variationName, variationsOf } from '../../../tech';
@@ -66,22 +66,35 @@ interface Seen {
   readonly castsAtYama: number[];
 }
 
+/** The events of a whole run of `world`, by tick; its example's run is played once. */
+function eventsOf(world: Tech, take?: Take): readonly Pick<Sample, 'tick' | 'events'>[] {
+  const known = take === undefined ? EXAMPLES.get(world) : undefined;
+  if (known !== undefined) return known;
+  const played: Pick<Sample, 'tick' | 'events'>[] = [];
+  runAttempt(engineFor(world), world, scriptedPerformer(take ?? exampleTake(world), world), ({ sample }) => {
+    played.push({ tick: sample.tick, events: [...sample.events] });
+  });
+  if (take === undefined) EXAMPLES.set(world, played);
+  return played;
+}
+const EXAMPLES = new Map<Tech, readonly Pick<Sample, 'tick' | 'events'>[]>();
+
 /** What a run of `world` shows from tick `from` through `to`, for `take` (its example by default). */
-function seen(world: Tech, window: readonly [number, number], take: Take = exampleTake(world)): Seen {
+function seen(world: Tech, window: readonly [number, number], take?: Take): Seen {
   const [from, to] = window;
   const found: Seen = { hazards: [], hisAttacks: [], castsAtYama: [] };
-  runAttempt(engineFor(world), world, scriptedPerformer(take, world), ({ sample }) => {
-    if (sample.tick < from || sample.tick > to) return;
-    for (const event of sample.events) {
+  for (const { tick, events } of eventsOf(world, take)) {
+    if (tick < from || tick > to) continue;
+    for (const event of events) {
       if (/^(fireball_spawned|fireball_impact|voidflare_spawned|voidflare_exploded)$/.test(event.type)) {
         const at = 'targetPosition' in event ? event.targetPosition : 'position' in event ? event.position : null;
-        found.hazards.push(`${sample.tick} ${event.type} ${JSON.stringify(at)}`);
+        found.hazards.push(`${tick} ${event.type} ${JSON.stringify(at)}`);
       }
       if (event.type !== 'attack_started' || !('sourceId' in event) || !('targetId' in event)) continue;
-      if (event.sourceId === 'yama') found.hisAttacks.push(sample.tick);
-      if (event.sourceId === 'player' && event.targetId === 'yama') found.castsAtYama.push(sample.tick);
+      if (event.sourceId === 'yama') found.hisAttacks.push(tick);
+      if (event.sourceId === 'player' && event.targetId === 'yama') found.castsAtYama.push(tick);
     }
-  });
+  }
   return found;
 }
 

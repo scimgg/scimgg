@@ -120,14 +120,14 @@ function start(phase = 'opening', startPos?: Coordinate, infiniteHealth = true, 
   const advance = (ticks: number, walk?: Coordinate) => {
     for (let i = 0; i < ticks; i++) {
       engine.advanceTick(walk ?? engine.playerPosition);
-      const state = engine.getState();
+      const { currentTick } = engine;
       for (const event of engine.getLastTickEvents()) {
         if (event.type === ENCOUNTER_VISUAL_EVENT) {
-          cues.push({ tick: state.currentTick, cue: event as EncounterVisualEvent });
+          cues.push({ tick: currentTick, cue: event as EncounterVisualEvent });
         }
       }
-      for (const hit of state.damageHistory.filter(({ tick }) => tick === state.currentTick)) {
-        hits.push({ tick: state.currentTick, source: hit.source, style: hit.attackType, damage: hit.baseDamage });
+      for (const hit of engine.getDamageHistory().filter(({ tick }) => tick === currentTick)) {
+        hits.push({ tick: currentTick, source: hit.source, style: hit.attackType, damage: hit.baseDamage });
       }
     }
     return engine.getState();
@@ -146,7 +146,7 @@ function blastTick(): number {
 }
 
 function snapshot(engine: SimulationEngine) {
-  const encounter = engine.getState().encounter;
+  const encounter = engine.getEncounterSnapshot();
   if (encounter.kind !== 'whisperer') throw new Error('not the Whisperer');
   return encounter;
 }
@@ -2323,6 +2323,8 @@ describe('WhispererEncounter', () => {
         expect(places(on).size, phase).toBeGreaterThan(1);
         expect(places(off).size, phase).toBe(1);
         for (const { fired } of [on, off]) expect(fired[0]?.tick, phase).toBe(cast + BIND_NEXT_VOLLEY_TICKS);
+        // What a due special does to the clock does not depend on which special came before.
+        if (phase !== 'screech') continue;
         for (const { cues } of [afterSpecial(true, true), afterSpecial(false, true)]) {
           expect(teleports(cues).at(-1), phase).toBe(cast + BIND_NEXT_VOLLEY_TICKS - 2);
         }
@@ -2789,7 +2791,7 @@ describe('WhispererEncounter', () => {
       const magic = shots(run.cues).at(-1)?.spotAnimId === WHISPERER_SPOTANIMS.magic;
       run.engine.queueProtectionPrayer(magic ? PrayerType.ProtectMagic : PrayerType.ProtectRange);
       run.advance(1);
-      const landed = run.engine.getState().damageHistory.filter(({ targetId }) => targetId === 'player');
+      const landed = run.engine.getDamageHistory().filter(({ targetId }) => targetId === 'player');
       expect(landed.map(({ tick, prayedCorrectly }) => [tick, prayedCorrectly])).toEqual([
         [11, false],
         [12, false],

@@ -110,7 +110,13 @@ const flights = (frame: Frame, spotAnimId: number) =>
     .filter((projectile) => projectile.spotAnimId === spotAnimId);
 const spits = (frame: Frame) => flights(frame, XARPUS_SPOTS.spit).filter(({ startHeight }) => startHeight === 400);
 const splatters = (frame: Frame) => flights(frame, XARPUS_SPOTS.spit).filter(({ startHeight }) => startHeight === 0);
-const hitsOf = (run: Run, source: string) => run.engine.getState().damageHistory.filter((hit) => hit.source === source);
+const hitsOf = (run: Run, source: string) => run.engine.getDamageHistory().filter((hit) => hit.source === source);
+/** Every hit on the player from now on rolls `roll`: 0 for its least, {@link HIGHEST} for its most. */
+function rollHits(run: Run, roll: number): void {
+  expect(Reflect.get(run.engine, 'combatRandom')).toBeTypeOf('function');
+  Reflect.set(run.engine, 'combatRandom', () => roll);
+}
+const HIGHEST = 1 - Number.EPSILON;
 const says = (frame: Frame, text: string) => JSON.stringify(frame.events).includes(text);
 
 describe('Xarpus starts', () => {
@@ -187,28 +193,28 @@ describe('Xarpus acid', () => {
   });
 
   it('drops 7 to 13 on a player for one tick under him, with a spit aimed or not', () => {
-    const stepUnderOn = (tick: number, seed: number) => {
-      const run = new Run('base', [34, 32], seed);
+    const stepUnderOn = (tick: number, roll: number) => {
+      const run = new Run('base', [34, 32]);
+      rollHits(run, roll);
       for (let i = 1; i <= 22; i++) run.tick(i === tick ? [34, 33] : [34, 32]);
       return { hits: hitsOf(run, 'Under Xarpus'), spat: run.frames.filter((frame) => spits(frame).length > 0) };
     };
-    const totals = new Set<number>();
-    for (let seed = 1; seed <= 20; seed++) {
+    // Two droppings, 4 to 7 and 3 to 6.
+    for (const [roll, damage] of [
+      [0, [4, 3]],
+      [HIGHEST, [7, 6]],
+    ] as const) {
       // Tick 16 aims the first spit from where tick 15 ended.
       for (const [under, firstSpit] of [
         [15, 21],
         [16, 17],
       ]) {
-        const { hits, spat } = stepUnderOn(under, seed);
+        const { hits, spat } = stepUnderOn(under, roll);
         expect(spat[0].tick).toBe(firstSpit);
         expect(hits.map(({ tick }) => tick)).toEqual([under + 2, under + 2]);
-        const total = hits.reduce((sum, hit) => sum + hit.effectiveDamage, 0);
-        expect(total).toBeGreaterThanOrEqual(7);
-        expect(total).toBeLessThanOrEqual(13);
-        totals.add(total);
+        expect(hits.map(({ effectiveDamage }) => effectiveDamage)).toEqual(damage);
       }
     }
-    expect(totals.size).toBeGreaterThan(3);
   });
 
   it('drops nothing on a player under him until 7 ticks after he gets up', () => {
@@ -246,20 +252,14 @@ describe('Xarpus acid', () => {
   });
 
   it('throws as many splatters into the short rows he sits on as into full ones', () => {
-    let near = 0;
-    let all = 0;
-    for (let seed = 1; seed <= 8; seed++) {
-      const run = new Run(undefined, FAR_SOUTH, seed);
-      for (let i = 0; i < 250; i++) run.tick();
-      for (const { target } of run.frames.flatMap(splatters)) {
-        if (target.kind !== 'tile') throw new Error('expected a tile');
-        all++;
-        if (Math.abs(target.position[1] - 35) <= 1) near++;
-      }
-    }
-    // Three of 15 rows. An even draw over the floor would give 30 of 204 tiles, 15%.
-    expect(near / all).toBeGreaterThan(0.175);
-    expect(near / all).toBeLessThan(0.225);
+    const encounter = new Run().engine['encounter'] as XarpusEncounter;
+    // Rolls spread evenly over the draw, 1 in 15 for each row. An even draw over the floor's 204 tiles
+    // would give the three short rows, with 30 tiles, 15% of them instead of 20%.
+    const thrown = Array.from({ length: 60 }, (_, i) => {
+      encounter['random'] = () => (i + 0.5) / 60;
+      return encounter['drawTile'](XARPUS_OPEN_TILES);
+    });
+    expect(thrown.filter((tile) => tile !== null && Math.abs(tile[1] - 35) <= 1)).toHaveLength(60 * (3 / 15));
   });
 
   it('leaves only the pools his spit lands on when bounces are off', () => {
@@ -431,24 +431,20 @@ describe('Xarpus acid', () => {
   });
 
   it('hits harder where the acid lands on a pool that was already there', () => {
-    const seen = { on: new Set<number>(), beside: new Set<number>() };
-    for (let seed = 1; seed <= 40; seed++) {
-      for (const [where, tile] of [
-        ['on', FAR_SOUTH],
-        ['beside', [35, 29]],
-      ] as const) {
-        const run = new Run('base', FAR_SOUTH, seed, false);
+    for (const [tile, least, most] of [
+      [FAR_SOUTH, 7, 11],
+      [[35, 29], 5, 8],
+    ] as const) {
+      const splash = [0, HIGHEST].map((roll) => {
+        const run = new Run('base', FAR_SOUTH, 7, false);
+        rollHits(run, roll);
         (run.engine['encounter'] as XarpusEncounter)['pools'].set(String(FAR_SOUTH), { tile: FAR_SOUTH, spawnTick: 1 });
         // The first spit is aimed on tick 16 at [34, 29] and lands on 23.
         for (let i = 1; i <= 23; i++) run.tick(i < 20 ? FAR_SOUTH : [...tile]);
-        const [splash, ...rest] = hitsOf(run, 'Xarpus acid splash');
-        expect([splash.tick, rest.length]).toEqual([23, 0]);
-        seen[where].add(splash.baseDamage);
-      }
+        return hitsOf(run, 'Xarpus acid splash').map(({ tick, baseDamage }) => [tick, baseDamage]);
+      });
+      expect(splash, `on ${tile}`).toEqual([[[23, least]], [[23, most]]]);
     }
-    const sorted = (rolls: Set<number>) => [...rolls].sort((a, b) => a - b);
-    expect(sorted(seen.on)).toEqual([7, 8, 9, 10, 11]);
-    expect(sorted(seen.beside)).toEqual([5, 6, 7, 8]);
   });
 
   it('hits by where the player stood when the acid landed', () => {
@@ -587,7 +583,7 @@ describe('Xarpus stare', () => {
     expect(deathCues.map(({ tick }) => tick)).toEqual([killed?.tick]);
     // One hit sound for each hitsplat, misses included.
     const hitSounds = run.frames.flatMap(({ events }) => events.filter(({ type }) => type === XARPUS_HIT_SOUND_EVENT));
-    const hitsOnHim = run.engine.getState().damageHistory.filter(({ targetId }) => targetId === XARPUS_ID);
+    const hitsOnHim = run.engine.getDamageHistory().filter(({ targetId }) => targetId === XARPUS_ID);
     expect(hitsOnHim.some(({ effectiveDamage }) => effectiveDamage === 0)).toBe(true);
     expect(hitSounds).toHaveLength(hitsOnHim.length);
     const last = run.frames[run.frames.length - 1];

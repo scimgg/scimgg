@@ -373,8 +373,8 @@ describe('Great Olm specials against the recordings', () => {
       expect(fromPortal(tileAfterTeleport, portal)).toEqual(fromPortal(cast.tileAfterTeleport, cast.portal));
 
       const warps = engine
-        .getState()
-        .damageHistory.filter((h) => h.source === 'OlmPortal')
+        .getDamageHistory()
+        .filter((h) => h.source === 'OlmPortal')
         .map((h) => ({ offset: h.tick - castTick, amount: h.baseDamage }));
       expect(warps).toEqual(cast.warpHit ? [cast.warpHit] : []);
     });
@@ -512,7 +512,13 @@ describe('Great Olm specials against the recordings', () => {
         return { fall, clench, grip, headAttacks, specials };
       };
       let found: ReturnType<typeof run> | null = null;
-      for (let castTick = 40; castTick <= 80 && !found; castTick++) {
+      // The fall follows the cast by a few ticks: the first run says about how many, the next cast ticks tried are around it.
+      const near = 40 + rec.mageHandFall - offset - run(40).fall;
+      const castTicks = Array.from({ length: 41 }, (_, i) => 40 + i).sort(
+        (a, b) => Math.abs(a - near) - Math.abs(b - near),
+      );
+      for (const castTick of castTicks) {
+        if (found) break;
         const r = run(castTick);
         if (r.fall === rec.mageHandFall - offset) found = r;
       }
@@ -644,7 +650,7 @@ describe('Great Olm specials against the recordings', () => {
       }
       expect(position(engine)).toEqual(SOLO_LIGHTNING_HIT.startTile);
       expect(engine.getState().activePrayer).toBe(PrayerType.ProtectMagic);
-      const lightningHits = () => engine.getState().damageHistory.filter((h) => h.source === 'OlmLightning');
+      const lightningHits = () => engine.getDamageHistory().filter((h) => h.source === 'OlmLightning');
       expect(lightningHits()).toEqual([]);
 
       const [events] = walk(engine, SOLO_LIGHTNING_HIT.startTile, 1);
@@ -685,7 +691,7 @@ describe('Great Olm specials against the recordings', () => {
           .map((ev) => ({ offset: k, position: (ev as { position?: unknown }).position })),
       );
       expect(eruptions).toEqual([{ offset: burst.eruptOffset, position: startTile }]);
-      expect(engine.getState().damageHistory.some((h) => h.source === 'OlmCrystalBurst')).toBe(false);
+      expect(engine.getDamageHistory().some((h) => h.source === 'OlmCrystalBurst')).toBe(false);
     });
 
     it.each(
@@ -860,10 +866,8 @@ describe('Great Olm specials against the recordings', () => {
       const [single] = waves;
       expect(single.projectiles.map((p) => tileOf(p.target))).toEqual([[...STAND]]);
       const crystalHits = engine
-        .getState()
-        .damageHistory.filter(
-          (h) => h.source === 'OlmFallingCrystal' && h.tick <= single.tick + FALLING_CRYSTAL_HIT.offset,
-        );
+        .getDamageHistory()
+        .filter((h) => h.source === 'OlmFallingCrystal' && h.tick <= single.tick + FALLING_CRYSTAL_HIT.offset);
       expect(crystalHits.map((h) => h.tick - single.tick)).toEqual([FALLING_CRYSTAL_HIT.offset]);
     });
 
@@ -877,8 +881,8 @@ describe('Great Olm specials against the recordings', () => {
         crystals.push({ id: `test-${i}`, x: STAND[0], y: STAND[1], landTick: tick(engine) + 1 });
         engine.advanceTick([...STAND]);
         const hits = engine
-          .getState()
-          .damageHistory.filter((h) => h.source === 'OlmFallingCrystal' && h.tick === tick(engine));
+          .getDamageHistory()
+          .filter((h) => h.source === 'OlmFallingCrystal' && h.tick === tick(engine));
         expect(hits).toHaveLength(1);
         amounts.add(hits[0].baseDamage);
       }
@@ -959,12 +963,14 @@ describe('Great Olm specials against the recordings', () => {
     it('aims its 2 pools at the floor the head faces, one in each half, in index order', () => {
       const mouthRows = new Set<number>();
       for (const stand of [[30, 37], MAGE_FAR, [35, 44]] as Coordinate[]) {
-        for (let seed = 1; seed <= 6; seed++) {
+        for (let seed = 1; seed <= 3; seed++) {
           const engine = makeEngine(seed, { olmStartPhase: 'head' });
-          for (let t = 0; t < 160; t++) {
+          // Two casts of each run: he faces where the player stands.
+          for (let t = 0, casts = 0; t < 160 && casts < 2; t++) {
             engine.advanceTick([...stand]);
             const projectiles = projectilesOf(engine.getLastTickEvents(), OLM_SPOTANIMS.healSpit);
             if (projectiles.length === 0) continue;
+            casts++;
             const mouthRow = sourceTileOf(projectiles[0])[1] as keyof typeof FACED_FLOOR_INDEX_RANGES;
             mouthRows.add(mouthRow);
             const [lo, hi] = FACED_FLOOR_INDEX_RANGES[mouthRow];
@@ -1031,8 +1037,8 @@ describe('Great Olm specials against the recordings', () => {
       }
 
       const siphonHits = engine
-        .getState()
-        .damageHistory.filter((h) => h.source === 'OlmLifeSiphon')
+        .getDamageHistory()
+        .filter((h) => h.source === 'OlmLifeSiphon')
         .map((h) => ({ offset: h.tick - castTick, hpBefore: h.hpBefore, damage: h.baseDamage }));
       expect(siphonHits).toEqual([{ offset: resolveOffset, hpBefore: offPool.hpBefore, damage: offPool.damage }]);
       const resolveEvents = byOffset[resolveOffset];
@@ -1053,7 +1059,7 @@ describe('Great Olm specials against the recordings', () => {
       const [events] = walk(engine, pool, 1);
       expect(tick(engine)).toBe(castTick + LIFE_SIPHON_CAST.resolveOffset);
       expect(messagesOf(events)).not.toContain(LIFE_SIPHON_HIT_MESSAGE);
-      expect(engine.getState().damageHistory.some((h) => h.source === 'OlmLifeSiphon')).toBe(false);
+      expect(engine.getDamageHistory().some((h) => h.source === 'OlmLifeSiphon')).toBe(false);
     });
 
     it.todo(

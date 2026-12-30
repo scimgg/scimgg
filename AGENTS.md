@@ -42,7 +42,7 @@ Simulation, world, and visual coordinates are identical. **Never flip or negate 
 ## Testing and Browser Limits
 
 - Start with `npx vitest run <path>`, then widen coverage according to the change's reach and risk. Run `npm test` before merging; use it during development when broader regression coverage is warranted.
-- Keep Vitest's worker cap at 8. Never disable isolation to make tests faster, and remove a case only when another test would fail for the same regression.
+- Keep Vitest's worker cap at 8. Which files share loaded modules is decided by `src/test/sharedModuleTests.ts`; do not widen it to make tests faster. Remove a case only when another test would fail for the same regression.
 - Restore module-global test state in `afterEach`, not only `beforeEach`. Prefer the module's existing test file; split suites only at a meaningful responsibility or test-environment boundary.
 - For code changes, check diagnostics after related edits and run `npm run typecheck` before handoff. Avoid repeating green checks without a relevant change. Read [Testing and workflow details](./docs/agent-reference.md#testing-and-workflow-details) before changing test infrastructure or performance settings.
 - If a change can alter replay reconstruction or live continuation from recorded inputs, bump the owning base encounter's `replayVersion`; for shared rules, bootstrap meaning, or uncertain scope, bump `ENGINE_RUN_BOOTSTRAP_VERSION`. Do not overwrite an existing compatibility digest to make it pass. Follow [Replay compatibility](./docs/agent-reference.md#replay-compatibility) in the same PR.

@@ -21,8 +21,15 @@ import { DEFAULT_HIGHLIGHT_MENU_ENTRIES } from '../../types/npcHighlight';
 import { DEFAULT_TILE_INDICATOR_CONFIG } from '../../types/tileIndicators';
 import { DEFAULT_TILE_MARKER_WIDTH } from '../../types/tileMarkers';
 import { deleteSetting } from '../../util/storage';
-import { PluginsPanel } from '../PluginsPanel';
+import { applyPluginSettingsEvent, PluginsPanel } from '../PluginsPanel';
 import { getRevealAvailability, revealSetting } from '../settingsReveal';
+import { getByLabel, queryByLabel } from './byLabel';
+
+// Every row draws icon buttons; the glyphs' own cells are covered in launcherIcons.test.
+vi.mock('../launcher/launcherIcons', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../launcher/launcherIcons')>()),
+  LauncherIcon: (await import('./appShellStubs')).BareLauncherIcon,
+}));
 
 /** A stand-in Settings drawer holding `id`'s anchor, so a link into Settings has somewhere to land. */
 function SettingsDestination({ id }: { id: string }) {
@@ -350,6 +357,16 @@ function expandPluginRow(container: HTMLElement, label: string): HTMLElement {
   return row;
 }
 
+/** Opens the rows in one commit: each row's toggle is its own key in the panel's expanded state. */
+function expandRows(rows: Iterable<HTMLElement>): void {
+  const titles = Array.from(rows, (row) => row.querySelector<HTMLButtonElement>('.plugin-title-btn')).filter(
+    (title) => title?.closest('.plugin-row')?.getAttribute('data-expanded') !== 'true',
+  );
+  act(() => {
+    for (const title of titles) fireEvent.click(title ?? expect.fail('Missing the row title'));
+  });
+}
+
 afterEach(() => {
   cleanup();
 });
@@ -437,28 +454,22 @@ describe('PluginsPanel NPC Attack Timer Metronome', () => {
 });
 
 describe('PluginsPanel DPS Overlay', () => {
-  it('names the DPS Overlay switch after its row and reports the current setting', () => {
-    const view = render(<PluginsPanel {...baseProps} showDetailedDps />);
-
+  it('names the DPS Overlay switch after its row, reporting the current setting and a toggle', () => {
+    const onShowDetailedDpsToggle = vi.fn();
+    const props = { ...baseProps, onShowDetailedDpsToggle };
+    const view = render(<PluginsPanel {...props} showDetailedDps />);
     expect(view.getByRole('switch', { name: 'DPS Overlay' }).getAttribute('aria-checked')).toBe('true');
 
-    view.rerender(<PluginsPanel {...baseProps} showDetailedDps={false} />);
-
-    expect(view.getByRole('switch', { name: 'DPS Overlay' }).getAttribute('aria-checked')).toBe('false');
-  });
-
-  it('reports a toggle through the standalone switch', () => {
-    const onShowDetailedDpsToggle = vi.fn();
-    const view = render(<PluginsPanel {...baseProps} onShowDetailedDpsToggle={onShowDetailedDpsToggle} />);
-
-    fireEvent.click(view.getByRole('switch', { name: 'DPS Overlay' }));
-
+    view.rerender(<PluginsPanel {...props} showDetailedDps={false} />);
+    const toggle = getByLabel('[role="switch"]', 'DPS Overlay');
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(toggle);
     expect(onShowDetailedDpsToggle).toHaveBeenCalledOnce();
   });
 
   it('offers Detailed DPS behind the row caret, off by default, and does not sit under Debug Overlays', () => {
     const view = render(<PluginsPanel {...baseProps} />);
-    const row = view.getByRole('switch', { name: 'DPS Overlay' }).closest<HTMLElement>('.plugin-row');
+    const row = getByLabel('[role="switch"]', 'DPS Overlay').closest<HTMLElement>('.plugin-row');
     if (!row) throw new Error('DPS Overlay row not found');
 
     expect(row.querySelector('svg.plugin-caret')).not.toBeNull();
@@ -530,34 +541,13 @@ describe('PluginsPanel DPS Overlay', () => {
 
   // The Plugins tour opens this row by its `expandedPlugins` key, so the key the
   // tutorial dispatches and the key the panel reads must stay the same string.
-  it('expands the row settings for the tutorial under the dpsOverlay key', () => {
-    const view = render(<PluginsPanel {...baseProps} />);
-    const row = view.getByRole('switch', { name: 'DPS Overlay' }).closest<HTMLElement>('.plugin-row');
+  it("expands the row settings for the tutorial under the dpsOverlay key, keeping Driver's spotlight class", () => {
+    render(<PluginsPanel {...baseProps} />);
+    const row = getByLabel('[role="switch"]', 'DPS Overlay').closest<HTMLElement>('.plugin-row');
     if (!row) throw new Error('DPS Overlay row not found');
 
-    act(() => {
-      window.dispatchEvent(
-        new CustomEvent('tutorial:plugin-settings', { detail: { pluginKey: 'dpsOverlay', expanded: true } }),
-      );
-    });
-
-    expect(checkboxByLabel(row, 'Detailed DPS')).toBeDefined();
-
-    act(() => {
-      window.dispatchEvent(
-        new CustomEvent('tutorial:plugin-settings', { detail: { pluginKey: 'dpsOverlay', expanded: false } }),
-      );
-    });
-
-    expect(row.querySelector('.plugin-body')).toBeNull();
-  });
-
-  // The tour expands the row Driver has spotlit. Rewriting the className would drop Driver's
-  // `driver-active-element`, and `.driver-active *` then makes the row's controls unclickable.
-  it("keeps Driver's spotlight class on the row through a tutorial expand and collapse", () => {
-    const view = render(<PluginsPanel {...baseProps} />);
-    const row = view.getByRole('switch', { name: 'DPS Overlay' }).closest<HTMLElement>('.plugin-row');
-    if (!row) throw new Error('DPS Overlay row not found');
+    // The tour expands the row Driver has spotlit. Rewriting the className would drop Driver's
+    // `driver-active-element`, and `.driver-active *` then makes the row's controls unclickable.
     row.classList.add('driver-active-element');
 
     const dispatch = (expanded: boolean) =>
@@ -568,10 +558,12 @@ describe('PluginsPanel DPS Overlay', () => {
       });
 
     dispatch(true);
+    expect(checkboxByLabel(row, 'Detailed DPS')).toBeDefined();
     expect(row.getAttribute('data-expanded')).toBe('true');
     expect(row.classList.contains('driver-active-element')).toBe(true);
 
     dispatch(false);
+    expect(row.querySelector('.plugin-body')).toBeNull();
     expect(row.hasAttribute('data-expanded')).toBe(false);
     expect(row.classList.contains('driver-active-element')).toBe(true);
   });
@@ -598,41 +590,24 @@ describe('PluginsPanel Compact Orbs availability', () => {
     expect(row.querySelector('.compact-orbs-hint')).not.toBeNull();
   });
 
-  it('makes every Compact Orbs control unavailable in the fixed layout', () => {
-    const { container } = render(<PluginsPanel {...baseProps} fixedLayout />);
+  it('makes every Compact Orbs control unavailable in the layouts that keep their own orbs', () => {
+    const { container, rerender } = render(<PluginsPanel {...baseProps} />);
     const row = expandCompactOrbs(container);
-
-    expect(row.querySelector<HTMLButtonElement>('[role="switch"]')?.disabled).toBe(true);
-    expect(row.querySelector('.plugin-unavailable-note')?.textContent).toBe(
-      "Fixed mode keeps the client's own orb arrangement.",
-    );
-    const segmentButtons = row.querySelectorAll<HTMLButtonElement>('.compact-orbs-segment');
-    expect(segmentButtons).toHaveLength(3);
-    for (const button of segmentButtons) {
-      expect(button.disabled).toBe(true);
+    for (const [layout, note] of [
+      [{ fixedLayout: true }, "Fixed mode keeps the client's own orb arrangement."],
+      [{ mobileLayout: true }, "Mobile keeps the client's own orb arrangement."],
+    ] as const) {
+      rerender(<PluginsPanel {...baseProps} {...layout} />);
+      expect(row.querySelector<HTMLButtonElement>('[role="switch"]')?.disabled, note).toBe(true);
+      expect(row.querySelector('.plugin-unavailable-note')?.textContent).toBe(note);
+      expect(row.querySelectorAll('.compact-orbs-segment'), note).toHaveLength(3);
+      expect(row.querySelectorAll('.compact-orbs-slot'), note).toHaveLength(4);
+      for (const button of row.querySelectorAll<HTMLButtonElement>('.compact-orbs-segment, .compact-orbs-slot')) {
+        expect(button.disabled, note).toBe(true);
+      }
+      expect(row.querySelector('.setting-row__reset'), note).toBeNull();
+      expect(row.querySelector('.compact-orbs-hint'), note).toBeNull();
     }
-    const slotButtons = row.querySelectorAll<HTMLButtonElement>('.compact-orbs-slot');
-    expect(slotButtons).toHaveLength(4);
-    for (const button of slotButtons) {
-      expect(button.disabled).toBe(true);
-    }
-    expect(row.querySelector('.setting-row__reset')).toBeNull();
-    expect(row.querySelector('.compact-orbs-hint')).toBeNull();
-  });
-
-  it('makes every Compact Orbs control unavailable in the Mobile layout, which keeps its own orbs', () => {
-    const { container } = render(<PluginsPanel {...baseProps} mobileLayout />);
-    const row = expandCompactOrbs(container);
-
-    expect(row.querySelector<HTMLButtonElement>('[role="switch"]')?.disabled).toBe(true);
-    expect(row.querySelector('.plugin-unavailable-note')?.textContent).toBe(
-      "Mobile keeps the client's own orb arrangement.",
-    );
-    const controls = row.querySelectorAll<HTMLButtonElement>('.compact-orbs-segment, .compact-orbs-slot');
-    expect(controls).toHaveLength(7);
-    for (const button of controls) expect(button.disabled).toBe(true);
-    expect(row.querySelector('.setting-row__reset')).toBeNull();
-    expect(row.querySelector('.compact-orbs-hint')).toBeNull();
   });
 
   it('clears a pending orb swap when switching into the fixed layout', () => {
@@ -657,17 +632,15 @@ describe('PluginsPanel Compact Orbs availability', () => {
 // A chord is one key press, so it gets one cap. Splitting it back into
 // `<kbd>Shift</kbd>+Right-click` leaves the second half as unstyled prose.
 describe('PluginsPanel keybind hints', () => {
-  it.each([
-    'Inventory Tags',
-    'Line Markers',
-    'NPC Highlights',
-    'Tile Markers',
-  ])('renders the %s shortcut as one shared keycap', (label) => {
+  it('renders each right-click shortcut as one shared keycap', () => {
     const { container } = render(<PluginsPanel {...baseProps} />);
-    const caps = expandPluginRow(container, label).querySelectorAll('kbd.kbd');
-
-    expect(caps).toHaveLength(1);
-    expect(caps[0]?.textContent).toBe('Shift + Right-click');
+    for (const label of ['Inventory Tags', 'Line Markers', 'NPC Highlights', 'Tile Markers']) {
+      const caps = [...expandPluginRow(container, label).querySelectorAll('kbd.kbd')];
+      expect(
+        caps.map((cap) => cap.textContent),
+        label,
+      ).toEqual(['Shift + Right-click']);
+    }
   });
 });
 
@@ -675,11 +648,11 @@ describe('PluginsPanel plugin toggle names', () => {
   it('names the Status Bars switch after its row and reports the current setting', () => {
     const view = render(<PluginsPanel {...baseProps} statusBarsEnabled />);
 
-    expect(view.getByRole('switch', { name: 'Status Bars' }).getAttribute('aria-checked')).toBe('true');
+    expect(getByLabel('[role="switch"]', 'Status Bars').getAttribute('aria-checked')).toBe('true');
 
     view.rerender(<PluginsPanel {...baseProps} statusBarsEnabled={false} />);
 
-    expect(view.getByRole('switch', { name: 'Status Bars' }).getAttribute('aria-checked')).toBe('false');
+    expect(getByLabel('[role="switch"]', 'Status Bars').getAttribute('aria-checked')).toBe('false');
   });
 });
 
@@ -692,20 +665,16 @@ describe('PluginsPanel descriptions', () => {
     return found;
   };
 
-  it('keeps the closed list a list of names: no description shows until a row is opened', () => {
-    const { container } = render(<PluginsPanel {...baseProps} />);
-    expect(container.querySelectorAll('.plugin-row').length).toBeGreaterThanOrEqual(20);
-    expect(container.querySelector('.plugin-description')).toBeNull();
-  });
-
   it('opens every row on its description, the first thing in its body', () => {
     const { container } = render(<PluginsPanel {...baseProps} />);
-    for (const candidate of container.querySelectorAll<HTMLElement>('.plugin-row')) {
+    const rows = container.querySelectorAll<HTMLElement>('.plugin-row');
+    expect(rows.length).toBeGreaterThanOrEqual(20);
+    // The closed list is a list of names: no description shows until a row is opened.
+    expect(container.querySelector('.plugin-description, [aria-expanded="true"].plugin-title-btn')).toBeNull();
+    expandRows(rows);
+    for (const candidate of rows) {
       const name = candidate.querySelector('.plugin-name')?.textContent ?? '';
-      const title = candidate.querySelector<HTMLButtonElement>('.plugin-title-btn');
-      expect(title?.getAttribute('aria-expanded'), name).toBe('false');
-      fireEvent.click(title as HTMLButtonElement);
-      expect(title?.getAttribute('aria-expanded'), name).toBe('true');
+      expect(candidate.querySelector('.plugin-title-btn')?.getAttribute('aria-expanded'), name).toBe('true');
       const key = candidate
         .getAttribute('data-search-id')
         ?.replace(/^plugins\./, '') as keyof typeof PLUGIN_DESCRIPTIONS;
@@ -729,7 +698,7 @@ describe('PluginsPanel descriptions', () => {
     // Nothing to change in it, so nothing about changes taking effect.
     expect(flick.querySelector('.plugin-off-note')).toBeNull();
 
-    fireEvent.click(within(flick).getByRole('switch', { name: 'Prayer Flick Helper' }));
+    fireEvent.click(getByLabel('[role="switch"]', 'Prayer Flick Helper', flick));
     expect(onPrayerFlickToggle).toHaveBeenCalledOnce();
   });
 
@@ -835,7 +804,7 @@ describe('PluginsPanel Animation Smoothing', () => {
     const onAnimationSmoothingToggle = vi.fn();
     const props = { ...baseProps, onAnimationSmoothingToggle };
     const view = render(<PluginsPanel {...props} />);
-    const toggle = () => view.getByRole('switch', { name: 'Animation Smoothing' });
+    const toggle = () => getByLabel('[role="switch"]', 'Animation Smoothing');
 
     expect(toggle().getAttribute('aria-checked')).toBe('false');
     fireEvent.click(toggle());
@@ -1170,7 +1139,7 @@ describe('PluginsPanel Stretched Mode scale', () => {
       expect(row.querySelector('.stretched-mode-hint')?.textContent).toBe('Edit mobile interface size in Settings');
       expect(within(row).queryByRole('spinbutton', { name: 'UI scale' })).toBeNull();
       expect(row.querySelector('kbd.kbd')).toBeNull();
-      fireEvent.click(within(row).getByRole('button', { name: 'Edit mobile interface size in Settings' }));
+      fireEvent.click(getByLabel('button', 'Edit mobile interface size in Settings', row));
       expect(listener.mock.calls[0]?.[0].detail).toEqual({
         id: 'settings.mobile.interface-scaling',
         surface: 'settings',
@@ -1180,17 +1149,13 @@ describe('PluginsPanel Stretched Mode scale', () => {
     }
   });
 
-  it('keeps non-default emphasis on the active scale selector', () => {
-    const { container } = render(<PluginsPanel {...baseProps} uiScale={3 / 2} />);
+  it('only offers scales from 100 through 300 percent, with non-default emphasis on the active one', () => {
+    const { container, rerender } = render(<PluginsPanel {...baseProps} uiScale={3 / 2} />);
     const row = expandStretchedMode(container);
-
     expect(row.querySelector('.setting-row--modified')).toBeNull();
     expect(scalePicker(row).querySelectorAll('[aria-checked="true"]')).toHaveLength(1);
-  });
 
-  it('only offers scales from 100 through 300 percent', () => {
-    const { container } = render(<PluginsPanel {...baseProps} uiScale={0.85} />);
-    const row = expandStretchedMode(container);
+    rerender(<PluginsPanel {...baseProps} uiScale={0.85} />);
     const labels = Array.from(scalePicker(row).querySelectorAll<HTMLButtonElement>('[role="radio"]'), (option) =>
       Number(option.textContent),
     );
@@ -1253,10 +1218,10 @@ describe('PluginsPanel Stretched Mode switch', () => {
 
   const AUTO_SENTENCE = 'Makes the menus, replay bar, panels and plugin overlays larger on bigger screens.';
 
-  it('keeps its settings readable and editable while off, and says when they apply', () => {
+  it('keeps its settings readable and editable while off, saying when they apply only then', () => {
     const onUiScaleChange = vi.fn();
     const onStretchedModePluginToggle = vi.fn();
-    const { container } = render(
+    const { container, rerender } = render(
       <PluginsPanel
         {...baseProps}
         stretchedModePluginEnabled={false}
@@ -1274,11 +1239,10 @@ describe('PluginsPanel Stretched Mode switch', () => {
     expect(onUiScaleChange).toHaveBeenCalledWith(3 / 2);
     // Never turned on for the player.
     expect(onStretchedModePluginToggle).not.toHaveBeenCalled();
-  });
 
-  it('drops the off note once the plugin is on', () => {
-    const { container } = render(<PluginsPanel {...baseProps} stretchedModePluginEnabled />);
-    expect(expandStretchedMode(container).querySelector('.plugin-off-note')).toBeNull();
+    rerender(<PluginsPanel {...baseProps} stretchedModePluginEnabled />);
+    expect(row.querySelector('.plugin-body')).not.toBeNull();
+    expect(row.querySelector('.plugin-off-note')).toBeNull();
   });
 
   it('keeps the explanations in tooltips, leaving one heading, one hint line and one checkbox', () => {
@@ -1373,7 +1337,7 @@ describe('PluginsPanel tile marker list', () => {
     expect(errors).not.toHaveBeenCalled();
     errors.mockRestore();
 
-    fireEvent.click(within(items[1]).getByRole('button', { name: 'Remove marker' }));
+    fireEvent.click(getByLabel('button', 'Remove marker', items[1]));
     expect(onRemoveMarker).toHaveBeenCalledExactlyOnceWith(23, 25, 9571);
   });
 });
@@ -1518,66 +1482,58 @@ describe('PluginsPanel replay plugin settings', () => {
     props,
     policies,
   }) => {
-    for (const encounterKind of ['inferno', 'sol_heredit', 'leviathan', 'vardorvis', 'verzik', 'lobby']) {
-      const view = render(
-        <PluginsPanel
-          {...baseProps}
-          {...props}
-          encounterKind={encounterKind}
-          setTimer={{ enabled: true, onToggle: noop }}
-        />,
-      );
-      expect(lockedKeys(view.container)).toEqual(shownKeysWith(view.container, policies));
-      view.unmount();
+    const setTimer = { enabled: true, onToggle: noop };
+    const panel = (encounterKind: string) => (
+      <PluginsPanel {...baseProps} {...props} encounterKind={encounterKind} setTimer={setTimer} />
+    );
+    const { container, rerender } = render(panel('lobby'));
+    for (const encounterKind of ['lobby', 'inferno', 'sol_heredit', 'leviathan', 'vardorvis', 'verzik']) {
+      rerender(panel(encounterKind));
+      expect(lockedKeys(container), encounterKind).toEqual(shownKeysWith(container, policies));
     }
   });
 
   // The encounter adds its own rows and the layout changes the shared ones, so each is varied alone.
-  it.each([
-    ...['inferno', 'sol_heredit', 'leviathan', 'vardorvis', 'verzik'].map((encounterKind) => ({
-      encounterKind,
-      props: {},
-    })),
-    { encounterKind: 'inferno', props: { fixedLayout: true } },
-    { encounterKind: 'inferno', props: { mobileLayout: true } },
-  ])('locks every control of every locked row, leaving only links, exports and list scrolling: $encounterKind $props', ({
-    encounterKind,
-    props,
-  }) => {
-    const { container } = render(
-      <PluginsPanel
-        {...baseProps}
-        replaying
-        pluginsReadOnly
-        markersReadOnly
-        layoutReadOnly
-        {...props}
-        encounterKind={encounterKind}
-        setTimer={{ enabled: true, onToggle: noop }}
-        inventoryTagCount={2}
-        npcHighlights={[{ npcName: 'Yama', npcTypeId: 1, mode: 'trueTile', color: '#123456' }]}
-        tileMarkers={[{ x: 1, y: 2, color: '#123456', opacity: 1 }]}
-        lineMarkers={[{ x: 1, y: 2, orientation: 'vertical', color: '#123456', opacity: 1 }]}
-      />,
+  it('locks every control of every locked row, leaving only links, exports and list scrolling', () => {
+    const data = {
+      setTimer: { enabled: true, onToggle: noop },
+      inventoryTagCount: 2,
+      npcHighlights: [{ npcName: 'Yama', npcTypeId: 1, mode: 'trueTile', color: '#123456' }],
+      tileMarkers: [{ x: 1, y: 2, color: '#123456', opacity: 1 }],
+      lineMarkers: [{ x: 1, y: 2, orientation: 'vertical', color: '#123456', opacity: 1 }],
+    } satisfies Partial<typeof baseProps>;
+    const panel = (props: Partial<typeof baseProps>) => (
+      <PluginsPanel {...baseProps} replaying pluginsReadOnly markersReadOnly layoutReadOnly {...data} {...props} />
     );
-    const open: (string | null)[] = [];
-    for (const row of container.querySelectorAll<HTMLElement>('.plugin-row')) {
-      if (!toggleOf(row)?.disabled) continue;
-      fireEvent.click(row.querySelector('.plugin-title-btn') ?? expect.fail('Missing the row title'));
-      for (const control of row.querySelectorAll<HTMLButtonElement>(
-        '.plugin-body :is(button, input, select, textarea)',
-      )) {
-        if (!control.disabled && !control.closest('[inert]')) open.push(control.textContent);
+    const { container, rerender } = render(panel({}));
+    for (const props of [
+      ...['inferno', 'sol_heredit', 'leviathan', 'vardorvis', 'verzik'].map((encounterKind) => ({ encounterKind })),
+      { encounterKind: 'inferno', fixedLayout: true },
+      { encounterKind: 'inferno', mobileLayout: true },
+    ]) {
+      const where = JSON.stringify(props);
+      rerender(panel(props));
+      const locked = [...container.querySelectorAll<HTMLElement>('.plugin-row')].filter(
+        (row) => toggleOf(row)?.disabled,
+      );
+      expandRows(locked);
+      const open: (string | null)[] = [];
+      for (const row of locked) {
+        for (const control of row.querySelectorAll<HTMLButtonElement>(
+          '.plugin-body :is(button, input, select, textarea)',
+        )) {
+          if (!control.disabled && !control.closest('[inert]')) open.push(control.textContent);
+        }
+        expect(row.querySelector('.tile-marker-panel-list')?.closest('[inert]') ?? null, where).toBeNull();
       }
-      expect(row.querySelector('.tile-marker-panel-list')?.closest('[inert]') ?? null).toBeNull();
+      expect(open.sort(), where).toEqual(
+        [
+          'Export',
+          'Infobox position and appearance',
+          ...('mobileLayout' in props ? ['Edit mobile interface size in Settings'] : []),
+        ].sort(),
+      );
     }
-    expect(open.sort()).toEqual(
-      [
-        'Export',
-        'Infobox position and appearance',
-        ...('mobileLayout' in props ? ['Edit mobile interface size in Settings'] : []),
-      ].sort(),
-    );
   });
 
   it("shows the recorder's compact orbs, but the viewer's own Stretched Mode, disabled", () => {
@@ -1630,7 +1586,7 @@ describe('PluginsPanel replay plugin settings', () => {
     const row = expandPluginRow(container, 'Tile Markers');
     expect(row.textContent).toContain('This replay is drawing its own markers.');
     expect(row.textContent).not.toContain('Changes apply when enabled');
-    expect(within(row).getByRole('button', { name: 'Export' })).toBeEnabled();
+    expect(getByLabel('button', 'Export', row)).toBeEnabled();
     expect(row.querySelector('.setting-row__reset')).toBeNull();
   });
 
@@ -1912,24 +1868,24 @@ describe('PluginsPanel groups', () => {
     const onToggle = vi.fn();
     const view = render(<PluginsPanel {...baseProps} encounterKind="verzik" onTobMistakesToggle={onToggle} />);
     expect(outline(view.container).slice(0, 3)).toEqual(['# Verzik Vitur', 'ToB Mistake Tracker', '# General']);
-    const toggle = screen.getByRole('switch', { name: 'ToB Mistake Tracker' });
+    const toggle = getByLabel('[role="switch"]', 'ToB Mistake Tracker');
     expect(toggle.getAttribute('aria-checked')).toBe('true');
     fireEvent.click(toggle);
     expect(onToggle).toHaveBeenCalledOnce();
     view.rerender(<PluginsPanel {...baseProps} encounterKind="lobby" />);
-    expect(screen.queryByRole('switch', { name: 'ToB Mistake Tracker' })).toBeNull();
+    expect(queryByLabel('[role="switch"]', 'ToB Mistake Tracker')).toBeNull();
   });
 
   it('shows the enabled Annoyance Mute only at Xarpus', () => {
     const onToggle = vi.fn();
     const view = render(<PluginsPanel {...baseProps} encounterKind="xarpus" onAnnoyanceMuteToggle={onToggle} />);
     expect(outline(view.container).slice(0, 3)).toEqual(['# Xarpus', 'Annoyance Mute', '# General']);
-    const toggle = screen.getByRole('switch', { name: 'Annoyance Mute' });
+    const toggle = getByLabel('[role="switch"]', 'Annoyance Mute');
     expect(toggle.getAttribute('aria-checked')).toBe('true');
     fireEvent.click(toggle);
     expect(onToggle).toHaveBeenCalledOnce();
     view.rerender(<PluginsPanel {...baseProps} encounterKind="verzik" />);
-    expect(screen.queryByRole('switch', { name: 'Annoyance Mute' })).toBeNull();
+    expect(queryByLabel('[role="switch"]', 'Annoyance Mute')).toBeNull();
   });
 
   const setTimer = { enabled: false, onToggle: noop };
@@ -2035,11 +1991,11 @@ describe('PluginsPanel Zuk Set Timer', () => {
       <PluginsPanel {...baseProps} encounterKind="inferno" setTimer={{ enabled: false, onToggle }} />,
     );
     fireEvent.click(view.getByRole('button', { name: 'Zuk Set Timer' }));
-    const field = view.getByRole('button', { name: 'Rebind Zuk Set Timer: Advance timer' });
+    const field = getByLabel('button', 'Rebind Zuk Set Timer: Advance timer');
     expect(field).toBeEnabled();
 
     fireEvent.click(field);
-    fireEvent.keyDown(view.getByRole('button', { name: 'Record shortcut' }), { key: 'F5' });
+    fireEvent.keyDown(getByLabel('button', 'Record shortcut'), { key: 'F5' });
 
     expect(loadUnifiedKeybindStore().plugins.zukSetTimerAdvance).toBe('F5');
     expect(loadUnifiedKeybindStore().gamePanel.prayer).toBe('');
@@ -2056,7 +2012,7 @@ describe('PluginsPanel Zuk Set Timer', () => {
     );
     fireEvent.click(view.getByRole('button', { name: 'Zuk Set Timer' }));
     expect(view.getByRole('switch', { name: 'Zuk Set Timer' })).toBeDisabled();
-    expect(view.getByRole('button', { name: 'Rebind Zuk Set Timer: Advance timer' })).toBeDisabled();
+    expect(getByLabel('button', 'Rebind Zuk Set Timer: Advance timer')).toBeDisabled();
     expect(view.getByText('Exit replay to edit bindings.')).toBeVisible();
     expect(isCapturingKeybind()).toBe(false);
   });
@@ -2066,7 +2022,7 @@ describe('PluginsPanel Zuk Set Timer', () => {
       <PluginsPanel {...baseProps} encounterKind="inferno" setTimer={{ enabled: true, onToggle: vi.fn() }} />,
     );
     fireEvent.click(view.getByRole('button', { name: 'Zuk Set Timer' }));
-    fireEvent.click(view.getByRole('button', { name: 'Rebind Zuk Set Timer: Advance timer' }));
+    fireEvent.click(getByLabel('button', 'Rebind Zuk Set Timer: Advance timer'));
     expect(isCapturingKeybind()).toBe(true);
 
     view.rerender(<PluginsPanel {...baseProps} />);
@@ -2111,7 +2067,7 @@ describe('PluginsPanel and Infobox appearance', () => {
         </>,
       );
       const row = expandPluginRow(container, 'Tick Counter');
-      fireEvent.click(within(row).getByRole('button', { name: 'Infobox position and appearance' }));
+      fireEvent.click(getByLabel('button', 'Infobox position and appearance', row));
       expect(listener.mock.calls[0]?.[0].detail).toEqual({
         id: 'settings.interface.infobox-appearance',
         surface: 'settings',
@@ -2128,7 +2084,7 @@ describe('PluginsPanel header and pinned rows', () => {
       <PluginsPanel {...baseProps} tileMarkers={[{ x: 10, y: 20, color: '#ffffff', opacity: 1 }]} />,
     );
     fireEvent.click(within(container).getByRole('button', { name: 'Tile Markers' }));
-    const button = screen.getByRole('button', { name: 'Remove marker' });
+    const button = getByLabel('button', 'Remove marker');
     expect(button).toHaveAttribute('title', '');
     fireEvent.pointerEnter(button, { pointerType: 'mouse' });
     expect(await waitFor(() => screen.getByRole('tooltip'))).toHaveTextContent('Remove marker');
@@ -2143,14 +2099,14 @@ describe('PluginsPanel header and pinned rows', () => {
     // Close stands apart past a rule, and an X needs no hover hint.
     expect(container.querySelector('.panel-header-divider + .panel-close-button')).not.toBeNull();
     // Hovered first and never left: by the time Search's hint shows, a close hint would have too.
-    fireEvent.pointerEnter(within(container).getByRole('button', { name: 'Close plugins' }), { pointerType: 'mouse' });
-    fireEvent.pointerEnter(within(container).getByRole('button', { name: 'Search settings and plugins' }), {
+    fireEvent.pointerEnter(getByLabel('button', 'Close plugins', container), { pointerType: 'mouse' });
+    fireEvent.pointerEnter(getByLabel('button', 'Search settings and plugins', container), {
       pointerType: 'mouse',
     });
     await screen.findByRole('tooltip');
     expect(screen.getAllByRole('tooltip').map((card) => card.textContent)).toEqual(['Search']);
     expect(within(container).queryByRole('textbox')).toBeNull();
-    fireEvent.click(within(container).getByRole('button', { name: 'Search settings and plugins' }));
+    fireEvent.click(getByLabel('button', 'Search settings and plugins', container));
     expect(within(container).getByRole('textbox', { name: 'Search settings and plugins' })).toBeDefined();
   });
 
@@ -2246,42 +2202,30 @@ describe('PluginsPanel settings-search anchors', () => {
   /** Every anchor the panel renders across the layouts and encounters that change what it shows. */
   function renderedAnchors(): Set<string> {
     const anchors = new Set<string>();
-    const collect = (container: HTMLElement) => {
-      // Expand every row so the options inside are rendered: one commit for all of them, as each
-      // row's toggle is its own key in the panel's expanded state.
-      const collapsed = Array.from(container.querySelectorAll<HTMLButtonElement>('.plugin-title-btn')).filter(
-        (button) => button.closest('.plugin-row')?.getAttribute('data-expanded') !== 'true',
-      );
-      act(() => {
-        for (const button of collapsed) fireEvent.click(button);
-      });
-      for (const el of Array.from(container.querySelectorAll<HTMLElement>('[data-search-id]'))) {
-        if (el.dataset.searchId) anchors.add(el.dataset.searchId);
-      }
-      cleanup();
-    };
     const setTimer = { enabled: true, onToggle: noop };
     const preset = { id: 'p', name: 'Preset', description: '', encounterKind: 'yama_p3' };
     // The encounter plugins (the Inferno's, then Colosseum Additions), Zuk's timer, an encounter's
     // presets, and the outline color are shown only some of the time;
     // the UI scale shows in the resizable layouts and the Fixed layout scale in Fixed.
-    collect(
-      render(
-        <PluginsPanel
-          {...baseProps}
-          encounterKind="inferno"
-          setTimer={setTimer}
-          availablePresets={[{ ...preset, markers: [] }]}
-          availableLinePresets={[{ ...preset, lines: [] }]}
-        />,
-      ).container,
-    );
-    collect(render(<PluginsPanel {...baseProps} encounterKind="sol_heredit" fixedLayout />).container);
-    collect(render(<PluginsPanel {...baseProps} encounterKind="leviathan" />).container);
-    collect(render(<PluginsPanel {...baseProps} encounterKind="vardorvis" />).container);
-    collect(render(<PluginsPanel {...baseProps} encounterKind="whisperer" />).container);
-    collect(render(<PluginsPanel {...baseProps} encounterKind="verzik" />).container);
-    collect(render(<PluginsPanel {...baseProps} encounterKind="xarpus" />).container);
+    const shown: Partial<typeof baseProps>[] = [
+      {
+        encounterKind: 'inferno',
+        setTimer,
+        availablePresets: [{ ...preset, markers: [] }],
+        availableLinePresets: [{ ...preset, lines: [] }],
+      },
+      { encounterKind: 'sol_heredit', fixedLayout: true },
+      ...['leviathan', 'vardorvis', 'whisperer', 'verzik', 'xarpus'].map((encounterKind) => ({ encounterKind })),
+    ];
+    const { container, rerender } = render(<PluginsPanel {...baseProps} />);
+    for (const props of shown) {
+      rerender(<PluginsPanel {...baseProps} {...props} />);
+      // Open every row, so the options inside are rendered.
+      expandRows(container.querySelectorAll<HTMLElement>('.plugin-row'));
+      for (const el of container.querySelectorAll<HTMLElement>('[data-search-id]')) {
+        if (el.dataset.searchId) anchors.add(el.dataset.searchId);
+      }
+    }
     return anchors;
   }
 
@@ -2320,5 +2264,46 @@ describe('PluginsPanel settings-search anchors', () => {
         pluginSearchId('customMenuSwaps', 'Rules'),
       ].sort(),
     );
+  });
+});
+
+/**
+ * Unit coverage for the tutorial:plugin-settings reducer that drives the
+ * Plugins tour's auto-expand. The DOM event wiring in PluginsPanel is a thin
+ * addEventListener → setExpandedPlugins shim (browser-verified); this locks the
+ * state transformation it delegates to.
+ */
+describe('applyPluginSettingsEvent', () => {
+  it('expands the named row (sets true)', () => {
+    expect(applyPluginSettingsEvent({}, { pluginKey: 'camera', expanded: true })).toEqual({ camera: true });
+  });
+
+  it('collapses the named row (sets false)', () => {
+    expect(applyPluginSettingsEvent({ camera: true }, { pluginKey: 'camera', expanded: false })).toEqual({
+      camera: false,
+    });
+  });
+
+  it('defaults a missing `expanded` to false (collapse)', () => {
+    expect(applyPluginSettingsEvent({ camera: true }, { pluginKey: 'camera' })).toEqual({ camera: false });
+  });
+
+  it('leaves sibling rows untouched', () => {
+    expect(
+      applyPluginSettingsEvent({ camera: true, tileMarkers: true }, { pluginKey: 'camera', expanded: false }),
+    ).toEqual({ camera: false, tileMarkers: true });
+  });
+
+  it('returns the same reference when the row is already in the requested state (no re-render)', () => {
+    const prev = { camera: true };
+    expect(applyPluginSettingsEvent(prev, { pluginKey: 'camera', expanded: true })).toBe(prev);
+  });
+
+  it('ignores events with no pluginKey', () => {
+    const prev = { camera: true };
+    expect(applyPluginSettingsEvent(prev, { expanded: true })).toBe(prev);
+    expect(applyPluginSettingsEvent(prev, {})).toBe(prev);
+    expect(applyPluginSettingsEvent(prev, null)).toBe(prev);
+    expect(applyPluginSettingsEvent(prev, undefined)).toBe(prev);
   });
 });

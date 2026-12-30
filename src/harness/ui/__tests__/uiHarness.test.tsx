@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { filterModifierSelection } from '../../../core/encounters/encounterFactory';
 import type { CoreGameEvent } from '../../../core/events/types';
@@ -25,8 +25,24 @@ import {
   harnessBootSettled,
   registerMountedAppEnvironment,
   stepUntil,
+  waitForStepped as waitFor,
   waitForHarnessBoot,
 } from './mountedAppEnvironment';
+
+vi.mock('../../../components/launcher/launcherIcons', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../components/launcher/launcherIcons')>()),
+  LauncherIcon: (await import('../../../components/__tests__/appShellStubs')).BareLauncherIcon,
+}));
+vi.mock('../../../components/PluginsPanel', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../components/PluginsPanel')>();
+  const { lazyDrawer } = await import('../../../components/__tests__/appShellStubs');
+  return { ...actual, PluginsPanel: lazyDrawer(actual.PluginsPanel) };
+});
+vi.mock('../../../components/SettingsSidebar', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../components/SettingsSidebar')>();
+  const { lazyDrawer } = await import('../../../components/__tests__/appShellStubs');
+  return { ...actual, SettingsSidebar: lazyDrawer(actual.SettingsSidebar) };
+});
 
 describe('parseHarnessOptions', () => {
   it('falls back to the defaults for an empty query string', () => {
@@ -364,61 +380,60 @@ describe('UiHarnessApp', () => {
     }
   }
 
-  it.each([
-    [
-      'sol-seven',
-      ['Blasphemy III', 'Doom III', 'Frailty III', 'Myopia III', 'Quartet I', 'Relentless III', 'Solarflare III'],
-    ],
-    [null, ['Blasphemy III']],
-  ] as const)(
-    'boots the real configurer with %s, saved only in the harness storage and kept on reopen',
-    async (fixture, expected) => {
-      installHarnessEnvironment();
-      const options = parseHarnessOptions(
-        `?encounter=lobby&open=encounter-panel:sol_heredit&chrome=0${fixture ? `&modifierFixture=${fixture}` : ''}`,
-      );
-      render(<UiHarnessApp options={options} />);
-      await waitForHarnessBoot();
-      const panel = screen.getByRole('dialog', { name: 'Fortis Colosseum' });
-      const list = within(panel).getByRole('list', { name: 'Selected modifiers' });
-      expect(
-        within(list)
-          .getAllByRole('listitem')
-          .map((item) => item.textContent?.replace(/\s+/g, ' ').trim()),
-      ).toEqual(expected);
-      // A fixture is an ordinary modifier edit, so it is remembered, but only under the harness's
-      // own namespace: the developer's real settings are never written.
-      const storedValues = Array.from({ length: localStorage.length }, (_, index) =>
-        localStorage.getItem(localStorage.key(index) ?? ''),
-      ).join('\n');
-      expect(storedValues).not.toContain('sol-seven');
-      expect(localStorage.getItem('osrs-yama-settings') ?? '').not.toContain('modifiersPerEncounter');
-      const harnessSettings = localStorage.getItem(`${HARNESS_STORAGE_NAMESPACE}osrs-yama-settings`) ?? '';
-      if (fixture) expect(harnessSettings).toContain('"modifiersPerEncounter":{"sol_heredit":{');
-      else expect(storedValues).not.toContain('"blasphemy":3');
+  // Without a fixture the setup is the encounter's own default, which App.test.tsx covers.
+  it('boots the real configurer with a modifier fixture, saved only in the harness storage and kept on reopen', async () => {
+    const expected = [
+      'Blasphemy III',
+      'Doom III',
+      'Frailty III',
+      'Myopia III',
+      'Quartet I',
+      'Relentless III',
+      'Solarflare III',
+    ];
+    installHarnessEnvironment();
+    const options = parseHarnessOptions(
+      '?encounter=lobby&open=encounter-panel:sol_heredit&chrome=0&modifierFixture=sol-seven',
+    );
+    render(<UiHarnessApp options={options} />);
+    await waitForHarnessBoot();
+    const panel = screen.getByRole('dialog', { name: 'Fortis Colosseum' });
+    const list = within(panel).getByRole('list', { name: 'Selected modifiers' });
+    expect(
+      within(list)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent?.replace(/\s+/g, ' ').trim()),
+    ).toEqual(expected);
+    // A fixture is an ordinary modifier edit, so it is remembered, but only under the harness's
+    // own namespace: the developer's real settings are never written.
+    const storedValues = Array.from({ length: localStorage.length }, (_, index) =>
+      localStorage.getItem(localStorage.key(index) ?? ''),
+    ).join('\n');
+    expect(storedValues).not.toContain('sol-seven');
+    expect(localStorage.getItem('osrs-yama-settings') ?? '').not.toContain('modifiersPerEncounter');
+    const harnessSettings = localStorage.getItem(`${HARNESS_STORAGE_NAMESPACE}osrs-yama-settings`) ?? '';
+    expect(harnessSettings).toContain('"modifiersPerEncounter":{"sol_heredit":{');
 
-      fireEvent.click(within(panel).getByRole('button', { name: 'Close encounter panel' }));
-      expect(screen.queryByRole('dialog', { name: 'Fortis Colosseum' })).toBeNull();
-      const controls = window.uiHarness;
-      if (!controls) throw new Error('Missing actual App harness controls');
-      let reopened = Promise.resolve();
-      act(() => {
-        reopened = controls.open('encounter-panel:sol_heredit');
-      });
-      await waitFor(() => expect(screen.getByRole('dialog', { name: 'Fortis Colosseum' })).toBeInTheDocument());
-      await reopened;
-      // Reopening shows the remembered choice; without a fixture, Sol's canonical Blasphemy III.
-      const reopenedList = screen.getByRole('list', { name: 'Selected modifiers' });
-      expect(
-        within(reopenedList)
-          .getAllByRole('listitem')
-          .map((item) => item.textContent?.replace(/\s+/g, ' ').trim()),
-      ).toEqual(expected);
-      expect(glContexts).toEqual([]);
-      expect(requests).toEqual([]);
-    },
-    20000,
-  );
+    fireEvent.click(within(panel).getByRole('button', { name: 'Close encounter panel' }));
+    expect(screen.queryByRole('dialog', { name: 'Fortis Colosseum' })).toBeNull();
+    const controls = window.uiHarness;
+    if (!controls) throw new Error('Missing actual App harness controls');
+    let reopened = Promise.resolve();
+    act(() => {
+      reopened = controls.open('encounter-panel:sol_heredit');
+    });
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Fortis Colosseum' })).toBeInTheDocument());
+    await reopened;
+    // Reopening shows the remembered choice.
+    const reopenedList = screen.getByRole('list', { name: 'Selected modifiers' });
+    expect(
+      within(reopenedList)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent?.replace(/\s+/g, ' ').trim()),
+    ).toEqual(expected);
+    expect(glContexts).toEqual([]);
+    expect(requests).toEqual([]);
+  }, 20000);
 
   it.each([
     '?encounter=lobby&open=encounter-panel:sol_heredit&modifierFixture=unknown',
@@ -455,18 +470,6 @@ describe('UiHarnessApp', () => {
     expect(vi.isMockFunction(console.error)).toBe(true);
   }, 20000);
 
-  it('keeps the saved partner in the terminal fixture and its recording', async () => {
-    installHarnessEnvironment();
-    saveSetting('osrs-yama-settings', { partnersPerEncounter: { yama_p3: [{ slot: 1, roleId: 'yama-mage' }] } });
-    render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, chrome: false, outcome: 'victory' }} />);
-    await waitForHarnessBoot();
-    expect(window.uiHarness?.getState().partners?.map(({ label }) => label)).toEqual(['Mage']);
-    expect(window.uiHarness?.getEngine().getRunConfig().bootstrap?.partners?.[0].roleId).toBe('yama-mage');
-    const dialog = within(screen.getByRole('dialog'));
-    expect(dialog.getByText('Your damage')).toBeInTheDocument();
-    expect(dialog.getByText('Damage dealt by Mage')).toBeInTheDocument();
-  }, 20_000);
-
   // The ending picks the dialog, and practice where its restart goes: each is covered once.
   it.each([
     ['death', true],
@@ -475,6 +478,9 @@ describe('UiHarnessApp', () => {
     'boots the actual %s dialog with practice=%s and preserves genuine restart/replay/lobby actions',
     async (outcome, practice) => {
       installHarnessEnvironment();
+      // The victory beside a saved partner, who is in the fixture and its recording.
+      if (outcome === 'victory')
+        saveSetting('osrs-yama-settings', { partnersPerEncounter: { yama_p3: [{ slot: 1, roleId: 'yama-mage' }] } });
       const getFrame = vi.spyOn(ReplayRecorder.prototype, 'getFrame');
       const options = parseHarnessOptions(
         `?encounter=yama_p3&outcome=${outcome}&practice=${practice ? 1 : 0}&chrome=0`,
@@ -499,6 +505,12 @@ describe('UiHarnessApp', () => {
           primaryActorId: 'yama',
           completionActorIds: ['yama'],
         });
+      if (outcome === 'victory') {
+        expect(controls.getState().partners?.map(({ label }) => label)).toEqual(['Mage']);
+        expect(controls.getEngine().getRunConfig().bootstrap?.partners?.[0].roleId).toBe('yama-mage');
+        expect(within(dialog()).getByText('Your damage')).toBeInTheDocument();
+        expect(within(dialog()).getByText('Damage dealt by Mage')).toBeInTheDocument();
+      }
       const recorder = getFrame.mock.contexts.find(
         (candidate): candidate is ReplayRecorder =>
           candidate instanceof ReplayRecorder && candidate.getFrameCount() === 13,
@@ -521,6 +533,7 @@ describe('UiHarnessApp', () => {
       expect(controls.getState().currentTick).toBe(practice ? 9 : 0);
       expect(controls.getState().failedCondition).toBeNull();
       expect(controls.getState().encounterOutcome.phase).toBe('active');
+      if (outcome === 'victory') expect(controls.getState().partners?.map(({ label }) => label)).toEqual(['Mage']);
       act(() => vi.advanceTimersByTime(100));
       expect(screen.queryByRole('dialog', { name: dialogName })).toBeNull();
 
@@ -550,26 +563,8 @@ describe('UiHarnessApp', () => {
     30000,
   );
 
-  it('observes a rejected real fixture request before propagating the failure to the test', async () => {
-    installHarnessEnvironment();
-    render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, chrome: false }} />);
-    await waitForHarnessBoot();
-    const controls = window.uiHarness;
-    if (!controls) throw new Error('Missing actual App harness controls');
-    const fixture = await import('../terminalFixtures');
-    vi.spyOn(fixture, 'terminalFixtureEnding').mockImplementation(() => {
-      throw new Error('fixture ending failure');
-    });
-    await expect(showCommittedOutcome(controls, 'victory', false)).rejects.toThrow('fixture ending failure');
-    expect(screen.queryByRole('dialog', { name: 'VICTORY' })).toBeNull();
-    expect(requests).toEqual([]);
-    expect(glContexts).toEqual([]);
-  }, 20000);
-
-  it.each([
-    'reset',
-    'lobby',
-  ] as const)('cancels pending initial terminal setup on a real harness %s action', async (action) => {
+  // Any harness action cancels it; the lobby's is driven through the app.
+  it('cancels pending initial terminal setup on a real harness lobby action', async () => {
     installHarnessEnvironment();
     const fixture = await import('../terminalFixtures');
     const ending = vi.spyOn(fixture, 'terminalFixtureEnding');
@@ -581,7 +576,7 @@ describe('UiHarnessApp', () => {
         const controls = window.uiHarness;
         if (!controls) throw new Error('Missing actual harness during fixture setup');
         act(() => {
-          navigation = action === 'reset' ? controls.reset() : controls.enterEncounter('lobby');
+          navigation = controls.enterEncounter('lobby');
         });
       });
     });
@@ -598,7 +593,7 @@ describe('UiHarnessApp', () => {
     // Past anything the canceled setup could still have pending.
     await act(() => vi.advanceTimersByTimeAsync(150));
     expect(ending).not.toHaveBeenCalled();
-    expect(window.uiHarness?.getEncounterKind()).toBe(action === 'reset' ? 'yama_p3' : 'lobby');
+    expect(window.uiHarness?.getEncounterKind()).toBe('lobby');
     expect(window.uiHarness?.getState().currentTick).toBe(0);
     expect(window.uiHarness?.getState().failedCondition).toBeNull();
     expect(screen.queryByRole('dialog', { name: 'Death Screen' })).toBeNull();
@@ -608,26 +603,7 @@ describe('UiHarnessApp', () => {
     expect(glContexts).toEqual([]);
   }, 20000);
 
-  it('restores recorded DPS when replay opens over a different live target state', async () => {
-    installHarnessEnvironment();
-    render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, encounter: 'yama_p3', ticks: 2 }} />);
-    await waitForHarnessBoot();
-    const controls = window.uiHarness;
-    if (!controls) throw new TypeError('Missing ready UI harness');
-    const recorded = controls.getEngine().getAdjustedTheoreticalDps();
-    if (!recorded) throw new TypeError('Expected supported recorded attack');
-    act(() => controls.setBossHp(0));
-    fireEvent.click(screen.getByRole('button', { name: 'Practice' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Stats' }));
-    const maxHit = () => screen.getByText('Max hit').closest('.launcher-stats__row')?.textContent;
-    expect(maxHit()).toBe('Max hit—');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Replay' }));
-
-    expect(maxHit()).toBe(`Max hit${recorded.maxHit}`);
-  }, 20000);
-
-  it('opens the current course from Lessons without resetting the fight', async () => {
+  it('opens the current course from Lessons without resetting the fight, and offers none on a contract', async () => {
     installHarnessEnvironment();
     render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, encounter: 'bandos', ticks: 2 }} />);
     await waitForHarnessBoot();
@@ -636,26 +612,36 @@ describe('UiHarnessApp', () => {
     expect(screen.getByRole('heading', { name: 'General Graardor lessons' })).toBeInTheDocument();
     expect(window.uiHarness?.getState().currentTick).toBe(2);
     expect(window.uiHarness?.getEngine().isTutorialPaused()).toBe(false);
+
+    // Offered for the exact kind: a contract has none, though its base fight does.
+    let entered = false;
+    act(() => {
+      window.uiHarness?.enterEncounter('yama_p3_forfeit_breath').then(() => (entered = true));
+    });
+    await stepUntil(() => entered, 'the contract to load');
+    const contractRow = within(screen.getByRole('navigation', { name: 'Game menu' }));
+    expect(contractRow.getByRole('button', { name: 'Practice' })).toBeInTheDocument();
+    expect(contractRow.queryByRole('button', { name: 'Lessons' })).toBeNull();
   }, 20000);
 
-  it('gates Lessons on the exact kind, not its base course', async () => {
-    installHarnessEnvironment();
-    render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, encounter: 'yama_p3_forfeit_breath' }} />);
-    await waitForHarnessBoot();
-    const row = screen.getByRole('navigation', { name: 'Game menu' });
-    expect(within(row).getByRole('button', { name: 'Practice' })).toBeInTheDocument();
-    expect(within(row).queryByRole('button', { name: 'Lessons' })).toBeNull();
-  }, 20000);
-
-  it('keeps the Replay launcher a two-way toggle, with Practice on playback Stats meanwhile', async () => {
+  it('keeps the Replay launcher a two-way toggle, with Practice on the recording’s own Stats meanwhile', async () => {
     installHarnessEnvironment();
     render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, encounter: 'yama_p3', ticks: 2 }} />);
     await waitForHarnessBoot();
     const replay = document.querySelector<HTMLButtonElement>('[data-tutorial="replay-launcher"]');
     if (!replay) throw new TypeError('Missing Replay launcher');
+    const controls = window.uiHarness;
+    const recorded = controls?.getEngine().getAdjustedTheoreticalDps();
+    if (!controls || !recorded) throw new TypeError('Expected supported recorded attack');
+    const maxHit = () => screen.getByText('Max hit').closest('.launcher-stats__row')?.textContent;
 
     fireEvent.click(screen.getByRole('button', { name: 'Practice' }));
     expect(screen.getByRole('dialog', { name: 'Practice' })).toBeInTheDocument();
+    // The live target is gone, so live Stats have no hit to give; the recording's do.
+    act(() => controls.setBossHp(0));
+    fireEvent.click(screen.getByRole('button', { name: 'Stats' }));
+    expect(maxHit()).toBe('Max hit—');
+    fireEvent.click(screen.getByRole('button', { name: 'Setup' }));
     expect(screen.getByRole('button', { name: 'Setup' })).toHaveAttribute('aria-pressed', 'true');
 
     fireEvent.click(replay);
@@ -669,6 +655,7 @@ describe('UiHarnessApp', () => {
     expect(screen.getByRole('dialog', { name: 'Practice' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Setup' })).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByText('From the replay')).toBeInTheDocument();
+    expect(maxHit()).toBe(`Max hit${recorded.maxHit}`);
     // The launchers and their panes are the viewer's chrome: window-level, never inside the
     // recording's scaled presentation surface.
     const stats = document.querySelector('.launcher-stats');
@@ -837,25 +824,9 @@ describe('UiHarnessApp', () => {
     expect(publish).not.toHaveBeenCalled();
   }, 20000);
 
-  it('records one UI marker for a real prayer-panel click', async () => {
+  it('records one UI marker for a real prayer-panel click, and a real menu as callback-free open, hover and close events', async () => {
     installHarnessEnvironment();
     const recordClick = vi.spyOn(ReplayRecorder.prototype, 'recordCursorClick');
-    render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, encounter: 'yama_p3', tab: 'prayer', ticks: 2 }} />);
-    await waitForHarnessBoot();
-    const frame = document.querySelector('.game-viewport-frame');
-    if (!frame) throw new TypeError('Missing game frame');
-    vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1280, 720));
-    const prayer = screen.getByRole('button', { name: 'Protect from Magic' });
-
-    fireEvent.pointerDown(prayer, { button: 0, clientX: 100, clientY: 100 });
-    fireEvent.mouseDown(prayer, { button: 0, clientX: 100, clientY: 100 });
-    fireEvent.mouseUp(prayer, { button: 0, clientX: 100, clientY: 100 });
-
-    expect(recordClick.mock.calls.map((call) => call[2])).toEqual(['ui']);
-  }, 20000);
-
-  it('captures a real menu as callback-free open, hover and close events', async () => {
-    installHarnessEnvironment();
     const getMenuTrack = vi.spyOn(ReplayRecorder.prototype, 'getMenuTrack');
     const getRect = vi.mocked(HTMLElement.prototype.getBoundingClientRect).getMockImplementation();
     if (!getRect) throw new TypeError('Missing harness geometry fixture');
@@ -869,11 +840,13 @@ describe('UiHarnessApp', () => {
     render(<UiHarnessApp options={{ ...HARNESS_DEFAULT_OPTIONS, encounter: 'yama_p3', tab: 'prayer', ticks: 2 }} />);
     await waitForHarnessBoot();
 
-    fireEvent.mouseDown(screen.getByRole('button', { name: 'Protect from Magic' }), {
-      button: 2,
-      clientX: 170,
-      clientY: 110,
-    });
+    const prayer = screen.getByRole('button', { name: 'Protect from Magic' });
+    fireEvent.pointerDown(prayer, { button: 0, clientX: 170, clientY: 110 });
+    fireEvent.mouseDown(prayer, { button: 0, clientX: 170, clientY: 110 });
+    fireEvent.mouseUp(prayer, { button: 0, clientX: 170, clientY: 110 });
+    expect(recordClick.mock.calls.map((call) => call[2])).toEqual(['ui']);
+
+    fireEvent.mouseDown(prayer, { button: 2, clientX: 170, clientY: 110 });
     expect(screen.getByRole('menu')).toBeInTheDocument();
     // A mouse sends pointermove before its mousemove; the open menu hovers from the former.
     fireEvent.pointerMove(window, { pointerType: 'mouse', clientX: 170, clientY: 110 });
@@ -1108,6 +1081,37 @@ describe('createHarnessControls', () => {
     expect(install).toHaveBeenCalledExactlyOnceWith('victory', true, expect.any(AbortSignal));
     expect(state.currentTick).toBe(0);
     expect(state.autoAdvance).toBe(false);
+  });
+
+  it('passes on a terminal fixture that fails', async () => {
+    const { sourceRef } = createFakeSource({
+      installTerminalFixture: () => Promise.reject(new Error('fixture ending failure')),
+    });
+    await expect(createHarnessControls(sourceRef).showOutcome('victory')).rejects.toThrow('fixture ending failure');
+  });
+
+  it.each([
+    ['reset', (controls) => controls.reset()],
+    ['enterEncounter', (controls) => controls.enterEncounter('yama_p3')],
+    ['tick', (controls) => controls.tick()],
+  ] satisfies [
+    string,
+    (controls: ReturnType<typeof createHarnessControls>) => unknown,
+  ][])('cancels a terminal fixture still being installed on %s', async (_name, act) => {
+    let installing: AbortSignal | undefined;
+    const { sourceRef } = createFakeSource({
+      installTerminalFixture: (_outcome, _practice, signal) => {
+        installing = signal;
+        return new Promise((resolve) => signal?.addEventListener('abort', () => resolve(false)));
+      },
+    });
+    const controls = createHarnessControls(sourceRef);
+    const shown = controls.showOutcome('death');
+    await vi.waitFor(() => expect(installing).toBeDefined(), { interval: 1 });
+    expect(installing?.aborted).toBe(false);
+    await act(controls);
+    expect(installing?.aborted).toBe(true);
+    await shown;
   });
 
   it('does not apply a pending outcome after the initial setup was aborted', async () => {

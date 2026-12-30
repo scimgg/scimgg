@@ -12,11 +12,9 @@ describe('mulberry32', () => {
 
   it('yields floats in [0, 1)', () => {
     const r = mulberry32(12345);
-    for (let i = 0; i < 10000; i++) {
-      const v = r();
-      expect(v).toBeGreaterThanOrEqual(0);
-      expect(v).toBeLessThan(1);
-    }
+    const drawn = Array.from({ length: 10000 }, r);
+    expect(Math.min(...drawn)).toBeGreaterThanOrEqual(0);
+    expect(Math.max(...drawn)).toBeLessThan(1);
   });
 
   it('produces different streams for different seeds', () => {

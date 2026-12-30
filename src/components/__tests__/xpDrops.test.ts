@@ -5,7 +5,7 @@ import { type ReplayDisplayFrame, ReplayRecorder } from '../../core/ReplayRecord
 import { ReplayFrameStore } from '../../core/replayFrameStore';
 import { SimulationEngine } from '../../core/SimulationEngine';
 import { TickProgressStore } from '../../core/tickProgressStore';
-import { encounterRegistry } from '../../encounters/registry';
+import { LobbyEncounter } from '../../encounters/lobby/LobbyEncounter';
 import { clipReplayData } from '../../replay/replayClip';
 import { OSRS_TICK_MS } from '../../types/simulation';
 import {
@@ -18,7 +18,7 @@ import {
 } from '../xpDrops';
 
 type XpEvent = Extract<CoreGameEvent, { type: 'xp_drop' }>;
-const initialState = new SimulationEngine({ encounter: encounterRegistry.create('yama_p3') }).getState();
+const initialState = new SimulationEngine({ encounter: new LobbyEncounter() }).getState();
 const grouped = { grouped: true, speed: 44 };
 const ungrouped = { grouped: false, speed: 44 };
 const skills: XpEvent['skills'] = [

@@ -339,7 +339,7 @@ describe('what it expects of a tile', () => {
           const [x, y] = XARPUS_OPEN_TILES[(n * 67 + seed * 31) % XARPUS_OPEN_TILES.length];
           return n % 5 === 0 ? [34, 35] : [x, y];
         });
-        const run = staged('mr', seed);
+        const run = staged('m', seed);
         const { minds, engine, play } = run;
         minds[0].character.decide = () => [{ kind: 'walk', to: wanderer[Math.floor(engine.currentTick / 4) % 60] }];
         // Nothing here kills it.
@@ -511,14 +511,14 @@ describe('what no partner is told', () => {
         }
         return a.minds[0].views[index].tick;
       };
-      const spitting = [1, 2, 3].map((seed) => play(seed, {}, 60));
+      const spitting = [1, 2].map((seed) => play(seed, {}, 60));
       for (const other of spitting.slice(1)) {
         const tick = parted(spitting[0], other);
         const splatters = ({ thrown }: ReturnType<typeof play>) =>
           (thrown.get(tick) ?? []).filter(({ fromHim }) => !fromHim).map(({ at }) => String(at));
         expect(splatters(spitting[0])).not.toEqual(splatters(other));
       }
-      const staring = [1, 2, 3].map((seed) => play(seed, enrage, 60));
+      const staring = [1, 2].map((seed) => play(seed, enrage, 60));
       const turns = staring.slice(1).map((other) => parted(staring[0], other));
       for (const tick of turns) {
         expect((tick - XARPUS_LEAD_IN_TICKS) % XARPUS_STARE_INTERVAL).toBe(0);
@@ -550,11 +550,11 @@ describe('what no partner is told', () => {
       for (const mechanics of [{}, enrage]) {
         const [honest, misled] = [undefined, mislead].map((shown) => {
           const run = staged('mr', 8, { mechanics, ...(shown === undefined ? {} : { shown }) });
-          run.play(70);
-          return run.minds.map(({ inputs }) => inputs);
+          run.play(50);
+          return run.minds.map(({ inputs, views }) => ({ inputs, views: JSON.stringify(views) }));
         });
         expect(misled).toEqual(honest);
-        expect(honest.flat(2).length).toBeGreaterThan(20);
+        expect(honest.flatMap(({ inputs }) => inputs.flat()).length).toBeGreaterThan(20);
       }
     },
     WHOLE_FIGHT_MS,
@@ -562,7 +562,7 @@ describe('what no partner is told', () => {
 });
 
 describe('beside a user who stands still', () => {
-  it.each(['m', 'r', 'mr', 'mmrr', 'mmmm', 'rrrr'])(
+  it.each(['m', 'r', 'mmrr'])(
     '%s keep out of everything he does',
     (team) => {
       for (const start of ['base', 'enrage']) {

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getAmmoCatalog, getGearCatalog } from '../../data/customEquipmentPresets';
 import { getInventoryCatalog } from '../../data/inventoryItemCatalog';
 import { computeAnchoredPosition, distinguishCatalogItems, SlotPickerPopover } from '../SlotPickerPopover';
+import { getByLabel } from './byLabel';
 
 const TOXIC_BLOWPIPE = 12926;
 /** Mapped to the `bow` category, so the picker offers it by default. */
@@ -76,7 +77,7 @@ function surface(): HTMLElement {
 }
 
 function search(): HTMLElement {
-  return screen.getByRole('combobox', { name: 'Search supported weapon gear' });
+  return getByLabel('[role="combobox"]', 'Search supported weapon gear');
 }
 
 afterEach(() => {
@@ -122,9 +123,9 @@ describe('SlotPickerPopover', () => {
   it('opens inventory browsing on supplies rather than alphabetic equipment', () => {
     renderPopover({ catalog: getInventoryCatalog() });
     expect(within(screen.getByRole('listbox')).getAllByRole('option')[0]).toHaveTextContent('Anglerfish');
-    fireEvent.click(screen.getByRole('button', { name: 'Gear' }));
+    fireEvent.click(getByLabel('button', 'Gear'));
     fireEvent.change(search(), { target: { value: 'toxic blowpipe' } });
-    expect(screen.getByRole('option', { name: /^Toxic blowpipe/ })).toBeInTheDocument();
+    expect(getByLabel('[role="option"]', /^Toxic blowpipe/)).toBeInTheDocument();
   });
 
   it('shows full doses first without removing lower doses from search', () => {
@@ -139,7 +140,7 @@ describe('SlotPickerPopover', () => {
 
   it('lists all food, the four main ones first and each part-eaten food after its whole one', () => {
     renderPopover({ catalog: getInventoryCatalog() });
-    fireEvent.click(screen.getByRole('button', { name: 'Food' }));
+    fireEvent.click(getByLabel('button', 'Food'));
     const names = within(screen.getByRole('listbox'))
       .getAllByRole('option')
       .map((row) => row.textContent);
@@ -182,7 +183,7 @@ describe('SlotPickerPopover', () => {
 
   it('does not claim hidden gear matches inside a food search', () => {
     renderPopover({ catalog: getInventoryCatalog() });
-    fireEvent.click(screen.getByRole('button', { name: 'Food' }));
+    fireEvent.click(getByLabel('button', 'Food'));
     fireEvent.change(search(), { target: { value: DECORATIVE_SWORD } });
     expect(screen.queryAllByRole('option')).toHaveLength(0);
     expect(screen.queryByText(/unverified matches hidden/)).toBeNull();
@@ -192,7 +193,7 @@ describe('SlotPickerPopover', () => {
     const { props } = renderPopover({ currentItemId: TOXIC_BLOWPIPE });
     fireEvent.change(search(), { target: { value: 'no such item' } });
     expect(screen.queryAllByRole('option')).toHaveLength(0);
-    fireEvent.click(screen.getByRole('button', { name: 'Clear slot' }));
+    fireEvent.click(getByLabel('button', 'Clear slot'));
     expect(props.onChoose).toHaveBeenCalledWith(undefined);
   });
 
@@ -248,7 +249,7 @@ describe('SlotPickerPopover', () => {
 
     const held = screen.getByRole('group', { name: 'Current item' });
     expect(held).toHaveTextContent('Toxic blowpipe');
-    expect(within(held).getByRole('button', { name: 'Clear slot' })).toBeEnabled();
+    expect(getByLabel('button', 'Clear slot', held)).toBeEnabled();
     // The same sprite the diagram draws, so the row is recognized before it is read.
     expect(container.ownerDocument.querySelector(`canvas[data-src*="${TOXIC_BLOWPIPE}"]`)).not.toBeNull();
   });
@@ -268,7 +269,7 @@ describe('SlotPickerPopover', () => {
     fireEvent.change(search(), { target: { value: 'toxic blowpipe' } });
 
     const list = screen.getByRole('listbox');
-    expect(within(list).getByRole('option', { name: /^Toxic blowpipe/ })).toBeInTheDocument();
+    expect(getByLabel('[role="option"]', /^Toxic blowpipe/, list)).toBeInTheDocument();
     expect(within(list).queryByRole('option', { name: 'Abyssal whip' })).toBeNull();
   });
 
@@ -303,8 +304,8 @@ describe('SlotPickerPopover', () => {
     // an unexplained repeat of the other. The plain one keeps the bare name: "Normal" is what
     // that name already means.
     const list = screen.getByRole('listbox');
-    expect(within(list).getByRole('option', { name: 'Ghostspeak amulet' })).toBeInTheDocument();
-    expect(within(list).getByRole('option', { name: 'Ghostspeak amulet (Enchanted)' })).toBeInTheDocument();
+    expect(getByLabel('[role="option"]', 'Ghostspeak amulet', list)).toBeInTheDocument();
+    expect(getByLabel('[role="option"]', 'Ghostspeak amulet (Enchanted)', list)).toBeInTheDocument();
   });
 
   it('keeps the id the slot already holds as the row that survives the collapse', () => {
@@ -316,7 +317,7 @@ describe('SlotPickerPopover', () => {
     ];
     renderPopover({ catalog, currentItemId: 13579 });
 
-    const held = screen.getByRole('option', { name: 'Graceful hood' });
+    const held = getByLabel('[role="option"]', 'Graceful hood');
     expect(held).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByRole('option', { name: 'Unsupported item' })).toBeNull();
   });
@@ -417,7 +418,7 @@ describe('SlotPickerPopover', () => {
 
     expect(screen.getByText('No supported weapon gear matches "zzzz".')).toBeInTheDocument();
     expect(within(screen.getByRole('listbox')).queryAllByRole('option')).toHaveLength(0);
-    expect(screen.getByRole('button', { name: 'Clear slot' })).toBeDisabled();
+    expect(getByLabel('button', 'Clear slot')).toBeDisabled();
   });
 
   it('clears the slot back to empty, and closes on the answer', () => {
@@ -425,7 +426,7 @@ describe('SlotPickerPopover', () => {
     const onDismiss = vi.fn();
     renderPopover({ currentItemId: TOXIC_BLOWPIPE, onChoose, onDismiss });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Clear slot' }));
+    fireEvent.click(getByLabel('button', 'Clear slot'));
 
     expect(onChoose).toHaveBeenCalledWith(undefined);
     // A choice is the whole question, so the surface goes and the cell takes its focus back.
@@ -438,7 +439,7 @@ describe('SlotPickerPopover', () => {
     renderPopover({ onChoose, onDismiss });
 
     fireEvent.change(search(), { target: { value: 'toxic blowpipe' } });
-    fireEvent.click(screen.getByRole('option', { name: /^Toxic blowpipe/ }));
+    fireEvent.click(getByLabel('[role="option"]', /^Toxic blowpipe/));
 
     expect(onChoose).toHaveBeenCalledWith(TOXIC_BLOWPIPE);
     expect(onDismiss).toHaveBeenCalledWith(true);
@@ -450,9 +451,9 @@ describe('SlotPickerPopover', () => {
       blowpipeDarts: { loadedId: 811, shared: false, onChoose: vi.fn() },
     });
     expect(search()).toBe(document.activeElement);
-    fireEvent.click(screen.getByRole('button', { name: 'Change blowpipe darts: Rune dart' }));
+    fireEvent.click(getByLabel('button', 'Change blowpipe darts: Rune dart'));
     expect(screen.getByRole('dialog', { name: 'Choose blowpipe darts' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'Rune dart' })).toHaveAttribute('aria-selected', 'true');
+    expect(getByLabel('[role="option"]', 'Rune dart')).toHaveAttribute('aria-selected', 'true');
     fireEvent.keyDown(document.body, { key: 'Escape' });
     expect(props.onDismiss).toHaveBeenCalledWith(true);
     expect(props.onChoose).not.toHaveBeenCalled();
@@ -526,7 +527,7 @@ describe('SlotPickerPopover', () => {
     expect(surface().contains(document.activeElement)).toBe(true);
     expect(document.activeElement).toBe(screen.getByRole('checkbox', { name: 'Show unverified items' }));
     fireEvent.keyDown(screen.getByRole('checkbox', { name: 'Show unverified items' }), { key: 'Tab' });
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'About Show unverified items' }));
+    expect(document.activeElement).toBe(getByLabel('button', 'About Show unverified items'));
   });
 
   it('closes on Escape and asks for the cell back', () => {
@@ -596,7 +597,7 @@ describe('SlotPickerPopover scope', () => {
 
   it('explains unverified items on demand before the switch is enabled', async () => {
     renderPopover();
-    fireEvent.focus(screen.getByRole('button', { name: 'About Show unverified items' }));
+    fireEvent.focus(getByLabel('button', 'About Show unverified items'));
     const hint = await screen.findByRole('tooltip');
     expect(hint).toHaveTextContent(/Unverified items are not fully implemented/);
     expect(hint).toHaveTextContent(/animations, sounds, projectiles or special attacks/);
@@ -615,7 +616,7 @@ describe('SlotPickerPopover scope', () => {
     expect(sword).toHaveTextContent('Unverified');
 
     fireEvent.change(search(), { target: { value: 'Toxic blowpipe' } });
-    const blowpipe = within(screen.getByRole('listbox')).getByRole('option', { name: /^Toxic blowpipe(?! \(empty\))/ });
+    const blowpipe = getByLabel('[role="option"]', /^Toxic blowpipe(?! \(empty\))/, screen.getByRole('listbox'));
     expect(blowpipe).not.toHaveTextContent('Unverified');
   });
 
@@ -623,14 +624,14 @@ describe('SlotPickerPopover scope', () => {
     renderPopover();
 
     fireEvent.change(search(), { target: { value: 'Eclipse atlatl' } });
-    const atlatl = within(screen.getByRole('listbox')).getByRole('option', { name: /^Eclipse atlatl/ });
+    const atlatl = getByLabel('[role="option"]', /^Eclipse atlatl/, screen.getByRole('listbox'));
     expect(atlatl.querySelector('.slot-picker__item-note')).toHaveTextContent('Special attack unavailable.');
     expect(atlatl.querySelector('.loadout-slot-note')).not.toBeNull();
     expect(atlatl.querySelector('.loadout-slot-unverified')).toBeNull();
     expect(atlatl).not.toHaveTextContent('Unverified');
 
     fireEvent.change(search(), { target: { value: 'Sarachnis cudgel' } });
-    const cudgel = within(screen.getByRole('listbox')).getByRole('option', { name: 'Sarachnis cudgel' });
+    const cudgel = getByLabel('[role="option"]', 'Sarachnis cudgel', screen.getByRole('listbox'));
     expect(cudgel.querySelector('.slot-picker__item-note')).toBeNull();
   });
 
@@ -703,7 +704,7 @@ describe('SlotPickerPopover scope', () => {
       blowpipeDarts: { loadedId: 811, shared: false, onChoose: vi.fn() },
       dartHint: 'Using rune darts. Click to change.',
     });
-    fireEvent.pointerEnter(screen.getByRole('button', { name: 'Change blowpipe darts: Rune dart' }), {
+    fireEvent.pointerEnter(getByLabel('button', 'Change blowpipe darts: Rune dart'), {
       pointerType: 'mouse',
     });
     expect([...screen.getByRole('tooltip').querySelectorAll('strong, li')].map((line) => line.textContent)).toEqual([
@@ -814,13 +815,13 @@ describe('SlotPickerPopover scope', () => {
     const terms = /Stats and most set effects are simulated\. Many item effects are not\./;
 
     const armour = renderPopover({ catalog: getGearCatalog('body'), listLabel: 'Body gear' });
-    fireEvent.focus(screen.getByRole('button', { name: 'About Item support' }));
+    fireEvent.focus(getByLabel('button', 'About Item support'));
     expect(await screen.findByText(terms)).toBeInTheDocument();
     expect(screen.getByRole('tooltip')).toHaveClass('slot-picker-support-card');
     armour.unmount();
 
     renderPopover();
-    fireEvent.focus(screen.getByRole('button', { name: 'About Item support' }));
+    fireEvent.focus(getByLabel('button', 'About Item support'));
     expect(await screen.findByText(terms)).toBeInTheDocument();
     expect(screen.getByRole('tooltip')).toHaveClass('slot-picker-support-card');
   });

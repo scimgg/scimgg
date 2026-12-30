@@ -386,7 +386,7 @@ describe("the modifiers' pools in Sol's fight", () => {
     (Reflect.get(encounter, 'pools') as ColosseumMoltenPools).add(tile);
     engine.queueEncounterCommand({ encounter: 'sol_heredit', type: 'strike-sand' });
     for (let tick = 0; tick < 10; tick++) engine.advanceTick(tile);
-    const state = engine.getState().encounter;
+    const state = engine.getEncounterSnapshot();
     if (state.kind !== 'sol_heredit') throw new Error('Expected Sol snapshot');
     expect(state.state.sandTiles.length).toBeGreaterThan(0);
     expect(state.state.sandTiles).not.toContainEqual(tile);
@@ -480,7 +480,7 @@ describe('a Volatility blast and a Solarflare hit on one tick', () => {
 });
 
 function poolTiles(engine: SimulationEngine): Coordinate[] {
-  const state = engine.getState().encounter;
+  const state = engine.getEncounterSnapshot();
   if (state.kind !== 'sol_heredit') throw new Error('Expected Sol snapshot');
   return [...(state.state.moltenPoolTiles ?? [])];
 }

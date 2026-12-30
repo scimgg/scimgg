@@ -124,6 +124,26 @@ export async function stepUntil(done: () => boolean, what: string, timeoutMs = 1
   });
 }
 
+/**
+ * Testing Library's `waitFor` on the environment's clock: runs it until `assertion` stops throwing,
+ * and throws its last failure if it never does.
+ */
+export async function waitForStepped(assertion: () => void, timeoutMs = 5000): Promise<void> {
+  let failure: unknown;
+  const passes = () => {
+    try {
+      assertion();
+      return true;
+    } catch (error) {
+      failure = error;
+      return false;
+    }
+  };
+  await stepUntil(passes, 'an assertion to pass', timeoutMs).catch(() => {
+    throw failure;
+  });
+}
+
 /** Waits for a mounted harness to report either outcome of its boot. */
 export const harnessBootSettled = (): Promise<void> =>
   stepUntil(

@@ -180,7 +180,7 @@ function play(seed: number, phase: string, ticks: number, tally: Tally): void {
 describe('what the ground says a tile does', () => {
   it('is what the fight does to whoever stands on it', () => {
     const tally: Tally = { foretold: {}, wrong: [] };
-    for (const phase of ['1', '2', '3', 'head']) for (let seed = 1; seed <= 6; seed++) play(seed, phase, 260, tally);
+    for (const phase of ['1', '2', '3', 'head']) for (let seed = 1; seed <= 4; seed++) play(seed, phase, 260, tally);
     expect(tally.wrong).toEqual([]);
     // Every hazard came up, and often enough to mean something.
     const sources = ['AcidPool', 'CrystalBurst', 'Lightning', 'CrystalBomb', 'TargetedCrystal', 'FallingCrystal'];

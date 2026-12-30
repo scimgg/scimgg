@@ -312,23 +312,24 @@ describe('Fremennik warbander', () => {
   });
 
   describe('Relentless', () => {
-    /** The share of an even grid of rolls the attack hits with: its accuracy, to the grid's resolution. */
-    function hitShare(relentless: ColosseumRelentlessRank | undefined, defence: number) {
+    /** The attack's accuracy: the roll it stops hitting at. */
+    function hitChance(relentless: ColosseumRelentlessRank | undefined, defence: number) {
       const { warbander, player, context } = fixture('berserker', [20, 21], relentless);
       player.stats.defence.current = defence;
-      let hits = 0;
-      for (let step = 0; step < 1000; step++) {
-        const roll = (step + 0.5) / 1000;
-        if (
-          registration.tick(
-            warbander,
-            context(13, () => roll),
-          ).npcAttacks?.[0]?.accuracySucceeded
-        )
-          hits++;
+      const hits = (roll: number) =>
+        registration.tick(
+          warbander,
+          context(13, () => roll),
+        ).npcAttacks?.[0]?.accuracySucceeded === true;
+      let [hit, miss] = [0, 1];
+      expect([hits(hit), hits(miss)]).toEqual([true, false]);
+      while (miss - hit > 1e-9) {
+        const roll = (hit + miss) / 2;
+        if (hits(roll)) hit = roll;
+        else miss = roll;
       }
       expect(player.stats.defence.current).toBe(defence);
-      return hits;
+      return hit;
     }
 
     it.each([
@@ -351,9 +352,9 @@ describe('Fremennik warbander', () => {
       { rank: 1, bypassedLevel: 99 - 32 },
       { rank: 2, bypassedLevel: 99 - 65 },
     ] as const)('rolls rank $rank accuracy as if the Defence level were $bypassedLevel', ({ rank, bypassedLevel }) => {
-      const share = hitShare(rank, 99);
-      expect(share).toBeGreaterThan(hitShare(undefined, 99));
-      expect(share).toBe(hitShare(undefined, bypassedLevel));
+      const chance = hitChance(rank, 99);
+      expect(chance).toBeGreaterThan(hitChance(undefined, 99));
+      expect(chance).toBe(hitChance(undefined, bypassedLevel));
     });
   });
 

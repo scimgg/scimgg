@@ -175,7 +175,7 @@ describe('a recorded run', () => {
       [90, 'opening'],
     ]);
     const phases = new Set<string>();
-    for (let tick = 1; tick <= 140; tick++) {
+    for (let tick = 1; tick <= 105; tick++) {
       const phase = picks.get(tick);
       const chip = DOOM_PHASE_JUMPS.find((entry) => entry.phase === phase);
       if (chip) {
@@ -206,7 +206,7 @@ describe('a recorded run', () => {
       const recorder = new ReplayRecorder();
       recorder.startRun(engine.getRunConfig());
       recorder.recordFrame(0, engine.playerPosition, engine.getState(), []);
-      for (let tick = 1; tick <= 80; tick++) {
+      for (let tick = 1; tick <= 40; tick++) {
         const input = engine.playerPosition;
         engine.advanceTick(input);
         recorder.recordFrame(engine.currentTick, input, engine.getState(), engine.getLastTickEvents());

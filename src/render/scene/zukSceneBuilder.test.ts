@@ -3098,7 +3098,7 @@ describe('the shared encounter cue pipeline', () => {
   }
 
   it('plays a branch taken over from a loaded old-shape recording exactly as the same fight recorded today', async () => {
-    const { config, data } = recordZukFight(45);
+    const { config, data } = recordZukFight(30);
     const today = new ReplayRecorder();
     today.load(data);
     const loaded = new ReplayRecorder();

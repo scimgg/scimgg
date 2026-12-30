@@ -1,3 +1,4 @@
+// @isolate-modules: it checks what happens before the bzip2 decoder is loaded.
 import { describe, expect, it } from 'vitest';
 import { ByteBuffer } from '../../io/ByteBuffer';
 import { CacheFiles, DAT2_FILE_NAME, INDEX_FILE_PREFIX, META_FILE_NAME } from '../CacheFiles';

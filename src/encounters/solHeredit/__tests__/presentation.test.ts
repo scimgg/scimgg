@@ -107,7 +107,7 @@ function runFight(ticks = 200): RunResult {
         beamPreparations.push({ tick: event.tick, fireInTicks: event.fireInTicks });
     }
     visualEvents.push(...collectVisuals(events));
-    const snapshot = engine.getState().encounter;
+    const snapshot = engine.getEncounterSnapshot();
     if (snapshot?.kind === 'sol_heredit' && snapshot.state.sandTiles.length > 0) {
       snapshotSandTiles = snapshot.state.sandTiles;
     }

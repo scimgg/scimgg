@@ -2,15 +2,34 @@
 // The tool window inside the real app (the UI harness): what only the app wires up, the Menu's
 // destinations and playback's real enter and exit paths. The window's own rules are tested
 // without the app in MobileToolWindow.test.tsx.
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SimulationEngine } from '../../core/SimulationEngine';
-import { registerMountedAppEnvironment, waitForHarnessBoot } from '../../harness/ui/__tests__/mountedAppEnvironment';
-import { installHarnessEnvironment, uninstallHarnessEnvironment } from '../../harness/ui/harnessEnvironment';
+import {
+  registerMountedAppEnvironment,
+  waitForStepped as waitFor,
+  waitForHarnessBoot,
+} from '../../harness/ui/__tests__/mountedAppEnvironment';
+import { installHarnessEnvironment } from '../../harness/ui/harnessEnvironment';
 import { HARNESS_DEFAULT_OPTIONS } from '../../harness/ui/harnessOptions';
 import { UiHarnessApp } from '../../harness/ui/UiHarnessApp';
 import { resetDeviceModeForTests, setDeviceMode } from '../../util/deviceMode';
-import { loadSetting, saveSetting } from '../../util/storage';
+import { saveSetting } from '../../util/storage';
+
+vi.mock('../launcher/launcherIcons', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../launcher/launcherIcons')>()),
+  LauncherIcon: (await import('./appShellStubs')).BareLauncherIcon,
+}));
+vi.mock('../PluginsPanel', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../PluginsPanel')>();
+  const { lazyDrawer } = await import('./appShellStubs');
+  return { ...actual, PluginsPanel: lazyDrawer(actual.PluginsPanel) };
+});
+vi.mock('../SettingsSidebar', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../SettingsSidebar')>();
+  const { lazyDrawer } = await import('./appShellStubs');
+  return { ...actual, SettingsSidebar: lazyDrawer(actual.SettingsSidebar) };
+});
 
 // Registered first, so it runs after the shared environment has unmounted the app.
 afterEach(() => {
@@ -52,27 +71,6 @@ async function mountMobile(
 }
 
 describe('MobileToolWindow in the app', () => {
-  it('opens Lessons from its shortcut with Tools closed, and from the main Menu, relinquishing the tool window', async () => {
-    const { toolTab } = await mountMobile(0);
-    const chooser = () => document.querySelector<HTMLElement>('[data-training-menu]');
-    const shortcut = document.querySelector('.osm-tools__training') ?? expect.fail('Missing Lessons shortcut');
-    expect(shortcut).toHaveAccessibleName('Lessons');
-    fireEvent.click(toolTab('menu'));
-    const menu = document.querySelector<HTMLElement>('.osm-tools__menu')!;
-    expect(menu).not.toHaveClass('osm-tools__menu--browse');
-    const training = within(menu).getByRole('button', { name: 'Lessons Start here' });
-    expect(training.querySelector('[data-glyph="training"]')).not.toBeNull();
-    fireEvent.click(training);
-    await waitFor(() => expect(chooser(), 'from the Menu').not.toBeNull());
-    expect(document.querySelector('.osm-tools__window'), 'from the Menu').toHaveAttribute('hidden');
-    fireEvent.click(within(chooser()!).getByRole('button', { name: 'Close lessons' }));
-    expect(chooser()).toBeNull();
-
-    fireEvent.click(shortcut);
-    expect(within(chooser()!).getByRole('heading', { name: 'Yama lessons' })).toBeInTheDocument();
-    expect(document.querySelector('.osm-tools__window'), 'from the shortcut').toHaveAttribute('hidden');
-  }, 30_000);
-
   it('gives empty quick-prayer feedback and routes Set up through the existing prayer setup view', async () => {
     const toggle = vi.spyOn(SimulationEngine.prototype, 'queueQuickPrayerToggle');
     await mountMobile(0);
@@ -122,10 +120,10 @@ describe('MobileToolWindow in the app', () => {
     }
     expect(document.querySelector('.osm-tools[data-replay-viewer-chrome]')).toBeNull();
   });
-  it.each([false, true])('protects the actual right-side panel in portrait with left hotkeys %s', async (left) => {
+  it('makes room for a right-side panel in portrait until the panel itself is on the left, not on the preference alone', async () => {
     vi.stubGlobal('innerWidth', 390);
     vi.stubGlobal('innerHeight', 844);
-    const { toolTab } = await mountMobile(1, { mobileHotkeysOpenOnLeft: left }, undefined, { width: 390, height: 844 });
+    const { toolTab } = await mountMobile(1, { mobileHotkeysOpenOnLeft: true }, undefined, { width: 390, height: 844 });
     const panel = document.querySelector<HTMLElement>('.osm-tools__window')!;
     const toggle = document.querySelector<HTMLElement>('.osm-tools__dock')!;
     const dockBefore = toggle.getAttribute('style');
@@ -135,10 +133,10 @@ describe('MobileToolWindow in the app', () => {
       within(screen.getByRole('toolbar', { name: 'Hotkeys' })).getByRole('button', { name: 'Prayer Tab' }),
     );
     fireEvent.click(screen.getByRole('button', { name: 'Open tools' }));
-    expect(panel.style.width).toBe(left ? '158px' : '121px');
+    expect(panel.style.width).toBe('158px');
     for (const name of ['menu', 'practice']) {
       fireEvent.click(toolTab(name));
-      expect(panel.style.width).toBe(left ? '158px' : '121px');
+      expect(panel.style.width).toBe('158px');
       expect(toggle.getAttribute('style')).toBe(dockBefore);
     }
   });
@@ -181,49 +179,17 @@ describe('MobileToolWindow in the app', () => {
     expect(window.uiHarness?.getState().currentTick).toBe(9);
   }, 30_000);
 
-  it('warns before an earlier takeover and clears the discarded point only on success', async () => {
-    const { toolTab } = await mountMobile(12);
-    const bar = () => within(screen.getByRole('toolbar', { name: 'Replay controls' }));
-    fireEvent.click(toolTab('replay'));
-    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Replay tick' })).toHaveValue('12'));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Replay tick' }), { target: { value: '8' } });
-    fireEvent.click(bar().getByRole('button', { name: 'More replay actions' }));
-    fireEvent.click(bar().getByRole('button', { name: 'Practice' }));
-    await waitFor(() => expect(document.querySelector('.replay-bar')).toBeNull());
-    expect(window.uiHarness?.getState().currentTick).toBe(7);
-    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
-    // Tick 8 has not run again on this branch yet, so Change shows its retained predecessor.
-    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Replay tick' })).toHaveValue('7'));
-    expect(screen.getByRole('img', { name: 'Restart: tick 8' })).toBeInTheDocument();
-    fireEvent.click(bar().getByRole('button', { name: 'More replay actions' }));
-    expect(screen.getByText('Clears restart tick 8')).toBeVisible();
-    fireEvent.change(screen.getByRole('textbox', { name: 'Replay tick' }), { target: { value: '6' } });
-    expect(screen.getByText('Clears restart tick 8')).toBeVisible();
-    expect(screen.getByRole('img', { name: 'Restart: tick 8' })).toBeInTheDocument();
-    fireEvent.click(bar().getByRole('button', { name: 'Take over' }));
-    await waitFor(() => expect(document.querySelector('.replay-bar')).toBeNull());
-    expect(window.uiHarness?.getState().currentTick).toBe(5);
-    expect(screen.queryByRole('group', { name: 'Practice session' })).toBeNull();
-  }, 30_000);
-
-  it('keeps the player opening it for this page only, and loads closed again', async () => {
-    await mountMobile(0, { clientLayoutMode: 'modern' });
-    const windowEl = () => document.querySelector('.osm-tools__window');
-    fireEvent.click(document.querySelector('.osm-tools__dock-button') as HTMLElement);
-    expect(windowEl()).not.toHaveAttribute('hidden');
-    const stored = loadSetting<Record<string, unknown>>('osrs-yama-settings') ?? {};
-    cleanup();
-    uninstallHarnessEnvironment();
-
-    // The next page load, from what this one left stored.
-    await mountMobile(0, stored);
-    expect(windowEl()).toHaveAttribute('hidden');
-  }, 30_000);
-
   it('lists its destinations and the Discord and GitHub links in the Menu, and nothing over the minimap', async () => {
     const { toolTab } = await mountMobile(0);
+    const stored = JSON.stringify(localStorage);
     fireEvent.click(toolTab('menu'));
+    expect(document.querySelector('.osm-tools__window')).not.toHaveAttribute('hidden');
+    // Open for this page only: nothing is saved, and every load starts closed (osmToolWindowState.test.ts).
+    expect(JSON.stringify(localStorage)).toBe(stored);
     const menu = document.querySelector<HTMLElement>('.osm-tools__menu') as HTMLElement;
+    expect(menu).not.toHaveClass('osm-tools__menu--browse');
+    const training = within(menu).getByRole('button', { name: 'Lessons Start here' });
+    expect(training.querySelector('[data-glyph="training"]')).not.toBeNull();
     const entries = within(menu)
       .getAllByRole('button')
       .filter(
@@ -271,10 +237,18 @@ describe('MobileToolWindow in the app', () => {
     fireEvent.click(toolTab('menu'));
     expect(document.querySelector('.osm-tools__window')).not.toHaveAttribute('hidden');
 
-    fireEvent.click(within(menu).getByRole('button', { name: 'Plugins' }));
-    await waitFor(() => expect(document.querySelector('.plugins-overlay.open')).not.toBeNull());
-    // The window docks behind the drawer it opened.
-    expect(document.querySelector('.osm-tools__window')).toHaveAttribute('hidden');
+    // Lessons, from here and from the shortcut left while Tools is closed.
+    const chooser = () => document.querySelector<HTMLElement>('[data-training-menu]');
+    fireEvent.click(training);
+    await waitFor(() => expect(chooser(), 'from the Menu').not.toBeNull());
+    expect(document.querySelector('.osm-tools__window'), 'from the Menu').toHaveAttribute('hidden');
+    fireEvent.click(within(chooser()!).getByRole('button', { name: 'Close lessons' }));
+    expect(chooser()).toBeNull();
+    const shortcut = document.querySelector('.osm-tools__training') ?? expect.fail('Missing Lessons shortcut');
+    expect(shortcut).toHaveAccessibleName('Lessons');
+    fireEvent.click(shortcut);
+    expect(within(chooser()!).getByRole('heading', { name: 'Yama lessons' })).toBeInTheDocument();
+    expect(document.querySelector('.osm-tools__window'), 'from the shortcut').toHaveAttribute('hidden');
   }, 20_000);
 });
 

@@ -50,7 +50,7 @@ it.each([1, 1.25, 2, 2.625, 3, 4])('sweeps every Mobile scale and frame mode at 
   const intersects = (a: Rect, b: Rect) =>
     Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 1e-7 &&
     Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 1e-7;
-  const check = (frame: OsmFrame, viewport: Size, label: string, devicePixelRatio: number) => {
+  const check = (frame: OsmFrame, viewport: Size, label: () => string, devicePixelRatio: number) => {
     checked++;
     const { scale, origin, size } = frame;
     const layout = `${scale} ${origin.x} ${origin.y} ${size.width} ${size.height} ${viewport.width} ${viewport.height} ${devicePixelRatio}`;
@@ -68,45 +68,47 @@ it.each([1, 1.25, 2, 2.625, 3, 4])('sweeps every Mobile scale and frame mode at 
         `system stone ${slot}`,
         osmSystemStoneRect(slot),
       ]),
-    ] as [string, Rect][];
+    ].map(([name, native]) => {
+      const css = osmCssRect(frame, native as Rect);
+      // DraggablePanel's actual paint contract, in addition to unsnapped recording bounds.
+      const snapped = snapPanelRect(
+        { id: name as string, left: css.x, top: css.y, right: css.x + css.width, bottom: css.y + css.height },
+        devicePixelRatio,
+      );
+      const paint = {
+        x: snapped.left,
+        y: snapped.top,
+        width: snapped.right - snapped.left,
+        height: snapped.bottom - snapped.top,
+      };
+      return { name, css, paint };
+    });
     for (const sidePanelOnLeft of [false, true]) {
       const tools = osmToolWindowLayout({ frame, viewport, open: true, sidePanelOnLeft, devicePixelRatio });
       for (const [part, rect] of [
         ['dock', tools.dock],
         ['panel', tools.window!],
       ] as const) {
-        for (const [name, native] of blocked) {
+        for (const { name, css, paint } of blocked) {
           if (name === 'right side panel' && sidePanelOnLeft) continue;
-          const css = osmCssRect(frame, native);
-          // DraggablePanel's actual paint contract, in addition to unsnapped recording bounds.
-          const snapped = snapPanelRect(
-            { id: name, left: css.x, top: css.y, right: css.x + css.width, bottom: css.y + css.height },
-            devicePixelRatio,
-          );
-          const paint = {
-            x: snapped.left,
-            y: snapped.top,
-            width: snapped.right - snapped.left,
-            height: snapped.bottom - snapped.top,
-          };
           if ((intersects(rect, css) || intersects(rect, paint)) && failures.length < 12) {
-            failures.push(`${label} left=${sidePanelOnLeft}: ${part} overlaps ${name}: ${JSON.stringify(rect)}`);
+            failures.push(`${label()} left=${sidePanelOnLeft}: ${part} overlaps ${name}: ${JSON.stringify(rect)}`);
           }
         }
       }
       const nativeDock = osmCssRect(frame, osmPopoutPlacement(frame.size.height));
       if (tools.dock.y < nativeDock.y - 1e-7 && failures.length < 12) {
-        failures.push(`${label}: dock grows above native pop-out (${tools.dock.y} < ${nativeDock.y})`);
+        failures.push(`${label()}: dock grows above native pop-out (${tools.dock.y} < ${nativeDock.y})`);
       }
       if (tools.dock.y + tools.dock.height > nativeDock.y + nativeDock.height + 1e-7 && failures.length < 12) {
-        failures.push(`${label}: dock extends below native pop-out`);
+        failures.push(`${label()}: dock extends below native pop-out`);
       }
       const slot = osmCssRect(frame, osmChromeLayout(frame.size, false, true).sidePanel);
       if (
         tools.window!.x + tools.window!.width > slot.x + slot.width + 1e-7 ||
         tools.window!.y + tools.window!.height > slot.y + slot.height + 1e-7
       ) {
-        if (failures.length < 12) failures.push(`${label}: panel grows beyond its native slot`);
+        if (failures.length < 12) failures.push(`${label()}: panel grows beyond its native slot`);
       }
     }
   };
@@ -116,7 +118,7 @@ it.each([1, 1.25, 2, 2.625, 3, 4])('sweeps every Mobile scale and frame mode at 
       for (const interfaceScaling of OSM_INTERFACE_SCALING_OPTIONS) {
         for (const insets of [NONE, { top: 8, right: 34, bottom: 24, left: 47 }]) {
           const frame = defaultOsmFrame(viewport, insets, { devicePixelRatio, interfaceScaling });
-          const label = `${width}x${height} dpr=${devicePixelRatio} ui=${interfaceScaling} safe=${insets.left}`;
+          const label = () => `${width}x${height} dpr=${devicePixelRatio} ui=${interfaceScaling} safe=${insets.left}`;
           check(frame, viewport, label, devicePixelRatio);
           for (const viewer of [
             { width: 390, height: 844 },
@@ -132,7 +134,8 @@ it.each([1, 1.25, 2, 2.625, 3, 4])('sweeps every Mobile scale and frame mode at 
                 check(
                   placed,
                   viewer,
-                  `${label} viewer=${viewer.width}x${viewer.height} preserve=${preserveFrameSize} viewerDpr=${viewerDpr}`,
+                  () =>
+                    `${label()} viewer=${viewer.width}x${viewer.height} preserve=${preserveFrameSize} viewerDpr=${viewerDpr}`,
                   viewerDpr,
                 );
               }

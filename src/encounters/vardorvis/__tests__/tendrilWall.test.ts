@@ -51,7 +51,7 @@ function world(engine: SimulationEngine) {
 }
 
 function snapshot(engine: SimulationEngine) {
-  const encounter = engine.getState().encounter;
+  const encounter = engine.getEncounterSnapshot();
   if (encounter.kind !== 'vardorvis') throw new Error(`Unexpected snapshot ${encounter.kind}`);
   return encounter;
 }

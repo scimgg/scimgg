@@ -435,7 +435,7 @@ describe('Great Olm Mystical Barrier entry', () => {
       // auto and snaps RIGHT -> LEFT with 0 damage taken across the entire entry and cycle setup!
       engine.advanceTick([...mageMidTurn]);
       expect(headLaunchesOf(engine.getLastTickEvents())).toEqual([]);
-      expect(engine.getState().damageHistory.filter((entry) => entry.targetId === 'player')).toEqual([]);
+      expect(engine.getDamageHistory().filter((entry) => entry.targetId === 'player')).toEqual([]);
       expect(engine.getState().playerHP).toBe(99);
       if (olmState(engine).headDirection !== 'LEFT') continue; // splashed on Hit #1 (turned MIDDLE); try next seed
       verified = true;

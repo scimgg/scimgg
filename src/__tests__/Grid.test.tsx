@@ -2,27 +2,47 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { type ComponentProps, useState } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { LocWithType } from '../cache/CacheManager';
+import { getByLabel } from '../components/__tests__/byLabel';
 import { makeReplayPractice } from '../components/__tests__/ReplayPractice.fixtures';
+import {
+  buildViewportContextMenu,
+  filterInteractiveSceneryLocs,
+  type Ray3D,
+  rayFindInteractiveLoc,
+  rayFindInteractiveLocWithCoord,
+} from '../components/ContextMenu';
 import * as menuBuilders from '../components/ContextMenu/contextMenuBuilders';
 import * as chatLog from '../components/chatLog';
 import { EncounterTitleCard } from '../components/EncounterTitleCard';
 import type { BarTextTarget, BarValuePaintSpec } from '../components/GamePanel/statusBarsPaint';
-import { Grid } from '../components/Grid';
+import { drawnTileMarkers, Grid, getSceneBuilderLifecycleKey } from '../components/Grid';
+import {
+  presentationTimelineKey,
+  replayNpcHighlightResolver,
+  resolveDisplayLayers,
+  resolveFightStartCountdownForDisplay,
+  resolveInputPresentationForDisplay,
+} from '../components/GridProviders';
+import { getEncounterLocInteractions, getEncounterMapFootprint } from '../components/gridEncounterMapSquare';
 import { PanelSnapRegistryProvider } from '../components/snap/PanelSnapRegistry';
 import type { TooltipProbe } from '../components/Tooltip/tooltipTypes';
 import { GamePanelTabProvider } from '../contexts/GamePanelTabContext';
 import { ReplayPresentationProvider } from '../contexts/ReplayPresentationContext';
 import { type SimulationGridContextValue, SimulationProvider } from '../contexts/SimulationContext';
 import { WorkspaceDockContext } from '../contexts/WorkspaceDockContext';
+import { setArenaConfig } from '../core/constants';
+import type { GameEvent } from '../core/events/types';
 import { GamePanelTabStore } from '../core/gamePanelTabStore';
 import type { ReplayCursorTrack } from '../core/ReplayRecorder';
 import type { ReplayPresentationState } from '../core/replayPresentation';
 import type { SimulationEngine } from '../core/SimulationEngine';
 import { LOBBY_BOSS_NPCS, LOBBY_NPC_ENCOUNTERS } from '../encounters/lobby/metadata';
 import { encounterDefaultCamera } from '../encounters/presentationModules';
+import { SOL_HEREDIT_RENDER_CONFIG } from '../encounters/solHeredit/renderConfig';
 import { YAMA_START_POS } from '../encounters/yamaP3/constants';
 import { ESC_PRIORITY, useEscapeLayer } from '../hooks/useEscapeLayer';
 import { __resetKeyStateForTest, isKeyHeld } from '../input/keyState';
@@ -30,8 +50,13 @@ import { osmLeftColumnRight } from '../layout/osmFrame';
 import { DEFAULT_MOBILE_TOOL_WINDOW } from '../layout/osmToolWindowState';
 import { FIXED_FRAME, FIXED_SCENE, FIXED_VIEWPORT, type Rect } from '../layout/osrsClientLayout';
 import type { RenderStatus } from '../render/core/renderer';
+import { resolveEffectiveLocs } from '../render/environment/locRenderFilter';
 import { OSRS_DEFAULT_FOV_SCALE } from '../render/projections/Projection3D';
+import { resolveEncounterLocRenderOptions } from '../render/scene/encounterLocRenderOptions';
 import { getEncounterRenderConfig } from '../render/scene/encounterRenderConfig';
+import type { LocModelLoader } from '../rs/config/loctype/LocModelLoader';
+import { LocModelType } from '../rs/config/loctype/LocModelType';
+import type { LocType } from '../rs/config/loctype/LocType';
 import type { NpcTypeLoader } from '../rs/config/npctype/NpcTypeLoader';
 import { yamaSnapshot } from '../test/helpers/encounterSnapshot';
 import { defaultOsmFrame } from '../test/helpers/osmFrame';
@@ -40,6 +65,7 @@ import { createEmptyCombatSupplies } from '../types/encounterLoadout';
 import { DEFAULT_ENTITY_HIDER_OPTIONS, type EntityHiderOptions } from '../types/entityHider';
 import { createEmptyStats as createEmptyEquipmentStats } from '../types/equipmentStats';
 import { createEmptyInventory } from '../types/inventory';
+import type { SceneNpcHighlight } from '../types/npcHighlight';
 import { DEFAULT_PLAYER_CONFIG } from '../types/player';
 import {
   createDefaultRunEnergy,
@@ -47,7 +73,7 @@ import {
   createDefaultStats,
   createDefaultTimers,
 } from '../types/playerState';
-import type { Coordinate, NpcState, SimulationState } from '../types/simulation';
+import type { Coordinate, MechanicsConfig, NpcState, SimulationState } from '../types/simulation';
 import type { TileMarker } from '../types/tileMarkers';
 import { DEFAULT_VISUAL_TICKS_OPTIONS } from '../types/visualTicks';
 
@@ -59,6 +85,25 @@ vi.mock('../components/GamePanel/statusBarsPaint', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../components/GamePanel/statusBarsPaint')>();
   paintBarValueSpy.mockImplementation(actual.paintBarValue);
   return { ...actual, paintBarValue: paintBarValueSpy };
+});
+
+// The side panel and the hint bar are half of what Grid draws and have suites of their own: the side
+// panel is drawn only for the tests that look at it, the hint bar for none.
+const sidePanel = vi.hoisted(() => ({ on: false }));
+vi.mock('../components/GamePanel/GamePanel', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../components/GamePanel/GamePanel')>();
+  const GamePanel: typeof actual.GamePanel = (props) => (sidePanel.on ? <actual.GamePanel {...props} /> : null);
+  return { ...actual, GamePanel };
+});
+vi.mock('../components/HintBar/HintBar', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../components/HintBar/HintBar')>()),
+  HintBar: () => null,
+}));
+const drawSidePanel = () => {
+  sidePanel.on = true;
+};
+afterEach(() => {
+  sidePanel.on = false;
 });
 
 // Exercise Grid's real menu and selection callbacks without a GPU or scene picking. The props are
@@ -236,8 +281,7 @@ describe('Grid', () => {
     expect(presentation?.style.pointerEvents).toBe('none');
     expect(Number(presentation?.style.zIndex)).toBeGreaterThan(20);
     expect(scene?.style.zIndex).toBe('0');
-    if (rendererType === 'webgl')
-      expect(screen.getByRole('button', { name: 'Open viewport menu' }).parentElement).toBe(scene);
+    if (rendererType === 'webgl') expect(getByLabel('button', 'Open viewport menu').parentElement).toBe(scene);
   });
 
   // Entering Sol Heredit (a new encounter and scene load) must not remount the viewport:
@@ -245,13 +289,13 @@ describe('Grid', () => {
   it('keeps the 3D viewport, canvas owner and renderer when entering Sol Heredit from the lobby', () => {
     const lobby = { ...gridProps, simulationState: mockState, rendererType: 'webgl' as const };
     const { rerender } = render(<Grid {...lobby} encounterKind="lobby" sceneLoadId={0} />);
-    const viewport = screen.getByRole('button', { name: 'Open viewport menu' });
+    const viewport = getByLabel('button', 'Open viewport menu');
     const renderer = viewportProps.current?.renderer;
     const lobbyScene = viewportProps.current?.sceneBuilder;
 
     rerender(<Grid {...lobby} encounterKind="sol_heredit" sceneLoadId={1} />);
 
-    expect(screen.getByRole('button', { name: 'Open viewport menu' })).toBe(viewport);
+    expect(getByLabel('button', 'Open viewport menu')).toBe(viewport);
     expect(viewportProps.current?.renderer).toBe(renderer);
     // The scene itself does change, in place.
     expect(viewportProps.current?.sceneBuilder).not.toBe(lobbyScene);
@@ -564,7 +608,7 @@ describe('Grid', () => {
     act(() => viewportProps.current?.onRenderStatusChange?.({ kind: 'failed', reason: 'context-timeout' }));
     const layer = document.querySelector<HTMLElement>('.viewport-status');
     expect(layer?.textContent).toContain('The 3D view stopped');
-    expect(within(layer as HTMLElement).getByRole('button', { name: 'Reload page' })).toBeDefined();
+    expect(getByLabel('button', 'Reload page', layer as HTMLElement)).toBeDefined();
 
     // The part of the scene an open drawer leaves visible, in pixels. The canvas slides sideways
     // to keep the player centered behind that drawer; the notice belongs in the visible UI area,
@@ -777,7 +821,7 @@ describe('Grid', () => {
       <Grid {...gridProps} simulationState={mockState} replayControls={replayControls} replayPractice={practice} />,
     );
     expect(replayControls).not.toHaveProperty('replayPractice');
-    fireEvent.click(screen.getByRole('button', { name: 'Practice' }));
+    fireEvent.click(getByLabel('button', 'Practice'));
     expect(practice.onStartPractice).toHaveBeenCalledOnce();
   });
 
@@ -789,7 +833,7 @@ describe('Grid', () => {
     messages.mockClear();
     view.rerender(<Grid {...props} simulationState={{ ...mockState, currentTick: mockState.currentTick + 1 }} />);
     expect(messages).not.toHaveBeenCalled();
-    fireEvent.click(within(view.container).getByRole('button', { name: 'All' }));
+    fireEvent.click(getByLabel('button', 'All', view.container));
     expect(onChatboxVisibleChange).toHaveBeenCalledExactlyOnceWith(false);
   });
 
@@ -883,6 +927,7 @@ describe('Grid', () => {
   });
 
   it('places every panel against a resized frame before that frame is painted', () => {
+    drawSidePanel();
     // The frame's ResizeObserver runs after layout and before paint. Its update must be
     // committed there and then: deferred, each step of a window drag painted the panels
     // placed for the previous size, trailing the edge and catching up a frame late.
@@ -1252,7 +1297,7 @@ describe('Grid', () => {
           }}
         />,
       );
-      fireEvent.mouseDown(screen.getByRole('button', { name: 'Open viewport menu' }), {
+      fireEvent.mouseDown(getByLabel('button', 'Open viewport menu'), {
         button: 2,
         ctrlKey: openedWithCtrl,
       });
@@ -1326,6 +1371,7 @@ describe('Grid', () => {
     // The chatbox is the bottom layer: panels draw over it rather than being pushed off it, so
     // the side panel keeps one position whether the chat is open, collapsed, or overlapped.
     it.each(['modern', 'classic'] as const)('leaves a %s side panel that overlaps the chatbox where it is', (mode) => {
+      drawSidePanel();
       // 700 wide: the 519-wide chatbox and the bottom-right side panel share the bottom edge.
       const panelTransform = (chatboxVisible: boolean) => {
         const { view } = renderSmallTools(mode, 600, 700, chatboxVisible);
@@ -1342,7 +1388,7 @@ describe('Grid', () => {
       for (const open of [true, false]) {
         const onChatboxVisibleChange = vi.fn();
         const { view } = renderSmallTools(mode, 839, 1280, open, onChatboxVisibleChange);
-        fireEvent.click(within(view.container).getByRole('button', { name: 'All' }));
+        fireEvent.click(getByLabel('button', 'All', view.container));
         expect(onChatboxVisibleChange).toHaveBeenCalledExactlyOnceWith(!open);
         view.unmount();
       }
@@ -1480,6 +1526,7 @@ describe('Grid', () => {
   });
 
   it('does not thread explicit yellow replay clicks through the production GamePanel', () => {
+    drawSidePanel();
     const onPrayerChange = vi.fn();
     const onReplayCursorClick = vi.fn();
     render(
@@ -1496,7 +1543,7 @@ describe('Grid', () => {
         onExecuteEncounterCommand={vi.fn()}
       />,
     );
-    const prayerButton = screen.getByRole('button', { name: 'Protect from Magic' });
+    const prayerButton = getByLabel('button', 'Protect from Magic');
 
     fireEvent.mouseDown(prayerButton, { button: 0, clientX: 101, clientY: 202 });
 
@@ -1554,6 +1601,7 @@ describe('Grid', () => {
   });
 
   it('pins the game UI at 100% while the Stretched Mode plugin is off, keeping the chosen scale', () => {
+    drawSidePanel();
     const panelWidths = (stretchedModePluginEnabled: boolean) => {
       const view = render(
         <Grid
@@ -1581,6 +1629,7 @@ describe('Grid', () => {
   });
 
   it('carries the Status Bars value setting down to the side panel', () => {
+    drawSidePanel();
     const renderBars = (statusBarsShowValues?: boolean) =>
       render(
         <Grid
@@ -2300,13 +2349,13 @@ describe('Grid', () => {
       expect(screen.getByDisplayValue(marker.label ?? '')).toBeInTheDocument();
       // The arena changing under an open editor leaves it on the marker it opened on.
       rerender(arena(markers, !shadowRealm, callbacks));
-      fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+      fireEvent.click(getByLabel('button', 'Apply'));
       expect(callbacks.onUpdateMarkerLabel).toHaveBeenCalledExactlyOnceWith([30, 30], marker.label, marker.regionId);
 
       rerender(arena(markers, shadowRealm, callbacks));
       openMenu();
       choose(/^Color/);
-      fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+      fireEvent.click(getByLabel('button', 'Apply'));
       expect(callbacks.onUpdateTileColor).toHaveBeenCalledExactlyOnceWith(
         [30, 30],
         marker.color,
@@ -2585,6 +2634,7 @@ describe('Grid', () => {
     });
 
     describe('with Explore open', () => {
+      beforeEach(drawSidePanel);
       const layer = () => document.querySelector<HTMLElement>('.lobby-explore-layer');
       const scene = () => document.querySelector<HTMLElement>('.scene-viewport');
       const panel = (name: string) => document.querySelector<HTMLElement>(`[data-tutorial="${name}"]`);
@@ -2631,7 +2681,7 @@ describe('Grid', () => {
           topChrome: { menu: { items: null, pinned: false } } as unknown as ComponentProps<typeof Grid>['topChrome'],
         };
         const { rerender } = render(lobbyGrid(props));
-        const viewport = screen.getByRole('button', { name: 'Open viewport menu' });
+        const viewport = getByLabel('button', 'Open viewport menu');
         const projection = viewportProps.current?.projection3D;
         const before = {
           scene: scene()?.getAttribute('style'),
@@ -2678,7 +2728,7 @@ describe('Grid', () => {
         if (clientLayoutMode === 'mobile') expect(before.tools).toBeVisible();
         else expect(topChromeProps.current?.hidden).toBe(false);
         // The same canvas and projection throughout.
-        expect(screen.getByRole('button', { name: 'Open viewport menu' })).toBe(viewport);
+        expect(getByLabel('button', 'Open viewport menu')).toBe(viewport);
         expect(viewportProps.current?.projection3D).toBe(projection);
       });
 
@@ -2808,7 +2858,7 @@ describe('Grid', () => {
             </GamePanelTabProvider>
           );
           const { rerender } = render(page('zulrah'));
-          const slot = screen.getByRole('button', { name: 'Slot' });
+          const slot = getByLabel('button', 'Slot');
           for (const key of ['ArrowDown', 'Enter', 'F5']) {
             // Only the tab's own key is spent: an arrow still scrolls and Enter still presses.
             expect(fireEvent.keyDown(slot, { key, code: key }), key).toBe(key !== 'F5');
@@ -2836,7 +2886,7 @@ describe('Grid', () => {
           const heard = vi.fn();
           window.addEventListener('wheel', heard);
           try {
-            const slot = screen.getByRole('button', { name: 'Slot' });
+            const slot = getByLabel('button', 'Slot');
             const altWheel = new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true });
             Object.defineProperty(altWheel, 'altKey', { value: true });
             expect(fireEvent(slot, altWheel)).toBe(false);
@@ -2852,7 +2902,7 @@ describe('Grid', () => {
 
       it('keeps a middle drag and Alt+wheel over it from the camera and panels behind', () => {
         render(lobbyGrid({ lobbyExplore: explore() }));
-        const target = screen.getByRole('button', { name: 'Webs' });
+        const target = getByLabel('button', 'Webs');
         const heard = vi.fn();
         window.addEventListener('mousemove', heard);
         window.addEventListener('wheel', heard);
@@ -2874,6 +2924,297 @@ describe('Grid', () => {
         expect(fireEvent.contextMenu(target)).toBe(false);
         expect(fireEvent.contextMenu(screen.getByRole('textbox', { name: 'Search encounters' }))).toBe(true);
       });
+    });
+  });
+});
+
+describe("Grid's helpers", () => {
+  describe('drawnTileMarkers', () => {
+    const own = { x: 30, y: 38, color: '#00FFFF', opacity: 1 };
+    const place = (x: number, y: number) => ({ x, y, color: '#FFD700', opacity: 0.9 });
+
+    it("draws a training-only tile with the player's markers hidden, and none of the player's", () => {
+      expect(drawnTileMarkers([own], [place(30, 40)], false)).toEqual({ markers: [place(30, 40)], show: true });
+    });
+
+    it("draws an overlapping place over the player's own marker only while those are shown", () => {
+      expect(drawnTileMarkers([own], [place(30, 38)], false)).toEqual({ markers: [place(30, 38)], show: true });
+      expect(drawnTileMarkers([own], [place(30, 38)], true)).toEqual({ markers: [own, place(30, 38)], show: true });
+    });
+
+    it('is the player list, as is, with no places', () => {
+      const markers = [own];
+      expect(drawnTileMarkers(markers, [], false)).toEqual({ markers, show: false });
+      expect(drawnTileMarkers(markers, [], true).markers).toBe(markers);
+    });
+  });
+
+  describe('getSceneBuilderLifecycleKey', () => {
+    it('changes for same-encounter reloads', () => {
+      expect(getSceneBuilderLifecycleKey('yama_p3', 1)).not.toBe(getSceneBuilderLifecycleKey('yama_p3', 2));
+    });
+
+    it('keeps variants distinct from the base encounter', () => {
+      expect(getSceneBuilderLifecycleKey('yama_p3', 1)).not.toBe(getSceneBuilderLifecycleKey('yama_p3_divine', 1));
+    });
+  });
+
+  describe('getEncounterMapFootprint', () => {
+    it("returns the base encounter's own map square", () => {
+      expect(getEncounterMapFootprint('yama_p3')?.origin).toEqual({ x: 23, y: 157 });
+    });
+
+    it('resolves variant kinds through their parent descriptor, to the same footprint', () => {
+      expect(getEncounterMapFootprint('yama_p3_divine')).toBe(getEncounterMapFootprint('yama_p3'));
+    });
+
+    it('is undefined for a kind with no descriptor', () => {
+      expect(getEncounterMapFootprint('not_an_encounter')).toBeUndefined();
+    });
+  });
+
+  // Zuk's static Ancestral Glyph: the Inferno render config excludes it from the rendered scene
+  // because the wave respawns it as a moving NPC, so hover, left click and the right-click
+  // menu must not offer it either. Fixture geometry mirrors the real Inferno cache locs.
+  const ZUK_GLYPH_LOC_ID = 30338;
+
+  function makeLocType(overrides: Partial<LocType> = {}): LocType {
+    return { name: 'Object', isInteractive: 1, actions: ['Examine'], sizeX: 1, sizeY: 1, ...overrides } as LocType;
+  }
+
+  function makeLoc(x: number, y: number, id: number, locType: LocType, rotation = 0): LocWithType {
+    return {
+      location: { id, localX: x, localY: y, level: 0, type: 10, rotation },
+      locType,
+      modelType: LocModelType.NORMAL,
+      mapSquareOffset: { x: 0, y: 0 },
+      terrainHeightPlanes: [],
+      terrainContextOrigin: { x: 0, y: 0 },
+    };
+  }
+
+  function makeLocLoader(locTypesById: Record<number, LocType> = {}): LocModelLoader {
+    return { loadLocType: vi.fn((id: number) => locTypesById[id]) } as unknown as LocModelLoader;
+  }
+
+  /** Vertical ray down through (x, y), the shape the viewport pickers cast. */
+  function downRay(x: number, y: number): Ray3D {
+    return { origin: { x, y, z: 10 }, direction: { x: 0, y: 0, z: -1 } };
+  }
+
+  /** The exact composition Grid's `interactionLocs` memo feeds to hover/click/menu. */
+  function zukInteractionLocs(locs: ReadonlyArray<LocWithType>, loader = makeLocLoader()): LocWithType[] {
+    return resolveEffectiveLocs(locs, resolveEncounterLocRenderOptions(getEncounterRenderConfig('inferno')), loader);
+  }
+
+  function menuEntries(locs: ReadonlyArray<LocWithType>, ray: Ray3D, tile: Coordinate) {
+    const menu = buildViewportContextMenu({ tile, entityContext: { locs: [...locs] }, ray, onTileClick: vi.fn() });
+    return menu?.entries ?? [];
+  }
+
+  describe('interaction scenery — encounter render exclusions', () => {
+    const glyph = makeLoc(30, 51, ZUK_GLYPH_LOC_ID, makeLocType({ name: 'Ancestral glyph', sizeX: 6, sizeY: 3 }), 3);
+    const caveExit = makeLoc(29, 13, 30283, makeLocType({ name: 'Cave exit', sizeX: 5, sizeY: 4, actions: ['Enter'] }));
+    const arenaClutter = makeLoc(30, 30, 30300, makeLocType({ name: 'Rubble' }));
+    const rawLocs = [glyph, caveExit, arenaClutter];
+
+    // Inside the glyph's rotated 3x6 footprint at (30, 51); the exit ray hits (29, 13)+5x4.
+    const GLYPH_RAY = downRay(31.5, 53.5);
+    const EXIT_RAY = downRay(30.5, 14.5);
+
+    it("expands Zuk's map-square offsets into the same bounds the renderer filters by", () => {
+      const options = resolveEncounterLocRenderOptions(getEncounterRenderConfig('inferno'));
+      expect(options?.bounds).toEqual({ minX: -64, maxX: 127, minY: -64, maxY: 127 });
+      expect(options?.marginTiles).toBe(0);
+      expect(options?.excludedLocs).toContainEqual({ localX: 30, localY: 51, locId: ZUK_GLYPH_LOC_ID });
+    });
+
+    it('passes a declared filter through when the encounter spans only the center square', () => {
+      const declared = { bounds: null, levels: [0] };
+      expect(resolveEncounterLocRenderOptions({ locRender: declared })).toBe(declared);
+      expect(resolveEncounterLocRenderOptions(undefined)).toBeUndefined();
+    });
+
+    it('drops the excluded glyph and arena clutter from interaction while ordinary scenery survives', () => {
+      const resolved = zukInteractionLocs(rawLocs);
+      expect(resolved.map((entry) => entry.location.id)).toEqual([30283]);
+
+      // Fixture guard: against the RAW cache list the same ray and menu do surface the
+      // glyph (the phantom bug), so the misses below are the filter's doing, not a misaim.
+      expect(rayFindInteractiveLoc(GLYPH_RAY, rawLocs)?.name).toBe('Ancestral glyph');
+      expect(menuEntries(rawLocs, GLYPH_RAY, [31, 53]).map((entry) => entry.target)).toContain('Ancestral glyph');
+
+      // Hover tooltip and left-click pick over the glyph footprint find nothing...
+      expect(rayFindInteractiveLoc(GLYPH_RAY, resolved)).toBeNull();
+      expect(rayFindInteractiveLocWithCoord(GLYPH_RAY, resolved)).toBeNull();
+      expect(menuEntries(resolved, GLYPH_RAY, [31, 53]).map((entry) => entry.target)).not.toContain('Ancestral glyph');
+
+      // ...while the ordinary cave exit still hovers, picks and lists its cache ops.
+      expect(rayFindInteractiveLoc(EXIT_RAY, resolved)?.name).toBe('Cave exit');
+      expect(rayFindInteractiveLocWithCoord(EXIT_RAY, resolved)?.coord).toEqual([29, 13]);
+      const exitMenu = menuEntries(resolved, EXIT_RAY, [30, 14]);
+      expect(exitMenu.map((entry) => entry.target)).toContain('Cave exit');
+      expect(exitMenu.map((entry) => entry.action)).toContain('Enter');
+    });
+
+    it('leaves the alcove walls to the scene controller, sparing the same id elsewhere', () => {
+      // The six prison walls and the glyph change on wave 69, so the static scene (and so interaction)
+      // leaves exactly those LOCs out; another 30324 elsewhere in the square stays.
+      const sourceWall = makeLoc(27, 54, 30324, makeLocType({ name: 'Prison wall', sizeY: 3 }));
+      const otherWall = makeLoc(20, 54, 30324, makeLocType({ name: 'Prison wall', sizeY: 3 }));
+      const resolved = zukInteractionLocs([sourceWall, otherWall]);
+      expect(resolved.map((entry) => [entry.location.localX, entry.location.localY])).toEqual([[20, 54]]);
+    });
+  });
+
+  describe('interaction scenery — single-square encounters keep their own loc filter', () => {
+    afterEach(() => setArenaConfig({ bounds: null, walkableTiles: null, collisionMap: null }, true));
+
+    it("clips Yama's scenery to its arena plus the default margin, not the whole map square", () => {
+      // Yama declares no loc filter, so the default clip follows the installed arena (its baked bounds).
+      setArenaConfig({
+        bounds: { minX: 17, maxX: 44, minY: 1, maxY: 40, width: 28, height: 40 },
+        walkableTiles: null,
+        collisionMap: null,
+      });
+      const options = resolveEncounterLocRenderOptions(getEncounterRenderConfig('yama_p3'));
+      expect(options).toBeUndefined();
+      const nearArena = makeLoc(47, 20, 1, makeLocType({ name: 'Near' }));
+      const beyondMargin = makeLoc(55, 20, 2, makeLocType({ name: 'Beyond' }));
+      const northOfMargin = makeLoc(30, 50, 3, makeLocType({ name: 'North' }));
+      const resolved = resolveEffectiveLocs([nearArena, beyondMargin, northOfMargin], options, makeLocLoader());
+      expect(resolved.map((entry) => entry.location.id)).toEqual([1]);
+    });
+
+    it("keeps Sol Heredit's authored full-square filter as it is", () => {
+      expect(resolveEncounterLocRenderOptions(getEncounterRenderConfig('sol_heredit'))).toBe(
+        SOL_HEREDIT_RENDER_CONFIG.locRender,
+      );
+    });
+
+    it("keeps Great Olm's anteroom scenery rendered while disabling its non-functional clickboxes and barrier fallback", () => {
+      const config = getEncounterRenderConfig('great_olm');
+      const locInteractions = getEncounterLocInteractions('great_olm');
+      const barrier = makeLoc(
+        31,
+        33,
+        29879,
+        makeLocType({ name: 'Mystical barrier', sizeX: 4, sizeY: 1, actions: ['Pass', 'Quick-pass'] }),
+        2,
+      );
+      const rope = makeLoc(32, 22, 29996, makeLocType({ name: 'Rope', sizeX: 1, sizeY: 3, actions: ['Climb-up'] }), 2);
+      const chest = makeLoc(
+        28,
+        31,
+        29769,
+        makeLocType({ name: 'Tiny storage unit', actions: ['Private', 'Build'] }),
+        2,
+      );
+      const steps = makeLoc(31, 59, 29778, makeLocType({ name: 'Steps', sizeX: 2, sizeY: 3, actions: ['Climb'] }), 2);
+      const rendered = [barrier, rope, chest, steps];
+
+      // All four remain in rendered static scenery; none leaks into fallback cache-LOC interaction.
+      const filtered = filterInteractiveSceneryLocs(rendered, new Set(), config?.nonInteractiveLocIds, locInteractions);
+      expect(filtered).toEqual([]);
+    });
+  });
+});
+
+describe("Grid's replay providers", () => {
+  const LIVE_PRESENTATION = {
+    armedSpell: 'Ice Barrage',
+    inputPresentation: {
+      subscribe: () => () => {},
+      getRevision: () => 0,
+      resolve: () => expect.fail('Nothing is resolved here'),
+      getTargetTile: () => [32, 37] as [number, number],
+      getStartPositionPreparation: () => null,
+    },
+    targetTile: [32, 37] as [number, number],
+  };
+
+  describe('resolveInputPresentationForDisplay', () => {
+    it('preserves live input presentation during live play', () => {
+      expect(resolveInputPresentationForDisplay(false, LIVE_PRESENTATION)).toBe(LIVE_PRESENTATION);
+    });
+
+    it('isolates a replay from live input presentation', () => {
+      expect(resolveInputPresentationForDisplay(true, LIVE_PRESENTATION)).toEqual({
+        armedSpell: null,
+        inputPresentation: undefined,
+        targetTile: null,
+      });
+    });
+  });
+
+  describe('replayNpcHighlightResolver', () => {
+    const outline: SceneNpcHighlight = { npcName: 'Axe', npcTypeId: 1, mode: 'trueTile', color: '#ffffff' };
+    const DECLARED = [outline];
+    const NONE: SceneNpcHighlight[] = [];
+    const mechanics = (axes: boolean) => ({ mechanicsConfig: { infiniteHealth: false, axes } });
+
+    it('rebuilds the list only when the frame declares another, and starts afresh for other highlights', () => {
+      const declare = vi.fn((options: Readonly<Partial<MechanicsConfig>>) => (options.axes ? DECLARED : NONE));
+      const withDeclared = vi.fn((declared: readonly SceneNpcHighlight[]) => [...declared]);
+      const resolve = replayNpcHighlightResolver(declare, withDeclared);
+      const frame = mechanics(true);
+      const drawn = resolve(frame);
+      expect(drawn).toEqual(DECLARED);
+      for (let rendered = 0; rendered < 5; rendered++) expect(resolve(frame)).toBe(drawn);
+      expect(declare).toHaveBeenCalledOnce();
+      // The next tick's own copy of the same options, then a frame recorded with them off, and back.
+      expect(resolve(mechanics(true))).toBe(drawn);
+      expect(withDeclared).toHaveBeenCalledOnce();
+      expect(resolve(mechanics(false))).toEqual([]);
+      expect(resolve(frame)).toEqual(DECLARED);
+      // GridProviders makes a new one when the player's or the recorder's highlights change.
+      const own = { ...outline, npcTypeId: 2 };
+      expect(replayNpcHighlightResolver(declare, (declared) => [own, ...declared])(frame)).toEqual([own, outline]);
+    });
+  });
+
+  describe('resolveFightStartCountdownForDisplay', () => {
+    it('passes the live countdown through during live play', () => {
+      expect(resolveFightStartCountdownForDisplay(false, 'holding')).toBe('holding');
+      expect(resolveFightStartCountdownForDisplay(false, 'released')).toBe('released');
+      expect(resolveFightStartCountdownForDisplay(false, null)).toBeUndefined();
+    });
+
+    it('withholds it from replay and training frames', () => {
+      expect(resolveFightStartCountdownForDisplay(true, 'holding')).toBeUndefined();
+      expect(resolveFightStartCountdownForDisplay(true, 'released')).toBeUndefined();
+    });
+  });
+
+  describe('resolveDisplayLayers', () => {
+    const frame = (tick: number) => ({
+      state: { currentTick: tick } as SimulationState,
+      events: [{ eventId: tick, tick, type: 'x' }] as GameEvent[],
+    });
+    const live = frame(30);
+
+    it('shows the live fight everywhere during live play', () => {
+      expect(resolveDisplayLayers(live, null)).toEqual({ hud: live, scene: live });
+    });
+
+    it("gives a training frame to the scene alone: inventory, equipment and the HUD's timeline stay live", () => {
+      const shown = frame(19);
+      expect(resolveDisplayLayers(live, shown)).toEqual({ hud: live, scene: shown });
+    });
+  });
+
+  describe('presentationTimelineKey', () => {
+    const base = { encounterKind: 'yama_p3', sceneLoadId: 2, engineId: 3, attempt: 4, shown: 'live' } as const;
+
+    it('changes with each real attempt, so a same-tick replacement is a discontinuity', () => {
+      expect(presentationTimelineKey(base)).not.toBe(presentationTimelineKey({ ...base, attempt: 5 }));
+    });
+
+    it('separates the live fight, a replay and a training frame', () => {
+      const keys = new Set(
+        (['live', 'replay', 'training-frame'] as const).map((shown) => presentationTimelineKey({ ...base, shown })),
+      );
+      expect(keys.size).toBe(3);
     });
   });
 });

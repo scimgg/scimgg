@@ -2,7 +2,7 @@
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EncounterModifierSelection } from '../../core/encounters/encounterFactory';
 import type { EncounterSetupNoteRule } from '../../core/encounters/setupNotes';
 import type { PartnerRole } from '../../core/partners/partner';
@@ -23,6 +23,23 @@ import { createStatsFromBaseLevels, type PlayerStats } from '../../types/playerS
 import { deleteSetting } from '../../util/storage';
 import { EncounterPanel } from '../EncounterPanel';
 import { EncounterPartnerSetup } from '../EncounterPartnerSetup';
+import { getByLabel, queryByLabel } from './byLabel';
+
+// The panel's loadout column is two thirds of what it draws and has a suite of its own, so only the
+// tests about the two together draw it.
+const loadoutEditor = vi.hoisted(() => ({ on: false }));
+vi.mock('../EncounterLoadoutSection', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../EncounterLoadoutSection')>();
+  const EncounterLoadoutSection: typeof actual.EncounterLoadoutSection = (props) =>
+    loadoutEditor.on ? <actual.EncounterLoadoutSection {...props} /> : null;
+  return { ...actual, EncounterLoadoutSection };
+});
+const drawLoadoutEditor = () => {
+  loadoutEditor.on = true;
+};
+afterEach(() => {
+  loadoutEditor.on = false;
+});
 
 function statsAt(level: number): PlayerStats {
   return createStatsFromBaseLevels({
@@ -96,7 +113,7 @@ describe('EncounterPanel', () => {
       credits: { thanks: ['One', 'Two', 'Three', 'Four', 'Five'].map((name) => ({ name })) },
     });
     render(<EncounterPanel {...props} />);
-    const more = screen.getByRole('button', { name: 'View all 5 encounter credits' });
+    const more = getByLabel('button', 'View all 5 encounter credits');
     expect(more.parentElement).toHaveTextContent('With thanks to One');
     fireEvent.click(more);
     const roster = screen.getByRole('region', { name: 'Encounter credits' });
@@ -140,8 +157,8 @@ describe('EncounterPanel', () => {
     });
     render(<EncounterPanel {...props} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Rebind Zuk Set Timer: Advance timer' }));
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Record shortcut' }), { key: 'j' });
+    fireEvent.click(getByLabel('button', 'Rebind Zuk Set Timer: Advance timer'));
+    fireEvent.keyDown(getByLabel('button', 'Record shortcut'), { key: 'j' });
 
     expect(loadUnifiedKeybindStore().plugins.zukSetTimerAdvance).toBe('J');
     expect(props.onMechanicsConfigChange).not.toHaveBeenCalled();
@@ -159,7 +176,7 @@ describe('EncounterPanel', () => {
         })}
       />,
     );
-    expect(screen.queryByRole('button', { name: 'Rebind Zuk Set Timer: Advance timer' })).toBeNull();
+    expect(queryByLabel('button', 'Rebind Zuk Set Timer: Advance timer')).toBeNull();
     expect(screen.getByRole('checkbox', { name: 'Set Timer' })).toBeInTheDocument();
   });
 
@@ -174,7 +191,7 @@ describe('EncounterPanel', () => {
         })}
       />,
     );
-    expect(screen.getByRole('button', { name: 'Rebind Zuk Set Timer: Advance timer' })).toBeDisabled();
+    expect(getByLabel('button', 'Rebind Zuk Set Timer: Advance timer')).toBeDisabled();
   });
 
   it('keeps setup, mechanics and assists visible without a disclosure', () => {
@@ -248,7 +265,7 @@ describe('EncounterPanel', () => {
     render(<EncounterPanel {...props} />);
 
     const picker = screen.getByRole('radiogroup', { name: 'Practice As' });
-    const player2 = within(picker).getByRole('radio', { name: 'Player 2' });
+    const player2 = getByLabel('[role="radio"]', 'Player 2', picker);
     expect(player2).toBeEnabled();
     fireEvent.click(player2);
     // Preselecting writes only the choice: the persisted fireballs: false is untouched.
@@ -258,6 +275,7 @@ describe('EncounterPanel', () => {
   });
 
   it('shows a startable WIP encounter and conditionally renders the stats editor', () => {
+    drawLoadoutEditor();
     const onStart = vi.fn();
     const { rerender } = render(
       <EncounterPanel
@@ -286,7 +304,7 @@ describe('EncounterPanel', () => {
       'https://github.com/scimgg/scimgg/issues/new/choose',
     );
 
-    const startButton = screen.getByRole('button', { name: 'Start Encounter' });
+    const startButton = getByLabel('button', 'Start Encounter');
     expect(startButton).toBeEnabled();
 
     fireEvent.click(startButton);
@@ -299,11 +317,12 @@ describe('EncounterPanel', () => {
   });
 
   it('shows blocked preset requirements and does not apply blocked presets', () => {
+    drawLoadoutEditor();
     const onEquipmentChange = vi.fn();
     const lowStats = { ...DEFAULT_PLAYER_CONFIG, stats: statsAt(70) };
     const { rerender } = render(<EncounterPanel {...panelProps({ onEquipmentChange, playerConfig: lowStats })} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    fireEvent.click(getByLabel('button', 'Change'));
     const blocked = screen.getByRole('option', { name: /^Locked Melee Attack/ });
     expect(blocked).toHaveAttribute('aria-disabled', 'true');
     const strengthRequirement = within(blocked).getByRole('img', { name: 'Strength' }).closest('.loadout-req-chip');
@@ -314,23 +333,25 @@ describe('EncounterPanel', () => {
       <EncounterPanel {...panelProps({ encounterKind: 'yama_p3', onEquipmentChange, playerConfig: lowStats })} />,
     );
 
-    fireEvent.click(screen.getByRole('option', { name: /Max Mage/ }));
+    fireEvent.click(getByLabel('[role="option"]', /Max Mage/));
 
     expect(onEquipmentChange).not.toHaveBeenCalled();
   });
 
   it('applies a compatible preset when its option is selected from the picker', () => {
+    drawLoadoutEditor();
     const onEquipmentChange = vi.fn();
     render(<EncounterPanel {...panelProps({ encounterKind: 'yama_p3', onEquipmentChange })} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    fireEvent.click(getByLabel('button', 'Change'));
 
-    fireEvent.click(screen.getByRole('option', { name: /Max Mage/ }));
+    fireEvent.click(getByLabel('[role="option"]', /Max Mage/));
 
     expect(onEquipmentChange).toHaveBeenCalledWith(EQUIPMENT_PRESETS.yama_p3['max-mage'].equipment);
   });
 
   it('auto-switches to the first compatible preset when the equipped one falls below the stats', () => {
+    drawLoadoutEditor();
     const melee = EQUIPMENT_PRESETS.yama_p3.melee;
     const naked = EQUIPMENT_PRESETS.yama_p3.naked;
     const onEquipmentChange = vi.fn();
@@ -369,19 +390,19 @@ describe('EncounterPanel', () => {
   it('pairs the Lessons badge with Learn for a fight with lessons, clearing both on a switch', () => {
     const onTutorialMode = vi.fn();
     const { rerender } = render(<EncounterPanel {...panelProps({ encounterKind: 'yama_p3', onTutorialMode })} />);
-    expect(screen.getByRole('button', { name: 'Learn' })).toBeInTheDocument();
+    expect(getByLabel('button', 'Learn')).toBeInTheDocument();
     expect(within(headerBadges()).getByLabelText('Lessons available')).toHaveTextContent('Lessons');
     expect(within(headerBadges()).getByText('Lessons')).toBeVisible();
 
     rerender(<EncounterPanel {...panelProps({ encounterKind: 'lobby', onTutorialMode })} />);
-    expect(screen.queryByRole('button', { name: 'Learn' })).toBeNull();
+    expect(queryByLabel('button', 'Learn')).toBeNull();
     expect(within(headerBadges()).queryByLabelText('Lessons available')).toBeNull();
   });
 
   // Training is the shipped lessons: a playable encounter with none (Duke's was retired) offers no action.
   it('offers no action for an encounter with no shipped lesson', () => {
     render(<EncounterPanel {...panelProps({ encounterKind: 'duke', onTutorialMode: vi.fn() })} />);
-    expect(screen.queryByRole('button', { name: 'Learn' })).toBeNull();
+    expect(queryByLabel('button', 'Learn')).toBeNull();
   });
 
   // The action is a promise the Training flow has to keep. Yama's tutorials teach the
@@ -396,15 +417,11 @@ describe('EncounterPanel', () => {
       onTutorialMode: vi.fn(),
     });
     render(<EncounterPanel {...props} />);
-    expect(screen.queryByRole('button', { name: 'Learn' })).toBeNull();
+    expect(queryByLabel('button', 'Learn')).toBeNull();
     expect(within(headerBadges()).queryByLabelText('Lessons available')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Change contract: Forfeit Breath' }));
-    expect(
-      within(screen.getByRole('button', { name: /^No Contract/ })).getByLabelText('Lessons available'),
-    ).toBeVisible();
-    expect(
-      within(screen.getByRole('button', { name: /^Forfeit Breath/ })).queryByLabelText('Lessons available'),
-    ).toBeNull();
+    fireEvent.click(getByLabel('button', 'Change contract: Forfeit Breath'));
+    expect(within(getByLabel('button', /^No Contract/)).getByLabelText('Lessons available')).toBeVisible();
+    expect(within(getByLabel('button', /^Forfeit Breath/)).queryByLabelText('Lessons available')).toBeNull();
   });
 
   // The header badge announces a tutorial; this button is what acts on it. Its
@@ -412,7 +429,7 @@ describe('EncounterPanel', () => {
   // the isAvailable term is the load-bearing one: a coming-soon encounter must not
   // offer to start a tutorial it cannot run.
   it('offers Learn only when the encounter has tutorials, is available, and has a handler', () => {
-    const tutorialBtn = () => screen.queryByRole('button', { name: 'Learn' });
+    const tutorialBtn = () => queryByLabel('button', 'Learn');
 
     const { rerender } = render(
       <EncounterPanel {...panelProps({ encounterKind: 'yama_p3', onTutorialMode: vi.fn() })} />,
@@ -440,7 +457,7 @@ describe('EncounterPanel', () => {
       <EncounterPanel {...panelProps({ encounterKind: 'yama_p3', baseEncounterKind: 'yama_p3', onTutorialMode })} />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Learn' }));
+    fireEvent.click(getByLabel('button', 'Learn'));
     expect(onTutorialMode).toHaveBeenCalledWith('yama_p3');
   });
 
@@ -456,10 +473,11 @@ describe('EncounterPanel', () => {
       />,
     );
 
-    expect(screen.queryByRole('button', { name: 'Learn' })).toBeNull();
+    expect(queryByLabel('button', 'Learn')).toBeNull();
   });
 
   it.each([false, true])('starts with edits without saving a preset (editing saved preset: %s)', (editingSaved) => {
+    drawLoadoutEditor();
     const maxMage = EQUIPMENT_PRESETS.yama_p3['max-mage'];
     const onStart = vi.fn();
     if (editingSaved) {
@@ -501,7 +519,7 @@ describe('EncounterPanel', () => {
       'This loadout is not saved as a preset. Starting the encounter will not save it.',
     );
     expect(document.querySelector('.loadout-phone-unsaved')).toBeVisible();
-    const start = screen.getByRole('button', { name: 'Start Encounter' });
+    const start = getByLabel('button', 'Start Encounter');
     expect(start).toBeEnabled();
     expect(start).not.toHaveAttribute('aria-disabled');
     const summary = document.querySelector('.configurer-start-summary');
@@ -518,8 +536,8 @@ describe('EncounterPanel', () => {
     expect(window.localStorage.getItem('osrs-custom-equipment-presets')).toBe(storedPresets);
 
     // Taking a set removes the warning and updates the footer's loadout name.
-    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
-    fireEvent.click(screen.getByRole('option', { name: /Max Mage/ }));
+    fireEvent.click(getByLabel('button', 'Change'));
+    fireEvent.click(getByLabel('[role="option"]', /Max Mage/));
     expect(summary?.querySelector('span')).toHaveTextContent(maxMage.name);
     expect(summary).not.toHaveTextContent('Not saved as a preset');
     expect(document.querySelector('.configurer-start-summary')).not.toHaveTextContent(
@@ -529,6 +547,7 @@ describe('EncounterPanel', () => {
 
   // One Save in the panel, in the one place that can label it correctly.
   it('keeps one Save, owned by the loadout column, and runs its two-press flow', () => {
+    drawLoadoutEditor();
     const maxMage = EQUIPMENT_PRESETS.yama_p3['max-mage'];
 
     const Harness = () => {
@@ -571,7 +590,7 @@ describe('EncounterPanel', () => {
     );
     expect(document.querySelector('.loadout-phone-unsaved')).toBeVisible();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+    fireEvent.click(getByLabel('button', 'Save preset'));
     expect(screen.getByText(/^Saved preset:/)).toBeVisible();
   });
 
@@ -669,9 +688,10 @@ describe('EncounterPanel', () => {
   });
 
   it('leaves an unavailable encounter truly disabled, with nothing to press', () => {
+    drawLoadoutEditor();
     render(<EncounterPanel {...panelProps({ encounterKind: 'yama_p3', isAvailable: false })} />);
 
-    const button = screen.getByRole('button', { name: 'Unavailable' });
+    const button = getByLabel('button', 'Unavailable');
     expect(button).toBeDisabled();
     expect(button).not.toHaveAttribute('aria-disabled');
     expect(screen.queryByText(/Save this loadout/)).toBeNull();
@@ -695,14 +715,11 @@ describe('EncounterPanel', () => {
     const { rerender } = render(<ContractHarness />);
     const terms = document.querySelector<HTMLDetailsElement>('.configurer-contract-terms')!;
     expect(terms.open).toBe(false);
-    expect(screen.queryByRole('button', { name: 'Forfeit Breath' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Change contract: No Contract' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Forfeit Breath' }));
-    expect(screen.getByRole('button', { name: 'Change contract: Forfeit Breath' })).toHaveAttribute(
-      'aria-expanded',
-      'false',
-    );
-    expect(screen.queryByRole('button', { name: 'Bloodied Blows' })).toBeNull();
+    expect(queryByLabel('button', 'Forfeit Breath')).toBeNull();
+    fireEvent.click(getByLabel('button', 'Change contract: No Contract'));
+    fireEvent.click(getByLabel('button', 'Forfeit Breath'));
+    expect(getByLabel('button', 'Change contract: Forfeit Breath')).toHaveAttribute('aria-expanded', 'false');
+    expect(queryByLabel('button', 'Bloodied Blows')).toBeNull();
     expect(terms.open).toBe(true);
     const contract = YAMA_CONTRACTS.find((variant) => variant.encounterKind === 'yama_p3_forfeit_breath')!;
     for (const term of contract.terms!) expect(terms).toHaveTextContent(term);
@@ -712,11 +729,11 @@ describe('EncounterPanel', () => {
     fireEvent(terms, new Event('toggle'));
     rerender(<ContractHarness description="Unrelated setup rerender" />);
     expect(terms.open).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: 'Change contract: Forfeit Breath' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Forfeit Breath' }));
+    fireEvent.click(getByLabel('button', 'Change contract: Forfeit Breath'));
+    fireEvent.click(getByLabel('button', 'Forfeit Breath'));
     expect(terms.open).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: 'Change contract: Forfeit Breath' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Bloodied Blows' }));
+    fireEvent.click(getByLabel('button', 'Change contract: Forfeit Breath'));
+    fireEvent.click(getByLabel('button', 'Bloodied Blows'));
     expect(document.querySelector('.configurer-contract-terms')).toBe(terms);
     expect(terms.open).toBe(true);
     expect(terms).toHaveTextContent('Wretched Strength');
@@ -727,13 +744,13 @@ describe('EncounterPanel', () => {
     render(
       <EncounterPanel {...panelProps({ baseEncounterKind: 'yama_p3', variants: YAMA_CONTRACTS, onVariantChange })} />,
     );
-    const chooser = screen.getByRole('button', { name: 'Change contract: No Contract' });
+    const chooser = getByLabel('button', 'Change contract: No Contract');
     fireEvent.click(chooser);
     expect(chooser).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('button', { name: 'Glyphic Attenuation' })).toBeVisible();
+    expect(getByLabel('button', 'Glyphic Attenuation')).toBeVisible();
     fireEvent.click(chooser);
     expect(chooser).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('button', { name: 'Glyphic Attenuation' })).toBeNull();
+    expect(queryByLabel('button', 'Glyphic Attenuation')).toBeNull();
     expect(onVariantChange).not.toHaveBeenCalled();
     expect(document.querySelector('.configurer-contract-terms')).not.toHaveAttribute('open');
   });
@@ -755,6 +772,7 @@ describe('EncounterPanel', () => {
   });
 
   it('returns from the loadout editor without dismissing or discarding a named draft', () => {
+    drawLoadoutEditor();
     const onClose = vi.fn();
     const preset = EQUIPMENT_PRESETS.yama_p3['max-mage'];
     render(
@@ -770,25 +788,25 @@ describe('EncounterPanel', () => {
       />,
     );
     const footer = document.querySelector('.encounter-panel-footer') as HTMLElement;
-    expect(within(footer).getByRole('button', { name: 'Close' })).toBeVisible();
+    expect(getByLabel('button', 'Close', footer)).toBeVisible();
     const editor = document.querySelector('.loadout-section');
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.click(getByLabel('button', 'Edit'));
     expect(screen.getByRole('heading', { name: 'Edit loadout' })).toBeVisible();
     expect(screen.getAllByRole('button', { name: 'Return to setup' })).toHaveLength(1);
     expect(screen.queryByRole('button', { name: 'Back to setup' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Learn' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Start Encounter' })).toBeEnabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+    expect(queryByLabel('button', 'Learn')).toBeNull();
+    expect(getByLabel('button', 'Start Encounter')).toBeEnabled();
+    fireEvent.click(getByLabel('button', 'Save preset'));
     const name = screen.getByRole('textbox', { name: 'Preset name' });
     fireEvent.change(name, { target: { value: 'Keep this draft' } });
-    fireEvent.click(within(footer).getByRole('button', { name: 'Return to setup' }));
+    fireEvent.click(getByLabel('button', 'Return to setup', footer));
     expect(document.querySelector('.loadout-section')).toBe(editor);
     expect(document.querySelector('.encounter-panel-card')).not.toHaveClass('encounter-panel-card--loadout');
     expect(name).toHaveValue('Keep this draft');
-    expect(screen.getByRole('button', { name: 'Learn' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Start Encounter' })).toBeEnabled();
+    expect(getByLabel('button', 'Learn')).toBeVisible();
+    expect(getByLabel('button', 'Start Encounter')).toBeEnabled();
     expect(onClose).not.toHaveBeenCalled();
-    fireEvent.click(within(footer).getByRole('button', { name: 'Close' }));
+    fireEvent.click(getByLabel('button', 'Close', footer));
     expect(onClose).toHaveBeenCalledOnce();
   });
 
@@ -837,7 +855,7 @@ describe('EncounterPanel', () => {
     if (!preparation) throw new Error('PREPARATION section did not render');
     const input = within(preparation).getByLabelText('Starting Hitpoints');
     expect(input).toHaveValue(10);
-    expect(within(preparation).getByRole('button', { name: 'About Starting Hitpoints' })).toBeInTheDocument();
+    expect(getByLabel('button', 'About Starting Hitpoints', preparation)).toBeInTheDocument();
     // The field is one row of the section, not a second section inside it.
     expect(preparation.querySelector('.rail-section')).toBeNull();
 
@@ -872,9 +890,9 @@ describe('EncounterPanel', () => {
     // Named for assistive technology; the control's own label is the visible one.
     const wave = screen.getByRole('region', { name: 'Wave & arena' });
     expect(within(wave).getByLabelText('Start wave')).toBeInTheDocument();
-    fireEvent.click(within(wave).getByRole('button', { name: 'Wave shortcuts' }));
-    expect(within(wave).getByRole('button', { name: 'Mager, wave 35' })).toBeInTheDocument();
-    fireEvent.click(within(wave).getByRole('button', { name: 'Wave shortcuts' }));
+    fireEvent.click(getByLabel('button', 'Wave shortcuts', wave));
+    expect(getByLabel('button', 'Mager, wave 35', wave)).toBeInTheDocument();
+    fireEvent.click(getByLabel('button', 'Wave shortcuts', wave));
     expect(within(wave).queryByRole('checkbox', { name: 'West' })).toBeNull();
     expect(within(wave).queryByTestId('arena-map')).toBeNull();
     // The Arena row discloses the editor inline, beneath it in the same section; the host offers no
@@ -882,8 +900,8 @@ describe('EncounterPanel', () => {
     fireEvent.click(within(wave).getByRole('button', { name: /^Edit layout / }));
     const editor = within(wave).getByRole('region', { name: /^Wave \d+ layout$/ });
     expect(within(editor).getByTestId('arena-map')).toBeInTheDocument();
-    expect(within(editor).getByRole('button', { name: 'West pillar' })).toBeInTheDocument();
-    expect(within(editor).queryByRole('button', { name: 'Copy link' })).toBeNull();
+    expect(getByLabel('button', 'West pillar', editor)).toBeInTheDocument();
+    expect(queryByLabel('button', 'Copy link', editor)).toBeNull();
     expect(screen.getByRole('heading', { name: 'Preparation' })).toBeVisible();
     expect(screen.queryByRole('dialog', { name: /^Wave \d+ arena$/ })).toBeNull();
     // The same row collapses it.
@@ -934,11 +952,11 @@ describe('EncounterPanel', () => {
       expect(offered()).toEqual(['Auto', '2', '3', '4', '5', '6', '7']);
       expect(row()).toHaveTextContent('Scale 3');
       expect(chosen()).toBe('Auto');
-      const below = within(row()).getByRole('radio', { name: '2' });
+      const below = getByLabel('[role="radio"]', '2', row());
       expect(below).toBeDisabled();
       fireEvent.click(below);
       expect(save).not.toHaveBeenCalled();
-      fireEvent.click(within(row()).getByRole('radio', { name: '3' }));
+      fireEvent.click(getByLabel('[role="radio"]', '3', row()));
       expect(save).toHaveBeenCalledWith({ infiniteHealth: false, raidScale: '3' });
     });
 
@@ -968,9 +986,9 @@ describe('EncounterPanel', () => {
     it('saves a number as a number and Auto as no choice', () => {
       const save = show('5');
       expect(chosen()).toBe('5');
-      fireEvent.click(within(row()).getByRole('radio', { name: '7' }));
+      fireEvent.click(getByLabel('[role="radio"]', '7', row()));
       expect(save).toHaveBeenLastCalledWith({ infiniteHealth: false, raidScale: '7' });
-      fireEvent.click(within(row()).getByRole('radio', { name: 'Auto' }));
+      fireEvent.click(getByLabel('[role="radio"]', 'Auto', row()));
       expect(save).toHaveBeenLastCalledWith({ infiniteHealth: false, raidScale: undefined });
     });
 
@@ -1193,7 +1211,7 @@ describe('EncounterPanel', () => {
       expect(picker()).toBeVisible();
       rerender(setup([mage]));
       expect(picker()).toBeNull();
-      expect(screen.getByRole('button', { name: 'Change' })).toBeVisible();
+      expect(getByLabel('button', 'Change')).toBeVisible();
       rerender(setup([]));
       expect(picker()).toBeNull();
 
@@ -1215,9 +1233,7 @@ describe('EncounterPanel', () => {
       several.rerender(setup([mage, second], 2));
       expect(picker()).toBeNull();
       click(`Partner 2: ${roles[1].label}`);
-      fireEvent.click(
-        within(screen.getByRole('group', { name: /^Partner 2:/ })).getByRole('button', { name: 'Change' }),
-      );
+      fireEvent.click(getByLabel('button', 'Change', screen.getByRole('group', { name: /^Partner 2:/ })));
       several.rerender(setup([second], 2));
       expect(picker()).toBeVisible();
       several.rerender(setup([mage], 2));
@@ -1230,7 +1246,7 @@ describe('EncounterPanel', () => {
       choose('Add simulated partner');
       show({ encounterKind: 'fixture-without-partners' });
       show({});
-      expect(within(group()).getByRole('button', { name: 'Add simulated partner' })).toBeVisible();
+      expect(getByLabel('button', 'Add simulated partner', group())).toBeVisible();
     });
 
     it('is absent for a contract and for an encounter without partners', () => {
@@ -1331,7 +1347,7 @@ describe('EncounterPanel', () => {
       expect(left(2)).not.toBeChecked();
       click('Add partner');
       click('Melee');
-      expect(screen.getByRole('button', { name: 'Partner 1: Melee' })).toBeVisible();
+      expect(getByLabel('button', 'Partner 1: Melee')).toBeVisible();
       click('Partner 3: Mage');
       click('Change');
       click('Melee');
@@ -1340,6 +1356,7 @@ describe('EncounterPanel', () => {
   });
 
   it('keeps immediate copy and gear (on by default) in the footer without an import or share surface', () => {
+    drawLoadoutEditor();
     render(
       <EncounterPanel
         {...panelProps({
@@ -1351,7 +1368,7 @@ describe('EncounterPanel', () => {
       />,
     );
     expect(screen.queryByRole('button', { name: 'Open wave link' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Copy link' }).closest('.encounter-panel-footer')).not.toBeNull();
+    expect(getByLabel('button', 'Copy link').closest('.encounter-panel-footer')).not.toBeNull();
     expect(document.querySelector('.configurer-setup-panel')).toBeNull();
     expect(screen.getByRole('checkbox', { name: 'Include gear' }).closest('.encounter-panel-footer')).not.toBeNull();
     expect(screen.getByRole('checkbox', { name: 'Include gear' })).toHaveAttribute('aria-checked', 'true');
@@ -1366,15 +1383,15 @@ describe('EncounterPanel', () => {
     });
     const { rerender } = render(<EncounterPanel {...props} />);
     fireEvent.click(screen.getByRole('button', { name: /^Edit layout / }));
-    fireEvent.click(screen.getByRole('button', { name: 'North-west: empty spawn' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Mager' }));
+    fireEvent.click(getByLabel('button', 'North-west: empty spawn'));
+    fireEvent.click(getByLabel('button', 'Mager'));
     const saved = vi.mocked(props.onMechanicsConfigChange).mock.calls.at(-1)?.[0];
     expect(saved).toMatchObject({ infernoStartWave: '52', infernoSpawnLayout: expect.stringMatching(/^52:/) });
     rerender(<EncounterPanel {...props} mechanicsConfig={{ ...props.mechanicsConfig, ...saved }} />);
     const arenaRow = screen.getByRole('button', { name: /^Edit layout /, expanded: true });
     expect(arenaRow).toHaveTextContent('Custom, rest random');
     fireEvent.click(arenaRow);
-    const start = screen.getByRole('button', { name: 'Start Encounter' });
+    const start = getByLabel('button', 'Start Encounter');
     expect(start).toBeEnabled();
     fireEvent.click(start);
     expect(props.onStart).toHaveBeenCalledOnce();
@@ -1473,7 +1490,7 @@ describe('EncounterPanel setup notes', () => {
     });
   }
 
-  const modifiersHeader = () => screen.getByRole('button', { name: 'Details & edit' });
+  const modifiersHeader = () => getByLabel('button', 'Details & edit');
   const notesBand = () => screen.getByRole('status', { name: 'Setup notes' });
 
   it.each([0, 10])('reviews %i selections without duplicating the modifier editor', (count) => {
@@ -1506,7 +1523,7 @@ describe('EncounterPanel setup notes', () => {
     expect(document.querySelector('.modifier-effect')).toBeNull();
     expect(modifiersHeader()).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Preparation' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Start Encounter' })).toBeEnabled();
+    expect(getByLabel('button', 'Start Encounter')).toBeEnabled();
   });
 
   it('keeps long names and one-tier state in the overview, with canonical details in the editor', () => {
@@ -1534,23 +1551,24 @@ describe('EncounterPanel setup notes', () => {
     }
     render(<Harness />);
     fireEvent.click(modifiersHeader());
-    fireEvent.click(screen.getByRole('button', { name: 'Blasphemy off' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Quartet off' }));
+    fireEvent.click(getByLabel('button', 'Blasphemy off'));
+    fireEvent.click(getByLabel('button', 'Quartet off'));
     expect(screen.getByText('No modifiers selected')).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Return to setup' }));
+    fireEvent.click(getByLabel('button', 'Return to setup'));
     expect(screen.queryByRole('list', { name: 'Selected modifiers' })).toBeNull();
     expect(screen.getByText('No modifiers selected.')).toBeVisible();
     fireEvent.click(modifiersHeader());
     expect(document.querySelectorAll('.configurer-modifier-editor .modifier-row')).toHaveLength(
       SOL_HEREDIT_MODIFIERS.length,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Quartet tier I' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Return to setup' }));
+    fireEvent.click(getByLabel('button', 'Quartet tier I'));
+    fireEvent.click(getByLabel('button', 'Return to setup'));
     expect(screen.getByRole('list', { name: 'Selected modifiers' })).toHaveTextContent('Quartet I');
-    expect(screen.getByRole('button', { name: 'Start Encounter' })).toBeEnabled();
+    expect(getByLabel('button', 'Start Encounter')).toBeEnabled();
   });
 
   it('keeps setup notes visible once in setup and the in-frame modifier editor', () => {
+    drawLoadoutEditor();
     render(<EncounterPanel {...solProps({ modifierSelection: { doom: 2 } })} />);
     expect(screen.queryByRole('button', { name: 'Back to setup' })).toBeNull();
     expect(within(notesBand()).getByText(halberdWithoutMyopia.message)).toBeVisible();
@@ -1561,8 +1579,8 @@ describe('EncounterPanel setup notes', () => {
     fireEvent.click(modifiersHeader());
     expect(screen.getAllByText(halberdWithoutMyopia.message)).toHaveLength(1);
     expect(document.querySelector('.configurer-modifier-editor')?.contains(notesBand())).toBe(false);
-    expect(screen.getByRole('button', { name: 'Return to setup' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Start Encounter' })).toBeNull();
+    expect(getByLabel('button', 'Return to setup')).toBeVisible();
+    expect(queryByLabel('button', 'Start Encounter')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Back to setup' })).toBeNull();
   });
@@ -1581,6 +1599,7 @@ describe('EncounterPanel setup notes', () => {
   });
 
   it('keeps the loadout editor mounted and returns to setup on Escape', () => {
+    drawLoadoutEditor();
     const onClose = vi.fn();
     render(<EncounterPanel {...solProps({ onClose })} />);
     const editor = document.querySelector('.loadout-section');
@@ -1593,6 +1612,7 @@ describe('EncounterPanel setup notes', () => {
   });
 
   it('returns from modifiers before starting, keeping immediate edits and the imported draft mounted', async () => {
+    drawLoadoutEditor();
     const onClose = vi.fn();
     const preset = Object.values(EQUIPMENT_PRESETS.sol_heredit)[0];
     const initialLoadout: EncounterLoadout = {
@@ -1630,23 +1650,23 @@ describe('EncounterPanel setup notes', () => {
     render(<Harness />);
     const editor = document.querySelector('.loadout-section');
     const footer = document.querySelector('.encounter-panel-footer') as HTMLElement;
-    fireEvent.click(screen.getByRole('button', { name: 'Import Inventory Setup from the clipboard' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Save preset' })).toBeVisible());
-    fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+    fireEvent.click(getByLabel('button', 'Import Inventory Setup from the clipboard'));
+    await waitFor(() => expect(getByLabel('button', 'Save preset')).toBeVisible());
+    fireEvent.click(getByLabel('button', 'Save preset'));
     const name = screen.getByRole('textbox', { name: 'Preset name' });
     expect(name).toHaveValue('Imported draft');
     fireEvent.click(modifiersHeader());
     const fullEditor = document.querySelector('.configurer-modifier-editor') as HTMLElement;
-    fireEvent.click(within(fullEditor).getByRole('button', { name: 'Myopia tier I' }));
-    expect(within(footer).queryByRole('button', { name: 'Start Encounter' })).toBeNull();
-    fireEvent.click(within(footer).getByRole('button', { name: 'Return to setup' }));
+    fireEvent.click(getByLabel('button', 'Myopia tier I', fullEditor));
+    expect(queryByLabel('button', 'Start Encounter', footer)).toBeNull();
+    fireEvent.click(getByLabel('button', 'Return to setup', footer));
     expect(document.querySelector('.configurer-modifier-editor')).toBeNull();
     expect(document.querySelector('.loadout-section')).toBe(editor);
     expect(name).toHaveValue('Imported draft');
     expect(screen.getByRole('list', { name: 'Selected modifiers' })).toHaveTextContent('Myopia I');
     expect(onClose).not.toHaveBeenCalled();
-    expect(within(footer).getByRole('button', { name: 'Close' })).toBeVisible();
-    expect(within(footer).getByRole('button', { name: 'Start Encounter' })).toBeEnabled();
+    expect(getByLabel('button', 'Close', footer)).toBeVisible();
+    expect(getByLabel('button', 'Start Encounter', footer)).toBeEnabled();
   });
 
   it('never holds Start', () => {
@@ -1664,7 +1684,7 @@ describe('EncounterPanel setup notes', () => {
       />,
     );
     expect(within(notesBand()).getByText(halberdWithoutMyopia.message)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Start Encounter' }));
+    fireEvent.click(getByLabel('button', 'Start Encounter'));
     expect(onStart).toHaveBeenCalledTimes(1);
   });
 
@@ -1672,12 +1692,12 @@ describe('EncounterPanel setup notes', () => {
     const onStart = vi.fn();
     const { rerender } = render(<EncounterPanel {...solProps({ onStart, restartsRunningFight: true })} />);
     const footer = document.querySelector('.encounter-panel-footer') as HTMLElement;
-    expect(within(footer).queryByRole('button', { name: 'Start Encounter' })).toBeNull();
-    fireEvent.click(within(footer).getByRole('button', { name: 'Restart fight' }));
+    expect(queryByLabel('button', 'Start Encounter', footer)).toBeNull();
+    fireEvent.click(getByLabel('button', 'Restart fight', footer));
     expect(onStart).toHaveBeenCalledOnce();
     // Unavailable still says so, whatever is running.
     rerender(<EncounterPanel {...solProps({ onStart, restartsRunningFight: true, isAvailable: false })} />);
-    expect(within(footer).getByRole('button', { name: 'Unavailable' })).toBeDisabled();
+    expect(getByLabel('button', 'Unavailable', footer)).toBeDisabled();
   });
 
   it('shows notes that name no modifier in the same place, in rule order', () => {
@@ -1774,6 +1794,8 @@ describe('EncounterPanel contract details', () => {
 });
 
 describe('EncounterPanel Colosseum preset sections', () => {
+  beforeEach(drawLoadoutEditor);
+
   /** Each section heading's name and whether it is open, in drawn order. */
   const shelves = () =>
     Array.from(document.querySelectorAll<HTMLElement>('.loadout-shelf-toggle'), (toggle) => [

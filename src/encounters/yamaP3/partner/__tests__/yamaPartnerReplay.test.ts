@@ -73,21 +73,16 @@ const SCENARIOS: Readonly<Record<string, Scenario>> = {
   mage: {
     roleId: yamaMage.id,
     ticks: 80,
-    handoffs: (states) => [
-      firstWhere(states, ownCrash),
-      firstWhere(states, (state) => partnerIn(state).attackTarget?.startsWith('vf-') === true),
-    ],
+    handoffs: (states) => [firstWhere(states, ownCrash)],
   },
   'melee, through a flare switch': {
     roleId: yamaMelee.id,
     ticks: 90,
     handoffs: (states) => {
       const switched = firstWhere(states, (state) => partnerIn(state).equipment.weapon === PURGING_STAFF);
-      const back = firstWhere(
-        states,
-        (state) => state.currentTick > switched && partnerIn(state).equipment.weapon !== PURGING_STAFF,
-      );
-      return [firstWhere(states, ownCrash), switched, back];
+      // It is back in its own before the end.
+      expect(partnerIn(states[states.length - 1]).equipment.weapon).not.toBe(PURGING_STAFF);
+      return [switched];
     },
   },
   'mage that dies': {

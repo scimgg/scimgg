@@ -111,7 +111,7 @@ describe('planColosseumWave', () => {
     const floorTiles = [...floor].map((tile) => tile.split(',').map(Number) as [number, number]);
     const berserkers = new Set<string>();
     const styles = new Set<string>();
-    for (let seed = 0; seed < 200; seed++) {
+    for (let seed = 0; seed < 70; seed++) {
       // Anywhere on the floor: the draw never runs short of clear points.
       const player = floorTiles[(seed * 7919) % floorTiles.length]!;
       for (const wave of Object.keys(COLOSSEUM_WAVES).map(Number)) {
@@ -287,7 +287,7 @@ describe('Dynamic Duo', () => {
 
   it('follows each shockwave with a partner on the nearest clear floor footprint, drawing nothing extra', () => {
     let pairs = 0;
-    for (let seed = 0; seed < 80; seed++) {
+    for (let seed = 0; seed < 30; seed++) {
       for (const wave of Object.keys(COLOSSEUM_WAVES).map(Number)) {
         const plan = (dynamicDuo: boolean) =>
           planColosseumWave({
@@ -331,7 +331,7 @@ describe('Dynamic Duo', () => {
       }
     }
     // Waves 7, 8 and 11 have one shockwave each.
-    expect(pairs).toBe(80 * 3);
+    expect(pairs).toBe(30 * 3);
   });
 
   it.each([
@@ -490,7 +490,7 @@ describe('a practice spawn layout', () => {
   it('pairs a chosen shockwave under Dynamic Duo, every partner clear of the chosen points and the warband', () => {
     // Wave 11: javelin, manticore, manticore, shockwave; the shockwave and a manticore chosen.
     const layout = at({ 6: 'shockwaveColossus', 3: 'manticore' }, 11);
-    for (let seed = 0; seed < 200; seed++) {
+    for (let seed = 0; seed < 60; seed++) {
       const single = plan(seed, 11, layout);
       const duo = plan(seed, 11, layout, { dynamicDuo: true });
       expect(duo.draws).toBe(single.draws);

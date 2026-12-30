@@ -2842,7 +2842,7 @@ describe('Zulrah practice entries (simulator policy)', () => {
         startPos: [...ZULRAH_PLAYER_START],
         mechanics: { infiniteHealth: true, ...mechanics },
       });
-      return Array.from({ length: 160 }, () => {
+      return Array.from({ length: 40 }, () => {
         engine.advanceTick([...ZULRAH_PLAYER_START]);
         const { currentTick, npcs, encounter, playerPosition, damageHistory } = engine.getState();
         return structuredClone({

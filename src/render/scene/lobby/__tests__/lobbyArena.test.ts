@@ -574,12 +574,10 @@ it('builds its meshes once, and again only for another floor', () => {
   expect(floorOf(raised) - floorOf(before)).toBeCloseTo(1);
   const pathOf = (draws: EmbeddedMeshCommand[]) => draws.find(({ meshId }) => meshId === 'lobby-causeway')!.positions;
   expect(pathOf(raised)[2] - pathOf(before)[2]).toBeCloseTo(1);
-  renderer.dispose();
-  const fresh = pathOf(drawArena(renderer));
-  expectSameBytes(fresh, pathOf(before));
   renderer.setEffectFlags({ lobby_debris: false });
   renderer.dispose();
-  expect(drawArena(renderer).map(({ meshId }) => meshId)).toContain('lobby-debris');
-  renderer.dispose();
-  expect(pathOf(drawArena(renderer))).not.toBe(fresh);
+  const fresh = drawArena(renderer);
+  expect(fresh.map(({ meshId }) => meshId)).toContain('lobby-debris');
+  expect(pathOf(fresh)).not.toBe(pathOf(before));
+  expectSameBytes(pathOf(fresh), pathOf(before));
 });

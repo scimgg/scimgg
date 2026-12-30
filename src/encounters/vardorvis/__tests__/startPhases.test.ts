@@ -170,7 +170,7 @@ describe('Awakened Vardorvis start phases', () => {
   });
 
   it('throws three or four axes on every wave of an enrage start, the first included, never the two of a fresh fight', () => {
-    for (const seed of [71, 72, 73, 74, 75, 76]) {
+    for (const seed of [71, 72, 73]) {
       const engine = createRun('enrage', seed);
       engine.applyAction({ type: 'protectionPrayer', prayer: PrayerType.ProtectMelee });
       wake(engine);

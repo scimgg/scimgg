@@ -21,6 +21,12 @@ interface Sent {
   readonly gate: LearnerInputGate | null;
 }
 
+/**
+ * A file's hosts share their pre-rolled examples, as the app's one cache does (`trainingHost.ts`): a
+ * world's example is played once for all of its tests, and again only for another situation or take.
+ */
+const PERFORMANCES = new PerformanceCache();
+
 /** What the fake "renderer" shows: the tick and the player's tile. */
 export interface FakeFrame {
   readonly tick: number;
@@ -79,13 +85,10 @@ export class FakeHost implements TrainingHost<FakeFrame> {
   private timers: { due: number; task: () => void; canceled: boolean }[] = [];
   private gates: (() => void)[] = [];
 
-  /**
-   * `cache`: the example performances this host serves. Its own by default; shared between hosts, a
-   * world's example is pre-rolled once for all of them, as the app's one cache does (`trainingHost.ts`).
-   */
+  /** `cache`: the example performances this host serves, {@link PERFORMANCES} by default. */
   constructor(
     readonly engine: SimulationEngine,
-    readonly cache: PerformanceCache = new PerformanceCache(),
+    readonly cache: PerformanceCache = PERFORMANCES,
   ) {
     this.driver = new TrainingDriver(engine);
   }

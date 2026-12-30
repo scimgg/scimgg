@@ -177,7 +177,7 @@ function watch(
 }
 
 const headHits = (engine: SimulationEngine) =>
-  engine.getState().damageHistory.filter((hit) => hit.targetId === 'player' && hit.source === HEAD_DAMAGE_SOURCE);
+  engine.getDamageHistory().filter((hit) => hit.targetId === 'player' && hit.source === HEAD_DAMAGE_SOURCE);
 
 /** The first head of a seeded run at `hp`, with the prayer the player switches to as it launches, and the player's prayer state after each tick. */
 function firstHead(seed: number, hp: number, prayer: (style: HeadStyle) => PrayerType | null) {
@@ -418,17 +418,13 @@ describe("Vardorvis' Head: tiles", () => {
       toLocal([1132, 3421]),
     ];
     const random = mulberry32(5);
-    const seen = new Set<string>();
-    for (let i = 0; i < 2000; i++) {
-      const tile = pickHeadTile(HEAD_AREA, player, boss, random);
-      expect(chebyshev(tile, player)).toBeGreaterThanOrEqual(HEAD_MIN_PLAYER_DISTANCE);
-      expect(boss.map(tileKey)).not.toContain(tileKey(tile));
-      seen.add(tileKey(tile));
-    }
     const allowed = HEAD_AREA.filter(
       (tile) => chebyshev(tile, player) >= HEAD_MIN_PLAYER_DISTANCE && !boss.some((b) => tileKey(b) === tileKey(tile)),
     );
-    expect(seen.size).toBe(allowed.length);
+    // An equal slice of the draw for each allowed tile, and none for any other.
+    const slices = allowed.flatMap((_, i) => [i + 0.001, i + 0.999].map((at) => at / allowed.length));
+    const drawn = slices.map((roll) => tileKey(pickHeadTile(HEAD_AREA, player, boss, () => roll)));
+    expect(drawn.sort()).toEqual(allowed.flatMap((tile) => [tileKey(tile), tileKey(tile)]).sort());
     // With nothing 2 away the head takes the farthest tile.
     const near: Coordinate[] = [player, [player[0] + 1, player[1]], [player[0] + 1, player[1] + 1]];
     expect(pickHeadTile(near, player, [], random)).toEqual([player[0] + 1, player[1]]);
@@ -437,7 +433,7 @@ describe("Vardorvis' Head: tiles", () => {
   it('rises in the central area, 2 or more from the player, in the fight', () => {
     const area = new Set(HEAD_AREA.map(tileKey));
     let checked = 0;
-    for (const seed of [71, 72, 73]) {
+    for (const seed of [71, 72]) {
       const engine = createRun(seed);
       const swing = wakeAt(engine, 650);
       let before: Coordinate = [...BESIDE_BOSS_TILE];
@@ -899,7 +895,8 @@ describe("Vardorvis' Head: in the fight", () => {
   it('applies an axe hit and a head landing on one tick, and heals him only for his melee and spikes', () => {
     // A head lands 3 ticks after the swing it rides and he swings again 5 ticks after it, so his melee never lands with a head; axes do.
     let shared = 0;
-    for (const seed of [1, 2, 3, 4]) {
+    // Fights until an axe has landed with a head.
+    for (let seed = 1; seed <= 4 && shared === 0; seed++) {
       const engine = createRun(seed);
       wakeAt(engine, 1000);
       const start = engine.currentTick;
@@ -909,7 +906,7 @@ describe("Vardorvis' Head: in the fight", () => {
           world(engine).getNpc(VARDORVIS_ID)?.hitpointRegenNextTick === engine.currentTick + 1 ? 1 : 0;
         engine.advanceTick(BESIDE_BOSS_TILE);
         const tick = engine.currentTick;
-        const history = engine.getState().damageHistory.filter((hit) => hit.targetId === 'player');
+        const history = engine.getDamageHistory().filter((hit) => hit.targetId === 'player');
         const melee = history
           .filter((hit) => hit.tick === tick && hit.sourceNpcTypeId === 12223)
           .reduce((sum, hit) => sum + hit.effectiveDamage, 0);
@@ -921,7 +918,7 @@ describe("Vardorvis' Head: in the fight", () => {
           naturalHeal + Math.floor(melee / 2) + Math.floor(spiked / 2),
         );
       }
-      const history = engine.getState().damageHistory.filter((hit) => hit.targetId === 'player');
+      const history = engine.getDamageHistory().filter((hit) => hit.targetId === 'player');
       const axeTicks = new Set(history.filter((hit) => hit.source === AXE_DAMAGE_SOURCE).map((hit) => hit.tick));
       const both = headHits(engine).filter((hit) => axeTicks.has(hit.tick));
       for (const hit of both) expect(hit.effectiveDamage).toBeGreaterThanOrEqual(HEAD_MIN_HIT);

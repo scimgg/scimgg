@@ -3,7 +3,7 @@ import type { SimulationEngine } from '../../../../core/SimulationEngine';
 import { isWaveTile } from '../../../../encounters/yamaP3/waves';
 import { engineFor, saveArena } from '../../../__tests__/testEngine';
 import { type AttemptTick, exampleTake, type Performer, resolveInput, runAttempt } from '../../../driver';
-import { moveFactsOf } from '../../../groundClick';
+import { moveFactsOf, projectGroundClick, projectNoInput } from '../../../groundClick';
 import { applicableBeat, beatAt, NOTHING_ANSWERS, respond } from '../../../guided';
 import type { Sample, TakeInput, Tech, Tile } from '../../../model';
 import { retainSample } from '../../../sample';
@@ -13,14 +13,14 @@ import mageWaves from '../mage-waves.tech';
 import { WAVE_INSTRUCTION, type WavePass, waveHits, wavePassIn } from '../waveAnswers';
 
 /**
- * The wave answers against the real engine: for a spread of ground clicks on each wave step's tell,
- * what the rule says equals what the fight then resolves, with no further input. The rule is given
- * the tiles the engine actually moved the player through, so this pins which tiles and ticks it reads;
- * projecting a click onto those tiles is the framework's helper, checked there.
+ * The wave answers against the fight: for a spread of ground clicks on each wave step's tell, what the
+ * rule says equals what the fight then resolves, with no further input.
  *
- * What the fight resolves is read off the engine to the wave's real end, found here by looking at
- * every tile of the arena, and never through the rule's own idea of how long to look
- * (`waveGone`, `hitBy`): a rule that stops looking early is then seen to.
+ * Each tell is reached on the engine. What a click then does is read off the fight's own wave tiles
+ * along the path the framework projects ({@link play}), and one click of each kind is played on, on the
+ * engine, to show that the fight resolves it so ({@link fight}). Either way it is read to the wave's
+ * real end, found here by looking at every tile of the arena, and never through the rule's own idea of
+ * how long to look (`waveLastCheck`): a rule that stops looking early is then seen to.
  */
 
 type WaveConfig = WavePass['config'];
@@ -97,6 +97,7 @@ beforeEach(() => {
   restoreArena = saveArena();
   // Building an engine also sets its arena, which each test starts without.
   engines.clear();
+  tells.clear();
 });
 afterEach(() => restoreArena());
 
@@ -153,9 +154,8 @@ interface Played {
   /** The player's tile as each tick's sample shows it. */
   readonly at: (tick: number) => Tile;
   /**
-   * The fight hit the player, after the tell, with the wave the decision is about (or one already in
-   * the arena before it) at any time until that wave had left the arena: read off the engine's own
-   * damage, whatever the rule looks at. A wave that reaches the start tile later is the following
+   * The player is hit, after the tell, by the wave the decision is about (or one already in the arena
+   * before it) at any time until that wave has left the arena, whatever the rule looks at. A wave that reaches the start tile later is the following
    * decisions', from the tick they can act on (`laterIsOurs`).
    */
   readonly hit: boolean;
@@ -164,16 +164,38 @@ interface Played {
   readonly gone: number;
 }
 
+interface PlayOptions {
+  /** The example's walk before this tick goes to this tile instead; `last`, and it does nothing more before the tell. */
+  readonly detour?: { readonly at: number; readonly to: Tile; readonly last?: true };
+  /** The tile whose next wave the decision is about: the learner's own by default. */
+  readonly start?: Tile;
+}
+
+/** The hits of `ticks` after the tell, until the wave is gone, that are this decision's; see {@link Played.hit}. */
+function ownHits(ticks: readonly number[], pass: WavePass, waves: WavesAt, at: (tick: number) => Tile): number[] {
+  return (
+    ticks
+      .filter((tick) => tick > pass.tell && tick <= waves.gone)
+      // A wave hits the tile the tick before left the player on: one that is only a later wave's is not
+      // this decision's once a later click could have avoided it.
+      .filter((tick) => {
+        const [x, y] = at(tick - 1);
+        if (tick <= laterIsOurs(pass.arrives)) return true;
+        return !waves.later.some((delta) => isWaveTile(x, y, tick, only(pass.config, delta)));
+      })
+  );
+}
+
 /**
- * The example up to the tell on `tell`, then `click` (if any), then nothing until the wave has left
- * the arena; with `detour`, its walk before `detour.at` goes to `detour.to` instead. The wave is the
- * one reaching `start` (the example's tile), the learner's own by default.
+ * The example on the engine up to the tell on `tell`, then `click` (if any), then nothing until the
+ * wave has left the arena, or with `stop` until the tell.
  */
-function play(
+function fight(
   world: Tech,
   tell: number,
   click: TakeInput | null,
-  options: { readonly detour?: { readonly at: number; readonly to: Tile }; readonly start?: Tile } = {},
+  options: PlayOptions = {},
+  stop: 'on the tell' | null = null,
 ): Played {
   const take = exampleTake(world);
   // Only what the checks read, copied as each tick passes: a live sample changes under later ticks.
@@ -186,6 +208,7 @@ function play(
     if (nextTick === tell + 1) return click === null ? [] : [click];
     if (nextTick > tell) return [];
     if (nextTick === detour?.at) return [walk(detour.to)];
+    if (detour?.last && nextTick > detour.at) return [];
     return (take[position.sectionId] ?? [])
       .filter((input) => input.beforeOffset === nextTick - position.startTick)
       .flatMap((input) => {
@@ -211,7 +234,7 @@ function play(
   };
   // Nothing after the wave's end is read, so the attempt is stopped there.
   runAttempt(engineOf(world), world, performer, onTick, {
-    stopWhen: () => shown !== null && now >= shown.waves.gone,
+    stopWhen: () => shown !== null && (stop !== null || now >= shown.waves.gone),
   });
   if (shown === null) throw new Error(`the attempt never reached the tell on ${tell}`);
   const { pass, waves } = shown;
@@ -219,20 +242,48 @@ function play(
     const [x, y] = ticks.get(tick)!.at;
     return [x, y];
   };
-  const { later, gone } = waves;
   // The fight was played on to the wave's end.
-  expect(Math.max(...ticks.keys())).toBeGreaterThanOrEqual(gone);
-  const hits = [...ticks]
-    .flatMap(([tick, { waveHit }]) => (waveHit && tick > tell && tick <= gone ? [tick] : []))
-    // A wave hits the tile the tick before left the player on: one that is only a later wave's is not
-    // this decision's once a later click could have avoided it.
-    .filter((tick) => {
-      const [x, y] = at(tick - 1);
-      if (tick <= laterIsOurs(pass.arrives)) return true;
-      return !later.some((delta) => isWaveTile(x, y, tick, only(pass.config, delta)));
-    })
-    .sort((a, b) => a - b);
-  return { tell: shown.tell, pass, at, hit: hits.length > 0, hits, gone };
+  if (stop === null) expect(Math.max(...ticks.keys())).toBeGreaterThanOrEqual(waves.gone);
+  const struck = [...ticks].flatMap(([tick, { waveHit }]) => (waveHit ? [tick] : [])).sort((a, b) => a - b);
+  const hits = ownHits(struck, pass, waves, at);
+  return { tell: shown.tell, pass, at, hit: hits.length > 0, hits, gone: waves.gone };
+}
+
+/** Each tell a test asks about, reached on the engine once: the clicks made on it only read it. */
+const tells = new Map<string, Played>();
+function tellOf(world: Tech, tell: number, options: PlayOptions): Played {
+  const key = JSON.stringify([WORLDS.indexOf(world), tell, options]);
+  const known = tells.get(key) ?? fight(world, tell, null, options, 'on the tell');
+  tells.set(key, known);
+  return known;
+}
+
+/**
+ * The example up to the tell on `tell`, then `click` (if any), then nothing: the path the click walks,
+ * and the ticks a wave of the fight's is on the tile the tick before left the player on. Null where
+ * the click takes the player cannot be known.
+ */
+function played(world: Tech, tell: number, click: TakeInput | null, options: PlayOptions = {}): Played | null {
+  const { tell: sample, pass } = tellOf(world, tell, options);
+  const waves = wavesAt(pass.config, pass.start, pass.arrives);
+  const facts = moveFactsOf(sample);
+  if (click !== null && click.kind !== 'walk') throw new Error('expected a ground click');
+  const move = click === null ? projectNoInput(facts) : projectGroundClick(facts, click);
+  if ('unknown' in move) return null;
+  const { at } = move;
+  const struck: number[] = [];
+  for (let tick = tell + 1; tick <= waves.gone; tick++) {
+    const [x, y] = at(tick - 1);
+    if (isWaveTile(x, y, tick, pass.config)) struck.push(tick);
+  }
+  const hits = ownHits(struck, pass, waves, at);
+  return { tell: sample, pass, at, hit: hits.length > 0, hits, gone: waves.gone };
+}
+
+function play(world: Tech, tell: number, click: TakeInput | null, options: PlayOptions = {}): Played {
+  const known = played(world, tell, click, options);
+  if (known === null) throw new Error(`cannot tell where ${JSON.stringify(click)} goes`);
+  return known;
 }
 
 const walk = (to: Tile, ctrl = false): TakeInput => ({ kind: 'walk', to, ...(ctrl ? { ctrl: true as const } : {}) });
@@ -257,6 +308,65 @@ function candidates(from: Tile, reach = 2): { readonly name: string; readonly cl
 }
 
 describe('the wave rule agrees with what the fight resolves', () => {
+  // One of each kind of click the tests below ask about: hit and missed, on the first wave and on the
+  // loop's, from the example's tile and off it, short, long and hit by the wave's other arm.
+  it('and a click is read here as the fight plays it: the same tiles walked, the same ticks hit', () => {
+    const world = WORLDS[0];
+    const steps = waveSteps(world);
+    const [first] = steps;
+    const [, , , last] = steps;
+    const from = first.from;
+    const off = (to: Tile): PlayOptions => ({ detour: { at: first.tell - 4, to }, start: from });
+    const cases: [WaveStep, TakeInput | null, PlayOptions, boolean][] = [
+      [first, null, {}, true],
+      [first, walk([from[0], from[1] - 1]), {}, false],
+      [first, walk([from[0], from[1] - 2], true), {}, false],
+      [first, walk([from[0], from[1] + 1]), {}, true],
+      [first, walk([19, 37]), {}, true],
+      [first, walk([35, 35]), off([28, 35]), false],
+      [first, walk([27, 30]), off([32, 37]), true],
+      [last, walk([last.from[0], last.from[1] - 1]), {}, false],
+      [
+        last,
+        null,
+        { detour: { at: last.homeStep!, to: [last.from[0] + 1, last.from[1] + 1] }, start: last.from },
+        true,
+      ],
+    ];
+    for (const [step, click, options, hit] of cases) {
+      const at = `tell ${step.tell}, ${JSON.stringify([click, options])}`;
+      const [fought, read] = [fight(world, step.tell, click, options), play(world, step.tell, click, options)];
+      expect(fought.hits, at).toEqual(read.hits);
+      for (let tick = step.tell; tick <= read.gone; tick++)
+        expect(fought.at(tick), `${at}, ${tick}`).toEqual(read.at(tick));
+      expect(fought.hit, at).toBe(hit);
+    }
+  });
+
+  /**
+   * The loop's second wave has another seven ticks behind it. Far enough down their path that one hits
+   * first: before the step back can be asked it is this step's to avoid, a tick later it is not.
+   */
+  it('counts a hit by the wave behind only until the next click could avoid it', () => {
+    const world = WORLDS[0];
+    const step = waveSteps(world)[2];
+    const standing = (y: number): PlayOptions => ({
+      detour: { at: step.tell - 7, to: [step.from[0], y], last: true },
+      start: step.from,
+    });
+    const ruleOn = (y: number) => {
+      const here = play(world, step.tell, null, standing(y));
+      expect(here.tell.state.playerPosition).toEqual([step.from[0], y]);
+      return { hits: here.hits, rule: waveHits(here.pass, { from: [step.from[0], y], at: here.at }), pass: here.pass };
+    };
+    const near = ruleOn(step.from[1] - 11);
+    expect(near.pass.later).toHaveLength(1);
+    expect(near).toMatchObject({ hits: [near.pass.arrives + 1], rule: true });
+    expect(fight(world, step.tell, null, standing(step.from[1] - 11)).hits).toEqual(near.hits);
+    // Two tiles nearer it hits a tick later.
+    expect(ruleOn(step.from[1] - 9)).toMatchObject({ hits: [], rule: false });
+  });
+
   for (const [index, world] of WORLDS.entries()) {
     it(`${variationName(world)}`, () => {
       // The worlds differ in the crashes they open with, not in their waves: the second checks that
@@ -430,8 +540,8 @@ describe('a long click, judged on the path actually walked', () => {
   /** Guided's answer to `click` on the opening wave step's tell, with the learner on `from`. */
   function answer(from: Tile, click: TakeInput) {
     const options = { detour: { at: step.tell - 4, to: from }, start: step.from };
-    const played = play(world, step.tell, click, options);
-    expect(played.tell.state.playerPosition, `[${from}]`).toEqual(from);
+    const { tell } = tellOf(world, step.tell, options);
+    expect(tell.state.playerPosition, `[${from}]`).toEqual(from);
     const beat = beatAt(section.example, {
       sectionId: step.sectionId,
       cycle: 1,
@@ -439,16 +549,17 @@ describe('a long click, judged on the path actually walked', () => {
       tick: step.tell,
     });
     if (beat === null || 'unresolved' in beat) throw new Error('expected the wave step');
-    const { held } = applicableBeat(beat, played.tell, world.guidance, worldContextOf(world));
+    const { held } = applicableBeat(beat, tell, world.guidance, worldContextOf(world));
     const response = held === null ? null : respond({ beat: held, staged: [], next: 0 }, click);
-    return { played, held, response };
+    return { played: played(world, step.tell, click, options), held, response };
   }
 
   it('running from [28,35] to [35,35] on the opening wave: still on the way while the wave’s later checks run', () => {
     expect(step.tell).toBe(41);
     const from: Tile = [28, 35];
     const to: Tile = [35, 35];
-    const { played, response } = answer(from, walk(to));
+    const { played: read, response } = answer(from, walk(to));
+    const played = read!;
     // Running two tiles a tick from the tick after the tell: the wave reaches the example's tile on 43,
     // and the learner is on [32,35] then, [34,35] on 44, and on the clicked tile only on 45.
     expect(played.pass.arrives).toBe(43);
@@ -490,9 +601,12 @@ describe('a long click, judged on the path actually walked', () => {
           const label = `[${from}] to [${to}]${ctrl ? ' with Ctrl' : ''}`;
           const { played, held, response } = answer(from, walk(to, ctrl));
           if (held === null || response === null) continue;
+          expect(response.kind === 'wrong' && response.explanation.includes('cannot tell'), label).toBe(
+            played === null,
+          );
+          if (played === null) continue;
           const arrivedAt = played.at(played.pass.arrives);
           if (arrivedAt[0] !== to[0] || arrivedAt[1] !== to[1]) stillWalking++;
-          if (response.kind === 'wrong' && response.explanation.includes('cannot tell')) continue;
           const accepted = response.kind === 'stage';
           seen.add(`${accepted ? 'taken' : 'refused'}, ${ctrl ? 'walking' : 'running'}`);
           if (accepted === played.hit) mismatches.push(`${label}: fight hit ${played.hit}, Guided took it ${accepted}`);
@@ -512,7 +626,8 @@ describe('a long click, judged on the path actually walked', () => {
    */
   it('refuses a click far to the side that the wave’s other arm then hits, long after it passed the middle', () => {
     expect(step.from).toEqual([30, 36]);
-    const { played, held, response } = answer(step.from, walk([19, 37]));
+    const { played: read, held, response } = answer(step.from, walk([19, 37]));
+    const played = read!;
     expect(held).not.toBeNull();
     // With no further input the learner is on the clicked tile on 47, and the wave hits them there on 49.
     expect(played.at(47)).toEqual([19, 37]);
@@ -545,8 +660,7 @@ describe('a long click, judged on the path actually walked', () => {
       for (const [dx, dy] of ACROSS) {
         const to: Tile = [from[0] + dx, from[1] + dy];
         const { played, held, response } = answer(from, walk(to));
-        if (held === null || response === null) continue;
-        if (response.kind === 'wrong' && response.explanation.includes('cannot tell')) continue;
+        if (held === null || response === null || played === null) continue;
         const accepted = response.kind === 'stage';
         seen.add(accepted ? 'taken' : 'refused');
         // Hit after the wave had passed the middle tile by more than a click's reach: what a short look misses.

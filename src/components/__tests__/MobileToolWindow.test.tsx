@@ -11,6 +11,7 @@ import { defaultOsmFrame } from '../../test/helpers/osmFrame';
 import { ContextMenuProvider } from '../ContextMenu';
 import { MobileToolWindow, type MobileToolWindowProps, type MobileToolWindowReplay } from '../MobileToolWindow';
 import { TooltipProvider } from '../Tooltip';
+import { getByLabel, queryByLabel } from './byLabel';
 import { makeReplayPractice } from './ReplayPractice.fixtures';
 
 afterEach(() => {
@@ -127,8 +128,8 @@ const tab = (name: string) => screen.getByRole('button', { name });
 const win = () => document.querySelector('.osm-tools__window')!;
 const dock = () => document.querySelector('.osm-tools__dock-button')!;
 const choose = (label: string) => {
-  fireEvent.click(screen.getByRole('button', { name: 'Back to Practice' }));
-  fireEvent.click(screen.getByRole('button', { name: label }));
+  fireEvent.click(getByLabel('button', 'Back to Practice'));
+  fireEvent.click(getByLabel('button', label));
 };
 
 describe('left-slot tools', () => {
@@ -153,7 +154,7 @@ describe('left-slot tools', () => {
     render(<Harness />);
     expect(tab('Practice')).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('slider', { name: 'Set Yama health' })).toBeVisible();
-    expect(screen.queryByRole('radio', { name: 'Player 1' })).toBeNull();
+    expect(queryByLabel('[role="radio"]', 'Player 1')).toBeNull();
     expect(screen.queryByText('HUD')).toBeNull();
     expect(document.querySelector('.osm-tools canvas')).toBeNull();
     expect(dock()).toHaveTextContent('Tools');
@@ -201,29 +202,29 @@ describe('left-slot tools', () => {
     const box = win().getAttribute('style');
     choose('Practice as');
     expect(screen.queryByRole('slider', { name: 'Set Yama health' })).toBeNull();
-    expect(screen.getByRole('radio', { name: 'Player 1' })).toBeVisible();
+    expect(getByLabel('[role="radio"]', 'Player 1')).toBeVisible();
     expect(win().getAttribute('style')).toBe(box);
     choose('Practice aids');
     expect(screen.getByRole('checkbox', { name: 'Infinite Health' })).toBeVisible();
-    expect(screen.queryByRole('radio', { name: 'Player 1' })).toBeNull();
+    expect(queryByLabel('[role="radio"]', 'Player 1')).toBeNull();
   });
   it('opens health directly, returns to the Practice overview, and drills into a group without changing the slot', () => {
     render(<Harness />);
     const box = win().getAttribute('style');
-    const back = screen.getByRole('button', { name: 'Back to Practice' });
+    const back = getByLabel('button', 'Back to Practice');
     expect(back).toHaveTextContent('Boss health');
     expect(back).not.toHaveAttribute('aria-expanded');
     expect(screen.getByRole('slider', { name: 'Set Yama health' })).toBeVisible();
     fireEvent.click(back);
     expect(screen.getByRole('heading', { name: 'Practice' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Back to Practice' })).toBeNull();
+    expect(queryByLabel('button', 'Back to Practice')).toBeNull();
     expect(screen.queryByRole('slider', { name: 'Set Yama health' })).toBeNull();
-    const role = screen.getByRole('button', { name: 'Practice as' });
+    const role = getByLabel('button', 'Practice as');
     expect(role).not.toHaveAttribute('aria-pressed');
     fireEvent.click(role);
-    expect(screen.getByRole('button', { name: 'Back to Practice' })).toHaveTextContent('Practice as');
-    expect(screen.getByRole('radio', { name: 'Player 1' })).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Back to Practice' }));
+    expect(getByLabel('button', 'Back to Practice')).toHaveTextContent('Practice as');
+    expect(getByLabel('[role="radio"]', 'Player 1')).toBeVisible();
+    fireEvent.click(getByLabel('button', 'Back to Practice'));
     expect(screen.getByRole('heading', { name: 'Practice' })).toBeVisible();
     expect(win().getAttribute('style')).toBe(box);
     expect(document.querySelector('[data-tutorial="mobile-practice"]')).toContainElement(
@@ -235,8 +236,8 @@ describe('left-slot tools', () => {
     choose('Practice as');
     fireEvent.click(tab('Menu'));
     fireEvent.click(tab('Practice'));
-    expect(screen.getByRole('button', { name: 'Back to Practice' })).toHaveTextContent('Practice as');
-    expect(screen.getByRole('radio', { name: 'Player 1' })).toBeVisible();
+    expect(getByLabel('button', 'Back to Practice')).toHaveTextContent('Practice as');
+    expect(getByLabel('[role="radio"]', 'Player 1')).toBeVisible();
   });
   it('uses the real mechanics callback', () => {
     const onMechanicsConfigChange = vi.fn();
@@ -261,7 +262,7 @@ describe('left-slot tools', () => {
       />,
     );
     choose('Fireballs');
-    expect(screen.getByRole('button', { name: 'Back to Practice' })).toHaveTextContent('Fireballs');
+    expect(getByLabel('button', 'Back to Practice')).toHaveTextContent('Fireballs');
     expect(screen.getByRole('radiogroup', { name: 'Fireball Orientation' })).toBeVisible();
     expect(
       within(document.querySelector('.osm-tools__group-head') as HTMLElement).getByRole('button', {
@@ -272,7 +273,7 @@ describe('left-slot tools', () => {
   it('offers the real full-restart shortcut from health, but not during a practice session', () => {
     const onRestart = vi.fn();
     const rendered = render(<Harness onRestart={onRestart} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Restart fight' }));
+    fireEvent.click(getByLabel('button', 'Restart fight'));
     expect(onRestart).toHaveBeenCalledOnce();
     rendered.rerender(<Harness onRestart={onRestart} replayPractice={makeReplayPractice({ startTick: 8 })} />);
     choose('Boss health');
@@ -297,14 +298,14 @@ describe('left-slot tools', () => {
     );
     choose('Practice as');
     const header = document.querySelector('.osm-tools__group-head')!;
-    expect(within(header as HTMLElement).getByRole('button', { name: 'About Practice as' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Back to Practice' }).querySelector('button')).toBeNull();
+    expect(getByLabel('button', 'About Practice as', header as HTMLElement)).toBeVisible();
+    expect(getByLabel('button', 'Back to Practice').querySelector('button')).toBeNull();
     expect(screen.getByRole('radiogroup', { name: 'Practice as' })).toBeVisible();
     expect(document.querySelector('.osm-tools__practice-content')).toHaveClass(
       'osm-tools__practice-content--single-choice',
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Back to Practice' }));
-    expect(within(header as HTMLElement).queryByRole('button', { name: 'About Practice as' })).toBeNull();
+    fireEvent.click(getByLabel('button', 'Back to Practice'));
+    expect(queryByLabel('button', 'About Practice as', header as HTMLElement)).toBeNull();
   });
   it('keeps dependent choices labeled in the same group rather than suppressing their context', () => {
     render(
@@ -356,9 +357,9 @@ describe('left-slot tools', () => {
   });
   it('keeps busy practice actions disabled', () => {
     render(<Harness replayPractice={makeReplayPractice({ startTick: 8, busy: true })} />);
-    expect(screen.getByRole('button', { name: 'Restart from tick 8' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Change' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Clear restart point' })).toBeDisabled();
+    expect(getByLabel('button', 'Restart from tick 8')).toBeDisabled();
+    expect(getByLabel('button', 'Change')).toBeDisabled();
+    expect(getByLabel('button', 'Clear restart point')).toBeDisabled();
   });
   it('keeps full restart explicit in its own group', () => {
     const onRestart = vi.fn();
@@ -370,13 +371,13 @@ describe('left-slot tools', () => {
   it('leads the overview with Loadout, which opens the configurer rather than a Practice page', () => {
     const onOpenLoadout = vi.fn();
     const rendered = render(<Harness />);
-    fireEvent.click(screen.getByRole('button', { name: 'Back to Practice' }));
-    expect(screen.queryByRole('button', { name: 'Loadout' })).toBeNull();
+    fireEvent.click(getByLabel('button', 'Back to Practice'));
+    expect(queryByLabel('button', 'Loadout')).toBeNull();
     rendered.rerender(<Harness onOpenLoadout={onOpenLoadout} />);
     const rows = Array.from(document.querySelectorAll('.osm-tools__groups button'), (row) => row.textContent);
     expect(rows[0]).toBe('Loadout');
     expect(rows).toContain('Boss health');
-    fireEvent.click(screen.getByRole('button', { name: 'Loadout' }));
+    fireEvent.click(getByLabel('button', 'Loadout'));
     expect(onOpenLoadout).toHaveBeenCalledOnce();
     // Still the overview: the configurer is App's sheet over the fight, not a group in this slot.
     expect(screen.getByRole('heading', { name: 'Practice' })).toBeVisible();
@@ -384,10 +385,10 @@ describe('left-slot tools', () => {
   it('leads with the session when present and keeps Restart, Change and Clear reachable', () => {
     const controls = makeReplayPractice({ startTick: 8 });
     render(<Harness replayPractice={controls} />);
-    expect(screen.getByRole('button', { name: 'Back to Practice' })).toHaveTextContent('Session');
-    fireEvent.click(screen.getByRole('button', { name: 'Restart from tick 8' }));
+    expect(getByLabel('button', 'Back to Practice')).toHaveTextContent('Session');
+    fireEvent.click(getByLabel('button', 'Restart from tick 8'));
     fireEvent.click(tab('Change'));
-    fireEvent.click(screen.getByRole('button', { name: 'Clear restart point' }));
+    fireEvent.click(getByLabel('button', 'Clear restart point'));
     expect(controls.onRetry).toHaveBeenCalledOnce();
     expect(controls.onChangeStart).toHaveBeenCalledOnce();
     expect(controls.onClearStart).toHaveBeenCalledOnce();
@@ -403,14 +404,14 @@ describe('left-slot tools', () => {
     };
     const rendered = render(<Harness encounterSession={encounterSession} />);
     choose('Practice session');
-    expect(screen.getByRole('button', { name: 'Back to Practice' })).toHaveTextContent('Session');
-    fireEvent.click(screen.getByRole('button', { name: 'Retry wave 47' }));
+    expect(getByLabel('button', 'Back to Practice')).toHaveTextContent('Session');
+    fireEvent.click(getByLabel('button', 'Retry wave 47'));
     expect(onClick).toHaveBeenCalledOnce();
     rendered.rerender(
       <Harness encounterSession={encounterSession} replayPractice={makeReplayPractice({ startTick: 8 })} />,
     );
-    expect(screen.getByRole('button', { name: 'Restart from tick 8' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Retry wave 47' })).toBeNull();
+    expect(getByLabel('button', 'Restart from tick 8')).toBeVisible();
+    expect(queryByLabel('button', 'Retry wave 47')).toBeNull();
   });
   it('lists Random spawns or Lock layout in Actions as the run places its wave, not as the saved setup says', () => {
     const engine = new SimulationEngine({ encounter: new InfernoEncounter(99) });
@@ -530,14 +531,14 @@ describe('replay mode', () => {
         replay={replayControls({ isReplaying: true, trim, exportAction: { onExport, label: 'Export clip' } })}
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Play selection' }));
+    fireEvent.click(getByLabel('button', 'Play selection'));
     expect(trim.onPreview).toHaveBeenCalledWith(trim.range);
-    fireEvent.click(screen.getByRole('button', { name: 'Export clip' }));
+    fireEvent.click(getByLabel('button', 'Export clip'));
     expect(onExport).toHaveBeenCalledWith(trim.range);
-    fireEvent.click(screen.getByRole('button', { name: 'Clip options' }));
+    fireEvent.click(getByLabel('button', 'Clip options'));
     expect(document.querySelector('.replay-tick-current')).toHaveTextContent('Clip options');
-    expect(screen.getByRole('button', { name: 'Export clip' })).toHaveTextContent('Export');
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel clip' }));
+    expect(getByLabel('button', 'Export clip')).toHaveTextContent('Export');
+    fireEvent.click(getByLabel('button', 'Cancel clip'));
     expect(trim.onCancel).toHaveBeenCalledOnce();
   });
   it("names the host's export action with its own label and icon on the Mobile clip page", () => {
@@ -555,7 +556,7 @@ describe('replay mode', () => {
       entry: { label: 'Send', hint: 'Choose a part to send' },
     };
     render(<Harness replay={replayControls({ isReplaying: true, trim, exportAction })} />);
-    const send = screen.getByRole('button', { name: 'Send clip' });
+    const send = getByLabel('button', 'Send clip');
     expect(send).toHaveTextContent('Send');
     expect(send).not.toHaveTextContent('Send clip');
     expect(send.querySelector('[data-testid="host-export-icon"]')).not.toBeNull();
@@ -611,7 +612,7 @@ describe('replay mode', () => {
       fireEvent.click(tab('Replay'));
       if (how === 'dock') fireEvent.click(dock());
       else if (how === 'Exit') {
-        fireEvent.click(screen.getByRole('button', { name: 'More replay actions' }));
+        fireEvent.click(getByLabel('button', 'More replay actions'));
         fireEvent.click(tab('Exit replay'));
       } else fireEvent.click(tab(how));
       expect(replay.onExitReplay).toHaveBeenCalledOnce();
@@ -620,12 +621,10 @@ describe('replay mode', () => {
     const replay = replayControls();
     render(<Harness replay={replay} replayPractice={makeReplayPractice()} live />);
     fireEvent.click(tab('Replay'));
-    expect(screen.getByRole('button', { name: 'More replay actions' })).toHaveTextContent('More');
-    fireEvent.click(screen.getByRole('button', { name: 'More replay actions' }));
+    expect(getByLabel('button', 'More replay actions')).toHaveTextContent('More');
+    fireEvent.click(getByLabel('button', 'More replay actions'));
     expect(document.querySelector('.replay-more-toggle')).toHaveTextContent('Back');
-    expect(
-      within(screen.getByRole('toolbar', { name: 'Replay controls' })).getByRole('button', { name: 'Practice' }),
-    ).toBeVisible();
+    expect(getByLabel('button', 'Practice', screen.getByRole('toolbar', { name: 'Replay controls' }))).toBeVisible();
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(replay.onExitReplay).not.toHaveBeenCalled();
     fireEvent.keyDown(window, { key: 'Escape' });

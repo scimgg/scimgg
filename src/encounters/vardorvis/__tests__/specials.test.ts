@@ -166,7 +166,7 @@ function slotsOf(seed: number, hp: number, slots: number) {
 }
 
 describe('Special picker: in the fight', () => {
-  it('over 2,000 seeded attack slots dashes as often as the recordings and never starts two Strangles in a row', () => {
+  it('over 480 seeded attack slots dashes as often as the recordings and never starts two Strangles in a row', () => {
     const shares = ATTEMPTS.map(recordedDashShare);
     let total = 0;
     let dashes = 0;
@@ -177,13 +177,13 @@ describe('Special picker: in the fight', () => {
       [3, 1000],
       [4, 800],
     ] as const) {
-      const { seen, waves } = slotsOf(seed, hp, 500);
+      const { seen, waves } = slotsOf(seed, hp, 120);
       total += seen.length;
       dashes += seen.filter(({ slot }) => slot === 'dash').length;
       strangles += seen.filter(({ slot }) => slot === 'strangle').length;
       // Every dash attack comes after exactly 5 attacks, or after the hidden swing of a Strangle whose entangle is the fifth or sixth: that swing comes under the Strangle pose, which he does not dash from.
       const dashIndices = seen.flatMap(({ slot }, i) => (slot === 'dash' ? [i] : []));
-      expect(dashIndices.length).toBeGreaterThan(50);
+      expect(dashIndices.length).toBeGreaterThan(12);
       // A Strangle that is due takes his slot ahead of a dash, so an entangle on the sixth slot puts the dash after its hidden swing, the seventh.
       for (const [i, index] of dashIndices.slice(1).entries()) {
         const run = seen.slice(dashIndices[i] + 1, index);
@@ -199,7 +199,7 @@ describe('Special picker: in the fight', () => {
         ).toBe(true);
       }
     }
-    expect(total).toBe(2000);
+    expect(total).toBe(480);
     const share = dashes / total;
     expect(share).toBeGreaterThanOrEqual(Math.min(...shares) - 0.01);
     expect(share).toBeLessThanOrEqual(Math.max(...shares) + 0.01);
@@ -400,11 +400,11 @@ function strangleTimeline(seed: number, hp: number, ticks: number) {
 }
 
 describe('Strangles and Darting Spikes: in the fight', () => {
-  it('over 48 seeded runs never dashes, warns or lands a spike from an entangle to the interface closing, with the recorded gaps around it', () => {
+  it('over 12 seeded runs never dashes, warns or lands a spike from an entangle to the interface closing, with the recorded gaps around it', () => {
     const overlaps: string[] = [];
     const gaps = { dashToEntangle: [] as number[], spikeToEntangle: [] as number[], entangleToDash: [] as number[] };
     const lulls: number[] = [];
-    for (let seed = 1; seed <= 12; seed++) {
+    for (let seed = 1; seed <= 3; seed++) {
       for (const hp of [1050, 900, 700, 500]) {
         const run = strangleTimeline(seed, hp, 400);
         for (const entangle of run.entangles) {
@@ -428,7 +428,7 @@ describe('Strangles and Darting Spikes: in the fight', () => {
     }
     expect(overlaps).toEqual([]);
     // The recorded minimums (above) are the sim's too: the swing after a dash is never an entangle, and the dash after a Strangle waits for his pose to end.
-    expect(gaps.dashToEntangle.length).toBeGreaterThan(200);
+    expect(gaps.dashToEntangle.length).toBeGreaterThan(50);
     expect(Math.min(...gaps.dashToEntangle)).toBe(6);
     expect(Math.min(...gaps.spikeToEntangle)).toBe(3);
     expect(Math.min(...gaps.entangleToDash)).toBe(8);

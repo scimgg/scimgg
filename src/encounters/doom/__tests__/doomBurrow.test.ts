@@ -100,7 +100,7 @@ describe('the burrow', () => {
 describe('the rocks that fall as he burrows', () => {
   it('shove a player they land on to a tile none of them stands on', () => {
     let shoved = 0;
-    for (let seed = 1; seed <= 60; seed++) {
+    for (let seed = 1; seed <= 60 && shoved <= 3; seed++) {
       const run = startDoomRun({ seed, mechanics: QUIET });
       toShield(run);
       setDoomHp(run, 2);

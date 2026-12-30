@@ -44,7 +44,7 @@ const SEQ_FRAME_STEPS: Readonly<Record<number, number>> = {
 const CACHE_INFO = { name: 'osrs', game: 'oldschool', environment: 'live', revision: 242, timestamp: '', size: 0 };
 
 /** Tick by tick, his first swing and then the player running off, which he chases. */
-function recordChase(): readonly ReplayDisplayFrame[] {
+function playChase(): readonly ReplayDisplayFrame[] {
   const engine = new SimulationEngine({
     encounter: new VardorvisEncounter(71),
     mechanics: { infiniteHealth: true },
@@ -74,7 +74,7 @@ function recordChase(): readonly ReplayDisplayFrame[] {
 }
 
 /** Tick by tick at 1,200 health, attacking him from the start tile until he wakes and then standing on `stand` (the start tile by default), until his first dash attack and a few ticks after it. */
-function recordDash(stand: Coordinate = BESIDE_BOSS_TILE): readonly ReplayDisplayFrame[] {
+function playDash(stand: Coordinate = BESIDE_BOSS_TILE): readonly ReplayDisplayFrame[] {
   const engine = new SimulationEngine({
     encounter: new VardorvisEncounter(5),
     mechanics: { infiniteHealth: true },
@@ -109,7 +109,7 @@ function recordDash(stand: Coordinate = BESIDE_BOSS_TILE): readonly ReplayDispla
 }
 
 /** Tick by tick at 1,000 health, attacking him until he wakes and then standing beside him, through his first Strangle (left to fail, or replaced by a phase chip picked `jump.after` ticks after its entangle) and a few ticks after it. Returns the frames, the tick of his entangle clip and, with a chip, the state it left the fight holding on. */
-function recordStrangle(jump?: { readonly after: number; readonly hp: number }): {
+function playStrangle(jump?: { readonly after: number; readonly hp: number }): {
   frames: readonly ReplayDisplayFrame[];
   start: number;
   held: SimulationState | null;
@@ -162,6 +162,17 @@ function recordStrangle(jump?: { readonly after: number; readonly hp: number }):
   }
   throw new Error('No Strangle started');
 }
+
+/** Each recording is played once and only read by the tests that draw it. */
+const recordings = new Map<string, unknown>();
+function recorded<T>(key: string, play: () => T): T {
+  if (!recordings.has(key)) recordings.set(key, play());
+  return recordings.get(key) as T;
+}
+const recordChase = () => recorded('chase', playChase);
+const recordDash = (stand?: Coordinate) => recorded(`dash ${stand}`, () => playDash(stand));
+const recordStrangle = (jump?: Parameters<typeof playStrangle>[0]) =>
+  recorded(`strangle ${jump?.after} ${jump?.hp}`, () => playStrangle(jump));
 
 describe('Vardorvis running his chase on screen', () => {
   const arena = getArenaConfig();

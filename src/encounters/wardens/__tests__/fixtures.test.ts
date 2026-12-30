@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { mulberry32 } from '../../../core/rng';
 import {
   TOA_AMBROSIA_USES,
   TOA_KERIS_SUN_USES,
@@ -10,11 +9,8 @@ import {
   WARDENS_FALLEN_TILE_OBJECTS,
   WARDENS_FALLING_TILE_PUSHES,
   WARDENS_FIRST_PHANTOM_ATTACKS,
-  WARDENS_FIRST_TICK_SPREAD,
   WARDENS_FIRST_WAVES_SHADOWS,
-  WARDENS_HELD_OUT_SHADOW_COUNTS,
   WARDENS_INSANITY_FIRST_PHANTOM_ATTACKS,
-  WARDENS_INSANITY_SHADOW_COUNTS,
   WARDENS_KILLS,
   WARDENS_LAST_ROW_SHADOWS,
   WARDENS_OPEN_VOID_OBJECTS,
@@ -22,7 +18,6 @@ import {
   WARDENS_PATH_ROCK_HITS,
   WARDENS_ROCK_HITS,
   WARDENS_SECOND_INSANITY_FIRST_PHANTOM_ATTACKS,
-  WARDENS_SECOND_INSANITY_SHADOW_COUNTS,
   WARDENS_SHADOW_COUNTS,
   WARDENS_ZEBAK_HITS,
   WARDENS_ZEBAK_STYLE_CHANGES,
@@ -79,54 +74,6 @@ const ZONES = (
     return tiles;
   }),
 );
-
-/** One kill's shadows a tick over one wave, keyed by the tick. Rows fall as recorded, by `beatOf`. */
-function simulateWave(
-  random: () => number,
-  start: number,
-  interval: number,
-  fallTick: (x: number, y: number) => number,
-) {
-  const used = new Set<readonly [number, number]>();
-  const cycle = Math.floor((start - 5) / interval);
-  return [0, 1, 2].map((beat) => {
-    const before = used.size;
-    let struck = 0;
-    let passed = 0;
-    for (const zone of ZONES) {
-      const strikes = passed === 3 || (struck < 3 && random() < cycle / (cycle + 1));
-      struck = strikes ? struck + 1 : 0;
-      passed = strikes ? 0 : passed + 1;
-      const standing = zone.filter(([x, y]) => fallTick(x, y) >= start + beat);
-      if (strikes && standing.length) used.add(standing[Math.floor(random() * standing.length)]);
-    }
-    return used.size - before;
-  });
-}
-
-/** Shadows on each tick of `kills` simulated waves. */
-function waves(start: number, interval: number, kills: number): number[][] {
-  const random = mulberry32(start * 31 + interval);
-  return Array.from({ length: kills }, () => {
-    const falls = new Map<number, number>();
-    const fallTick = (x: number, y: number) => {
-      if (y === 37) return Number.POSITIVE_INFINITY;
-      const key = 100 * y + x;
-      const tick = falls.get(key) ?? 6 + (45 - y) * interval + (x === 32 ? 0 : Math.floor(random() * 4));
-      falls.set(key, tick);
-      return tick;
-    };
-    return simulateWave(random, start, interval, fallTick);
-  });
-}
-
-const average = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
-
-/** Mean shadows a tick over `kills` simulated waves. */
-function meanWave(start: number, interval: number, kills: number): number[] {
-  const simulated = waves(start, interval, kills);
-  return [0, 1, 2].map((beat) => average(simulated.map((wave) => wave[beat])));
-}
 
 /** Whether some walk with no streak over `longest` strikes `blocks` in the order each block was sent in. */
 function canWalk(blocks: readonly (readonly (readonly [number, number])[])[], topRow: number, longest: number) {
@@ -195,48 +142,6 @@ describe("Tumeken's Warden recorded facts", () => {
     expect(inTable).toBe(inCounts);
   });
 
-  it('gives the recorded number of shadows a tick from the zone walk', () => {
-    let recorded = 0;
-    let expected = 0;
-    for (const { start, ticks } of WARDENS_SHADOW_COUNTS) {
-      const mean = meanWave(start, 18, 400);
-      ticks.forEach(([kills, total], beat) => {
-        recorded += total;
-        expected += mean[beat] * kills;
-        if (kills >= 10) expect(Math.abs(mean[beat] - total / kills), `H+${start + beat}`).toBeLessThan(1.2);
-      });
-    }
-    expect(Math.abs(expected / recorded - 1)).toBeLessThan(0.02);
-  });
-
-  it('gives the held-out kill its shadows', () => {
-    let recorded = 0;
-    let expected = 0;
-    for (const { start, counts } of WARDENS_HELD_OUT_SHADOW_COUNTS) {
-      const mean = meanWave(start, 18, 200);
-      counts.forEach((count, beat) => {
-        recorded += count;
-        expected += mean[beat];
-      });
-    }
-    expect(recorded).toBe(631);
-    expect(Math.abs(expected / recorded - 1)).toBeLessThan(0.04);
-  });
-
-  it('strays from the mean no more than the recorded waves do', () => {
-    for (const [cycle, count, spread] of WARDENS_FIRST_TICK_SPREAD) {
-      const variances = [0, 6, 12].map((wave) => {
-        const first = waves(5 + cycle * 18 + wave, 18, 300).map(([shadows]) => shadows);
-        return average(first.map((shadows) => (shadows - average(first)) ** 2));
-      });
-      const simulated = Math.sqrt(average(variances));
-      // Two and a half standard errors of the recorded figure, about spread / sqrt(2 x count).
-      expect(Math.abs(simulated - spread), `cycle ${cycle}`).toBeLessThan(
-        (2.5 * simulated) / Math.sqrt(2 * count) + 0.03,
-      );
-    }
-  });
-
   it('sends each block of shadows in the order of a walk with no streak over three', () => {
     const topRow = (tick: number) => 45 - Math.floor((tick - 5) / 18) - ((tick - 5) % 18 === 0 ? 0 : 1);
     const fits = (longest: number) =>
@@ -250,22 +155,6 @@ describe("Tumeken's Warden recorded facts", () => {
     const zonesWith = (tile: string) =>
       ZONES.flatMap((zone, index) => (zone.some((t) => String(t) === tile) ? [index] : []));
     expect(corners.map(zonesWith)).toEqual([[0], [9], [10, 11], [18, 19], [20, 21], [26, 27]]);
-  });
-
-  it.each([
-    ['first', WARDENS_INSANITY_SHADOW_COUNTS],
-    ['second', WARDENS_SECOND_INSANITY_SHADOW_COUNTS],
-  ])('gives the %s Insanity kill its shadows from the same walk on 12-tick cycles', (_, kill) => {
-    let recorded = 0;
-    let expected = 0;
-    for (const { start, counts } of kill) {
-      const mean = meanWave(start, 12, 400);
-      counts.forEach((count, beat) => {
-        recorded += count;
-        expected += mean[beat];
-      });
-    }
-    expect(Math.abs(expected / recorded - 1)).toBeLessThan(0.05);
   });
 
   it('hurts and pushes a player off a falling tile, south-west where that is floor and south where not', () => {

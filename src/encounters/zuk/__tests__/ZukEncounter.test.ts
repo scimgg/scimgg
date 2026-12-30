@@ -1422,14 +1422,14 @@ describe('Zuk ordinary automatic sets', () => {
     advance(engine, 71);
     expect(world.getNpcs().filter((actor) => actor.role === 'minion')).toEqual([]);
 
-    advance(engine, 72 + 350 * 5);
+    advance(engine, 72 + 350 * 2);
 
     const sets = world.getNpcs().filter((actor) => actor.npcTypeId === 7703 || actor.npcTypeId === 7702);
     expect(sets.map((actor) => actor.spawnTick)).toEqual(
-      Array.from({ length: 6 }, (_, index) => [72 + 350 * index, 72 + 350 * index]).flat(),
+      Array.from({ length: 3 }, (_, index) => [72 + 350 * index, 72 + 350 * index]).flat(),
     );
     expect(sets.every((actor) => actor.alive)).toBe(true);
-    expect(new Set(sets.map((actor) => actor.id)).size).toBe(12);
+    expect(new Set(sets.map((actor) => actor.id)).size).toBe(6);
     expect(zukWaveView(engine)).toMatchObject({ state: { setTimer: 350, timerPaused: false } });
   });
 
@@ -1722,28 +1722,28 @@ describe('Zuk ordinary automatic sets', () => {
     expect(zukWaveView(engine)).toMatchObject({ state: { setTimer: null, timerPaused: false } });
     for (const type of ['spawn-set', 'replace-set', 'clear-spawns', 'respawn-glyph', 'spawn-jad'] as const)
       engine.executeEncounterCommand({ encounter: 'zuk', type });
-    advance(engine, 1000);
+    advance(engine, 300);
     engine.setMechanicsConfig({ zukAttacks: false, infiniteHealth: true });
     expect(zukWaveView(engine)).toMatchObject({ state: { setTimer: 52, timerPaused: false } });
 
-    advance(engine, 1052);
+    advance(engine, 352);
 
     expect(
       world
         .getNpcs()
         .filter((actor) => actor.npcTypeId === 7703)
         .map((actor) => actor.spawnTick),
-    ).toEqual([1052]);
+    ).toEqual([352]);
     engine.setMechanicsConfig({ zukAttacks: false, zukSets: false, infiniteHealth: true });
-    advance(engine, 2000);
+    advance(engine, 720);
     engine.setMechanicsConfig({ zukAttacks: false, infiniteHealth: true });
-    advance(engine, 2350);
+    advance(engine, 1070);
     expect(
       world
         .getNpcs()
         .filter((actor) => actor.npcTypeId === 7703)
         .map((actor) => actor.spawnTick),
-    ).toEqual([1052, 2350]);
+    ).toEqual([352, 1070]);
   });
 
   it('clears a due scheduler on boss death and restores the opening on a seeded reset', () => {

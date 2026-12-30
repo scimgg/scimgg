@@ -7,6 +7,7 @@ import { isTileInYamaMeleeRange } from '../../../../npcs/yama/yama';
 import { WaveController } from '../../../../render/effects/controllers/WaveController';
 import { engineFor, saveArena } from '../../../__tests__/testEngine';
 import { runAttempt, scriptedPerformer, TrainingDriver } from '../../../driver';
+import { type MoveFacts, moveFactsOf, projectGroundClick, STILL } from '../../../groundClick';
 import type { MissReason, Tech, Tile } from '../../../model';
 import { beforeOffset, variationsOf, walkTo } from '../../../tech';
 import { phase3 } from '../binding';
@@ -17,8 +18,10 @@ import { waveConfigIn } from '../waveAnswers';
 
 /**
  * The certificate for what the lessons say about stepping into a shadow wave. Everything here is the
- * simulator's own behavior, played on the engine and drawn by its own wave renderer: no wording about
- * waves may claim more than this.
+ * simulator's own behavior, drawn by its own wave renderer: no wording about waves may claim more than
+ * this. The many clicks of the rule are read off the fight's own wave tiles along the path its own
+ * pathfinder walks ({@link play}); one of each kind is played on the engine to show it resolves them
+ * the same way ({@link fight}).
  *
  * What a wave is (`waves.ts`). Two diagonal arms in an X, each two tiles deep, sweeping south to north
  * at two tiles a tick. The arms cross on one column (x = 30, the middle mage tile's): there the wave is
@@ -66,24 +69,54 @@ const WALKS: readonly Mode[] = ['run on, Ctrl held (walks)', 'run off (walks)'];
 const [waves] = variationsOf(shadowWaves);
 const driver = () => new TrainingDriver(engineFor(waves));
 
+interface Trial {
+  readonly start: Tile;
+  readonly tell: number;
+  /** A number of tiles straight toward the wave, or a tile. */
+  readonly click: number | Tile | null;
+  readonly mode: Mode;
+  readonly until: number;
+}
+
+interface Played {
+  /** The first tick a wave hit, or null. */
+  readonly hit: number | null;
+  /** Each tick's tile from the tell on. */
+  readonly tiles: Tile[];
+}
+
+const isRunOff = (mode: Mode) => mode === 'run off, Ctrl held (runs)' || mode === 'run off (walks)';
+const isCtrl = (mode: Mode) => mode === 'run off, Ctrl held (runs)' || mode === 'run on, Ctrl held (walks)';
+
+/** A learner standing in the waves-only fight, whose arena it installs. */
+const learner = (): MoveFacts => moveFactsOf(driver().applySituation(waves).sample);
+
 /**
- * The waves-only fight with the learner on `start`, played to the `tell` sample; then `click` (a
- * number of tiles straight toward the wave, or a tile), and on until `until`. Returns the tick a wave
- * hit, or null, and each tick's tile from the tell on.
+ * A learner on `start` who clicks on the `tell` sample: the path the click walks, and the first tick a
+ * wave is on the tile the tick before left them on. What the fight does, without playing up to the tell.
  */
-function play(
-  on: TrainingDriver,
-  options: {
-    readonly start: Tile;
-    readonly tell: number;
-    readonly click: number | Tile | null;
-    readonly mode: Mode;
-    readonly until: number;
-  },
-): { readonly hit: number | null; readonly tiles: Tile[] } {
+function play(facts: MoveFacts, { start, tell, click, mode, until }: Trial): Played {
+  const to: Tile = click === null ? start : typeof click === 'number' ? [start[0], start[1] - click] : click;
+  const move = projectGroundClick(
+    { ...facts, tick: tell, from: start, runEnabled: !isRunOff(mode), onward: STILL },
+    { to, ctrl: isCtrl(mode) },
+  );
+  if ('unknown' in move) throw new Error(move.unknown);
+  let hit: number | null = null;
+  const tiles: Tile[] = [];
+  for (let tick = tell; tick <= until; tick++) {
+    const [x, y] = move.at(tick);
+    tiles.push([x, y]);
+    if (hit === null && tick < until && isWaveTile(x, y, tick + 1)) hit = tick + 1;
+  }
+  return { hit, tiles };
+}
+
+/** The same on the engine: the waves-only fight played to the `tell` sample, then the click, and on until `until`. */
+function fight(on: TrainingDriver, options: Trial): Played {
   const { start, tell, click, mode, until } = options;
-  const runOff = mode === 'run off, Ctrl held (runs)' || mode === 'run off (walks)';
-  const ctrl = mode === 'run off, Ctrl held (runs)' || mode === 'run on, Ctrl held (walks)';
+  const runOff = isRunOff(mode);
+  const ctrl = isCtrl(mode);
   const situation = phase3.situation({
     loadout: 'learner-mage',
     layers: { waves: true },
@@ -178,14 +211,48 @@ describe('what a shadow wave is, on the grid', () => {
     expect(waveConfigIn(alone.sample)).toEqual(waveConfigIn(full.sample));
     const on = driver();
     for (const hits of ARRIVALS) {
-      expect(play(on, { start: HOME, tell: hits - 3, click: null, mode: 'run', until: hits + 1 }).hit).toBe(hits);
+      expect(fight(on, { start: HOME, tell: hits - 3, click: null, mode: 'run', until: hits + 1 }).hit).toBe(hits);
+    }
+  });
+
+  // One of each kind of click the tests below ask about: hit and missed, in each way of moving, on each
+  // kind of row and beside the crossing column.
+  it('is resolved by the fight as it is read below: the same tiles walked, the same tick hit', () => {
+    const [hits] = ARRIVALS;
+    const beside: Tile = [HOME[0] + 1, HOME[1] - 1];
+    const between: Tile = [HOME[0], HOME[1] - 1];
+    const trials: (Pick<Trial, 'start' | 'click' | 'mode'> & { readonly back: number; readonly passes: boolean })[] = [
+      ...MODES.flatMap((mode) => [
+        { start: HOME, back: 3, click: 1, mode, passes: false },
+        { start: HOME, back: 2, click: 1, mode, passes: true },
+        { start: HOME, back: 1, click: 1, mode, passes: false },
+      ]),
+      { start: HOME, back: 6, click: 5, mode: 'run', passes: true },
+      { start: HOME, back: 5, click: 3, mode: 'run on, Ctrl held (walks)', passes: true },
+      { start: between, back: 2, click: 2, mode: 'run', passes: true },
+      { start: between, back: 3, click: 2, mode: 'run off (walks)', passes: true },
+      { start: between, back: 2, click: 1, mode: 'run', passes: false },
+      { start: beside, back: 2, click: [beside[0] - 1, beside[1] - 2], mode: 'run', passes: true },
+      { start: beside, back: 4, click: [beside[0] - 1, beside[1] - 4], mode: 'run', passes: true },
+      { start: beside, back: 2, click: [beside[0] + 3, beside[1] + 1], mode: 'run', passes: false },
+      { start: [HOME[0] + 1, HOME[1]], back: 2, click: [HOME[0], HOME[1] - 2], mode: 'run', passes: false },
+    ];
+    const facts = learner();
+    const on = driver();
+    for (const { back, passes, ...trial } of trials) {
+      const reaches = arrival(trial.start, hits - 10);
+      const options = { ...trial, tell: reaches - back, until: reaches + PAST };
+      const played = fight(on, options);
+      const at = `[${trial.start}], ${trial.mode}, ${back} ticks before, ${trial.click}`;
+      expect(played, at).toEqual(play(facts, options));
+      expect(played.hit === null, at).toBe(passes);
     }
   });
 });
 
 describe('the rule: on the crossing column, click toward the wave when it is four tiles away', () => {
   it('the window is the one tick the wave is drawn four, then three tiles away: every wave, every way of moving', () => {
-    const on = driver();
+    const on = learner();
     for (const hits of ARRIVALS) {
       // What is on screen on each tick a learner might click.
       expect(drawnAhead(HOME, hits - 3)).toEqual([6, 5]);
@@ -208,7 +275,7 @@ describe('the rule: on the crossing column, click toward the wave when it is fou
   });
 
   it('holds on every row the wave lands its lower row on, and for Ctrl-clicks and run off alike', () => {
-    const on = driver();
+    const on = learner();
     for (const row of LOWER_ROWS) {
       const tile: Tile = [COLUMN, row];
       const hits = arrival(tile, 30);
@@ -259,7 +326,7 @@ describe('the rule: on the crossing column, click toward the wave when it is fou
     row,
     modes,
   }) => {
-    const on = driver();
+    const on = learner();
     const hits = arrival(tile, 30);
     const wrong: string[] = [];
     for (const mode of modes) {
@@ -427,7 +494,7 @@ describe('cues on the floor that need no counting, for a learner on the middle m
 
 describe('where the rule stops', () => {
   it('on the rows between, one step never passes; two tiles do, at a run in the same window or at a walk a tick sooner', () => {
-    const on = driver();
+    const on = learner();
     for (const row of UPPER_ROWS) {
       const tile: Tile = [COLUMN, row];
       const hits = arrival(tile, 30);
@@ -451,7 +518,7 @@ describe('where the rule stops', () => {
 
   // After one step into a wave the learner is on such a row: why the step back comes before a close second wave.
   it('so from one tile into the waves a second wave seven ticks behind cannot be stepped into', () => {
-    const on = driver();
+    const on = learner();
     const [, , second, third] = ARRIVALS;
     expect(third - second).toBe(7);
     const stepped: Tile = [HOME[0], HOME[1] - 1];
@@ -462,7 +529,7 @@ describe('where the rule stops', () => {
   });
 
   /** Every click within four tiles of `tile` on each of the six ticks before a wave reaches it: the ones that pass. */
-  function passingClicks(on: TrainingDriver, tile: Tile, mode: Mode): string[] {
+  function passingClicks(on: MoveFacts, tile: Tile, mode: Mode): string[] {
     const hits = arrival(tile, 30);
     const passing: string[] = [];
     for (let back = 6; back >= 1; back--) {
@@ -482,7 +549,7 @@ describe('where the rule stops', () => {
   // The other four mage tiles are not for these waves: in the base phase both arms arrive together and
   // cross on the middle tile's column.
   it('beside the crossing column on the middle tile’s row, no click within four tiles passes, on any tick', () => {
-    const on = driver();
+    const on = learner();
     const tile: Tile = [COLUMN + 1, HOME[1]];
     expect(MAGE_TILES).toContainEqual(tile);
     expect(passingClicks(on, tile, 'run')).toEqual([]);
@@ -497,7 +564,7 @@ describe('where the rule stops', () => {
   }, 120_000);
 
   it('beside it one row south, only a run diagonally onto the crossing column passes: no walk, no single step', () => {
-    const on = driver();
+    const on = learner();
     const [x, y] = [COLUMN + 1, HOME[1] - 1];
     expect(MAGE_TILES).toContainEqual([x, y]);
     expect(passingClicks(on, [x, y], 'run')).toEqual([

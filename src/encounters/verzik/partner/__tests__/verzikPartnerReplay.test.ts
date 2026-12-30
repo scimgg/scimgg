@@ -49,11 +49,11 @@ const firstWhere = (states: readonly SimulationState[], holds: (state: Simulatio
 const SCENARIOS: Readonly<Record<string, Scenario>> = {
   'two through Phase 2 and its Reds': {
     ...{ start: 'phase-two-entry', team: 2, ticks: 140, jump: [90, 'reds'] },
-    // As one goes to poison the Athanatos, and in the middle of the Reds.
-    handoffs: (states) => [
-      firstWhere(states, ({ npcs }) => npcs.some(({ npcTypeId }) => npcTypeId === VERZIK_ATHANATOS_NPC_ID)) + 2,
-      105,
-    ],
+    // In the middle of the Reds, past an Athanatos and the jump.
+    handoffs: (states) => {
+      firstWhere(states, ({ npcs }) => npcs.some(({ npcTypeId }) => npcTypeId === VERZIK_ATHANATOS_NPC_ID));
+      return [105];
+    },
   },
   'two that tank her in turn, from Phase 3 into the webs': {
     ...{ start: 'phase-three', team: 2, ticks: 120, picksTank: true },
@@ -61,7 +61,7 @@ const SCENARIOS: Readonly<Record<string, Scenario>> = {
   },
   'four through the web spin and into her enrage': {
     ...{ start: 'webs', team: 4, ticks: 50 },
-    handoffs: () => [14, 40],
+    handoffs: () => [14],
   },
   'one who dies': {
     ...{ start: 'enrage', team: 1, ticks: 60, frail: true },

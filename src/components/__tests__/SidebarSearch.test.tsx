@@ -17,6 +17,7 @@ import {
   useSidebarSearch,
 } from '../SidebarSearch';
 import { REVEAL_NO_GAME_PANEL_REASON, revealSetting, useGamePanelRevealDestination } from '../settingsReveal';
+import { getByLabel, queryByLabel } from './byLabel';
 
 vi.mock('../../hooks/useIsTouchOnly', () => ({ useIsTouchOnly: vi.fn(() => false) }));
 // Verzik stays unlisted here whatever the catalog says today, so the listing rule stays covered.
@@ -108,7 +109,7 @@ function renderDrawers({
 
 /** Presses a drawer's magnifier with `pointerType` and returns its field. */
 function openSearch(drawer: HTMLElement, pointerType = 'mouse'): HTMLInputElement {
-  const toggle = within(drawer).getByRole('button', { name: 'Search settings and plugins' });
+  const toggle = getByLabel('button', 'Search settings and plugins', drawer);
   fireEvent.pointerDown(toggle, { pointerType });
   fireEvent.click(toggle);
   return within(drawer).getByRole('textbox', { name: 'Search settings and plugins' }) as HTMLInputElement;
@@ -157,14 +158,14 @@ describe('SidebarSearch: the header magnifier', () => {
     const { settings } = renderDrawers();
     expect(within(settings).queryByRole('textbox')).toBeNull();
     expect(settings.querySelector('.drawer-search-bar')).toBeNull();
-    const toggle = within(settings).getByRole('button', { name: 'Search settings and plugins' });
+    const toggle = getByLabel('button', 'Search settings and plugins', settings);
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(toggle.querySelector('svg[data-glyph="search"]')).not.toBeNull();
   });
 
   it('names itself at once on mouse hover with the app hover card, never the browser tooltip', async () => {
     const { settings } = renderDrawers();
-    const toggle = within(settings).getByRole('button', { name: 'Search settings and plugins' });
+    const toggle = getByLabel('button', 'Search settings and plugins', settings);
     // HoverHintButton's empty title: it also blocks a native tooltip inherited from an ancestor.
     expect(toggle.getAttribute('title')).toBe('');
     fireEvent.pointerEnter(toggle, { pointerType: 'mouse' });
@@ -173,7 +174,7 @@ describe('SidebarSearch: the header magnifier', () => {
 
   it('shows no hint for a finger, whose tap belongs to the button', () => {
     const { settings } = renderDrawers();
-    const toggle = within(settings).getByRole('button', { name: 'Search settings and plugins' });
+    const toggle = getByLabel('button', 'Search settings and plugins', settings);
     fireEvent.pointerEnter(toggle, { pointerType: 'touch' });
     fireEvent.pointerDown(toggle, { pointerType: 'touch' });
     expect(screen.queryByRole('tooltip')).toBeNull();
@@ -191,14 +192,14 @@ describe('SidebarSearch: the header magnifier', () => {
 
   it('hides again from the magnifier, the X, Escape, or leaving it empty', () => {
     const { settings } = renderDrawers();
-    const toggle = within(settings).getByRole('button', { name: 'Search settings and plugins' });
+    const toggle = getByLabel('button', 'Search settings and plugins', settings);
 
     openSearch(settings);
     fireEvent.click(toggle);
     expect(within(settings).queryByRole('textbox')).toBeNull();
 
     searchFor(settings, 'camera');
-    fireEvent.click(within(settings).getByRole('button', { name: 'Close search' }));
+    fireEvent.click(getByLabel('button', 'Close search', settings));
     expect(within(settings).queryByRole('textbox')).toBeNull();
 
     const field = searchFor(settings, 'camera');
@@ -320,9 +321,7 @@ describe('SidebarSearch: matches that cannot be shown now', () => {
       'Turn on Transparent chatbox to use this.',
     );
     expect(
-      revealsDuring(() =>
-        fireEvent.click(within(clickThrough).getByRole('button', { name: /Show Transparent chatbox/ })),
-      ),
+      revealsDuring(() => fireEvent.click(getByLabel('button', /Show Transparent chatbox/, clickThrough))),
     ).toEqual([{ id: settingsSearchId('Interface', 'Transparent chatbox'), surface: 'settings' }]);
   });
 
@@ -337,7 +336,7 @@ describe('SidebarSearch: matches that cannot be shown now', () => {
     expect(clickThrough.querySelector('.drawer-search-result__reason')?.textContent).toBe(
       'Requires a Resizable layout.',
     );
-    expect(within(clickThrough).getByRole('button', { name: /Open Layout settings/ })).toBeDefined();
+    expect(getByLabel('button', /Open Layout settings/, clickThrough)).toBeDefined();
   });
 
   it('leaves out the rows of a plugin whose encounters are all unlisted, except inside one of them', () => {
@@ -417,7 +416,7 @@ describe('SidebarSearch: going to a result, and back', () => {
     });
 
     expect(within(settings).queryByRole('button', { name: /Results for/ })).toBeNull();
-    const back = within(plugins).getByRole('button', { name: 'Results for “show”' });
+    const back = getByLabel('button', 'Results for “show”', plugins);
     fireEvent.click(back);
     expect(within(plugins).getByRole('textbox')).toHaveValue('show');
     expect(plugins.querySelector<HTMLElement>('.drawer-search-results')?.scrollTop).toBe(120);
@@ -428,7 +427,7 @@ describe('SidebarSearch: going to a result, and back', () => {
   it('brings the way back with its full list showing before it scrolls back', () => {
     const { settings, plugins } = renderDrawers();
     searchFor(settings, 'show');
-    fireEvent.click(within(settings).getByRole('button', { name: /^Show remaining/ }));
+    fireEvent.click(getByLabel('button', /^Show remaining/, settings));
     const total = settings.querySelectorAll('.drawer-search-result').length;
     expect(total).toBeGreaterThan(12);
     const results = settings.querySelector<HTMLElement>('.drawer-search-results');
@@ -437,9 +436,9 @@ describe('SidebarSearch: going to a result, and back', () => {
     act(() => {
       fireEvent.click(row(settings, 'Show hitpoint percentage'));
     });
-    fireEvent.click(within(plugins).getByRole('button', { name: 'Results for “show”' }));
+    fireEvent.click(getByLabel('button', 'Results for “show”', plugins));
     expect(plugins.querySelectorAll('.drawer-search-result')).toHaveLength(total);
-    expect(within(plugins).queryByRole('button', { name: /^Show remaining/ })).toBeNull();
+    expect(queryByLabel('button', /^Show remaining/, plugins)).toBeNull();
     expect(plugins.querySelector<HTMLElement>('.drawer-search-results')?.scrollTop).toBe(480);
   });
 
@@ -450,12 +449,12 @@ describe('SidebarSearch: going to a result, and back', () => {
     fireEvent.click(row(settings, 'Keybinds'));
     // What App does for a game-panel reveal: the drawer over the panel goes, for navigation.
     closeDrawerForNavigation('settings');
-    fireEvent.click(within(settings).getByRole('button', { name: 'Toggle settings' }));
-    fireEvent.click(within(settings).getByRole('button', { name: 'Toggle settings' }));
-    expect(within(settings).getByRole('button', { name: 'Results for “rebind”' })).toBeDefined();
+    fireEvent.click(getByLabel('button', 'Toggle settings', settings));
+    fireEvent.click(getByLabel('button', 'Toggle settings', settings));
+    expect(getByLabel('button', 'Results for “rebind”', settings)).toBeDefined();
     // The player closing it themselves ends it.
-    fireEvent.click(within(settings).getByRole('button', { name: 'Toggle settings' }));
-    fireEvent.click(within(settings).getByRole('button', { name: 'Toggle settings' }));
+    fireEvent.click(getByLabel('button', 'Toggle settings', settings));
+    fireEvent.click(getByLabel('button', 'Toggle settings', settings));
     expect(within(settings).queryByRole('button', { name: /Results for/ })).toBeNull();
   });
 
@@ -463,7 +462,7 @@ describe('SidebarSearch: going to a result, and back', () => {
     const { settings, plugins } = renderDrawers();
     searchFor(settings, 'hp bar');
     fireEvent.click(row(settings, 'Boss Health Bar'));
-    expect(within(plugins).getByRole('button', { name: 'Results for “hp bar”' })).toBeDefined();
+    expect(getByLabel('button', 'Results for “hp bar”', plugins)).toBeDefined();
     searchFor(settings, 'camera');
     expect(within(plugins).queryByRole('button', { name: /Results for/ })).toBeNull();
   });
@@ -472,8 +471,8 @@ describe('SidebarSearch: going to a result, and back', () => {
     const { settings, plugins } = renderDrawers();
     searchFor(settings, 'hp bar');
     fireEvent.click(row(settings, 'Boss Health Bar'));
-    fireEvent.click(within(plugins).getByRole('button', { name: 'Toggle plugins' }));
-    fireEvent.click(within(plugins).getByRole('button', { name: 'Toggle plugins' }));
+    fireEvent.click(getByLabel('button', 'Toggle plugins', plugins));
+    fireEvent.click(getByLabel('button', 'Toggle plugins', plugins));
     expect(within(plugins).queryByRole('button', { name: /Results for/ })).toBeNull();
   });
 
@@ -504,7 +503,7 @@ describe('SidebarSearch: keybinds in the game panel', () => {
     expect(revealsDuring(() => fireEvent.click(keybinds))).toEqual([
       { id: GAMEPANEL_KEYBINDS_ID, surface: 'gamepanel' },
     ]);
-    expect(within(settings).getByRole('button', { name: 'Results for “rebind”' })).toBeDefined();
+    expect(getByLabel('button', 'Results for “rebind”', settings)).toBeDefined();
   });
 
   it('says a keybind row needs a keyboard on a touch-only device', () => {

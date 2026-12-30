@@ -5,6 +5,7 @@ import type { ComponentProps } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { type EncounterCredits, EncounterRegistry } from '../../core/encounters/encounterFactory';
 import { EncounterPicker } from '../EncounterPicker';
+import { getByLabel, queryByLabel } from './byLabel';
 
 // A fixture kind the catalog treats as unlisted, so the rail's filter stays covered whatever ships
 // unlisted today. Every other kind keeps the real answer.
@@ -159,7 +160,7 @@ describe('EncounterPicker', () => {
     expect(within(rail()).getByText('Yama')).toBeInTheDocument();
     expect(within(rail()).getByText('Zulrah')).toBeInTheDocument();
     // Lobby is the footer link, not a rail boss.
-    expect(screen.getByRole('button', { name: 'Return to Lobby' })).toBeInTheDocument();
+    expect(getByLabel('button', 'Return to Lobby')).toBeInTheDocument();
     // First available boss (yama_p3) is selected, so its contracts render.
     expect(contractRow('Standard')).toBeInTheDocument();
     expect(within(detail()).getByText('Hard Mode')).toBeInTheDocument();
@@ -180,8 +181,8 @@ describe('EncounterPicker', () => {
     renderPicker();
     const standard = contractRow('Standard');
     expect(standard).toHaveClass('selected');
-    expect(within(standard).getByRole('button', { name: 'Enter' })).toBeInTheDocument();
-    expect(within(standard).getByRole('button', { name: 'Configure' })).toBeInTheDocument();
+    expect(getByLabel('button', 'Enter', standard)).toBeInTheDocument();
+    expect(getByLabel('button', 'Configure', standard)).toBeInTheDocument();
 
     const hard = contractRow('Hard Mode');
     expect(within(hard).getByText('Soon')).toBeInTheDocument();
@@ -190,7 +191,7 @@ describe('EncounterPicker', () => {
 
   it('calls onEnter + onClose when entering an available contract', () => {
     const props = renderPicker();
-    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+    fireEvent.click(getByLabel('button', 'Enter'));
     expect(props.onEnter).toHaveBeenCalledWith('yama_p3');
     expect(props.onClose).toHaveBeenCalledTimes(1);
   });
@@ -198,13 +199,13 @@ describe('EncounterPicker', () => {
   it('enters a contract as its own kind', () => {
     const props = renderPicker();
     fireEvent.click(within(rail()).getByText('Vardorvis').closest('.picker-boss') as HTMLElement);
-    fireEvent.click(within(contractRow('Awakened')).getByRole('button', { name: 'Enter' }));
+    fireEvent.click(getByLabel('button', 'Enter', contractRow('Awakened')));
     expect(props.onEnter).toHaveBeenCalledExactlyOnceWith('vardorvis_awakened');
   });
 
   it('calls onConfigure + onClose when configuring an available contract', () => {
     const props = renderPicker();
-    fireEvent.click(screen.getByRole('button', { name: 'Configure' }));
+    fireEvent.click(getByLabel('button', 'Configure'));
     expect(props.onConfigure).toHaveBeenCalledWith('yama_p3', 'Standard', 'Baseline contract');
     expect(props.onClose).toHaveBeenCalledTimes(1);
   });
@@ -212,7 +213,7 @@ describe('EncounterPicker', () => {
   it('enters directly from a no-variant boss base row', () => {
     const props = renderPicker();
     fireEvent.click(within(rail()).getByText('Zulrah').closest('.picker-boss') as HTMLElement);
-    fireEvent.click(within(detail()).getByRole('button', { name: 'Enter' }));
+    fireEvent.click(getByLabel('button', 'Enter', detail()));
     expect(props.onEnter).toHaveBeenCalledWith('zulrah');
     expect(props.onClose).toHaveBeenCalledTimes(1);
   });
@@ -247,7 +248,7 @@ describe('EncounterPicker', () => {
       expect(link).toHaveAttribute('tabindex', '-1');
       expect(fireEvent.mouseDown(link)).toBe(false);
     }
-    fireEvent.click(within(detail()).getByRole('button', { name: 'Enter' }));
+    fireEvent.click(getByLabel('button', 'Enter', detail()));
 
     expect(props.onEnter).toHaveBeenCalledWith('beta_boss');
     expect(props.onClose).toHaveBeenCalledTimes(1);
@@ -256,7 +257,7 @@ describe('EncounterPicker', () => {
   it('renders a base "Standard Fight" row for a no-variant boss and configures it', () => {
     const props = renderPicker();
     fireEvent.click(within(rail()).getByText('Zulrah').closest('.picker-boss') as HTMLElement);
-    fireEvent.click(screen.getByRole('button', { name: 'Configure' }));
+    fireEvent.click(getByLabel('button', 'Configure'));
     expect(props.onConfigure).toHaveBeenCalledWith('zulrah', 'Standard Fight', 'Serpentine boss encounter');
     expect(props.onClose).toHaveBeenCalledTimes(1);
   });
@@ -265,7 +266,7 @@ describe('EncounterPicker', () => {
     const props = renderPicker();
     fireEvent.click(within(rail()).getByText('Beta Boss').closest('.picker-boss') as HTMLElement);
     expect(within(detail()).queryByText('Standard Fight')).toBeNull();
-    fireEvent.click(within(contractRow('Awakened')).getByRole('button', { name: 'Configure' }));
+    fireEvent.click(getByLabel('button', 'Configure', contractRow('Awakened')));
     expect(props.onConfigure).toHaveBeenCalledWith('beta_boss', 'Awakened', 'A work-in-progress boss encounter');
   });
 
@@ -282,7 +283,7 @@ describe('EncounterPicker', () => {
     fireEvent.mouseEnter(contractRow('Standard'));
     expect(contractRow('Standard')).toHaveClass('selected');
     expect(props.onConfigure).not.toHaveBeenCalled();
-    fireEvent.click(within(contractRow('Awakened')).getByRole('button', { name: 'Configure' }));
+    fireEvent.click(getByLabel('button', 'Configure', contractRow('Awakened')));
     expect(props.onConfigure).toHaveBeenCalledWith('vardorvis_awakened', 'Awakened', 'Harder');
   });
 
@@ -290,7 +291,7 @@ describe('EncounterPicker', () => {
     const props = renderPicker();
     fireEvent.change(screen.getByRole('combobox', { name: 'Encounter' }), { target: { value: 'vardorvis' } });
     expect(contractRow('Standard')).toHaveClass('selected');
-    fireEvent.click(within(contractRow('Standard')).getByRole('button', { name: 'Enter' }));
+    fireEvent.click(getByLabel('button', 'Enter', contractRow('Standard')));
     expect(props.onEnter).toHaveBeenCalledWith('vardorvis');
   });
 
@@ -304,7 +305,7 @@ describe('EncounterPicker', () => {
 
   it('calls onClose when the close button is clicked', () => {
     const props = renderPicker();
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(getByLabel('button', 'Close'));
     expect(props.onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -331,7 +332,7 @@ describe('EncounterPicker', () => {
 
   it('returns to the lobby via a text-only navigation button outside the contract actions', () => {
     const props = renderPicker();
-    const button = screen.getByRole('button', { name: 'Return to Lobby' });
+    const button = getByLabel('button', 'Return to Lobby');
     expect(button.textContent).toBe('Return to Lobby');
     expect(button.querySelector('svg')).toBeNull();
     expect(button).toHaveAttribute('tabindex', '-1');
@@ -344,7 +345,7 @@ describe('EncounterPicker', () => {
 
   it('omits the Learn action when onTutorialMode is not provided', () => {
     renderPicker();
-    expect(screen.queryByRole('button', { name: 'Learn' })).toBeNull();
+    expect(queryByLabel('button', 'Learn')).toBeNull();
   });
 
   it('defaults the selection to the encounter the user is currently in', () => {
@@ -448,7 +449,7 @@ describe('EncounterPicker', () => {
     expect(within(contractRow('Standard')).getByLabelText('Lessons available')).toBeVisible();
     expect(within(contractRow('Hard Mode')).queryByLabelText('Lessons available')).toBeNull();
     expect(detail().querySelector('.picker-hero-title')).not.toHaveTextContent('Lessons');
-    expect(within(detail()).getByRole('button', { name: 'Learn' })).toBeInTheDocument();
+    expect(getByLabel('button', 'Learn', detail())).toBeInTheDocument();
   });
 
   it('pairs Beta and Lessons in the rail, native selector and header of a single fight', () => {
@@ -482,10 +483,10 @@ describe('EncounterPicker', () => {
 
   it('offers the Learn action only for the boss that has tutorials', () => {
     renderPicker({ onTutorialMode: vi.fn() });
-    expect(within(detail()).getByRole('button', { name: 'Learn' })).toBeInTheDocument();
+    expect(getByLabel('button', 'Learn', detail())).toBeInTheDocument();
 
     fireEvent.click(within(rail()).getByText('Zulrah').closest('.picker-boss') as HTMLElement);
-    expect(within(detail()).queryByRole('button', { name: 'Learn' })).toBeNull();
+    expect(queryByLabel('button', 'Learn', detail())).toBeNull();
   });
 
   describe('the Inferno', () => {
@@ -495,7 +496,7 @@ describe('EncounterPicker', () => {
       const card = within(rail()).getByText('The Inferno').closest('.picker-boss') as HTMLElement;
       expect(within(rail()).queryByText('TzKal-Zuk')).toBeNull();
       fireEvent.click(card);
-      fireEvent.click(within(detail()).getByRole('button', { name: 'Enter' }));
+      fireEvent.click(getByLabel('button', 'Enter', detail()));
       expect(props.onEnter).toHaveBeenCalledWith('inferno');
     });
   });
@@ -532,7 +533,7 @@ describe('EncounterPicker', () => {
         authors: [{ name: 'Alex' }, { name: 'Alex', github: 'example-alex' }, { name: 'third' }],
         thanks: [{ name: 'example-helper' }, { name: 'another-helper' }],
       });
-      const more = within(credits).getByRole('button', { name: 'View all 5 encounter credits' });
+      const more = getByLabel('button', 'View all 5 encounter credits', credits);
       expect(credits).toHaveTextContent('Built by Alex');
       expect(credits).not.toHaveTextContent('third');
       expect(credits).not.toHaveTextContent('With thanks to');
@@ -549,7 +550,7 @@ describe('EncounterPicker', () => {
       expect(roster).not.toBeInTheDocument();
       expect(more).toHaveAttribute('aria-expanded', 'false');
       fireEvent.click(more);
-      fireEvent.click(screen.getByRole('button', { name: 'Close credits' }));
+      fireEvent.click(getByLabel('button', 'Close credits'));
       expect(more).toHaveAttribute('aria-expanded', 'false');
     });
 

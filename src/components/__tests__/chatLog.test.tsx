@@ -10,12 +10,12 @@ import { type ReplayDisplayFrame, ReplayRecorder } from '../../core/ReplayRecord
 import { ReplayFrameStore } from '../../core/replayFrameStore';
 import { SimulationEngine } from '../../core/SimulationEngine';
 import { TickProgressStore } from '../../core/tickProgressStore';
-import { encounterRegistry } from '../../encounters/registry';
+import { LobbyEncounter } from '../../encounters/lobby/LobbyEncounter';
 import { clipReplayData } from '../../replay/replayClip';
 import { CHAT_LOG_LIMIT, type ChatLogEntry, ChatLogProjection, useChatLog } from '../chatLog';
 
 type MessageEvent = Extract<CoreGameEvent, { type: 'game_message' }>;
-const initialState = new SimulationEngine({ encounter: encounterRegistry.create('yama_p3') }).getState();
+const initialState = new SimulationEngine({ encounter: new LobbyEncounter() }).getState();
 
 function message(tick: number, eventId: number, text = `line ${eventId}`): MessageEvent {
   return { type: 'game_message', tick, eventId, kind: 'game', segments: [{ text }] };

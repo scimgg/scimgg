@@ -364,9 +364,7 @@ describe('Great Olm LOS geometry, 4-tick cycle, and head turning', () => {
     // Advance projectile travel ticks so either a standard auto or Prayer Sphere lands (a sphere's
     // damage comes a tick after its 6-tick flight).
     for (let i = 0; i < 7; i++) engine.advanceTick([35, 50]);
-    expect(engine.getState().damageHistory.some((h) => h.source === 'GreatOlm' || h.source === 'OlmPrayerSphere')).toBe(
-      true,
-    );
+    expect(engine.getDamageHistory().some((h) => h.source === 'GreatOlm' || h.source === 'OlmPrayerSphere')).toBe(true);
   });
 
   it('handles in-LOS MIDDLE claw-damage turns, AUTO stays, s=0 snaps, shifted AUTO_2 -> SPECIAL, unshifted SPECIAL turns, and Head return', () => {

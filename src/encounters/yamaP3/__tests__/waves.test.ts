@@ -1270,7 +1270,8 @@ describe('Sigil contract wave jitter', () => {
     const unjittered: WaveConfig = { ...sigil(), randomOffsets: false };
     for (let seed = 0; seed < 64; seed++) {
       const jittered: WaveConfig = { ...sigil(), seed };
-      for (let tick = 16; tick <= 400; tick++) {
+      // An arm a tick late shows on every tick the wave is in the arena: several ticks of each of its cycles.
+      for (let tick = 16; tick <= 400; tick += 9) {
         expect(tilesOf(tick, jittered, 0), `seed ${seed}, tick ${tick}`).toBe(tilesOf(tick, unjittered, 0));
       }
     }

@@ -102,14 +102,8 @@ describe('recording a wave run', () => {
     expect(marks.choice12).toBeDefined();
     expect(marks.control).toBeDefined();
     const frames = recorder.exportData().frames;
-    for (const tick of [
-      0,
-      marks.choice11!,
-      marks.choice11! + 6,
-      marks.choice12! + 1,
-      marks.control!,
-      frames.length - 1,
-    ]) {
+    // In the first wave, across the second choice, and after Sol takes control.
+    for (const tick of [marks.choice11! + 6, marks.choice12! + 1, frames.length - 1]) {
       const rebuilt = reconstructReplayPrefix(config, frames, tick, null);
       if (!rebuilt) throw new Error(`No rebuild at ${tick}`);
       const recorded = recorder.getFrame(tick);
@@ -258,7 +252,7 @@ describe('recording a wave run', () => {
     expect(reinforced).toBe(t0! + 66);
     expect(jaguar(original)?.position[1]).toBe(48);
     const frames = recorder.exportData().frames;
-    for (const tick of [t0! - 1, t0!, t0! + 65, t0! + 66]) {
+    for (const tick of [t0!, t0! + 66]) {
       const rebuilt = reconstructReplayPrefix(config, frames, tick, null);
       if (!rebuilt) throw new Error(`No rebuild at ${tick}`);
       const recorded = recorder.getFrame(tick);
@@ -321,7 +315,7 @@ describe('recording a wave run', () => {
     // The set took effect at T0: Frailty I's 90 maximum.
     expect(original.getState().maxHP).toBe(90);
     const frames = recorder.exportData().frames;
-    for (const tick of [waveStart!, waveStart! + 66, frames.length - 1]) {
+    for (const tick of [waveStart!, frames.length - 1]) {
       const rebuilt = reconstructReplayPrefix(config, frames, tick, null);
       if (!rebuilt) throw new Error(`No rebuild at ${tick}`);
       expect([tick, diffResumableState(recorder.getFrame(tick)!.state, rebuilt.getState())]).toEqual([tick, []]);

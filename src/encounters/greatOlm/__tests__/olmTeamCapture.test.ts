@@ -306,13 +306,23 @@ function playBeat(beat: CapturedTeamBeat, seed: number): CapturedTeamBeat['did']
 }
 
 /** A burning player's pulse with the other beside them or near, and whether the other caught it. */
-function catches({ phase, burner, pulse, other }: CapturedBurnContact, first: 'burner' | 'other'): boolean {
+function catches(contact: CapturedBurnContact, first: 'burner' | 'other'): boolean {
+  const known = CAUGHT[first].get(contact);
+  if (known !== undefined) return known;
+  const { phase, burner, pulse, other } = contact;
   const { team, tick } = burnContact({ phase, burner, pulse, other }, first);
-  return team.events.some(
+  const caught = team.events.some(
     (event) =>
       event.type === 'overhead_text' && event.tick === tick && event.overheadText === OLM_CAUGHT_BURN.shout.text,
   );
+  CAUGHT[first].set(contact, caught);
+  return caught;
 }
+/** Each recorded contact played once in each order of turns, for the tests that ask about it. */
+const CAUGHT = {
+  burner: new Map<CapturedBurnContact, boolean>(),
+  other: new Map<CapturedBurnContact, boolean>(),
+};
 
 /** A burns, and on their pulse B steps from `other.before` to `other.after`. The user's turn comes before a partner's. */
 function burnContact(
@@ -450,8 +460,10 @@ describe('Great Olm against a team, as recorded', () => {
 
     it('turns the same on a tie with no hand hit, some of them either way', () => {
       for (const beat of OLM_TEAM_TIES_NO_HAND) {
-        const did = new Set([1, 2, 3, 4, 5, 6, 7, 8].map((seed) => playBeat(beat, seed)));
-        expect(did, cite(beat)).toEqual(decisionsFor(beat));
+        const decisions = decisionsFor(beat);
+        const did = new Set<CapturedTeamBeat['did']>();
+        for (let seed = 1; seed <= 8 && (seed <= 2 || did.size < decisions.size); seed++) did.add(playBeat(beat, seed));
+        expect(did, cite(beat)).toEqual(decisions);
         expect(did, cite(beat)).toContain(beat.did);
       }
     });

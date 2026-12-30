@@ -4,7 +4,7 @@ import { Profiler } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DisplayTimelineSnapshot } from '../../core/displayTimeline';
 import { SimulationEngine } from '../../core/SimulationEngine';
-import { encounterRegistry } from '../../encounters/registry';
+import { LobbyEncounter } from '../../encounters/lobby/LobbyEncounter';
 import { OVERLAY_LAYER_Z_INDEX } from '../../render/core/commands';
 import { XpDropAnchorStore } from '../../render/overlay/xpDropAnchorStore';
 import { XpDropOverlay } from '../XpDropOverlay';
@@ -56,7 +56,7 @@ function drawnDrop(container: HTMLElement) {
 describe('XP drop sprite lifecycle', () => {
   it('keeps native sprite boxes and resizes canvas backing stores without recreating moving drops', () => {
     vi.stubGlobal('devicePixelRatio', 1);
-    const state = new SimulationEngine({ encounter: encounterRegistry.create('yama_p3') }).getState();
+    const state = new SimulationEngine({ encounter: new LobbyEncounter() }).getState();
     timeline.snapshot = {
       tick: 0,
       frameIndex: 0,
@@ -127,7 +127,7 @@ describe('XP drop sprite lifecycle', () => {
 
 describe('XP drops shown on their target', () => {
   function showTwoDrops(): void {
-    const state = new SimulationEngine({ encounter: encounterRegistry.create('yama_p3') }).getState();
+    const state = new SimulationEngine({ encounter: new LobbyEncounter() }).getState();
     const skills = [{ skill: 'attack' as const, amount: 100 }];
     timeline.snapshot = {
       tick: 0,

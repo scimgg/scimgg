@@ -18,7 +18,9 @@ import {
   WARDENS_FALLING_TILE_PUSH_CLIP,
   WARDENS_FALLING_TILE_PUSHES,
   WARDENS_FIRST_PHANTOM_ATTACKS,
+  WARDENS_FIRST_TICK_SPREAD,
   WARDENS_FIRST_WAVES_SHADOWS,
+  WARDENS_HELD_OUT_SHADOW_COUNTS,
   WARDENS_INSANITY_FIRST_PHANTOM_ATTACKS,
   WARDENS_INSANITY_SHADOW_COUNTS,
   WARDENS_KILLS,
@@ -38,20 +40,26 @@ import {
  * facts spec, written out on its own.
  */
 
-/** Mean shadows on each tick of the wave from `start`, over `runs` seeds. */
-function meanShadows(start: number, insanity: boolean, runs: number): number[] {
-  const totals = [0, 0, 0];
-  for (let seed = 0; seed < runs; seed++) {
+/** The shadows on each tick of the wave from `start`, for each of `runs` seeds. */
+function shadowsOf(start: number, insanity: boolean, runs: number): number[][] {
+  return Array.from({ length: runs }, (_, seed) => {
     const used = new Set<string>();
-    totals.forEach((_, beat) => {
+    return [0, 1, 2].map((beat) => {
       const clock = start + beat;
       const fallen = fallenTilesAt(clock - 1, insanity, seed);
       const tiles = lightningTiles({ seed, clock, insanity, fallen, used });
       for (const [x, y] of tiles) used.add(`${x},${y}`);
-      totals[beat]! += tiles.length;
+      return tiles.length;
     });
-  }
-  return totals.map((total) => total / runs);
+  });
+}
+
+const average = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+
+/** Mean shadows on each tick of the wave from `start`, over `runs` seeds. */
+function meanShadows(start: number, insanity: boolean, runs: number): number[] {
+  const waves = shadowsOf(start, insanity, runs);
+  return [0, 1, 2].map((beat) => average(waves.map((wave) => wave[beat]!)));
 }
 
 const rolls = ([min, max]: readonly [number, number]) => Array.from({ length: max - min + 1 }, (_, i) => min + i);
@@ -68,7 +76,7 @@ describe("Tumeken's Warden against the recordings", () => {
     let recorded = 0;
     let simulated = 0;
     for (const { start, ticks } of WARDENS_SHADOW_COUNTS) {
-      const mean = meanShadows(start, false, 300);
+      const mean = meanShadows(start, false, 400);
       ticks.forEach(([kills, total], beat) => {
         recorded += total;
         simulated += mean[beat]! * kills;
@@ -85,13 +93,42 @@ describe("Tumeken's Warden against the recordings", () => {
     let recorded = 0;
     let simulated = 0;
     for (const { start, counts } of kill) {
-      const mean = meanShadows(start, true, 300);
+      const mean = meanShadows(start, true, 400);
       counts.forEach((count, beat) => {
         recorded += count;
         simulated += mean[beat]!;
       });
     }
     expect(Math.abs(simulated / recorded - 1)).toBeLessThan(0.05);
+  });
+
+  it('casts the held-out kill its shadows', () => {
+    let recorded = 0;
+    let simulated = 0;
+    for (const { start, counts } of WARDENS_HELD_OUT_SHADOW_COUNTS) {
+      const mean = meanShadows(start, false, 300);
+      counts.forEach((count, beat) => {
+        recorded += count;
+        simulated += mean[beat]!;
+      });
+    }
+    expect(recorded).toBe(631);
+    expect(Math.abs(simulated / recorded - 1)).toBeLessThan(0.04);
+  });
+
+  it('strays from the mean no more than the recorded waves do', () => {
+    for (const [cycle, count, spread] of WARDENS_FIRST_TICK_SPREAD) {
+      const variances = [0, 6, 12].map((wave) => {
+        const first = shadowsOf(5 + cycle * 18 + wave, false, 300).map(([shadows]) => shadows!);
+        const mean = average(first);
+        return average(first.map((shadows) => (shadows - mean) ** 2));
+      });
+      const simulated = Math.sqrt(average(variances));
+      // Two and a half standard errors of the recorded figure, about spread / sqrt(2 x count).
+      expect(Math.abs(simulated - spread), `cycle ${cycle}`).toBeLessThan(
+        (2.5 * simulated) / Math.sqrt(2 * count) + 0.03,
+      );
+    }
   });
 
   it('pushes a player off a falling tile to where the game did, for damage it can deal', () => {

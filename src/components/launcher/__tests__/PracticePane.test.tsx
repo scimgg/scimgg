@@ -10,6 +10,7 @@ import { WardensEncounter } from '../../../encounters/wardens/WardensEncounter';
 import type { SetupContextControls } from '../../../types/setupContext';
 import type { DamageHistoryEntry } from '../../../types/simulation';
 import { deleteSetting, loadSetting } from '../../../util/storage';
+import { getByLabel } from '../../__tests__/byLabel';
 import { useHudReadouts, usePracticeControls } from '../../hudModel';
 import { MobilePracticeControls } from '../../MobilePracticeControls';
 import { PracticePane, type PracticePaneProps } from '../PracticePane';
@@ -207,7 +208,7 @@ it('keeps the launcher pane close icon named without a hover hint', () => {
   vi.useFakeTimers();
   const { props, view } = setup();
   view.rerender(<PracticePane {...props} onClose={vi.fn()} />);
-  const button = screen.getByRole('button', { name: 'Close Practice' });
+  const button = getByLabel('button', 'Close Practice');
   expect(button).not.toHaveAttribute('title');
   fireEvent.pointerEnter(button, { pointerType: 'mouse' });
   act(() => vi.advanceTimersByTime(1000));
@@ -223,11 +224,11 @@ describe('Practice Setup measurement', () => {
       expect(screen.queryByRole('button', { name: 'Set start here' })).toBeNull();
     }
     view.rerender(<PracticePane {...props} replaying />);
-    expect(screen.getByRole('button', { name: 'Setup' })).toHaveAttribute('aria-disabled', 'true');
+    expect(getByLabel('button', 'Setup')).toHaveAttribute('aria-disabled', 'true');
   });
   it('ignores tick-changing data but remeasures body and content resizes, excluding the nav height', () => {
     const { props, view, body, height, positions, observe, disconnect, resize, rerender } = setup();
-    expect(screen.getByRole('button', { name: 'Fight' })).toBeTruthy();
+    expect(getByLabel('button', 'Fight')).toBeTruthy();
     expect(observe).toHaveBeenCalledWith(body);
     expect(observe).toHaveBeenCalledWith(document.querySelector('.practice-panel'));
     height.mockClear();
@@ -328,15 +329,15 @@ describe('Reset to defaults in Practice', () => {
       onRestart: vi.fn(),
     };
     const view = render(<MobilePracticeControls {...props} setupContext={context(false, onReset)} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Back to Practice' }));
+    fireEvent.click(getByLabel('button', 'Back to Practice'));
     const rows = () =>
       Array.from(document.querySelectorAll('.osm-tools__groups > button')).map((row) => row.textContent);
     expect(rows().at(-1)).toBe('Reset to defaults');
     expect(rows().at(-2)).toBe('Restart fight');
-    fireEvent.click(screen.getByRole('button', { name: 'Reset to defaults' }));
+    fireEvent.click(getByLabel('button', 'Reset to defaults'));
     view.rerender(<MobilePracticeControls {...props} setupContext={context(true, onReset)} />);
     expect(rows().at(-1)).toBe('Defaults restoredUndo');
-    fireEvent.click(screen.getByRole('button', { name: 'Undo reset to defaults' }));
+    fireEvent.click(getByLabel('button', 'Undo reset to defaults'));
     expect(undo).toHaveBeenCalledOnce();
     view.rerender(<MobilePracticeControls {...props} setupContext={context(true)} />);
     expect(rows().at(-1)).toBe('Restart fight');
@@ -388,8 +389,8 @@ describe('a setup choice that waits for a restart', () => {
       />
     );
     const view = render(pane());
-    fireEvent.click(screen.getByRole('button', { name: 'Back to Practice' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Starting rows' }));
+    fireEvent.click(getByLabel('button', 'Back to Practice'));
+    fireEvent.click(getByLabel('button', 'Starting rows'));
     expect(screen.queryByText(NOTE)).toBeNull();
     engine.advanceTick(engine.getState().playerPosition);
     const changed = { ...saved, wardensStart: '5' };

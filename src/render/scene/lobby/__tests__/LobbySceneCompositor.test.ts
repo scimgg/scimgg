@@ -10,6 +10,7 @@ import type { Mesh3DCommand, NpcMesh3DCommand, RenderQueue } from '../../../core
 import { PRIMARY_NPC_ACTOR_ID } from '../../../npc/NpcInstanceManager';
 import type { InteractionState, NpcHitTestData, RenderContext, SceneOptions } from '../../types';
 import { LobbySceneCompositor } from '../LobbySceneCompositor';
+import { LobbyArenaRenderer } from '../lobbyArenaRenderer';
 import { LOBBY_EFFECT } from '../lobbyConstants';
 import type { LobbyExploreView } from '../lobbyExploreCamera';
 
@@ -32,13 +33,19 @@ const [LEVIATHAN, ZULRAH] = ['lobby-npc-6', 'lobby-npc-3'];
 /** The model point the fake mesh stands on. */
 const BASE = [0, -10, 25] as const;
 
+/** The arena's meshes, the same in every scene (`lobbyArena.test.ts` tests them): built once, never let go. */
+const ARENA = new LobbyArenaRenderer();
+ARENA.dispose = () => {};
+const FLAT = Array.from({ length: 65 }, () => new Int32Array(65));
+const OPENING = new SimulationEngine({ encounter: new LobbyEncounter(), combatSeed: 1 }).getState();
+
 let time: number;
 let state: SimulationState;
 const scenes: LobbySceneCompositor[] = [];
 
 beforeEach(() => {
   time = 0;
-  state = new SimulationEngine({ encounter: new LobbyEncounter(), combatSeed: 1 }).getState();
+  state = structuredClone(OPENING);
 });
 
 afterEach(() => {
@@ -54,7 +61,8 @@ afterEach(() => {
 function lobby() {
   const scene = new LobbySceneCompositor(0, 0, 0, () => time);
   scenes.push(scene);
-  scene['terrainHeights'] = Array.from({ length: 65 }, () => new Int32Array(65));
+  scene['terrainHeights'] = FLAT;
+  Reflect.set(scene, 'arenaRenderer', ARENA);
   const manager = scene['npcInstanceManager'];
   const instances = new Map<string, NpcMesh3DCommand[]>();
   // A face standing on its base, and the serpents' submerged tip far beneath it.

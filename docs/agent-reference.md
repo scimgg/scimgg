@@ -59,9 +59,11 @@ The default Vitest environment is `node`. DOM tests opt in with `// @vitest-envi
 
 To measure runtime performance in a dev build, use the console tools installed by `src/main.tsx`: `window.__renderProfile` ([`renderProfiler.tsx`](../src/debug/renderProfiler.tsx)) attributes React render time to the viewport and game panel, and `window.__inputLatency` ([`inputLatencyProfiler.ts`](../src/debug/inputLatencyProfiler.ts)) reports slow input events, frame pacing, and long animation frames with their costliest scripts. Call `start()`, play the same stretch of a fight, then `stop()`; compare branches by alternating runs in one browser session.
 
-The worker cap stays at 8 in [`vite.config.ts`](../vite.config.ts): many machines have few cores and suite cost is mostly per-file setup. Do not raise the cap or set `isolate: false`. Compare CPU time against an interleaved same-session baseline, not wall time.
+The worker cap stays at 8 in [`vitest.config.ts`](../vitest.config.ts): many machines have few cores. Do not raise it. Compare CPU time against an interleaved same-session baseline, not wall time.
 
 Keep the suite fast as it grows. Aim for well under a second per test on a dev machine; CI is two to three times slower. Play a simulated fight once and share it between tests that only read it, stop it after the last tick asserted, and use only the seeds, tiles and team sizes the assertion needs. Remove a case only when another test would fail for the same regression. The 20-second test timeout in `vite.config.ts` guards against hangs; it is not a budget.
+
+Test files that run in plain Node and mock no modules share one loaded copy of the source per worker, because loading it anew for each was the suite's largest cost; the rest, every DOM test among them, load their own. [`sharedModuleTests.ts`](../src/test/sharedModuleTests.ts) decides by reading the file, and [`sharedModuleSetup.ts`](../src/test/sharedModuleSetup.ts) resets the arena before each shared file and undoes spies, stubs and fake timers after it. So a shared test must not leave other state changed in a source module. One that passes alone but fails beside others has met such a leak: fix the file that leaves it, or give the test its own modules with a `// @isolate-modules: <why>` comment. To look for leaks, run `npx vitest run --project shared --sequence.shuffle.files` a few times.
 
 Vitest runs files in parallel, and CI splits them by file over four machines (`npm test -- --shard=i/4`), so a test file must not depend on another file running in the same process.
 

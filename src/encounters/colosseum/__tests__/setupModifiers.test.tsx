@@ -3,6 +3,7 @@
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CacheManager } from '../../../cache/CacheManager';
+import { getByLabel, queryByLabel } from '../../../components/__tests__/byLabel';
 import { EncounterPanel } from '../../../components/EncounterPanel';
 import { runModifierSelection } from '../../../components/ModifiersModal';
 import { type EncounterModifierSelection, modifierSelectionsEqual } from '../../../core/encounters/encounterFactory';
@@ -292,17 +293,17 @@ describe('the configurer reset action', () => {
     const { onModifierSelectionChange, onModifierSelectionReset } = renderPanel({ doom: 1 }, '8', { saved: true });
     expect(screen.getByRole('heading', { name: /^Modifiers going into wave 8/ })).toBeTruthy();
     // The rail keeps one reset, the column's own; the set's own reset is in its editor.
-    expect(screen.queryByRole('button', { name: /Reset to wave/ })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Details & edit' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Reset to wave 8 default' }));
+    expect(queryByLabel('button', /Reset to wave/)).toBeNull();
+    fireEvent.click(getByLabel('button', 'Details & edit'));
+    fireEvent.click(getByLabel('button', 'Reset to wave 8 default'));
     expect(onModifierSelectionReset).toHaveBeenCalledOnce();
     expect(onModifierSelectionChange).not.toHaveBeenCalled();
   });
 
   it('offers the reset for a saved set equal to the default, which would otherwise not follow the wave', () => {
     const { onModifierSelectionReset } = renderPanel({ blasphemy: 3 }, '8', { saved: true });
-    fireEvent.click(screen.getByRole('button', { name: 'Details & edit' }));
-    const reset = screen.getByRole('button', { name: 'Reset to wave 8 default' }) as HTMLButtonElement;
+    fireEvent.click(getByLabel('button', 'Details & edit'));
+    const reset = getByLabel('button', 'Reset to wave 8 default') as HTMLButtonElement;
     expect(reset.disabled).toBe(false);
     fireEvent.click(reset);
     expect(onModifierSelectionReset).toHaveBeenCalledOnce();
@@ -310,9 +311,9 @@ describe('the configurer reset action', () => {
 
   it('shows no reset while the set is the default, and the footer names the waves and the set', () => {
     renderPanel({ blasphemy: 2 }, '4');
-    fireEvent.click(screen.getByRole('button', { name: 'Details & edit' }));
-    expect(screen.queryByRole('button', { name: /Reset to wave/ })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Return to setup' }));
+    fireEvent.click(getByLabel('button', 'Details & edit'));
+    expect(queryByLabel('button', /Reset to wave/)).toBeNull();
+    fireEvent.click(getByLabel('button', 'Return to setup'));
     expect(document.querySelector('.configurer-start-summary strong')?.textContent).toBe('Waves 4–12 · 1 modifier');
   });
 
@@ -336,7 +337,7 @@ describe('the configurer reset action', () => {
     renderPanel({ bees: 2, doom: 1 }, '1', { saved: true });
     expect(screen.getByRole('heading', { name: 'Modifiers going into wave 1' })).toBeTruthy();
     expect(screen.getByText(hint)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Details & edit' })).toBeNull();
+    expect(queryByLabel('button', 'Details & edit')).toBeNull();
     expect(screen.queryByRole('list', { name: 'Selected modifiers' })).toBeNull();
     expect(document.querySelector('.configurer-start-summary strong')?.textContent).toBe('Waves 1–12 · No modifiers');
     cleanup();
@@ -346,8 +347,8 @@ describe('the configurer reset action', () => {
     expect(screen.getByRole('heading', { name: 'Modifiers going into wave 5 (2)' })).toBeTruthy();
     expect(screen.getByRole('list', { name: 'Selected modifiers' }).children).toHaveLength(2);
     expect(document.querySelector('.configurer-start-summary strong')?.textContent).toBe('Waves 5–12 · 2 modifiers');
-    fireEvent.click(screen.getByRole('button', { name: 'Details & edit' }));
-    expect(screen.getByRole('button', { name: 'Bees! tier II' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(getByLabel('button', 'Details & edit'));
+    expect(getByLabel('button', 'Bees! tier II').getAttribute('aria-pressed')).toBe('true');
   });
 
   it('keeps a direct Sol start the same fight, with no deferral note', () => {

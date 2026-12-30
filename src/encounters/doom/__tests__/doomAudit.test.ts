@@ -89,10 +89,17 @@ const struckOf = (run: DoomRun): Coordinate[] =>
     .map((event) => (event as unknown as { position: Coordinate }).position);
 
 describe('when his hits land (RSP)', () => {
-  /** A burrowed run stepped, the player standing still, until the first Car Slam, with that slam's row. */
-  function firstSlam(seed: number) {
+  /**
+   * A burrowed run stepped, the player standing still, until the first Car Slam, with that slam's row.
+   * `roll` is what every hit on the player rolls, in place of the seed's.
+   */
+  function firstSlam(seed: number, roll?: number) {
     const run = startDoomRun({ seed, mechanics: SAFE });
     toBurrow(run);
+    if (roll !== undefined) {
+      expect(Reflect.get(run.engine, 'combatRandom')).toBeTypeOf('function');
+      Reflect.set(run.engine, 'combatRandom', () => roll);
+    }
     const rows = run.stepUntil((row) => row.attacks.some((entry) => entry.name === 'slam'), 60);
     return { run, row: rows[rows.length - 1]!, rows };
   }
@@ -130,16 +137,14 @@ describe('when his hits land (RSP)', () => {
   });
 
   it('rolls the Car Slam from 25 to 39', () => {
-    const seen = new Set<number>();
-    for (let seed = 1; seed <= 40; seed++) {
-      const { row } = firstSlam(seed);
-      for (const entry of row.damage) if (entry.source === 'DoomCarSlam') seen.add(entry.damage);
-    }
-    expect(seen.size).toBeGreaterThan(3);
-    expect(Math.min(...seen)).toBeGreaterThanOrEqual(DOOM_CAR_SLAM_MIN_HIT);
-    expect(Math.max(...seen)).toBeLessThanOrEqual(DOOM_CAR_SLAM_MAX_HIT);
-    // Across the range, not only the shockwave's 30 to 42.
-    expect(Math.min(...seen)).toBeLessThan(30);
+    const slams = (seed: number, roll: number) =>
+      firstSlam(seed, roll)
+        .row.damage.filter(({ source }) => source === 'DoomCarSlam')
+        .map(({ damage }) => damage);
+    // The first fight whose slam finds the player in the open.
+    let seed = 1;
+    while (seed < 30 && slams(seed, 0).length === 0) seed++;
+    expect([slams(seed, 0), slams(seed, 1 - Number.EPSILON)]).toEqual([[25], [39]]);
   });
 
   it('a run tramples the player on the tick it crosses them', () => {
@@ -212,7 +217,9 @@ describe('acid blood (RSP)', () => {
     const sides = new Set<string>();
     let sprays = 0;
     const offsets = new Set<string>();
-    for (let seed = 1; seed <= 40; seed++) {
+    // Every one of the 24 tiles round the next tile out is drawn, given enough sprays.
+    const everyTile = (2 * SEEN.acidChainReach + 1) ** 2 - 1;
+    for (let seed = 1; seed <= 40 && !(sprays > 60 && sides.size === 4 && offsets.size >= everyTile); seed++) {
       const run = startDoomRun({ seed, mechanics: QUIET });
       toT0(run);
       const [sx, sy] = STEP[run.state().acidDirection!];
@@ -248,8 +255,7 @@ describe('acid blood (RSP)', () => {
     }
     expect(sprays).toBeGreaterThan(60);
     expect(sides.size).toBe(4);
-    // Every one of the 24 tiles round the next tile out is drawn, given enough sprays.
-    expect(offsets.size).toBe((2 * SEEN.acidChainReach + 1) ** 2 - 1);
+    expect(offsets.size).toBe(everyTile);
   });
 
   it('draws a spray past a wall or a rock from the tiles left open, and lands nothing where none is', () => {

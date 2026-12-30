@@ -19,6 +19,13 @@ function GamePanelDestination() {
 }
 
 import { HotkeyCustomizationProvider, useHotkeyCustomization } from '../TouchControls';
+import { getByLabel, queryByLabel } from './byLabel';
+
+// Every row draws icon buttons; the glyphs' own cells are covered in launcherIcons.test.
+vi.mock('../launcher/launcherIcons', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../launcher/launcherIcons')>()),
+  LauncherIcon: (await import('./appShellStubs')).BareLauncherIcon,
+}));
 
 afterEach(() => {
   cleanup();
@@ -135,7 +142,7 @@ function renderSidebar() {
 describe('SettingsSidebar header', () => {
   it('instantly names the header Keyboard shortcuts button on pointer hover', async () => {
     renderSidebar();
-    const control = screen.getByRole('button', { name: 'Keyboard shortcuts' });
+    const control = getByLabel('button', 'Keyboard shortcuts');
     expect(control).toHaveAttribute('title', '');
     fireEvent.pointerEnter(control, { pointerType: 'mouse' });
     expect(await waitFor(() => screen.getByRole('tooltip'))).toHaveTextContent('Keyboard shortcuts');
@@ -152,7 +159,7 @@ describe('SettingsSidebar title and credits', () => {
   it('keeps credits in the legal footer with no divider', () => {
     const props = makeProps();
     const { container } = render(<SettingsSidebar {...props} />);
-    const credits = screen.getByRole('button', { name: 'Credits' });
+    const credits = getByLabel('button', 'Credits');
     expect(container.querySelector('.settings-legal')?.contains(credits)).toBe(true);
     const actions = container.querySelector('.settings-legal__actions');
     expect(credits.parentElement).toBe(actions);
@@ -244,7 +251,7 @@ describe('SettingsSidebar touch section', () => {
         <SettingsSidebar {...base} displayControls={{ ...base.displayControls, clientLayoutMode: 'mobile' }} />
       </HotkeyCustomizationProvider>,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Customize' }));
+    fireEvent.click(getByLabel('button', 'Customize'));
     expect(open).toHaveBeenCalledOnce();
     expect(screen.getByRole('button', { name: 'Mobile' })).toHaveAttribute('aria-expanded', 'true');
     const slot = screen.getByRole('combobox', { name: 'Slot 1' });
@@ -267,7 +274,7 @@ describe('SettingsSidebar touch section', () => {
     render(<SettingsSidebar {...base} displayControls={{ ...base.displayControls, clientLayoutMode: 'mobile' }} />);
     fireEvent.click(screen.getByRole('button', { name: 'Mobile' }));
     try {
-      fireEvent.click(screen.getByRole('button', { name: 'Edit layout' }));
+      fireEvent.click(getByLabel('button', 'Edit layout'));
       expect(isMobileLayoutEditing()).toBe(true);
       expect(base.onClose).toHaveBeenCalledOnce();
     } finally {
@@ -277,20 +284,20 @@ describe('SettingsSidebar touch section', () => {
 
   it('offers Edit layout only in the Mobile layout', () => {
     renderSidebar();
-    expect(screen.queryByRole('button', { name: 'Edit layout' })).toBeNull();
+    expect(queryByLabel('button', 'Edit layout')).toBeNull();
   });
 
   it('stays out of the way on a desktop in the other layouts', () => {
     vi.spyOn(navigator, 'maxTouchPoints', 'get').mockReturnValue(0);
     renderSidebar();
-    expect(screen.queryByRole('button', { name: 'Touch' })).toBeNull();
+    expect(queryByLabel('button', 'Touch')).toBeNull();
   });
 
   it('offers touch settings without vibration on a touchscreen desktop', () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Windows NT 10.0; Win64; x64)');
     vi.spyOn(navigator, 'maxTouchPoints', 'get').mockReturnValue(10);
     renderSidebar();
-    fireEvent.click(screen.getByRole('button', { name: 'Touch' }));
+    fireEvent.click(getByLabel('button', 'Touch'));
     expect(screen.getByRole('slider', { name: 'Long Tap Delay' })).toBeDefined();
     expect(screen.getByRole('slider', { name: 'Menu Row Height' })).toBeDefined();
     expect(screen.queryByRole('checkbox', { name: 'Vibrate on long tap' })).toBeNull();
@@ -301,7 +308,7 @@ describe('SettingsSidebar touch section', () => {
     vi.spyOn(navigator, 'maxTouchPoints', 'get').mockReturnValue(5);
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14) Mobile');
     renderSidebar();
-    fireEvent.click(screen.getByRole('button', { name: 'Touch' }));
+    fireEvent.click(getByLabel('button', 'Touch'));
     expect(screen.getByRole('slider', { name: 'Long Tap Delay' })).toBeDefined();
     expect(screen.getByRole('slider', { name: 'Menu Row Height' })).toBeDefined();
     expect(screen.getByRole('checkbox', { name: 'Vibrate on long tap' })).toBeDefined();
@@ -318,12 +325,12 @@ describe('SettingsSidebar header on a phone', () => {
   it('drops the keyboard shortcuts button and explains the badge with a tappable hint, not a tooltip', () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(ANDROID);
     const { container } = renderSidebar();
-    expect(screen.queryByRole('button', { name: 'Keyboard shortcuts' })).toBeNull();
+    expect(queryByLabel('button', 'Keyboard shortcuts')).toBeNull();
     const badge = screen.getByText('This device');
     expect(badge.hasAttribute('title')).toBe(false);
     // On the title's own row, so the header stays one row on a phone held sideways.
     expect(container.querySelector('.panel-title-row')?.contains(badge)).toBe(true);
-    expect(screen.getByRole('button', { name: 'About Mobile preferences' })).toBeTruthy();
+    expect(getByLabel('button', 'About Mobile preferences')).toBeTruthy();
     // The community links are in the Mobile Menu instead, leaving the narrow header room for the badge.
     expect(container.querySelector('.panel-header a')).toBeNull();
   });
@@ -334,7 +341,7 @@ describe('SettingsSidebar header on a phone', () => {
     window.addEventListener('settings:reveal', listener);
     try {
       renderSidebar();
-      fireEvent.click(screen.getByRole('button', { name: 'Keybinds' }));
+      fireEvent.click(getByLabel('button', 'Keybinds'));
       expect(screen.getByRole('status').textContent).toBe('Needs a keyboard.');
       expect(listener).not.toHaveBeenCalled();
     } finally {
@@ -344,7 +351,7 @@ describe('SettingsSidebar header on a phone', () => {
 
   it('keeps the shortcuts button and shows no badge on a desktop', () => {
     renderSidebar();
-    expect(screen.getByRole('button', { name: 'Keyboard shortcuts' })).toBeTruthy();
+    expect(getByLabel('button', 'Keyboard shortcuts')).toBeTruthy();
     expect(document.querySelector('.panel-mode-badge')).toBeNull();
   });
 });
@@ -352,7 +359,7 @@ describe('SettingsSidebar header on a phone', () => {
 describe('SettingsSidebar sections', () => {
   it('names the scene settings Graphics & Performance', () => {
     renderSidebar();
-    expect(screen.getByRole('button', { name: 'Graphics & Performance' })).toBeDefined();
+    expect(getByLabel('button', 'Graphics & Performance')).toBeDefined();
     expect(screen.queryByRole('button', { name: 'Display' })).toBeNull();
   });
 
@@ -365,7 +372,7 @@ describe('SettingsSidebar sections', () => {
     if (!group) throw new Error('Infobox appearance not found');
     expect(group.closest('[data-tutorial="interface-section"]')).not.toBeNull();
     expect(group.querySelector('.group-title')?.textContent).toBe('Infobox appearance');
-    fireEvent.click(within(group).getByRole('radio', { name: 'Free' }));
+    fireEvent.click(getByLabel('[role="radio"]', 'Free', group));
     expect(base.infoboxAppearance?.onPinTargetChange).toHaveBeenCalledWith('free');
     fireEvent.click(within(group).getByRole('checkbox', { name: 'Text outline' }));
     expect(base.infoboxAppearance?.onTextOutlineEnabledChange).toHaveBeenCalledWith(false);
@@ -382,8 +389,8 @@ describe('SettingsSidebar sections', () => {
       />,
     );
     const picker = screen.getByRole('radiogroup', { name: 'Infobox position' });
-    expect(within(picker).getByRole('radio', { name: 'Inventory' })).toBeDisabled();
-    expect(within(picker).getByRole('radio', { name: 'Chatbox' })).toHaveAttribute('aria-checked', 'true');
+    expect(getByLabel('[role="radio"]', 'Inventory', picker)).toBeDisabled();
+    expect(getByLabel('[role="radio"]', 'Chatbox', picker)).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByText(/Your Inventory choice is kept for the other layouts\./)).toBeDefined();
   });
 
@@ -466,7 +473,7 @@ describe('SettingsSidebar sections', () => {
     const listener = vi.fn();
     window.addEventListener('settings:reveal', listener);
     try {
-      fireEvent.click(screen.getByRole('button', { name: 'Keybinds' }));
+      fireEvent.click(getByLabel('button', 'Keybinds'));
       expect(listener.mock.calls[0]?.[0].detail).toEqual({ id: GAMEPANEL_KEYBINDS_ID, surface: 'gamepanel' });
       expect(screen.queryByRole('status')).toBeNull();
     } finally {
@@ -476,13 +483,13 @@ describe('SettingsSidebar sections', () => {
 
   it('says why Keybinds cannot go to the editor, in place, when there is no game panel', () => {
     renderSidebar();
-    fireEvent.click(screen.getByRole('button', { name: 'Keybinds' }));
+    fireEvent.click(getByLabel('button', 'Keybinds'));
     expect(screen.getByRole('status').textContent).toBe(REVEAL_NO_GAME_PANEL_REASON);
   });
 
   it('opens the section holding a revealed setting and marks it', async () => {
     const { container } = renderSidebar();
-    const interfaceHeader = screen.getByRole('button', { name: 'Interface' });
+    const interfaceHeader = getByLabel('button', 'Interface');
     expect(interfaceHeader).toHaveAttribute('aria-expanded', 'false');
 
     act(() => revealSetting('settings.interface.game-window'));
@@ -522,11 +529,11 @@ describe('SettingsSidebar sections', () => {
 describe('SettingsSidebar settings-search anchors', () => {
   it('shows Simulation controls without a Simulation keys cross-link', () => {
     renderSidebar();
-    fireEvent.click(screen.getByRole('button', { name: 'Simulation' }));
-    expect(screen.getByRole('button', { name: /^Restart Simulation/ })).toBeDefined();
+    fireEvent.click(getByLabel('button', 'Simulation'));
+    expect(getByLabel('button', /^Restart Simulation/)).toBeDefined();
     expect(screen.getByRole('checkbox', { name: 'Auto-Advance' })).toBeDefined();
     expect(screen.getByRole('checkbox', { name: 'Countdown' })).toBeDefined();
-    expect(screen.getByRole('button', { name: '2x' })).toBeDefined();
+    expect(getByLabel('button', '2x')).toBeDefined();
     expect(screen.queryByText('Simulation keys')).toBeNull();
   });
 
@@ -594,7 +601,7 @@ describe('SettingsSidebar settings-search anchors', () => {
   });
 
   function openSearch() {
-    fireEvent.click(screen.getByRole('button', { name: 'Search settings and plugins' }));
+    fireEvent.click(getByLabel('button', 'Search settings and plugins'));
     return screen.getByRole('textbox', { name: 'Search settings and plugins' });
   }
 

@@ -1002,7 +1002,12 @@ describe('the demonic shield', () => {
         while (rows[first - 1]!.larvae.some((larva) => larva.id === id && apart(larva.tile, CENTRE) === 0)) first--;
         return { run, rows, own, formed, broke, id, arrived: rows[first]!.engineTick, index };
       };
-      const found = Array.from({ length: 20 }, (_, seed) => held(seed + 1)).filter((entry) => entry !== null);
+      const found: NonNullable<ReturnType<typeof held>>[] = [];
+      const waited = () => found.some(({ formed, arrived }) => formed.engineTick - arrived >= SEEN.burrowedForm - 1);
+      for (let seed = 1; seed <= 20 && !(found.length >= 3 && waited()); seed++) {
+        const entry = held(seed);
+        if (entry !== null) found.push(entry);
+      }
       expect(found.length).toBeGreaterThan(0);
       const stood: number[] = [];
       for (const { run, rows, own, formed, broke, id, arrived, index } of found) {
@@ -1047,7 +1052,8 @@ describe('the demonic shield', () => {
         }
         return out;
       };
-      const found = Array.from({ length: 40 }, (_, seed) => leaks(seed + 1)).flat();
+      const found: ReturnType<typeof leaks> = [];
+      for (let seed = 1; seed <= 40 && found.length < 3; seed++) found.push(...leaks(seed));
       // RSP: after his beam, 7 of 7 ticks with a leak between the burrow clip and his burrowed form hit the player.
       expect(found.length).toBeGreaterThan(0);
       for (const { row, stacks, giant } of found) {

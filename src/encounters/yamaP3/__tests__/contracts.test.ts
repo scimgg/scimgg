@@ -147,7 +147,7 @@ describe.each([
     if (!scheduled) engine.executeEncounterCommand(YAMA_SPAWN_FIREBALL_COMMAND);
     for (let tick = 0; tick < 25; tick++) {
       engine.advanceTick(PLAYER_POS);
-      const snapshot = engine.getState().encounter;
+      const snapshot = engine.getEncounterSnapshot();
       if (isYamaSnapshot(snapshot)) {
         angles.push(...snapshot.visuals.fireballStates.map(({ angle }) => angle));
       }
@@ -241,7 +241,7 @@ describe('Divine Severance Contract', () => {
     lethalEngine.advanceTick(PLAYER_POS);
     const impactTickEvents = flareAndHitEvents();
 
-    const voidFlareHit = lethalEngine.getState().damageHistory.find((hit) => hit.source === 'VoidFlare');
+    const voidFlareHit = lethalEngine.getDamageHistory().find((hit) => hit.source === 'VoidFlare');
     expect(voidFlareHit).toBeDefined();
     expect(voidFlareHit?.baseDamage).toBe(999);
     expect(detonationTickEvents).toEqual(['voidflare_exploded']);
@@ -478,7 +478,7 @@ describe('Forfeit Breath Contract', () => {
     engine.advanceTick(PLAYER_POS);
     engine.advanceTick(PLAYER_POS);
 
-    const voidFlareHit = engine.getState().damageHistory.find((hit) => hit.source === 'VoidFlare');
+    const voidFlareHit = engine.getDamageHistory().find((hit) => hit.source === 'VoidFlare');
     expect(voidFlareHit).toBeDefined();
     expect(voidFlareHit?.effectiveDamage).toBe(10);
     // Two ticks because the hit lands the tick after the flare detonates. The total is unchanged
@@ -510,7 +510,7 @@ describe('Forfeit Breath Contract', () => {
       }
     }
 
-    const hit = engine.getState().damageHistory.find((entry) => entry.source === 'VoidFlare');
+    const hit = engine.getDamageHistory().find((entry) => entry.source === 'VoidFlare');
     expect(graphicTicks).toEqual([hit?.tick]);
     const flare = engine.getState().npcs.find((npc) => npc.npcTypeId === VOID_FLARE_NPC_ID);
     expect(flare).toMatchObject({ alive: false, deathCause: 'detonated', despawnTick: (hit?.tick ?? 0) - 1 });
@@ -555,7 +555,7 @@ describe('Forfeit Breath Contract', () => {
       engine.advanceTick(PLAYER_POS);
     }
 
-    const voidFlareHit = engine.getState().damageHistory.find((hit) => hit.source === 'VoidFlare');
+    const voidFlareHit = engine.getDamageHistory().find((hit) => hit.source === 'VoidFlare');
     expect(voidFlareHit).toBeDefined();
     expect(voidFlareHit?.effectiveDamage).toBe(10);
     // Tick 4: passive drain 100 (1%) + damage drain 1000 (10 × 100) + regen 24.
@@ -589,7 +589,7 @@ describe('Forfeit Breath Contract', () => {
     engine.advanceTick(PLAYER_POS);
     engine.advanceTick(PLAYER_POS);
 
-    const voidFlareHit = engine.getState().damageHistory.find((hit) => hit.source === 'VoidFlare');
+    const voidFlareHit = engine.getDamageHistory().find((hit) => hit.source === 'VoidFlare');
     expect(voidFlareHit).toBeDefined();
     // Not 0: the drain clamps there, but post-death regen still ticks, because
     // onPlayerDamageTaken doesn't halt the tick.
@@ -732,8 +732,8 @@ describe('Bloodied Blows Contract', () => {
     for (let tick = 0; tick < ticks; tick++) engine.advanceTick(PLAYER_POS);
 
     const landed = engine
-      .getState()
-      .damageHistory.filter((hit) => hit.source === 'YamaAttack')
+      .getDamageHistory()
+      .filter((hit) => hit.source === 'YamaAttack')
       .map((hit) => hit.baseDamage);
     expect(landed.length).toBeGreaterThan(10);
     return landed;
@@ -797,7 +797,7 @@ describe('Bloodied Blows Contract', () => {
         flips++;
       }
 
-      const history = engine.getState().damageHistory.filter((hit) => hit.source === 'YamaAttack');
+      const history = engine.getDamageHistory().filter((hit) => hit.source === 'YamaAttack');
       if (history.length > seen) {
         landed.push(...history.slice(seen));
         seen = history.length;
@@ -929,9 +929,7 @@ describe('Bloodied Blows Contract', () => {
       engine.advanceTick(PLAYER_POS);
     }
 
-    const prayed = engine
-      .getState()
-      .damageHistory.filter((hit) => hit.source === 'YamaAttack' && hit.attackType === 'range');
+    const prayed = engine.getDamageHistory().filter((hit) => hit.source === 'YamaAttack' && hit.attackType === 'range');
     expect(prayed.length).toBeGreaterThan(5);
     for (const hit of prayed) expect([...support]).toContain(hit.effectiveDamage);
     expect(Math.max(...prayed.map((hit) => hit.effectiveDamage))).toBeGreaterThan(unboostedCeiling);
@@ -1026,9 +1024,7 @@ describe('Glyphic Attenuation Contract', () => {
       engine.advanceTick([31, 33]);
     }
 
-    const playerHit = engine
-      .getState()
-      .damageHistory.find((hit) => hit.source === 'PlayerAttack' && hit.targetId === 'yama');
+    const playerHit = engine.getDamageHistory().find((hit) => hit.source === 'PlayerAttack' && hit.targetId === 'yama');
 
     randomSpy.mockRestore();
 

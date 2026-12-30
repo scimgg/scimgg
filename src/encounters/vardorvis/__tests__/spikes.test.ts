@@ -27,7 +27,6 @@ import {
   SPIKE_SPOTANIMS,
   type SpikeTile,
   spikeTiles,
-  TAKEN_CRACK_REPLACE_CHANCE,
   TWO_DASHES_BELOW_HP,
   UNDER_PLAYER_SIDE_ROWS,
   underPlayerDart,
@@ -434,20 +433,26 @@ describe('Darting Spikes: recorded layout', () => {
     expect(spikeTiles(player, 'east', NO_REPLACEMENT, taken)).toEqual([]);
     const all = spikeTiles(player, 'east', () => 0, taken);
     expect(new Set(all.map(({ tile }) => key(tile))).size).toBe(5);
-    const random = mulberry32(11);
-    let laid = 0;
-    const runs = 4000;
-    const halfX = spikeTiles(player, 'east', NO_REPLACEMENT).map(({ tile }) => tile);
-    for (let run = 0; run < runs; run++) {
-      for (const { tile } of spikeTiles(player, 'east', random, taken)) {
-        expect(taken.some((other) => key(other) === key(tile))).toBe(false);
-        expect(Math.max(Math.abs(tile[0] - player[0]), Math.abs(tile[1] - player[1]))).toBeLessThanOrEqual(2);
-        // Beside a half X tile it replaces, diagonals included.
-        expect(halfX.some(([x, y]) => Math.max(Math.abs(x - tile[0]), Math.abs(y - tile[1])) === 1)).toBe(true);
-        laid++;
-      }
+    // Each of the five on a roll of its own, under 1 in 5.
+    for (let at = 0; at < 5; at++) {
+      const laidOn = (own: number) => {
+        let roll = 0;
+        return spikeTiles(player, 'east', () => (roll++ === at ? own : 0.99), taken).length;
+      };
+      expect([laidOn(0.2 - 1e-9), laidOn(0.2)], `tile ${at + 1}`).toEqual([1, 0]);
     }
-    expect(laid / runs).toBeCloseTo(5 * TAKEN_CRACK_REPLACE_CHANCE, 1);
+    const random = mulberry32(11);
+    const landed = new Map<string, Coordinate>();
+    const halfX = spikeTiles(player, 'east', NO_REPLACEMENT).map(({ tile }) => tile);
+    for (let run = 0; run < 1000; run++) {
+      for (const { tile } of spikeTiles(player, 'east', random, taken)) landed.set(key(tile), tile);
+    }
+    for (const tile of landed.values()) {
+      expect(taken.some((other) => key(other) === key(tile))).toBe(false);
+      expect(Math.max(Math.abs(tile[0] - player[0]), Math.abs(tile[1] - player[1]))).toBeLessThanOrEqual(2);
+      // Beside a half X tile it replaces, diagonals included.
+      expect(halfX.some(([x, y]) => Math.max(Math.abs(x - tile[0]), Math.abs(y - tile[1])) === 1)).toBe(true);
+    }
   });
 
   it('lands a dart after his chase tick against the tile his attack began on, with 0 to 2 random cracks (P2 202, N1 105, A1 175)', () => {
@@ -642,7 +647,7 @@ function watch(engine: SimulationEngine, endTick: number, tile: Coordinate, hp?:
 }
 
 const spikeHits = (engine: SimulationEngine) =>
-  engine.getState().damageHistory.filter((hit) => hit.targetId === 'player' && hit.source === SPIKE_DAMAGE_SOURCE);
+  engine.getDamageHistory().filter((hit) => hit.targetId === 'player' && hit.source === SPIKE_DAMAGE_SOURCE);
 
 describe('Darting Spikes: in the fight', () => {
   it('delays his next swing by one tick for each dash', () => {
@@ -734,7 +739,7 @@ describe('Darting Spikes: in the fight', () => {
       while (engine.currentTick < first + 70) {
         engine.advanceTick(BESIDE_BOSS_TILE);
         const tick = engine.currentTick;
-        const history = engine.getState().damageHistory.filter((hit) => hit.targetId === 'player');
+        const history = engine.getDamageHistory().filter((hit) => hit.targetId === 'player');
         const melee = history
           .filter((hit) => hit.tick === tick && hit.sourceNpcTypeId === 12223)
           .reduce((sum, hit) => sum + hit.effectiveDamage, 0);
@@ -1283,7 +1288,7 @@ describe('Darting Spikes: in the fight', () => {
       const first = wakeAt(engine, ENRAGE_BELOW_HP - 1);
       const seen = watch(engine, first + 150, BESIDE_BOSS_TILE, ENRAGE_BELOW_HP - 1);
       expect(seen.dashes.length).toBeGreaterThan(0);
-      const history = engine.getState().damageHistory.filter((hit) => hit.targetId === 'player' && hit.tick > first);
+      const history = engine.getDamageHistory().filter((hit) => hit.targetId === 'player' && hit.tick > first);
       const styles = new Map<number, Set<string>>();
       for (const hit of history) {
         const style =

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TickEvents } from '../../../core/events/TickEvents';
 import type { NpcDefinitionContext } from '../../../core/npcs';
-import { mulberry32 } from '../../../core/rng';
 import { SimulationEngine } from '../../../core/SimulationEngine';
 import { SOL_ARENA } from '../../../encounters/solHeredit/constants';
 import { SolHereditEncounter } from '../../../encounters/solHeredit/SolHereditEncounter';
@@ -138,9 +137,29 @@ describe('Sol damage', () => {
 
   it('lands every regular hit as the higher of two 0..44 rolls, with no accuracy roll', () => {
     const { player, sol, context } = fixture(2);
-    const random = mulberry32(44);
+    const sides = REGULAR_AOE_MAX_HIT + 1;
+    expect(sides).toBe(45);
+    const last = 1 - Number.EPSILON;
+    // His two rolls, and the hit. Uniform over 0..44, each of them: a value is `value / 45` up to the next. The mean
+    // of the higher is 29.5, where one uniform roll would average 22 (captured mean 29.8, n=37).
+    const cases: [first: number, second: number, hit: number][] = [
+      [0, 0, 0],
+      [last, 0, 44],
+      [0, last, 44],
+      [last, last, 44],
+      ...[1, 5, 22, 29, 43].flatMap((value): typeof cases => [
+        [(value + 1e-9) / sides, 0, value],
+        [0, (value + 1e-9) / sides, value],
+        [(value - 1e-9) / sides, 0, value - 1],
+        [(value + 0.5) / sides, (value + 1.5) / sides, value + 1],
+        [(value + 1.5) / sides, (value + 0.5) / sides, value + 1],
+      ]),
+    ];
+    // A roll more or less than two a hit, for accuracy or a floor, would shift every one after it.
+    const rolls = cases.flatMap((entry) => entry.slice(0, 2));
+    const random = () => rolls.shift() ?? Number.NaN;
     const values: number[] = [];
-    for (let tick = 1; tick <= 4_000; tick++) {
+    for (let tick = 1; tick <= cases.length; tick++) {
       const pending = { style: 'shield', variant: 1, resolveTick: tick } as const;
       const [tile] = solGroundTiles(pending, { position: sol.position, target: [33, 31], arena: SOL_ARENA }).tiles;
       player.position = [...tile!];
@@ -150,12 +169,8 @@ describe('Sol damage', () => {
       values.push(damages[0]!.baseDamage as number);
     }
     // Relentless II leaves the max at 44 (L: 25 hits under it, two 44s, none 45-47).
-    expect(Math.max(...values)).toBe(REGULAR_AOE_MAX_HIT);
-    expect(Math.min(...values)).toBe(0);
-    // E[max of two 0..44 rolls] = 29.5; one uniform roll would average 22 (captured mean 29.8, n=37).
-    const mean = values.reduce((total, value) => total + value, 0) / values.length;
-    expect(mean).toBeGreaterThan(29);
-    expect(mean).toBeLessThan(30);
+    expect(values).toEqual(cases.map(([, , hit]) => hit));
+    expect(rolls).toEqual([]);
   });
 
   it.each([

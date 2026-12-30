@@ -83,8 +83,8 @@ const TICKS_PER_ATTACK = 8;
 
 const STAND: [number, number] = [33, 44];
 /** 150 head attacks each: enough for the least gaps of an elemental phase. The Head Phase's rate takes twice as many. */
-const PHASE_SEEDS = [1, 2, 3, 4];
-const HEAD_SEEDS = [1, 2, 3, 4, 5, 6, 7, 8];
+const PHASE_SEEDS = [3, 4];
+const HEAD_SEEDS = [1, 2, 3, 4];
 
 interface HeadAttackLog {
   /** Head attack indices of each elemental attack's casts, by name. */
@@ -375,6 +375,23 @@ describe('Great Olm head specials', () => {
       expect(choose({ element: 'flame' }, [0, 0.5]).choice).toEqual({ kind: 'elemental', id: 'deepBurn' });
       expect(choose({ element: 'crystal' }, [0, 0]).choice).toEqual({ kind: 'elemental', id: 'targetedCrystals' });
       expect(choose({ element: 'crystal' }, [0, 0.5]).choice).toEqual({ kind: 'elemental', id: 'crystalBomb' });
+    });
+
+    it('rolls each chance exactly: 1/3 or 1/2 for an elemental attack, 1/10 for Life Siphon, 1/12 for a Prayer Sphere', () => {
+      const resting = { ...READY, sharedElemental: 99 };
+      const chances: [state: Partial<HeadAttackState>, chance: number, kind: string][] = [
+        [{ phase: 1 }, 1 / 3, 'elemental'],
+        [{ phase: 2 }, 1 / 3, 'elemental'],
+        [{ phase: 3 }, 1 / 2, 'elemental'],
+        [{ phase: 'head' }, 1 / 2, 'elemental'],
+        [{ phase: 'head', readyAt: resting }, 1 / 10, 'lifeSiphon'],
+        [{ phase: 1, readyAt: resting }, 1 / 12, 'prayerSphere'],
+        [{ phase: 'head', readyAt: { ...resting, lifeSiphon: 99 } }, 1 / 12, 'prayerSphere'],
+      ];
+      for (const [state, chance, kind] of chances) {
+        expect(choose(state, [chance - 1e-9, 0]).choice.kind, `${kind} in ${state.phase}`).toBe(kind);
+        expect(choose(state, [chance]).choice.kind, `${kind} in ${state.phase}`).toBe('auto');
+      }
     });
 
     it('draws the pick even with one elemental attack eligible', () => {

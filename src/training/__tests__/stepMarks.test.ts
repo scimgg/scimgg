@@ -21,6 +21,7 @@ import { ONLY_WITH_CTRL } from '../guided';
 import { DEFAULT_HELP, loadHelpToggles } from '../help';
 import type { GroundClickAim, TakeInput, Tech, Tile } from '../model';
 import { loadTechProgress } from '../progress';
+import type { TrainingSessionView } from '../sessionView';
 import {
   answeringTile,
   exampleStep,
@@ -633,11 +634,35 @@ describe('pile marks in a session, by mode', () => {
 });
 
 describe("step marks on Yama's crash lessons, with no content change", () => {
-  it("marks every crash step of the example in Watch, on the example's own tile", async () => {
-    const { host, view } = open(crashRead, 'watch', { pickVariation: () => 0 });
+  /** What the scene shows on each displayed tick of a lesson's Watch: the demonstrator's tile and the caption. */
+  interface Watched {
+    readonly marks: NonNullable<TrainingSessionView['stepMarks']>;
+    readonly shownAt: ReadonlyMap<number, { tile: Tile; prompt: string | undefined; now: boolean | undefined }>;
+  }
+  const WATCHED = new Map<string, Watched>();
+  /** A world's Watch, played to its end once for all the tests that read it. */
+  async function watch(lesson: Tech, index: number): Promise<Watched> {
+    const key = `${lesson.id} ${index}`;
+    const known = WATCHED.get(key);
+    if (known !== undefined) return known;
+    const { host, view } = open(lesson, 'watch', { pickVariation: () => index });
     await host.settle();
-    host.tickUntil(() => view().transport?.ended === true || view().phase === 'paused', 400);
-    const marks = view().stepMarks ?? [];
+    const shownAt = new Map<number, { tile: Tile; prompt: string | undefined; now: boolean | undefined }>();
+    host.tickUntil(() => {
+      const shown = view();
+      const frame = host.shown === 'live' ? host.captureFrame() : host.shown;
+      if (shown.tick !== null) {
+        shownAt.set(shown.tick, { tile: frame.tile, prompt: shown.prompt?.text, now: shown.prompt?.now });
+      }
+      return shown.transport?.ended === true || shown.phase === 'paused';
+    }, 2000);
+    const watched = { marks: view().stepMarks ?? [], shownAt };
+    WATCHED.set(key, watched);
+    return watched;
+  }
+
+  it("marks every crash step of the example in Watch, on the example's own tile", async () => {
+    const { marks } = await watch(crashRead, 0);
     const steps = crashSteps(variationsOf(crashRead)[0], 'burst');
     expect(marks.map((mark) => mark.step)).toEqual(steps.map((step) => step.to));
     // Read the tick before the explosion: three after the set is aimed.
@@ -645,18 +670,12 @@ describe("step marks on Yama's crash lessons, with no content change", () => {
   });
 
   it('marks the step back home before a following wave, on the home tile, like any aimed step', async () => {
-    const { host, view } = open(mageWaves, 'watch', { pickVariation: () => 0 });
-    await host.settle();
-    const backAt = new Set<number>();
-    host.tickUntil(() => {
-      const shown = view();
-      if (shown.prompt?.now === true && shown.prompt.text === 'Back to your tile.' && shown.tick !== null) {
-        backAt.add(shown.tick);
-      }
-      return shown.transport?.ended === true || shown.phase === 'paused';
-    }, 2000);
+    const watched = await watch(mageWaves, 0);
+    const backAt = new Set(
+      [...watched.shownAt].flatMap(([tick, { prompt, now }]) => (now && prompt === 'Back to your tile.' ? [tick] : [])),
+    );
     expect(backAt.size).toBeGreaterThan(0);
-    const marks = (view().stepMarks ?? []).filter((mark) => backAt.has(mark.tellTick));
+    const marks = watched.marks.filter((mark) => backAt.has(mark.tellTick));
     expect(marks.map((mark) => mark.step)).toEqual([...backAt].map(() => HOME));
   });
 
@@ -703,17 +722,8 @@ describe("step marks on Yama's crash lessons, with no content change", () => {
       variationsOf(lesson).map((_, index) => [lesson.id, index, lesson] as const),
     ),
   )('%s (world %i): every crash marker lies on the side its caption names, from the tell', async (_id, index, lesson) => {
-    const { host, view } = open(lesson, 'watch', { pickVariation: () => index });
-    await host.settle();
-    // What the scene shows on each displayed tick: the demonstrator's tile and the caption.
-    const shownAt = new Map<number, { tile: Tile; prompt: string | undefined }>();
-    host.tickUntil(() => {
-      const shown = view();
-      const frame = host.shown === 'live' ? host.captureFrame() : host.shown;
-      if (shown.tick !== null) shownAt.set(shown.tick, { tile: frame.tile, prompt: shown.prompt?.text });
-      return shown.transport?.ended === true || shown.phase === 'paused';
-    }, 2000);
-    const crashes = (view().stepMarks ?? []).flatMap((mark) => {
+    const { marks, shownAt } = await watch(lesson, index);
+    const crashes = marks.flatMap((mark) => {
       const at = shownAt.get(mark.tellTick);
       return at && crashPrompt.test(at.prompt ?? '') ? [{ ...at, step: mark.step }] : [];
     });

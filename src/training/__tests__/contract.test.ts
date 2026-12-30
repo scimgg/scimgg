@@ -13,6 +13,7 @@ import {
   tipPerformer,
 } from '../driver';
 import type { Take, Tech, Verdict } from '../model';
+import { performTake } from '../performance';
 import { attemptTickBound, variationName, variationsOf } from '../tech';
 import { FIXTURE_CONTROL_FILES, FIXTURE_TECHS } from './fixtures';
 import { expectSameTicks, tickBytes } from './runBytes';
@@ -59,13 +60,18 @@ afterEach(() => {
 interface Run {
   readonly attempt: Attempt;
   readonly ticks: Buffer[];
+  readonly eventIds: number[];
 }
 
 /** An attempt with every tick kept as bytes: only for comparing whole runs, since keeping each tick is costly. */
 function runWithTicks(engine: TrainingEngine, tech: Tech, performer: Performer): Run {
   const ticks: Buffer[] = [];
-  const attempt = runAttempt(engine, tech, performer, ({ sample }) => ticks.push(tickBytes(sample)));
-  return { attempt, ticks };
+  const eventIds: number[] = [];
+  const attempt = runAttempt(engine, tech, performer, ({ sample }) => {
+    ticks.push(tickBytes(sample));
+    for (const { eventId } of sample.events) eventIds.push(eventId);
+  });
+  return { attempt, ticks, eventIds };
 }
 
 function describeVerdict(verdict: Verdict): string {
@@ -137,13 +143,18 @@ function certify(withStats: boolean): void {
       variationsOf(lesson).map((world) => [variationName(world) ?? 'its world', world] as const),
     )('%s', (_name, tech) => {
       const declared = !withStats && reliesOnItemStats(tech);
+      // Each decision's click must be on what the player could click on its tell sample, as Guided holds there.
+      const performer = () => scriptedPerformer(exampleTake(tech), tech, { clickableDecisions: true });
+      const playExample = (engine: TrainingEngine) => ({ engine, run: runWithTicks(engine, tech, performer()) });
+      /** The first test's run, which the second compares tick for tick. */
+      let example: ReturnType<typeof playExample> | null = null;
 
       it.skipIf(declared)('the example passes its own goal within its bound, pinned by its inputs alone', () => {
         const engine = engineFor(tech, stats());
         const random = vi.spyOn(Math, 'random');
         const take = exampleTake(tech);
-        // Each decision's click must be on what the player could click on its tell sample, as Guided holds there.
-        const attempt = runAttempt(engine, tech, scriptedPerformer(take, tech, { clickableDecisions: true }));
+        example = playExample(engine);
+        const { attempt } = example.run;
         expect(random, 'an attempt read Math.random, so the situation does not pin it').not.toHaveBeenCalled();
         if (!attempt.verdict.passed) {
           random.mockRestore();
@@ -179,17 +190,29 @@ function certify(withStats: boolean): void {
         });
       }
 
-      it.skipIf(declared)('plays tick for tick the same from a dirty engine, twice, as from a plain one', () => {
-        const take = exampleTake(tech);
-        const plain = runWithTicks(plainEngineFor(tech, stats()), tech, scriptedPerformer(take, tech));
-        const engine = engineFor(tech, stats());
-        const dirty = runWithTicks(engine, tech, scriptedPerformer(take, tech));
-        const again = runWithTicks(engine, tech, scriptedPerformer(take, tech));
-        for (const other of [dirty, again]) {
-          expect(other.attempt.verdict).toEqual(plain.attempt.verdict);
-          expectSameTicks(other.ticks, plain.ticks);
-        }
-      });
+      // The second run follows the first and the example's pre-roll, as a learner's attempt does in the app.
+      it.skipIf(declared)(
+        'plays tick for tick the same from a dirty engine, and after the pre-roll, as from a plain one',
+        () => {
+          const take = exampleTake(tech);
+          const plain = runWithTicks(plainEngineFor(tech, stats()), tech, scriptedPerformer(take, tech));
+          const { engine, run: dirty } = example ?? playExample(engineFor(tech, stats()));
+          example = null;
+          const performance = performTake(engine, tech);
+          expect(performance.verdict.passed).toBe(true);
+          expect(engine.currentTick).toBe(tech.situation.throughTick);
+          const again = runWithTicks(engine, tech, scriptedPerformer(take, tech));
+          for (const other of [dirty, again]) {
+            expect(other.attempt.verdict).toEqual(plain.attempt.verdict);
+            expectSameTicks(other.ticks, plain.ticks);
+          }
+          // Ids are engine-lifetime: the learner's continue after the pre-roll's as many, never rewound.
+          if (dirty.eventIds.length > 0) {
+            const [first, last] = [Math.min(...dirty.eventIds), Math.max(...dirty.eventIds)];
+            expect(Math.min(...again.eventIds)).toBeGreaterThan(last + (last - first));
+          }
+        },
+      );
     });
 
     if (!withStats) {

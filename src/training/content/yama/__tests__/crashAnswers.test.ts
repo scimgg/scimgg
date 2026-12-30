@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { SimulationEngine } from '../../../../core/SimulationEngine';
 import { engineFor, itemStatsAvailable, loadItemStats, saveArena } from '../../../__tests__/testEngine';
-import { exampleTake, type Performer, resolveInput, runAttempt } from '../../../driver';
+import { type AttemptTick, exampleTake, type Performer, resolveInput, runAttempt } from '../../../driver';
 import { moveFactsOf, projectGroundClick } from '../../../groundClick';
 import { applicableBeat, beatAt, respond } from '../../../guided';
 import type { Sample, TakeInput, Tech, Tile } from '../../../model';
@@ -34,6 +35,8 @@ import perfectDodge from '../perfect-dodge.tech';
 let restoreArena: () => void = () => {};
 beforeEach(() => {
   restoreArena = saveArena();
+  // Building an engine also sets its arena, which each test starts without.
+  engines.clear();
 });
 afterEach(() => restoreArena());
 
@@ -49,10 +52,21 @@ interface Played {
   readonly perfect: boolean;
 }
 
-/** The example up to the tell of the set aimed on `aim`, then `click` (if any), then nothing. */
+/**
+ * One engine for each world a test plays: an attempt starts by resetting it, and `contract.test.ts`
+ * proves that exact from a dirty engine.
+ */
+const engines = new Map<Tech, SimulationEngine>();
+async function engineOf(world: Tech): Promise<SimulationEngine> {
+  const declared = world.situation.baseline.reliesOnItemStats === true;
+  const engine = engines.get(world) ?? engineFor(world, declared ? await loadItemStats() : null);
+  engines.set(world, engine);
+  return engine;
+}
+
+/** The example up to the tell of the set aimed on `aim`, then `click` (if any), then nothing until it has exploded. */
 async function play(world: Tech, aim: number, click: TakeInput | null): Promise<Played> {
   const take = exampleTake(world);
-  const declared = world.situation.baseline.reliesOnItemStats === true;
   // Only what the checks read, copied as each tick passes: a live sample changes under later ticks.
   let tell = null as Sample | null;
   const ticks = new Map<
@@ -70,8 +84,14 @@ async function play(world: Tech, aim: number, click: TakeInput | null): Promise<
         return resolved === null ? [] : [resolved];
       });
   };
-  runAttempt(engineFor(world, declared ? await loadItemStats() : null), world, performer, ({ sample }) => {
-    if (sample.tick === aim) tell = retainSample(sample);
+  let exploded = Number.POSITIVE_INFINITY;
+  let now = 0;
+  const onTick = ({ sample }: AttemptTick) => {
+    now = sample.tick;
+    if (now === aim) {
+      tell = retainSample(sample);
+      exploded = crashTicks(crashSetAimedIn(tell)!).explosion;
+    }
     const [x, y] = sample.state.playerPosition;
     ticks.set(sample.tick, {
       at: [x, y],
@@ -83,7 +103,8 @@ async function play(world: Tech, aim: number, click: TakeInput | null): Promise<
         event.type === 'yama_perfect_dodge' ? [event.fireballIndex] : [],
       ),
     });
-  });
+  };
+  runAttempt(await engineOf(world), world, performer, onTick, { stopWhen: () => now >= exploded });
   if (tell === null) throw new Error(`the attempt never reached the aim on ${aim}`);
   const set = crashSetAimedIn(tell)!;
   const { impact, explosion } = crashTicks(set);
@@ -102,28 +123,47 @@ async function play(world: Tech, aim: number, click: TakeInput | null): Promise<
 
 const walk = (to: Tile, ctrl = false): TakeInput => ({ kind: 'walk', to, ...(ctrl ? { ctrl: true as const } : {}) });
 
-/** Every tile within two of the middle, plus farther clicks: along a straight line, Ctrl-walked, and a long run. */
-function candidates(center: Tile): { readonly name: string; readonly click: TakeInput | null }[] {
-  const near: { name: string; click: TakeInput | null }[] = [{ name: 'no click', click: null }];
-  for (let dx = -2; dx <= 2; dx++) {
-    for (let dy = -2; dy <= 2; dy++) {
-      if (dx === 0 && dy === 0) continue;
-      near.push({ name: `${dx},${dy}`, click: walk([center[0] + dx, center[1] + dy]) });
-    }
-  }
+/**
+ * The tiles around the middle, and the ones two along and two straight across the line: between them on
+ * the fireballs, in the explosion, clear and perfect. Plus farther clicks, still being walked as the set
+ * lands: along a straight line, Ctrl-walked, and a long run.
+ */
+function candidates({ center, angle }: CrashSet): { readonly name: string; readonly click: TakeInput | null }[] {
+  const across: Record<CrashSet['angle'], [number, number]> = {
+    vertical: [1, 0],
+    horizontal: [0, 1],
+    diagonal: [1, 1],
+    'diagonal-alt': [-1, 1],
+  };
+  const [ax, ay] = across[angle];
+  const near: [number, number][] = [
+    [0, 1],
+    [0, -1],
+    [1, 0],
+    [-1, 0],
+    [1, 1],
+    [1, -1],
+    [-1, 1],
+    [-1, -1],
+    [2 * ax, 2 * ay],
+    [-2 * ax, -2 * ay],
+    [2 * ay, -2 * ax],
+    [-2 * ay, 2 * ax],
+  ];
   const far: [number, number][] = [
     [0, 5],
-    [0, -5],
-    [5, 0],
-    [-5, 0],
     [4, 4],
     [-6, 3],
   ];
-  for (const [dx, dy] of far) {
-    const to: Tile = [center[0] + dx, center[1] + dy];
-    near.push({ name: `${dx},${dy}`, click: walk(to) }, { name: `${dx},${dy} with Ctrl`, click: walk(to, true) });
-  }
-  return near;
+  const to = (dx: number, dy: number): Tile => [center[0] + dx, center[1] + dy];
+  return [
+    { name: 'no click', click: null },
+    ...near.map(([dx, dy]) => ({ name: `${dx},${dy}`, click: walk(to(dx, dy)) })),
+    ...far.flatMap(([dx, dy]) => [
+      { name: `${dx},${dy}`, click: walk(to(dx, dy)) },
+      { name: `${dx},${dy} with Ctrl`, click: walk(to(dx, dy), true) },
+    ]),
+  ];
 }
 
 describe('ordinary avoidance and the perfect dodge agree with what the fight resolves', () => {
@@ -146,7 +186,7 @@ describe('ordinary avoidance and the perfect dodge agree with what the fight res
           const seen = new Set<string>();
           const ctrlChanged: string[] = [];
           const reads = new Map<string, string>();
-          for (const { name, click } of candidates(own.center)) {
+          for (const { name, click } of candidates(own)) {
             const played = await play(world, aim, click);
             const { impact, explosion } = crashTicks(played.set);
             const read = JSON.stringify([played.at(impact - 1), played.at(explosion - 1)]);

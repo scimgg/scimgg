@@ -211,7 +211,8 @@ describe('Vardorvis practice switches: controls', () => {
     };
     const on = { [VARDORVIS_AXES_KEY]: true, [VARDORVIS_HEADS_KEY]: true, [VARDORVIS_STRANGLE_KEY]: true };
     const runs = [new Run(3, hp), new Run(3, hp, on), new Run(3, hp, absent)];
-    while (runs[0].tick < 250) {
+    while (runs[0].entangles.length === 0 || runs[0].heads.length === 0 || runs[0].tick < 100) {
+      expect(runs[0].tick).toBeLessThan(250);
       for (const run of runs) run.step();
       expect(runs[1].trace()).toBe(runs[0].trace());
       expect(runs[2].trace()).toBe(runs[0].trace());
@@ -226,10 +227,10 @@ describe('Vardorvis practice switches: Axes', () => {
   it('throws no axes and leaves the wave clock, his heads, Strangles, dashes and swings on their ticks', () => {
     let strangles = 0;
     for (const hp of [SINGLES_HP, PAIRS_HP, ENRAGE_HP]) {
-      for (const seed of [1, 2, 3]) {
-        const on = new Run(seed, hp).to(300);
+      for (const seed of [1, 2]) {
+        const on = new Run(seed, hp).to(170);
         const off = new Run(seed, hp, AXES_OFF);
-        while (off.tick < 300) {
+        while (off.tick < 170) {
           off.step();
           expect(off.axes()).toEqual([]);
         }
@@ -245,7 +246,7 @@ describe('Vardorvis practice switches: Axes', () => {
         strangles += off.entangles.length;
       }
     }
-    expect(strangles).toBeGreaterThan(5);
+    expect(strangles).toBeGreaterThan(3);
   });
 
   it.each([

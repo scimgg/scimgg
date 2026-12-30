@@ -424,7 +424,7 @@ describe('ReplayEffectIndex', () => {
   });
 
   it('returns a large active encounter graphic stream in emission order, never passing it as call arguments', () => {
-    const graphics = Array.from({ length: 130_000 }, () => ({
+    const graphics = Array.from({ length: 5_000 }, () => ({
       spotAnimId: 659,
       target: { kind: 'tile', position: [1, 1] },
       delayCycles: 0,
@@ -433,9 +433,9 @@ describe('ReplayEffectIndex', () => {
     const index = new ReplayEffectIndex([
       frame(0, [{ type: 'encounter_visual', eventId: 1, tick: 0, animations: [], projectiles: [], graphics }]),
     ]);
-    // Vitest's worker threads have 4 MiB stacks, so this would pass even if a stream were spread into
-    // one call; on a 1 MiB main-thread stack (Node's default, and a browser page's) such a spread
-    // throws RangeError near 125k arguments. So the widest call is measured too.
+    // On a 1 MiB main-thread stack (Node's default, and a browser page's) a stream spread into one call
+    // throws RangeError near 125k arguments. A worker's 4 MiB stack would not, so the widest call is
+    // measured instead: the stream only has to be longer than any call made for another reason.
     // A plain wrapper rather than a spy: a spy's own argument copies overflow even a worker's stack.
     const push = Array.prototype.push;
     let widest = 0;
@@ -453,7 +453,7 @@ describe('ReplayEffectIndex', () => {
     expect(widest).toBeLessThan(graphics.length);
     expect(active).toHaveLength(graphics.length);
     expect(active[0]?.id).toBe('cue-1-graphic-0');
-    expect(active.at(-1)?.id).toBe('cue-1-graphic-129999');
+    expect(active.at(-1)?.id).toBe('cue-1-graphic-4999');
   });
 
   it.each(

@@ -1,3 +1,4 @@
+import { deserialize, serialize } from 'node:v8';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NpcActor } from '../../../core/actors/NpcActor';
 import type { PlayerActor } from '../../../core/actors/PlayerActor';
@@ -171,8 +172,23 @@ function withPrivate<T extends object>(encounter: LeviathanEncounter, key: keyof
   return encounter as unknown as T;
 }
 
+/** An opening run whose Leviathan rolls `roll` every time it rolls anything of its own. */
+function createRiggedRun(roll: number): SimulationEngine {
+  const encounter = new LeviathanEncounter(1);
+  const engine = new SimulationEngine({
+    encounter,
+    mechanics: { [LEVIATHAN_START_PHASE_KEY]: 'opening', infiniteHealth: true },
+    startPos: START_TILE,
+    combatSeed: 42,
+  });
+  withPrivate<{ random: () => number }>(encounter, 'random').random = () => roll;
+  return engine;
+}
+/** Beside the pool it then bites on every attack, whatever the volley's speed. */
+const ALWAYS_BITES = 0;
+
 function snapshot(engine: SimulationEngine) {
-  const state = engine.getState().encounter;
+  const state = engine.getEncounterSnapshot();
   if (state.kind !== LEVIATHAN_KIND) throw new Error(`Unexpected encounter ${state.kind}`);
   return state;
 }
@@ -229,8 +245,8 @@ function runRecorded(engine: SimulationEngine, endTick: number, target: Target =
 /** The ticks the player took the roar's chip damage on, whatever the roll (a 0 is still recorded). */
 function chipTicks(engine: SimulationEngine): number[] {
   return engine
-    .getState()
-    .damageHistory.filter(({ source }) => source === 'Leviathan roar')
+    .getDamageHistory()
+    .filter(({ source }) => source === 'Leviathan roar')
     .map(({ tick }) => tick);
 }
 
@@ -343,8 +359,8 @@ function wound(run: ReturnType<typeof stunnableRun>, stunTick: number, target: T
 /** The ticks the player took damage from `source` on, whatever the roll. */
 function damageTicks(engine: SimulationEngine, source: string): number[] {
   return engine
-    .getState()
-    .damageHistory.filter((entry) => entry.source === source)
+    .getDamageHistory()
+    .filter((entry) => entry.source === source)
     .map(({ tick }) => tick);
 }
 
@@ -562,12 +578,15 @@ describe('Awakened Leviathan', () => {
     expect(chipTicks(engine)).toContain(end + 1);
   });
 
-  it('bites beside the pool far more often in 1-tick volleys, for 40 to 86 a tick later, and pauses 4 ticks after', () => {
+  it('bites beside the pool on a roll under the chance for its speed, for 40 to 86 a tick later, and pauses 4 ticks after', () => {
     const beside: Coordinate = [33, 31];
-    const counts = { slow: { bites: 0, orbs: 0 }, fast: { bites: 0, orbs: 0 } };
+    // Fitted to 17 bites in 62 attacks a tick apart, and 4 in 137 two or three apart.
+    const [fast, slow] = [1 / 4, 1 / 20];
     const damages: number[] = [];
-    for (let seed = 1; seed <= 24; seed++) {
-      const engine = createRun('opening', seed);
+    /** The fight beside the pool with his every own roll `roll`: his bites and orbs from there, by the speed of the volley they are part of. */
+    const rolling = (roll: number) => {
+      const engine = createRiggedRun(roll);
+      const counts = { slow: { bites: 0, orbs: 0 }, fast: { bites: 0, orbs: 0 } };
       const bites: number[] = [];
       const orbs: number[] = [];
       while (engine.currentTick < 150) {
@@ -597,30 +616,55 @@ describe('Awakened Leviathan', () => {
         // A melee orb can land with it, so only a lone hit is surely the bite's.
         if (melee.length === 1) damages.push(melee[0].baseDamage);
       }
-    }
-    const rate = ({ bites, orbs }: { bites: number; orbs: number }) => bites / (bites + orbs);
-    expect(rate(counts.fast)).toBeGreaterThan(0.18);
-    expect(rate(counts.fast)).toBeLessThan(0.32);
-    expect(rate(counts.slow)).toBeGreaterThan(0.01);
-    expect(rate(counts.slow)).toBeLessThan(0.1);
+      return counts;
+    };
+    const never = rolling(fast);
+    expect([never.slow.bites, never.fast.bites]).toEqual([0, 0]);
+    expect(never.fast.orbs).toBeGreaterThan(5);
+    const onlyFast = rolling(fast - 1e-9);
+    expect(onlyFast.slow.bites).toBe(0);
+    expect(onlyFast.slow.orbs).toBeGreaterThan(5);
+    expect(onlyFast.fast.bites).toBeGreaterThan(5);
+    expect(onlyFast.fast.orbs).toBe(0);
+    expect(rolling(slow).slow.bites).toBe(0);
+    const always = rolling(slow - 1e-9);
+    expect(always.slow.bites).toBeGreaterThan(5);
+    expect(always.slow.orbs).toBe(0);
+    expect(LEVIATHAN_BITE_DAMAGE).toEqual([40, 86]);
     expect(Math.min(...damages)).toBeGreaterThanOrEqual(LEVIATHAN_BITE_DAMAGE[0]);
     expect(Math.max(...damages)).toBeLessThanOrEqual(LEVIATHAN_BITE_DAMAGE[1]);
   });
 
   it('can bite a player on the tick they step away, never on the tick they arrive (P3)', () => {
+    const [beside, away]: Coordinate[] = [
+      [33, 31],
+      [33, 29],
+    ];
     let leaving = 0;
-    for (let seed = 1; seed <= 12; seed++) {
-      const engine = createRun('opening', seed);
-      while (engine.currentTick < 150) {
-        const began = isBiteTile(engine.playerPosition);
-        // On a bite tile every other tick.
-        advance(engine, began ? [33, 29] : [33, 31]);
-        if (!clips(engine).includes('bite')) continue;
-        expect(began).toBe(true);
-        if (!isBiteTile(engine.playerPosition)) leaving++;
-      }
+    const engine = createRiggedRun(ALWAYS_BITES);
+    while (engine.currentTick < 150) {
+      const began = isBiteTile(engine.playerPosition);
+      // On a bite tile every other tick.
+      advance(engine, began ? away : beside);
+      if (!clips(engine).includes('bite')) continue;
+      expect(began).toBe(true);
+      if (!isBiteTile(engine.playerPosition)) leaving++;
     }
-    expect(leaving).toBeGreaterThan(0);
+    expect(leaving).toBeGreaterThan(5);
+
+    // Arriving on the very ticks its attacks are due: always an orb.
+    let arriving = 0;
+    const dodged = createRiggedRun(ALWAYS_BITES);
+    while (dodged.currentTick < 150) {
+      const due = dodged['worldState'].getNpc(LEVIATHAN_ID)?.combat.nextActionTick === dodged.currentTick + 1;
+      const steppingIn = due && !isBiteTile(dodged.playerPosition);
+      advance(dodged, steppingIn ? beside : away);
+      if (!steppingIn || !isBiteTile(dodged.playerPosition)) continue;
+      const played = clips(dodged);
+      expect(played).not.toContain('bite');
+      if (played.some((clip) => clip.startsWith('projectile'))) arriving++;
+    }
+    expect(arriving).toBeGreaterThan(5);
   });
 
   it('takes no action while a wound attack is in flight, past the end of the stun', () => {
@@ -760,7 +804,7 @@ describe('Awakened Leviathan', () => {
     const open = [...platformTiles()].map((tile) => tile.split(',').map(Number) as unknown as Coordinate);
     const ring = ([x, y]: Coordinate) => Math.max(Math.abs(x - LEVIATHAN_CENTER[0]), Math.abs(y - LEVIATHAN_CENTER[1]));
     const random = mulberry32(1);
-    const draws = 4000;
+    const draws = 1000;
     const sets = Array.from({ length: draws }, () => scatterRocks(open, random));
     expect(sets.filter((set) => new Set(set.map(String)).size !== set.length)).toEqual([]);
     const { patterns } = LEVIATHAN_RANDOM_ROCKS;
@@ -770,8 +814,20 @@ describe('Awakened Leviathan', () => {
     // Recorded: no set had exactly one rock past ring 8; drawn, very few.
     expect(LEVIATHAN_RANDOM_ROCKS.setsWithOneRockPastRing8).toBe(0);
     expect(sets.filter((set) => past8(set) === 1).length / draws).toBeLessThan(0.005);
-    // Seeded, so exact: each pattern within 2 percentage points of its recorded share.
-    expect(Math.abs(close.length / draws - patterns.close.sets / LEVIATHAN_RANDOM_ROCKS.sets)).toBeLessThan(0.02);
+    // The first roll picks the pattern, by its recorded share.
+    const share = patterns.close.sets / LEVIATHAN_RANDOM_ROCKS.sets;
+    const drawnOn = (first: number) => {
+      let next: number | null = first;
+      return scatterRocks(open, () => {
+        const roll = next ?? random();
+        next = null;
+        return roll;
+      });
+    };
+    for (let i = 0; i < 20; i++) {
+      expect(past8(drawnOn(share - 1e-9))).toBe(0);
+      expect(past8(drawnOn(share + 1e-9))).toBeGreaterThan(0);
+    }
     for (const [drawn, { fewest, most, ringMeans }] of [
       [close, patterns.close],
       [spread, patterns.spread],
@@ -882,7 +938,7 @@ describe('Awakened Leviathan', () => {
   it("hits a player still on a rock's tile when it lands", () => {
     const stood = createRun();
     runRecorded(stood, 21 + 7);
-    const fell = stood.getState().damageHistory.filter(({ source }) => source === 'Falling debris');
+    const fell = stood.getDamageHistory().filter(({ source }) => source === 'Falling debris');
     expect(fell.map(({ tick }) => tick)).toEqual([28]);
     // The rubble that lands pushes the player to the nearest open tile (Policy, user report).
     const pushed = stood.playerPosition;
@@ -909,7 +965,7 @@ describe('Awakened Leviathan', () => {
     const stepped = createRun();
     runRecorded(stepped, 21 + 7, (tick) => (tick >= 27 ? clear : START_TILE));
     expect(stepped.playerPosition).toEqual(clear);
-    expect(stepped.getState().damageHistory.filter(({ source }) => source === 'Falling debris')).toEqual([]);
+    expect(stepped.getDamageHistory().filter(({ source }) => source === 'Falling debris')).toEqual([]);
   });
 
   it('pushes a player off a rock that stays, sliding from its tile with the stumble on the push tick', () => {
@@ -978,8 +1034,8 @@ describe('Awakened Leviathan', () => {
     expect(snapshot(engine).visuals.debris).toEqual([]);
     for (let i = 0; i < 11; i++) engine.advanceTick(START_TILE);
     const sources = engine
-      .getState()
-      .damageHistory.filter(({ tick }) => tick > 22)
+      .getDamageHistory()
+      .filter(({ tick }) => tick > 22)
       .map(({ source }) => source);
     expect(sources).not.toContain('Falling debris');
     expect(sources).not.toContain('Leviathan roar');
@@ -2200,19 +2256,27 @@ describe('Awakened Leviathan Lightning Barrage', () => {
   });
 
   it('throws 1 to 14 orbs a burst, as often as the 709 recorded bursts did, each on a different tile', () => {
-    // Recorded sizes 1-14 (`ORB_BURST_SIZE_WEIGHTS`): 26, 49, 87, 98, 106, 89, 62, 52, 57, 37, 22, 13, 6, 5.
-    expect(ORB_BURST_SIZE_WEIGHTS.reduce((sum, weight) => sum + weight, 0)).toBe(709);
+    // How many recorded bursts had 1 to 14 orbs.
+    const recorded = [26, 49, 87, 98, 106, 89, 62, 52, 57, 37, 22, 13, 6, 5];
+    expect(recorded.reduce((sum, bursts) => sum + bursts, 0)).toBe(709);
     const random = mulberry32(3);
-    const draws = 20000;
-    const sizes = new Array<number>(ORB_BURST_SIZE_WEIGHTS.length).fill(0);
-    for (let i = 0; i < draws; i++) {
-      const burst = drawOrbBurst(random);
+    const burstOn = (first: number) => {
+      let next: number | null = first;
+      const burst = drawOrbBurst(() => {
+        const roll = next ?? random();
+        next = null;
+        return roll;
+      });
       expect(new Set(burst.map(({ tile }) => tile.join(','))).size).toBe(burst.length);
-      sizes[burst.length - 1] += 1;
-    }
-    // Seeded, so exact; within a percentage point of the recorded share for every size.
-    ORB_BURST_SIZE_WEIGHTS.forEach((weight, i) => {
-      expect(Math.abs(sizes[i] / draws - weight / 709), `${i + 1} orbs`).toBeLessThan(0.01);
+      return burst.length;
+    };
+    // The first roll picks the size: each its recorded share of the rolls, from the end of the one before.
+    let below = 0;
+    recorded.forEach((weight, i) => {
+      for (const roll of [below + 0.01, below + weight / 2, below + weight - 0.01]) {
+        expect(burstOn(roll / 709), `${i + 1} orbs`).toBe(i + 1);
+      }
+      below += weight;
     });
   });
 
@@ -2394,8 +2458,8 @@ describe('Awakened Leviathan Lightning Barrage', () => {
     expect(Math.min(...LEVIATHAN_BEAM_HITS)).toBe(18);
     expect(Math.max(...LEVIATHAN_BEAM_HITS)).toBe(22);
     const beamHits = run.engine
-      .getState()
-      .damageHistory.filter(({ source }) => source === 'Lightning Barrage')
+      .getDamageHistory()
+      .filter(({ source }) => source === 'Lightning Barrage')
       .map(({ baseDamage }) => baseDamage);
     expect(beamHits.length).toBeGreaterThan(10);
     for (const damage of beamHits) expect(damage).toBeGreaterThanOrEqual(18);
@@ -2681,7 +2745,7 @@ describe('Awakened Leviathan tornado', () => {
     // The player walks off at once; the hit still lands, and the tornado holds its tile.
     const away: Coordinate = [START_TILE[0] + 4, START_TILE[1]];
     runTo(engine, contactTick + 1, away);
-    const [hit] = engine.getState().damageHistory.filter(({ source }) => source === TORNADO_DAMAGE_SOURCE);
+    const [hit] = engine.getDamageHistory().filter(({ source }) => source === TORNADO_DAMAGE_SOURCE);
     expect(hit?.tick).toBe(contactTick + 1);
     expect(hit?.attackType).toBe('typeless');
     expect(hit?.baseDamage).toBeGreaterThanOrEqual(TORNADO_CONTACT_DAMAGE[0]);
@@ -2838,10 +2902,8 @@ describe('Awakened Leviathan enrage pathfinder', () => {
   /** The orb hits on or after `from` that the player prayed against. */
   const prayedOrbHits = (engine: SimulationEngine, from: number) =>
     engine
-      .getState()
-      .damageHistory.filter(
-        ({ source, tick, prayedCorrectly }) => source === 'Leviathan orb' && tick >= from && prayedCorrectly,
-      );
+      .getDamageHistory()
+      .filter(({ source, tick, prayedCorrectly }) => source === 'Leviathan orb' && tick >= from && prayedCorrectly);
 
   it('walks the ring clockwise: east along y 42, south along x 39, west along y 30, north along x 27', () => {
     expect(pathfinderStep([27, 42])).toEqual([28, 42]);
@@ -3090,8 +3152,8 @@ describe('Awakened Leviathan enrage pathfinder', () => {
     for (const hit of hits) expect(hit.effectiveDamage, `tick ${hit.tick}`).toBe(0);
     // The ranged orbs, which Protect from Magic does not block, still hit.
     const unprayed = engine
-      .getState()
-      .damageHistory.filter(
+      .getDamageHistory()
+      .filter(
         ({ source, tick, prayedCorrectly }) =>
           source === 'Leviathan orb' && tick > spawnTick && prayedCorrectly === false,
       );
@@ -3115,9 +3177,7 @@ describe('Awakened Leviathan enrage pathfinder', () => {
     expect(roarTick + PATHFINDER_SPAWN_DELAY_TICKS).toBe(10);
     runTo(engine, 10);
     expect(pathfinders(engine)).toHaveLength(1);
-    const [hit] = engine
-      .getState()
-      .damageHistory.filter(({ source, tick }) => source === 'Leviathan orb' && tick === 10);
+    const [hit] = engine.getDamageHistory().filter(({ source, tick }) => source === 'Leviathan orb' && tick === 10);
     expect(hit).toMatchObject({ prayedCorrectly: true, effectiveDamage: 0 });
   });
 
@@ -3858,10 +3918,8 @@ describe('Awakened Leviathan sounds', () => {
       }
     }
     const hurt = engine
-      .getState()
-      .damageHistory.filter(
-        ({ sourceNpcTypeId, effectiveDamage }) => sourceNpcTypeId === LEVIATHAN_NPC_ID && effectiveDamage > 0,
-      );
+      .getDamageHistory()
+      .filter(({ sourceNpcTypeId, effectiveDamage }) => sourceNpcTypeId === LEVIATHAN_NPC_ID && effectiveDamage > 0);
     const style = { magic: 'magic', range: 'ranged', melee: 'melee' } as const;
     expect(new Set(hurt.map(({ attackType }) => attackType))).toEqual(new Set(['magic', 'range', 'melee']));
     expect(heard.filter(({ cue }) => cue.endsWith('Impact')).map(({ tick, cue }) => `${tick} ${cue}`)).toEqual(
@@ -3872,13 +3930,12 @@ describe('Awakened Leviathan sounds', () => {
   });
 
   it('shows and sounds no impact for a bite (N: 3 bites)', () => {
-    const engine = createRun();
-    // Beside the pool, where it bites (`leviathanBiteChance`), long enough for plenty.
+    const engine = createRiggedRun(ALWAYS_BITES);
     const BITE_TILE: Coordinate = [33, 31];
     const bites: number[] = [];
     const heard: Heard[] = [];
     const shown: number[] = [];
-    while (engine.currentTick < 1500) {
+    while (engine.currentTick < 150) {
       heard.push(...listen(engine, engine.currentTick + 1, BITE_TILE));
       if (clips(engine).includes('bite')) bites.push(engine.currentTick);
       for (const { target } of visuals(engine).flatMap(({ graphics }) => graphics)) {
@@ -3887,12 +3944,12 @@ describe('Awakened Leviathan sounds', () => {
     }
     const biteHits = bites.map((tick) => tick + LEVIATHAN_BITE_HIT_DELAY_TICKS);
     const hurtByBite = engine
-      .getState()
-      .damageHistory.filter(
+      .getDamageHistory()
+      .filter(
         ({ tick, effectiveDamage, attackType }) =>
           biteHits.includes(tick) && attackType === 'melee' && effectiveDamage > 0,
       );
-    expect(hurtByBite.length).toBeGreaterThan(0);
+    expect(hurtByBite.length).toBeGreaterThan(5);
     for (const { tick } of hurtByBite) {
       expect(shown, `bite hit ${tick}`).not.toContain(tick);
       expect(ticksOf(heard, 'meleeImpact'), `bite hit ${tick}`).not.toContain(tick);
@@ -4184,7 +4241,7 @@ describe('Awakened Leviathan practice options', () => {
         expect(tornado(engine), `on the ${hp} chip`).toBeUndefined();
         runWithout(engine, engine.currentTick + 4);
       }
-      expect(engine.getState().damageHistory.some(({ source }) => source === TORNADO_DAMAGE_SOURCE)).toBe(false);
+      expect(engine.getDamageHistory().some(({ source }) => source === TORNADO_DAMAGE_SOURCE)).toBe(false);
     });
 
     it.each([
@@ -4364,7 +4421,7 @@ describe('Awakened Leviathan practice options', () => {
       expect(toggle).toMatchObject({ group: 'aid', setup: true });
       expect(new LeviathanEncounter(7).runStartMechanicsKeys).toContain(LEVIATHAN_SPECIALS_KEY);
       const note = (config: Partial<MechanicsConfig>, engine?: SimulationEngine) =>
-        toggle?.appliesLater?.({ config, encounterSnapshot: engine?.getState().encounter });
+        toggle?.appliesLater?.({ config, encounterSnapshot: engine?.getEncounterSnapshot() });
 
       const run = stunnableRun(7, undefined, 'opening', saved('smoke'));
       runTo(run.engine, 3);
@@ -4409,12 +4466,12 @@ describe('Awakened Leviathan practice options', () => {
         run.engine.setMechanicsConfig({ infiniteHealth: true });
         expect(run.engine.getMechanicsConfig()).not.toHaveProperty(LEVIATHAN_TORNADO_KEY);
       }
-      const ticks: unknown[] = [];
+      const ticks: Buffer[] = [];
       const record = (endTick: number) => {
         while (run.engine.currentTick < endTick) {
           advance(run.engine);
           const { mechanicsConfig: _config, ...state } = run.engine.getState();
-          ticks.push(structuredClone({ state, events: run.engine.getLastTickEvents() }));
+          ticks.push(serialize({ state, events: run.engine.getLastTickEvents() }));
         }
       };
       record(25);
@@ -4428,7 +4485,12 @@ describe('Awakened Leviathan practice options', () => {
       record(150);
       return ticks;
     };
-    expect(trace(defaults)).toEqual(trace(null));
+    const [withKeys, without] = [trace(defaults), trace(null)];
+    expect(withKeys).toHaveLength(without.length);
+    // Read back only where they differ, to say how: comparing every whole state costs far more than playing them.
+    for (const [i, tick] of withKeys.entries()) {
+      if (!tick.equals(without[i])) expect(deserialize(tick), `sample ${i}`).toEqual(deserialize(without[i]));
+    }
   });
 });
 

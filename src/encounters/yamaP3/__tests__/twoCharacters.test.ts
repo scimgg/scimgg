@@ -15,9 +15,10 @@ import { type CoreGameEvent, type GameEvent, isCoreEvent } from '../../../core/e
 import { observeTick, type PartnerTick } from '../../../core/partners/observation';
 import type { PlayerInput } from '../../../core/playerInput';
 import type { PartnerSetup } from '../../../core/players/partnerSetup';
+import { fmix32 } from '../../../core/rng';
 import { SimulationEngine } from '../../../core/SimulationEngine';
 import { WorldState } from '../../../core/WorldState';
-import { YAMA_NPC_ID } from '../../../npcs/yama/timing';
+import { voidFlareHash, YAMA_NPC_ID } from '../../../npcs/yama/timing';
 import { destroyVoidFlare, voidFlareExplosionHeal } from '../../../npcs/yama/voidFlare';
 import { planYamaSwing } from '../../../npcs/yama/yama';
 import { REAL_CACHE_TEST_TIMEOUT_MS } from '../../../test/helpers/real-cache';
@@ -217,7 +218,7 @@ const hits = (engine: SimulationEngine, source: string) =>
     .filter((entry) => entry.source === source)
     .map(({ tick, targetId }) => [tick, targetId]);
 const crashesIn = (engine: SimulationEngine) => {
-  const { encounter } = engine.getState();
+  const encounter = engine.getEncounterSnapshot();
   if (!isYamaSnapshot(encounter)) throw new Error('Expected a Yama snapshot');
   return encounter.visuals.fireballStates;
 };
@@ -984,10 +985,19 @@ describe('against recorded duos', () => {
   });
 
   describe('void flare explosions', () => {
-    /** A flare that explodes on both for exactly these rolls: the band is theirs, and seeds are tried until it gives them. */
+    /**
+     * A flare that explodes on both for exactly these rolls: the band is theirs, and of the seeds that should
+     * give them (its own hash, on the tick it explodes) the fight is played until one does.
+     */
     function explode(a: number, b: number | null, neSw: DuoPlayer, partnerDies = false) {
       const band: [number, number] = [Math.min(a, b ?? a), Math.max(a, b ?? a)];
+      const spread = band[1] - band[0] + 1;
+      let rollIndex: number | null = null;
       for (let fireballSeed = 1; fireballSeed <= 500; fireballSeed++) {
+        if (rollIndex !== null) {
+          const roll = voidFlareHash(fireballSeed, rollIndex);
+          if (band[0] + (roll % spread) !== a || (b !== null && band[0] + (fmix32(roll) % spread) !== b)) continue;
+        }
         const { engine, encounter, events, to } = fight({
           partner: b === null && !partnerDies ? null : PARTNER_FAR,
           mechanics: { ...QUIET, duoSide: neSw === 'A' ? 'player2' : 'player1' },
@@ -1001,6 +1011,7 @@ describe('against recorded duos', () => {
         if (partnerDies) killPartnerOn(engine, encounter, 5);
         to(30);
         const [exploded] = named(events, 'voidflare_exploded');
+        rollIndex = exploded.tick * 100 + Number(String(Reflect.get(exploded, 'flareId')).replace('vf-', ''));
         const rolls = engine
           .getDamageHistory()
           .filter(({ tick }) => tick === exploded.tick + 1)

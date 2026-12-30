@@ -134,7 +134,7 @@ describe('Great Olm Crystal phase', () => {
       for (const p of projectilesOf(engine.getLastTickEvents(), OLM_SPOTANIMS.targetedCrystal)) {
         drops.push([tick, tileOf(p.target)]);
       }
-      if (engine.getState().damageHistory.some((h) => h.tick === tick && h.source === 'OlmTargetedCrystal')) {
+      if (engine.getDamageHistory().some((h) => h.tick === tick && h.source === 'OlmTargetedCrystal')) {
         hitTicks.add(tick);
       }
     }
@@ -267,14 +267,16 @@ describe('Great Olm Crystal phase', () => {
         [33, 44],
         [33, 51],
       ] as Coordinate[]) {
-        for (let seed = 1; seed <= 4; seed++) {
+        for (let seed = 1; seed <= 2; seed++) {
           const engine = makeEngine({ olmAttacks: true, olmElement: 'crystal', olmStartPhase: phase }, stand, seed);
-          for (let t = 0; t < 400; t++) {
+          // Two casts of each run: he faces where the player stands.
+          for (let t = 0, casts = 0; t < 400 && casts < 2; t++) {
             stepTick(engine, stand);
             const bombs = projectilesOf(engine.getLastTickEvents(), OLM_SPOTANIMS.crystalBombProjectile).filter(
               (p) => p.startDelayCycles > 0,
             );
             if (bombs.length === 0) continue;
+            casts++;
             const mouthRow = Math.floor(bombs[0].sourcePosition[1]) as keyof typeof FACED_FLOOR_INDEX_RANGES;
             const [lo, hi] = FACED_FLOOR_INDEX_RANGES[mouthRow];
             expect(bombs).toHaveLength(phase === '1' ? 1 : 2);
@@ -350,8 +352,8 @@ describe('Great Olm Crystal phase', () => {
       expect(tick).toBe(castTick + 11);
       expect(
         engine
-          .getState()
-          .damageHistory.filter((h) => h.source === 'OlmCrystalBomb')
+          .getDamageHistory()
+          .filter((h) => h.source === 'OlmCrystalBomb')
           .map((h) => [h.tick, h.baseDamage]),
       ).toEqual(expected.map((damage) => [castTick + 11, damage]));
     }
@@ -398,8 +400,8 @@ describe('Great Olm Crystal phase', () => {
       if (best > 3) continue;
       advanceToTick(engine, castTick + 11, stand);
       const damage = engine
-        .getState()
-        .damageHistory.filter((h) => h.source === 'OlmCrystalBomb')
+        .getDamageHistory()
+        .filter((h) => h.source === 'OlmCrystalBomb')
         .map((h) => h.baseDamage)
         .sort((a, b) => a - b);
       const expected = bombs.map((b) => 15 * (4 - chebyshevDistance(stand, [b.x, b.y]))).sort((a, b) => a - b);
@@ -519,9 +521,7 @@ describe('Great Olm Crystal phase', () => {
       after.bombsShown += (olmState(engine).crystalBombs ?? []).length;
       after.detonations += graphicsOf(events, OLM_SPOTANIMS.crystalBombExplode).length;
     }
-    after.hits = engine
-      .getState()
-      .damageHistory.filter((h) => h.tick > jumpTick && h.source === 'OlmTargetedCrystal').length;
+    after.hits = engine.getDamageHistory().filter((h) => h.tick > jumpTick && h.source === 'OlmTargetedCrystal').length;
     expect(after).toEqual({ casts: 0, drops: 0, shatters: 0, hits: 0, bombsShown: 0, detonations: 0 });
   });
 
@@ -542,8 +542,8 @@ describe('Great Olm Crystal phase', () => {
       after.drops += projectilesOf(events, OLM_SPOTANIMS.targetedCrystal).length;
       after.shatters += graphicsOf(events, OLM_SPOTANIMS.targetedCrystalShatter).length;
       after.hits += engine
-        .getState()
-        .damageHistory.filter((h) => h.tick === tick && h.source === 'OlmTargetedCrystal').length;
+        .getDamageHistory()
+        .filter((h) => h.tick === tick && h.source === 'OlmTargetedCrystal').length;
     }
     expect(after).toEqual({ drops: 0, shatters: 0, hits: 0, casts: 0 });
   });

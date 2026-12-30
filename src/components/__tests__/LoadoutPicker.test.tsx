@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { type LoadoutDraft, LoadoutPicker } from '../LoadoutPicker';
+import { getByLabel, queryByLabel } from './byLabel';
 
 function renderPicker(overrides: Partial<Parameters<typeof LoadoutPicker>[0]> = {}) {
   return render(
@@ -81,7 +82,7 @@ describe('LoadoutPicker — the toolbar', () => {
     // below this one announced it twice, directly above the tile that already marks it.
     expect(document.querySelector('.loadout-bar-value')).toHaveTextContent('Alpha');
     expect(barIdentity()).toBeEmptyDOMElement();
-    const importAction = screen.getByRole('button', { name: 'Import' });
+    const importAction = getByLabel('button', 'Import');
     expect(barTools()).toContainElement(importAction);
     expect(barIdentity()).not.toContainElement(importAction);
   });
@@ -104,8 +105,8 @@ describe('LoadoutPicker — the toolbar', () => {
   it('gives draft answers their own row below the stable transfer tools', () => {
     renderPicker({ selectedKey: '__custom__', selectedLabel: 'Custom', draft: draft(), labelActions: transfer });
 
-    const save = screen.getByRole('button', { name: 'Save preset' });
-    const importAction = screen.getByRole('button', { name: 'Import' });
+    const save = getByLabel('button', 'Save preset');
+    const importAction = getByLabel('button', 'Import');
     const actions = document.querySelector('.loadout-bar-actions');
     expect(actions).toContainElement(save);
     expect(actions).not.toContainElement(importAction);
@@ -151,7 +152,7 @@ describe('LoadoutPicker — keyboard roving', () => {
     // sits under it: an action must never take a turn in the option ring.
     fireEvent.keyDown(screen.getByRole('listbox'), { key: 'ArrowUp' });
     expect(document.activeElement).toBe(savedTile);
-    expect(document.activeElement).not.toBe(screen.getByRole('button', { name: 'Delete My kit' }));
+    expect(document.activeElement).not.toBe(getByLabel('button', 'Delete My kit'));
   });
 
   it('moves directly from presets to saved tiles without opening a group', () => {
@@ -182,7 +183,7 @@ const sectionBlocked = [
 ];
 
 function sectionToggle(): HTMLElement {
-  return screen.getByRole('button', { name: /^Speedrun/ });
+  return getByLabel('button', /^Speedrun/);
 }
 
 describe('LoadoutPicker — named sections', () => {
@@ -191,12 +192,12 @@ describe('LoadoutPicker — named sections', () => {
 
     expect(sectionToggle()).toHaveAttribute('aria-expanded', 'false');
     expect(sectionToggle()).toHaveAccessibleName('Speedrun (3)');
-    expect(screen.queryByRole('option', { name: 'Run A' })).toBeNull();
-    expect(screen.queryByRole('option', { name: /Run C/ })).toBeNull();
+    expect(queryByLabel('[role="option"]', 'Run A')).toBeNull();
+    expect(queryByLabel('[role="option"]', /Run C/)).toBeNull();
 
     // The group's own sets never move behind the fold.
-    expect(screen.getByRole('option', { name: 'Alpha' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'Beta' })).toBeInTheDocument();
+    expect(getByLabel('[role="option"]', 'Alpha')).toBeInTheDocument();
+    expect(getByLabel('[role="option"]', 'Beta')).toBeInTheDocument();
     expect(screen.getByRole('listbox')).not.toHaveAttribute('aria-owns');
   });
 
@@ -206,10 +207,10 @@ describe('LoadoutPicker — named sections', () => {
 
     expect(sectionToggle()).toHaveAttribute('aria-expanded', 'true');
     const group = screen.getByRole('group', { name: 'Speedrun (3)' });
-    expect(within(group).getByRole('option', { name: 'Run A' })).toBeInTheDocument();
-    expect(within(group).getByRole('option', { name: 'Run B' })).toBeInTheDocument();
-    expect(within(group).getByRole('option', { name: /Run C/ })).toHaveAttribute('aria-disabled', 'true');
-    expect(within(group).queryByRole('option', { name: 'Alpha' })).toBeNull();
+    expect(getByLabel('[role="option"]', 'Run A', group)).toBeInTheDocument();
+    expect(getByLabel('[role="option"]', 'Run B', group)).toBeInTheDocument();
+    expect(getByLabel('[role="option"]', /Run C/, group)).toHaveAttribute('aria-disabled', 'true');
+    expect(queryByLabel('[role="option"]', 'Alpha', group)).toBeNull();
 
     // An optgroup of the one listbox, owned by id so the header button stays outside it.
     expect(sectionToggle()).toHaveAttribute('aria-controls', group.id);
@@ -218,7 +219,7 @@ describe('LoadoutPicker — named sections', () => {
     expect(screen.getAllByRole('listbox')).toHaveLength(1);
 
     fireEvent.click(sectionToggle());
-    expect(screen.queryByRole('option', { name: 'Run A' })).toBeNull();
+    expect(queryByLabel('[role="option"]', 'Run A')).toBeNull();
   });
 
   it('closes again on a second press, and the header is never one of the sets', () => {
@@ -238,7 +239,7 @@ describe('LoadoutPicker — named sections', () => {
     });
 
     expect(sectionToggle()).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('option', { name: 'Run B' })).toHaveAttribute('aria-selected', 'true');
+    expect(getByLabel('[role="option"]', 'Run B')).toHaveAttribute('aria-selected', 'true');
   });
 
   // The control still answers: forcing it open would leave a header that does nothing.
@@ -257,7 +258,7 @@ describe('LoadoutPicker — named sections', () => {
 
     fireEvent.click(sectionToggle());
     expect(sectionToggle()).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('option', { name: 'Run A' })).toBeNull();
+    expect(queryByLabel('[role="option"]', 'Run A')).toBeNull();
 
     // Leaving for a main preset keeps it closed; an auto-switch back into it opens it again.
     rerender(element('alpha'));
@@ -274,8 +275,8 @@ describe('LoadoutPicker — named sections', () => {
     expect(document.activeElement).toBe(alpha);
 
     fireEvent.click(sectionToggle());
-    const runA = screen.getByRole('option', { name: 'Run A' });
-    screen.getByRole('option', { name: 'Beta' }).focus();
+    const runA = getByLabel('[role="option"]', 'Run A');
+    getByLabel('[role="option"]', 'Beta').focus();
     fireEvent.keyDown(screen.getByRole('group', { name: 'Speedrun (3)' }), { key: 'ArrowDown' });
     expect(document.activeElement).toBe(runA);
   });
@@ -283,7 +284,7 @@ describe('LoadoutPicker — named sections', () => {
   it('draws no header at all for a group whose sets name no section', () => {
     renderPicker();
 
-    expect(screen.queryByRole('button', { name: /^Speedrun/ })).toBeNull();
+    expect(queryByLabel('button', /^Speedrun/)).toBeNull();
     expect(document.querySelector('.loadout-shelf')).toBeNull();
     expect(screen.getByRole('heading', { name: 'Presets' })).toBeInTheDocument();
     expect(screen.getByRole('listbox')).not.toHaveAttribute('aria-owns');
@@ -300,7 +301,7 @@ describe('LoadoutPicker — named sections', () => {
     const saved = screen.getByRole('group', { name: 'Saved presets (1)' });
     expect(screen.getByRole('listbox')).toHaveAttribute('aria-owns', `${section.id} ${saved.id}`);
     // A saved set is the player's own, never filed under a shipped section.
-    expect(within(section).queryByRole('option', { name: 'My kit' })).toBeNull();
+    expect(queryByLabel('[role="option"]', 'My kit', section)).toBeNull();
   });
 });
 
@@ -327,7 +328,7 @@ describe('LoadoutPicker — setup default section', () => {
     render(element('Waves'));
 
     expect(toggle('Waves')).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('option', { name: 'Waves Max' })).toBeInTheDocument();
+    expect(getByLabel('[role="option"]', 'Waves Max')).toBeInTheDocument();
     // The worn set's section is never folded away by the default naming another.
     expect(toggle('Sol Heredit')).toHaveAttribute('aria-expanded', 'true');
   });
@@ -348,7 +349,7 @@ describe('LoadoutPicker — setup default section', () => {
 
     expect(toggle('Sol Heredit')).toHaveAttribute('aria-expanded', 'true');
     expect(toggle('Waves')).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('option', { name: 'Waves Max' })).toBeNull();
+    expect(queryByLabel('[role="option"]', 'Waves Max')).toBeNull();
   });
 
   it('lets the player close the default, and reopens it when the setup names it again', () => {
@@ -404,7 +405,7 @@ describe('LoadoutPicker — gear-sprite strip', () => {
 
   it('renders one representative sprite per compact preset', () => {
     renderPicker();
-    const alpha = screen.getByRole('option', { name: 'Alpha' });
+    const alpha = getByLabel('[role="option"]', 'Alpha');
     const sprites = Array.from(alpha.querySelectorAll('.loadout-tile-icon canvas'));
     expect(sprites.map((canvas) => canvas.getAttribute('data-src'))).toEqual([expect.stringContaining('/4151.png')]);
   });
@@ -416,14 +417,14 @@ describe('LoadoutPicker — gear-sprite strip', () => {
       selectedKey: 'none',
       selectedLabel: 'No Equipment',
     });
-    const option = screen.getByRole('option', { name: 'No Equipment' });
+    const option = getByLabel('[role="option"]', 'No Equipment');
     expect(option.querySelectorAll('.loadout-tile-icon')).toHaveLength(1);
     expect(option.querySelectorAll('.loadout-tile-icon canvas')).toHaveLength(0);
   });
 
   it('renders the locked row sprites alongside the requirement chips', () => {
     renderPicker();
-    const gamma = screen.getByRole('option', { name: /Gamma/ });
+    const gamma = getByLabel('[role="option"]', /Gamma/);
     expect(gamma.querySelectorAll('.loadout-tile-icon canvas')).toHaveLength(1);
     expect(gamma.querySelectorAll('.loadout-req-chip')).toHaveLength(1);
     expect(gamma).toHaveTextContent('90');
@@ -435,13 +436,13 @@ describe('LoadoutPicker — saved sets', () => {
     renderPicker({ options: withSavedSet, blockedOptions: [] });
     expect(savedHeading()).toHaveTextContent('Saved presets (1)');
     expect(screen.queryByRole('button', { name: /^Saved/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'My kit' }).closest('[inert]')).toBeNull();
+    expect(getByLabel('[role="option"]', 'My kit').closest('[inert]')).toBeNull();
   });
 
   it('selects a saved set directly from the kit-selection area', () => {
     const onSelect = vi.fn();
     renderPicker({ options: withSavedSet, blockedOptions: [], onSelect });
-    fireEvent.click(screen.getByRole('option', { name: 'My kit' }));
+    fireEvent.click(getByLabel('[role="option"]', 'My kit'));
     expect(onSelect).toHaveBeenCalledWith('custom:1');
   });
 
@@ -449,8 +450,8 @@ describe('LoadoutPicker — saved sets', () => {
     renderPicker({ options: withSavedSet, blockedOptions: [], onDeleteCustom: vi.fn() });
 
     const saved = screen.getByRole('group', { name: 'Saved presets (1)' });
-    expect(within(saved).getByRole('option', { name: 'My kit' })).toBeInTheDocument();
-    expect(within(saved).queryByRole('option', { name: 'Alpha' })).toBeNull();
+    expect(getByLabel('[role="option"]', 'My kit', saved)).toBeInTheDocument();
+    expect(queryByLabel('[role="option"]', 'Alpha', saved)).toBeNull();
   });
 
   it('keeps the group an optgroup of the one listbox, not a listbox of its own', () => {
@@ -473,7 +474,7 @@ describe('LoadoutPicker — saved sets', () => {
     expect(document.querySelector('.loadout-saved-current')).toBeNull();
 
     expect(savedHeading()).toHaveAccessibleName('Saved presets (1)');
-    expect(screen.getByRole('option', { name: 'My kit' })).toHaveAttribute('aria-selected', 'true');
+    expect(getByLabel('[role="option"]', 'My kit')).toHaveAttribute('aria-selected', 'true');
   });
 
   // Never a second press of the corner control: that press landed on a ✕ that had turned into a
@@ -482,16 +483,16 @@ describe('LoadoutPicker — saved sets', () => {
     const onDeleteCustom = vi.fn();
     renderPicker({ options: withSavedSet, blockedOptions: [], selectedKey: 'custom:1', onDeleteCustom });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Delete My kit' }));
+    fireEvent.click(getByLabel('button', 'Delete My kit'));
     expect(onDeleteCustom).not.toHaveBeenCalled();
 
     const confirm = screen.getByRole('group', { name: 'Delete My kit?' });
-    expect(screen.getByRole('button', { name: 'Delete My kit' })).toHaveAttribute('aria-expanded', 'true');
-    fireEvent.click(screen.getByRole('button', { name: 'Delete My kit' }));
+    expect(getByLabel('button', 'Delete My kit')).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(getByLabel('button', 'Delete My kit'));
     expect(onDeleteCustom).not.toHaveBeenCalled();
     expect(confirm).toHaveTextContent('My kit');
 
-    fireEvent.click(within(confirm).getByRole('button', { name: 'Delete' }));
+    fireEvent.click(getByLabel('button', 'Delete', confirm));
     expect(onDeleteCustom).toHaveBeenCalledWith('custom:1');
   });
 
@@ -500,27 +501,27 @@ describe('LoadoutPicker — saved sets', () => {
     const onDeleteCustom = vi.fn();
     renderPicker({ options: withSavedSet, blockedOptions: [], selectedKey: 'custom:1', onDeleteCustom });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Delete My kit' }));
-    const keep = screen.getByRole('button', { name: 'Keep' });
+    fireEvent.click(getByLabel('button', 'Delete My kit'));
+    const keep = getByLabel('button', 'Keep');
     expect(document.activeElement).toBe(keep);
 
     fireEvent.click(keep);
     expect(onDeleteCustom).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Delete My kit' }));
+    expect(document.activeElement).toBe(getByLabel('button', 'Delete My kit'));
   });
 
   it('closes the confirm on Escape, and never on a pointer that drifts off it', () => {
     const onDeleteCustom = vi.fn();
     renderPicker({ options: withSavedSet, blockedOptions: [], selectedKey: 'custom:1', onDeleteCustom });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Delete My kit' }));
+    fireEvent.click(getByLabel('button', 'Delete My kit'));
     const confirm = screen.getByRole('group', { name: 'Delete My kit?' });
     // A one-pixel drift must not cancel silently between the two presses it demands in a row.
     fireEvent.mouseLeave(confirm);
     expect(screen.getByRole('group', { name: 'Delete My kit?' })).toBeInTheDocument();
 
     fireEvent.keyDown(confirm, { key: 'Escape' });
-    expect(screen.getByRole('button', { name: 'Delete My kit' })).toBeInTheDocument();
+    expect(getByLabel('button', 'Delete My kit')).toBeInTheDocument();
     expect(onDeleteCustom).not.toHaveBeenCalled();
   });
 
@@ -529,8 +530,8 @@ describe('LoadoutPicker — saved sets', () => {
   it('keeps the arrow keys inside an open confirm', () => {
     renderPicker({ options: withSavedSet, blockedOptions: [], selectedKey: 'custom:1', onDeleteCustom: vi.fn() });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Delete My kit' }));
-    const keep = screen.getByRole('button', { name: 'Keep' });
+    fireEvent.click(getByLabel('button', 'Delete My kit'));
+    const keep = getByLabel('button', 'Keep');
     fireEvent.keyDown(keep, { key: 'ArrowDown' });
 
     expect(document.activeElement).toBe(keep);
@@ -544,7 +545,7 @@ describe('LoadoutPicker — saved sets', () => {
       selectedKey: 'custom:1',
       onDeleteCustom,
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Delete My kit' }));
+    fireEvent.click(getByLabel('button', 'Delete My kit'));
 
     // An auto-switch takes the action row away with the selection; the arm must not lie in
     // wait for the tile to come back.
@@ -571,7 +572,7 @@ describe('LoadoutPicker — saved sets', () => {
       />,
     );
 
-    expect(screen.getByRole('button', { name: 'Delete My kit' })).toBeInTheDocument();
+    expect(getByLabel('button', 'Delete My kit')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Confirm deleting My kit' })).toBeNull();
   });
 
@@ -600,7 +601,7 @@ describe('LoadoutPicker — saved sets', () => {
 describe('LoadoutPicker — saved tiles', () => {
   it('identifies the delete action on pointer hover and dismisses the hint on press', async () => {
     renderPicker({ options: withSavedSet, blockedOptions: [], onDeleteCustom: vi.fn() });
-    const remove = screen.getByRole('button', { name: 'Delete My kit' });
+    const remove = getByLabel('button', 'Delete My kit');
     expect(remove).toHaveAttribute('title', '');
     expect(remove.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
     fireEvent.pointerEnter(remove, { pointerType: 'mouse' });
@@ -618,8 +619,8 @@ describe('LoadoutPicker — saved tiles', () => {
       blockedOptions: [],
       onDeleteCustom: vi.fn(),
     });
-    expect(screen.getByRole('option', { name: 'Alpha' }).querySelectorAll('.loadout-tile-icon canvas')).toHaveLength(1);
-    const saved = screen.getByRole('option', { name: 'My kit' });
+    expect(getByLabel('[role="option"]', 'Alpha').querySelectorAll('.loadout-tile-icon canvas')).toHaveLength(1);
+    const saved = getByLabel('[role="option"]', 'My kit');
     expect(saved.querySelectorAll('.loadout-tile-icon canvas')).toHaveLength(1);
     expect(saved.querySelector('canvas')).toHaveAttribute('data-src', expect.stringContaining('/4151.png'));
     expect(saved.querySelector('button')).toBeNull();
@@ -642,23 +643,23 @@ describe('LoadoutPicker — saved tiles', () => {
   it('keeps previews and selection on the tiles, with deletion as a sibling control', () => {
     renderPicker({ options: twoSaved, blockedOptions: [], selectedKey: 'custom:1', onDeleteCustom: vi.fn() });
 
-    const worn = screen.getByRole('option', { name: 'My kit' });
+    const worn = getByLabel('[role="option"]', 'My kit');
     expect(worn.querySelectorAll('.loadout-tile-icon canvas')).toHaveLength(1);
     expect(worn).toHaveAttribute('aria-selected', 'true');
-    const deleteButton = screen.getByRole('button', { name: 'Delete My kit' });
+    const deleteButton = getByLabel('button', 'Delete My kit');
     expect(worn).not.toContainElement(deleteButton);
     expect(worn.parentElement).toContainElement(deleteButton);
     // The selected language is the section's own commitment tokens, not a second vocabulary:
     // accent border and tinted fill, exactly as the shipped tile wears them.
     expect(worn).toHaveClass('loadout-tile--selected');
-    expect(screen.getByRole('option', { name: 'Spare kit' })).not.toHaveClass('loadout-tile--selected');
+    expect(getByLabel('[role="option"]', 'Spare kit')).not.toHaveClass('loadout-tile--selected');
   });
 
   it('uses the preset tile presentation for saved sets while keeping deletion separate', () => {
     renderPicker({ options: twoSaved, blockedOptions: [], selectedKey: 'alpha', onDeleteCustom: vi.fn() });
 
-    const alpha = screen.getByRole('option', { name: 'Alpha' });
-    const saved = screen.getByRole('option', { name: 'My kit' });
+    const alpha = getByLabel('[role="option"]', 'Alpha');
+    const saved = getByLabel('[role="option"]', 'My kit');
     expect(alpha).toHaveClass('loadout-tile');
     expect(saved).toHaveClass('loadout-tile');
     expect(saved.querySelector('.loadout-tile-icons')).not.toBeNull();
@@ -671,8 +672,8 @@ describe('LoadoutPicker — saved tiles', () => {
   it('offers a named delete on every saved tile without a detached selection action', () => {
     renderPicker({ options: twoSaved, blockedOptions: [], selectedKey: 'custom:1', onDeleteCustom: vi.fn() });
 
-    expect(screen.getByRole('button', { name: 'Delete My kit' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Delete Spare kit' })).toBeInTheDocument();
+    expect(getByLabel('button', 'Delete My kit')).toBeInTheDocument();
+    expect(getByLabel('button', 'Delete Spare kit')).toBeInTheDocument();
     expect(screen.queryByText('Delete selected')).toBeNull();
     expect(screen.queryByText('Delete saved')).toBeNull();
   });
@@ -681,13 +682,13 @@ describe('LoadoutPicker — saved tiles', () => {
     const onDeleteCustom = vi.fn();
     renderPicker({ options: twoSaved, blockedOptions: [], selectedKey: 'custom:1', onDeleteCustom });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Delete My kit' }));
+    fireEvent.click(getByLabel('button', 'Delete My kit'));
     expect(onDeleteCustom).not.toHaveBeenCalled();
-    expect(screen.getByRole('option', { name: 'My kit' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('option', { name: 'My kit' }).closest('[inert]')).toBeNull();
+    expect(getByLabel('[role="option"]', 'My kit')).toHaveAttribute('aria-selected', 'true');
+    expect(getByLabel('[role="option"]', 'My kit').closest('[inert]')).toBeNull();
 
     const confirm = screen.getByRole('group', { name: 'Delete My kit?' });
-    fireEvent.click(within(confirm).getByRole('button', { name: 'Delete' }));
+    fireEvent.click(getByLabel('button', 'Delete', confirm));
     expect(onDeleteCustom).toHaveBeenCalledWith('custom:1');
   });
 
@@ -695,10 +696,8 @@ describe('LoadoutPicker — saved tiles', () => {
     const onSelect = vi.fn();
     const onDeleteCustom = vi.fn();
     renderPicker({ options: twoSaved, blockedOptions: [], selectedKey: 'custom:1', onSelect, onDeleteCustom });
-    fireEvent.click(screen.getByRole('button', { name: 'Delete Spare kit' }));
-    fireEvent.click(
-      within(screen.getByRole('group', { name: 'Delete Spare kit?' })).getByRole('button', { name: 'Delete' }),
-    );
+    fireEvent.click(getByLabel('button', 'Delete Spare kit'));
+    fireEvent.click(getByLabel('button', 'Delete', screen.getByRole('group', { name: 'Delete Spare kit?' })));
     expect(onSelect).not.toHaveBeenCalled();
     expect(onDeleteCustom).toHaveBeenCalledWith('custom:2');
   });
@@ -712,12 +711,12 @@ describe('LoadoutPicker — saved tiles', () => {
       draft: draft({ onUpdate: vi.fn() }),
       onDeleteCustom,
     });
-    const remove = screen.getByRole('button', { name: 'Delete My kit' });
-    expect(screen.getByRole('option', { name: 'My kit' })).toHaveAttribute('aria-selected', 'false');
+    const remove = getByLabel('button', 'Delete My kit');
+    expect(getByLabel('[role="option"]', 'My kit')).toHaveAttribute('aria-selected', 'false');
     fireEvent.click(remove);
-    fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
+    fireEvent.click(getByLabel('button', 'Keep'));
     expect(onDeleteCustom).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Update preset' })).toBeInTheDocument();
+    expect(getByLabel('button', 'Update preset')).toBeInTheDocument();
   });
 
   it('carries no delete at all when deleting is not wired', () => {
@@ -737,18 +736,18 @@ describe('LoadoutPicker — the draft is answered in the bar', () => {
       selectedLabel: 'My kit (unsaved changes)',
       draft: draft({ onUpdate, onSave }),
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Update preset' }));
+    fireEvent.click(getByLabel('button', 'Update preset'));
     expect(onUpdate).toHaveBeenCalledTimes(1);
     expect(onSave).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Save new preset' }));
+    fireEvent.click(getByLabel('button', 'Save new preset'));
     expect(onSave).toHaveBeenCalledTimes(1);
   });
 
   it('does not offer update while naming a separate copy', () => {
     renderPicker({ draft: draft({ naming: true, onUpdate: vi.fn() }) });
-    expect(screen.queryByRole('button', { name: 'Update preset' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Save new preset' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Save preset' })).toBeInTheDocument();
+    expect(queryByLabel('button', 'Update preset')).toBeNull();
+    expect(queryByLabel('button', 'Save new preset')).toBeNull();
+    expect(getByLabel('button', 'Save preset')).toBeInTheDocument();
   });
 
   it('stands nothing in the bar while the loadout matches a set', () => {
@@ -770,12 +769,12 @@ describe('LoadoutPicker — the draft is answered in the bar', () => {
       throw new Error('loadout bar not found');
     }
     expect(bar).toHaveTextContent('Custom');
-    expect(within(bar).getByRole('button', { name: 'Revert to Alpha' })).toBeInTheDocument();
-    const save = within(bar).getByRole('button', { name: 'Save preset' });
+    expect(getByLabel('button', 'Revert to Alpha', bar)).toBeInTheDocument();
+    const save = getByLabel('button', 'Save preset', bar);
     expect(save).toBeInTheDocument();
     // The pair carries the footer's shape language: the way back is the default button, the
     // way to keep it is the commitment. Neither is left in the tiles' quiet action voice.
-    const revert = screen.getByRole('button', { name: 'Revert to Alpha' });
+    const revert = getByLabel('button', 'Revert to Alpha');
     expect(save).toHaveClass('loadout-bar-save');
     expect(revert).toHaveClass('loadout-bar-back');
     expect(revert).not.toHaveClass('loadout-bar-save');
@@ -783,8 +782,8 @@ describe('LoadoutPicker — the draft is answered in the bar', () => {
     expect(revert).toHaveTextContent('Revert');
     expect(revert).not.toHaveTextContent('Alpha');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Revert to Alpha' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+    fireEvent.click(getByLabel('button', 'Revert to Alpha'));
+    fireEvent.click(getByLabel('button', 'Save preset'));
     expect(onRevert).toHaveBeenCalledTimes(1);
     expect(onSave).toHaveBeenCalledTimes(1);
   });
@@ -793,7 +792,7 @@ describe('LoadoutPicker — the draft is answered in the bar', () => {
     renderPicker({ selectedKey: '__custom__', selectedLabel: 'Custom', draft: draft({ revertName: null }) });
 
     expect(screen.queryByRole('button', { name: /^Revert/ })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Save preset' })).toBeInTheDocument();
+    expect(getByLabel('button', 'Save preset')).toBeInTheDocument();
   });
 
   it('asks for the name in place of the readout, focused and offered up for replacement', () => {
@@ -820,7 +819,7 @@ describe('LoadoutPicker — the draft is answered in the bar', () => {
     expect(onSave).toHaveBeenCalledTimes(1);
 
     fireEvent.keyDown(name, { key: 'Escape' });
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(getByLabel('button', 'Cancel'));
     expect(onCancelNaming).toHaveBeenCalledTimes(2);
   });
 

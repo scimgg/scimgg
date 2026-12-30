@@ -85,45 +85,42 @@ function faced(team: Team): ActorId {
 }
 
 describe('whom her turn is for', () => {
-  it.each([2, 5])('is anyone of %i out of reach, afresh each turn', (size) => {
-    const team = phaseTwo(size);
+  it.each([2, 5])('is anyone of %i out of reach, evenly and afresh each turn', (size) => {
+    let roll = 0;
+    const team = phaseTwo(size, { roll: () => roll });
     team.putAll(FAR);
-    const turns: ActorId[] = [];
-    for (let i = 0; i < 60 * size; i++) {
-      turns.push(faced(turn(team)));
+    // Each has an equal share of the roll: its first and its last, going up and then back down.
+    const shares = team.ids.flatMap((id, index) => [
+      [id, index / size + 1e-9] as const,
+      [id, (index + 1) / size - 1e-9] as const,
+    ]);
+    for (const [id, share] of [...shares, ...[...shares].reverse()]) {
+      roll = share;
+      expect(faced(turn(team)), `${share}`).toBe(id);
       // Past the landing: a tile still marked would leave her as she stands.
       team.step(4);
     }
-    for (const id of team.ids) {
-      const count = turns.filter((target) => target === id).length;
-      expect(count, id).toBeGreaterThan(35);
-      expect(count, id).toBeLessThan(90);
-    }
-    const repeats = turns.filter((target, index) => index > 0 && target === turns[index - 1]).length;
-    expect(repeats / turns.length).toBeGreaterThan(0.6 / size);
-    expect(repeats / turns.length).toBeLessThan(1.5 / size);
   });
 
-  it.each([2, 5])('is a bounce half the time with one of %i in reach, and a shot is never at them', (size) => {
+  it.each([2, 5])('is a bounce on half the rolls with one of %i in reach, and a shot is never at them', (size) => {
     for (const near of new Set([1, size - 1])) {
-      const team = phaseTwo(size);
-      let bounces = 0;
-      for (let i = 0; i < 120; i++) {
-        team.putAll([...NEAR.slice(0, near), ...FAR.slice(near, size)]);
-        const before = team.clips(VERZIK_ACTOR_ID).length;
-        turn(team);
-        const [, clip] = team.clips(VERZIK_ACTOR_ID)[before] ?? [];
-        const target = faced(team);
-        if (clip === 'bounce') {
-          bounces++;
-          expect(inReach(team.tileOf(target))).toBe(true);
-        } else if (clip !== undefined) {
-          expect(inReach(team.tileOf(target))).toBe(false);
+      let roll = 0;
+      const team = phaseTwo(size, { roll: () => roll });
+      let shots = 0;
+      for (let i = 0; i < 8; i++) {
+        for (const bounces of [true, false]) {
+          roll = bounces ? 0.5 - 1e-9 : 0.5;
+          team.putAll([...NEAR.slice(0, near), ...FAR.slice(near, size)]);
+          const before = team.clips(VERZIK_ACTOR_ID).length;
+          turn(team);
+          const [, clip] = team.clips(VERZIK_ACTOR_ID)[before] ?? [];
+          expect(clip === 'bounce').toBe(bounces);
+          if (clip !== undefined) expect(inReach(team.tileOf(faced(team)))).toBe(bounces);
+          if (!bounces && clip !== undefined) shots++;
+          team.step(5);
         }
-        team.step(5);
       }
-      expect(bounces).toBeGreaterThan(42);
-      expect(bounces).toBeLessThan(78);
+      expect(shots).toBeGreaterThan(3);
     }
   });
 

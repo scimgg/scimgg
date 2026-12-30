@@ -262,6 +262,8 @@ describe("YamaSceneCompositor shows the user's own Shadow Crash alone", () => {
         scenes.push(scene);
         scene['terrainHeights'] = Array.from({ length: 65 }, () => new Int32Array(65));
         installSyntheticSpotAnims(scene, CRASH_GRAPHICS);
+        // Four thousand tiles, the same on every frame: writing them out would be nearly all of the test's time.
+        scene['buildGridLines'] = () => {};
         return scene;
       };
       let scene = open();

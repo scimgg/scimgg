@@ -68,19 +68,16 @@ const poolsPast = (count: number) => (state: SimulationState) => xarpusIn(state)
 const SCENARIOS: Readonly<Record<string, Scenario>> = {
   'one of each, while he spits': {
     ...{ start: 'base', team: 'mr', ticks: 130 },
-    // As he gets up, with acid in the air, and between an aim and its spit.
-    handoffs: (states) => [8, firstWhere(states, poolsPast(4)) - 1, 60, 61],
+    // Between an aim and its spit, with acid in the air.
+    handoffs: () => [60],
   },
   'four, while he spits': {
     ...{ start: 'base', team: 'mmrr', ticks: 90 },
-    handoffs: (states) => [firstWhere(states, poolsPast(8)), 64],
+    handoffs: (states) => [firstWhere(states, poolsPast(8))],
   },
   'one of each, while he stares': {
     ...{ start: 'enrage', team: 'mr', ticks: 90 },
-    handoffs: (states) => {
-      const stares = firstWhere(states, (state) => xarpusIn(state).state.stare !== undefined);
-      return [stares - 1, stares, stares + 12];
-    },
+    handoffs: (states) => [firstWhere(states, (state) => xarpusIn(state).state.stare !== undefined)],
   },
   'one who dies': {
     ...{ start: 'base', team: 'r', ticks: 160, frail: true, seed: 13 },

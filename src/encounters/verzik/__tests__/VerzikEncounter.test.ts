@@ -2833,7 +2833,7 @@ describe('Verzik Phase 2 combat', () => {
     });
     advance(engine, 17);
     expect(engine.getState().npcs).toEqual([expect.objectContaining({ npcTypeId: 8372, hp: 918, maxHp: 2625 })]);
-    expect(engine.getState().encounter).toMatchObject({ state: { stage: 2.5 } });
+    expect(engine.getEncounterSnapshot()).toMatchObject({ state: { stage: 2.5 } });
     advance(engine, 18);
     expect(cue(engine)[0]?.animations[0].clipId).toBe('reds');
     expect(engine.getState().npcs).toContainEqual(expect.objectContaining({ npcTypeId: 8385, spawnTick: 18 }));

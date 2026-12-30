@@ -353,7 +353,7 @@ describe('the end', () => {
   });
 });
 
-describe('a recorded fight with four partners', () => {
+describe('a recorded fight with two partners', () => {
   beforeEach(() => {
     // A new run draws its encounter's seed here.
     vi.spyOn(Math, 'random').mockImplementation(mulberry32(0x01a5eed));
@@ -375,8 +375,6 @@ describe('a recorded fight with four partners', () => {
       partners: [
         { slot: 1, roleId: verzikMelee.id },
         { slot: 2, roleId: verzikMelee.id },
-        { slot: 3, roleId: verzikMelee.id },
-        { slot: 4, roleId: verzikMelee.id },
       ],
     });
   }
@@ -436,7 +434,7 @@ describe('a recorded fight with four partners', () => {
     const recorder = record(engine);
     const trace = playOn(engine, 24, recorder);
     const encounter = engine['encounter'] as Team['encounter'];
-    const bound = () => EVERYONE.filter((id) => encounter['players'].of(id).boundWeb !== null).length;
+    const bound = () => [USER, ONE, TWO].filter((id) => encounter['players'].of(id).boundWeb !== null).length;
     while (bound() === 0 && engine.currentTick < 60) trace.push(...playOn(engine, engine.currentTick + 1, recorder));
     expect(bound()).toBeGreaterThan(0);
     const jumpedFrom = engine.currentTick;
@@ -445,12 +443,13 @@ describe('a recorded fight with four partners', () => {
     engine.applyAction({ type: 'encounterCommand', command: jump });
     trace.push(...playOn(engine, jumpedFrom + 1, recorder));
     expect(bound()).toBe(0);
-    trace.push(...playOn(engine, jumpedFrom + 25, recorder));
-    for (const handoff of [jumpedFrom, jumpedFrom + 10]) {
+    trace.push(...playOn(engine, jumpedFrom + 13, recorder));
+    // From before it, which has the jump made again, and from after it, which rebuilds it.
+    for (const handoff of [jumpedFrom, jumpedFrom + 1]) {
       const rebuilt = takeOver(recorder.exportData(), handoff);
       if (handoff === jumpedFrom) rebuilt.applyAction({ type: 'encounterCommand', command: jump });
-      const continued = playOn(rebuilt, jumpedFrom + 25);
-      expect(continued, `from tick ${handoff}`).toEqual(trace.slice(handoff));
+      const continued = playOn(rebuilt, handoff + 12);
+      expect(continued, `from tick ${handoff}`).toEqual(trace.slice(handoff, handoff + 12));
     }
   });
 

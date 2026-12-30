@@ -163,7 +163,7 @@ function standOn(tile: Coordinate, endTick: number, prayer: PrayerType | null = 
 }
 
 const hitsOn = (engine: SimulationEngine, source: string) =>
-  engine.getState().damageHistory.filter((hit) => hit.targetId === 'player' && hit.source === source);
+  engine.getDamageHistory().filter((hit) => hit.targetId === 'player' && hit.source === source);
 
 describe('Swinging Axes: recorded routes', () => {
   it('holds every recorded axe path as the route from its tendril', () => {
@@ -749,7 +749,7 @@ describe('Swinging Axes: bleed order', () => {
       while (engine.currentTick < 150) {
         engine.advanceTick(tile);
         const tick = engine.currentTick;
-        const history = engine.getState().damageHistory.filter((hit) => hit.targetId === 'player' && hit.tick === tick);
+        const history = engine.getDamageHistory().filter((hit) => hit.targetId === 'player' && hit.tick === tick);
         const melee = history.some((hit) => hit.sourceNpcTypeId === 12223);
         const bled = history.some((hit) => hit.source === AXE_BLEED_SOURCE);
         if (!melee || !bled || history.some((hit) => hit.source === AXE_DAMAGE_SOURCE)) continue;
@@ -814,7 +814,7 @@ describe('Swinging Axes: healing', () => {
       const before = actor.vitals.hp;
       const naturalHeal = actor.hitpointRegenNextTick === tick && before < VARDORVIS_AWAKENED_MAX_HP ? 1 : 0;
       engine.advanceTick(BESIDE_BOSS_TILE);
-      const history = engine.getState().damageHistory.filter((hit) => hit.targetId === 'player');
+      const history = engine.getDamageHistory().filter((hit) => hit.targetId === 'player');
       const melee = history
         .filter((hit) => hit.tick === tick && hit.sourceNpcTypeId === 12223)
         .reduce((sum, hit) => sum + hit.effectiveDamage, 0);
@@ -1080,7 +1080,7 @@ describe('Swinging Axes: hit order', () => {
       while (engine.currentTick < 120) {
         engine.advanceTick(middle);
         const tick = engine.currentTick;
-        const history = engine.getState().damageHistory.filter((hit) => hit.targetId === 'player' && hit.tick === tick);
+        const history = engine.getDamageHistory().filter((hit) => hit.targetId === 'player' && hit.tick === tick);
         const melee = history.findIndex((hit) => hit.sourceNpcTypeId === 12223);
         const axe = history.findIndex((hit) => hit.source === AXE_DAMAGE_SOURCE);
         if (melee < 0 || axe < 0) continue;
@@ -1101,7 +1101,7 @@ describe('Swinging Axes: hit order', () => {
         engine.applyAction({ type: 'protectionPrayer', prayer: PrayerType.ProtectMelee });
         engine.advanceTick(middle);
         const tick = engine.currentTick;
-        const history = engine.getState().damageHistory.filter((hit) => hit.targetId === 'player' && hit.tick === tick);
+        const history = engine.getDamageHistory().filter((hit) => hit.targetId === 'player' && hit.tick === tick);
         const head = history.find((hit) => hit.source === HEAD_DAMAGE_SOURCE);
         const axe = history.find((hit) => hit.source === AXE_DAMAGE_SOURCE);
         if (!head || !axe || axe.activePrayer !== PrayerType.ProtectMelee) continue;

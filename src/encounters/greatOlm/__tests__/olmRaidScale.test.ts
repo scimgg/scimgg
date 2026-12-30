@@ -175,10 +175,10 @@ describe('when a raid scale takes hold', () => {
     recorder.startRun(engine.getRunConfig());
     recorder.recordFrame(0, engine.playerPosition, engine.getState(), []);
     engine.setMechanicsConfig(at(edited));
-    play(engine, 60, recorder);
+    play(engine, 12, recorder);
     // A choice for the next run, which the recorded one does not take up.
     engine.setMechanicsConfig(at(3));
-    play(engine, 120, recorder);
+    play(engine, 26, recorder);
 
     const loaded = new ReplayRecorder();
     loaded.load(JSON.parse(JSON.stringify(recorder.exportData())) as ReturnType<ReplayRecorder['exportData']>);
@@ -186,7 +186,7 @@ describe('when a raid scale takes hold', () => {
     if (runConfig === null) throw new Error('the run was recorded without its configuration');
     const frames = loaded.getReconstructionFrames();
     // Before the choice made for the next run, and after it.
-    for (const tick of [40, 90]) {
+    for (const tick of [6, 18]) {
       const rebuilt = reconstructReplayPrefix(runConfig, frames, tick, createOlmTestObjTypeLoader());
       if (rebuilt === null) throw new Error(`tick ${tick} could not be taken over`);
       rebuilt.releaseReplayTakeoverLimits();
@@ -194,7 +194,7 @@ describe('when a raid scale takes hold', () => {
       rebuilt.reapplyArenaConfig();
       rebuilt.setMechanicsConfig(at(6));
       expect(handHp(rebuilt)).toBe(hand);
-      play(rebuilt, 120);
+      play(rebuilt, 26);
       expect(rebuilt.getState().npcs).toEqual(engine.getState().npcs);
       expect(olmState(rebuilt)).toEqual(olmState(engine));
       // The next run is the viewer's own.

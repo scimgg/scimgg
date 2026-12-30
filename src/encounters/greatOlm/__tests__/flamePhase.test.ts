@@ -324,13 +324,13 @@ describe('Great Olm Flame phase', () => {
       expect(flameWallsOf(trappedEngine)).toHaveLength(1);
       expect(fireCount(trappedEngine)).toBe(20);
     }
-    expect(trappedEngine.getState().damageHistory.some((h) => h.source === 'OlmFlameWall')).toBe(false);
+    expect(trappedEngine.getDamageHistory().some((h) => h.source === 'OlmFlameWall')).toBe(false);
 
     // T+11: expires after 7 active ticks / 9 blocked ticks, dealing 41-65 typeless damage if trapped.
     trappedEngine.advanceTick([31, 44]);
     expect(flameWallsOf(trappedEngine)).toHaveLength(0);
     expect(fireCount(trappedEngine)).toBe(0);
-    const scorchHit = trappedEngine.getState().damageHistory.find((h) => h.source === 'OlmFlameWall');
+    const scorchHit = trappedEngine.getDamageHistory().find((h) => h.source === 'OlmFlameWall');
     expect(scorchHit).toBeDefined();
     expect(scorchHit?.attackType).toBe('typeless');
     expect(scorchHit?.baseDamage).toBeGreaterThanOrEqual(41);
@@ -361,7 +361,7 @@ describe('Great Olm Flame phase', () => {
       { from: [33, 45], to: [33, 46], sequenceId: OLM_KNOCKBACK_SEQ },
     ]);
     expect(OLM_KNOCKBACK_SEQ).toBe(1114);
-    const leapHit = outerEngine.getState().damageHistory.find((h) => h.source === 'OlmFlameWall');
+    const leapHit = outerEngine.getDamageHistory().find((h) => h.source === 'OlmFlameWall');
     expect(leapHit?.attackType).toBe('typeless');
     expect(leapHit?.baseDamage).toBeGreaterThanOrEqual(5);
     expect(leapHit?.baseDamage).toBeLessThanOrEqual(10);
@@ -391,7 +391,7 @@ describe('Great Olm Flame phase', () => {
     expect(engine.getState().playerPosition).toEqual(rec.startTile);
     engine.advanceTick([...rec.endTile]);
     const events = engine.getLastTickEvents();
-    expect(engine.getState().damageHistory.filter((h) => h.source === 'OlmFlameWall')).toHaveLength(1);
+    expect(engine.getDamageHistory().filter((h) => h.source === 'OlmFlameWall')).toHaveLength(1);
     expect(chatLinesOf(events)).toEqual([{ text: FLAME_WALL_LEAP_LINE }]);
     const forcedMoves = events.filter((ev) => ev.type === 'player_forced_move');
     if (rec.leapTile === null) {
@@ -432,7 +432,7 @@ describe('Great Olm Flame phase', () => {
     engine.advanceTick([27, 40]);
     expect(isWalkable(28, 40)).toBe(false);
     expect(engine.getState().playerPosition).toEqual([27, 40]);
-    expect(engine.getState().damageHistory.some((h) => h.source === 'OlmFlameWall')).toBe(false);
+    expect(engine.getDamageHistory().some((h) => h.source === 'OlmFlameWall')).toBe(false);
     expect(engine.getLastTickEvents().some((ev) => ev.type === 'player_forced_move')).toBe(false);
   });
 
@@ -468,7 +468,7 @@ describe('Great Olm Flame phase', () => {
     }
     expect(fallTick).toBeGreaterThan(castTick + 2);
     expect(fallTick).toBeLessThan(castTick + 11);
-    const scorch = engine.getState().damageHistory.filter((h) => h.source === 'OlmFlameWall');
+    const scorch = engine.getDamageHistory().filter((h) => h.source === 'OlmFlameWall');
     expect(scorch.map((h) => h.tick)).toEqual([castTick + 11]);
     expect(pulses).toEqual([0, 8, 16, 24, 32, 40].map((d) => landTick + d));
     expect(pulses.filter((t) => t > fallTick).length).toBeGreaterThanOrEqual(4);
@@ -707,7 +707,7 @@ describe('Great Olm Flame phase', () => {
       );
       let readyAttacks = 0;
       let blanks = 0;
-      for (let t = 1; t <= 480; t++) {
+      for (let t = 1; t <= 480 && !(readyAttacks > 10 && blanks > 0); t++) {
         const facing = olmState(engine).headDirection === expectedDir;
         const ready = facing && engine.getState().playerPosition[1] === holdTile[1];
         engine.advanceTick(facing ? holdTile : primeTile);
@@ -860,9 +860,9 @@ describe('Great Olm Flame phase', () => {
       ]);
       // The portal's own damage still lands a tick later, and off the corridor row there is no scorch.
       engine.advanceTick([33, 46]);
-      expect(engine.getState().damageHistory.filter((h) => h.source === 'OlmPortal')).toHaveLength(1);
+      expect(engine.getDamageHistory().filter((h) => h.source === 'OlmPortal')).toHaveLength(1);
       while (engine.getState().currentTick < wallCast + 11) engine.advanceTick([33, 46]);
-      expect(engine.getState().damageHistory.filter((h) => h.source === 'OlmFlameWall')).toHaveLength(1);
+      expect(engine.getDamageHistory().filter((h) => h.source === 'OlmFlameWall')).toHaveLength(1);
     });
 
     it('pushes into the corridor where the tile outward is not open floor', () => {
@@ -894,14 +894,14 @@ describe('Great Olm Flame phase', () => {
       // The warp, onto a wall tile not yet blocking: no push.
       expect(engine.getState().playerPosition).toEqual([33, 45]);
       expect(engine.getLastTickEvents().some((ev) => ev.type === 'player_forced_move')).toBe(false);
-      expect(engine.getState().damageHistory.some((h) => h.source === 'OlmFlameWall')).toBe(false);
+      expect(engine.getDamageHistory().some((h) => h.source === 'OlmFlameWall')).toBe(false);
       // Cast + 2: the wall blocks and the ordinary leap moves the player once.
       engine.advanceTick([33, 45]);
       expect(engine.getState().currentTick).toBe(wallCast + 2);
       expect(engine.getLastTickEvents().filter((ev) => ev.type === 'player_forced_move')).toMatchObject([
         { from: [33, 45], to: [33, 46], sequenceId: OLM_KNOCKBACK_SEQ },
       ]);
-      expect(engine.getState().damageHistory.filter((h) => h.source === 'OlmFlameWall')).toHaveLength(1);
+      expect(engine.getDamageHistory().filter((h) => h.source === 'OlmFlameWall')).toHaveLength(1);
     });
 
     it('leaves a warp onto a wall tile on the tick the wall starts to block to its leap, moving the player once', () => {
@@ -925,7 +925,7 @@ describe('Great Olm Flame phase', () => {
       expect(engine.getState().playerPosition).toEqual([33, 46]);
       expect(isWalkable(33, 46)).toBe(true);
       expect(isWalkable(33, 45)).toBe(false);
-      expect(engine.getState().damageHistory.filter((h) => h.source === 'OlmFlameWall')).toHaveLength(1);
+      expect(engine.getDamageHistory().filter((h) => h.source === 'OlmFlameWall')).toHaveLength(1);
       expect(chatLinesOf(events)).toEqual([
         { text: 'As you had no pairing... you are taken to a random spot.' },
         { text: 'You leap away from the flame, getting slightly scorched in the process.' },
@@ -970,7 +970,7 @@ describe('Great Olm Flame phase', () => {
       expect(engine.getState().playerPosition).toEqual([30, 44]);
       expect(engine.getLastTickEvents().some((ev) => ev.type === 'player_forced_move')).toBe(false);
       while (engine.getState().currentTick < wallCast + 11) engine.advanceTick([30, 44]);
-      expect(engine.getState().damageHistory.filter((h) => h.source === 'OlmFlameWall')).toHaveLength(1);
+      expect(engine.getDamageHistory().filter((h) => h.source === 'OlmFlameWall')).toHaveLength(1);
       expect(chatLinesOf(engine.getLastTickEvents())).toContainEqual({
         text: 'You are scorched by the imbued flames.',
       });

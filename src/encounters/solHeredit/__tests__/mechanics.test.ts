@@ -895,7 +895,7 @@ describe('beam crystals', () => {
       const player = engine['worldState'].getPlayer();
       if (!player) throw new Error('no player');
       const snapshot = () => {
-        const encounter = engine.getState().encounter;
+        const encounter = engine.getEncounterSnapshot();
         if (encounter.kind !== 'sol_heredit') throw new Error('wrong snapshot');
         return encounter.state;
       };

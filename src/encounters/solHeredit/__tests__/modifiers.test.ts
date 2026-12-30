@@ -76,7 +76,7 @@ describe('Sol composes Colosseum rules', () => {
     for (let tick = 0; tick < SAND_DAMAGE_ONSET_TICKS; tick++) engine.advanceTick(player.position);
     expect(player.vitals.hp).toBe(92);
     expect(player.prayerState.points).toBe(96);
-    expect(engine.getState().encounter).toMatchObject({
+    expect(engine.getEncounterSnapshot()).toMatchObject({
       state: { doomStacks: 1, modifiers: { doom: 3, blasphemy: 3 } },
     });
     expect(engine.getLastTickEvents().filter((event) => event.type === 'hitsplat_spawned')).toMatchObject([
@@ -105,7 +105,7 @@ describe('Sol composes Colosseum rules', () => {
       );
     }
     expect(player.prayerState.points).toBe(69);
-    expect(engine.getState().encounter).toMatchObject({ state: { doomStacks: 2 } });
+    expect(engine.getEncounterSnapshot()).toMatchObject({ state: { doomStacks: 2 } });
   });
 
   it('keeps Doom after Sol dies and resets it only on run reset', () => {
@@ -113,11 +113,11 @@ describe('Sol composes Colosseum rules', () => {
     engine['applyDamage'](1, 'typeless', 'TestHazard', 0);
     engine.setBossHp(0);
     engine.advanceTick(engine.playerPosition);
-    expect(engine.getState().encounter).toMatchObject({ state: { doomStacks: 1 } });
+    expect(engine.getEncounterSnapshot()).toMatchObject({ state: { doomStacks: 1 } });
     for (let n = 0; n < 4; n++) engine['applyDamage'](1, 'typeless', 'TestHazard', 1);
     expect(engine.getState().failedCondition).toBe('Doom');
     engine.reset();
-    expect(engine.getState().encounter).toMatchObject({ state: { doomStacks: 0 } });
+    expect(engine.getEncounterSnapshot()).toMatchObject({ state: { doomStacks: 0 } });
     expect(encounter.getConfiguredModifiers()).toEqual({ doom: 3, blasphemy: 3 });
   });
 
@@ -127,7 +127,7 @@ describe('Sol composes Colosseum rules', () => {
     engine.advanceTick(player.position);
     engine.setMechanicsConfig({ infiniteHealth: true });
     for (let tick = 0; tick < 10; tick++) engine.advanceTick(player.position);
-    expect(engine.getState().encounter).toMatchObject({ state: { doomStacks: expect.any(Number) } });
+    expect(engine.getEncounterSnapshot()).toMatchObject({ state: { doomStacks: expect.any(Number) } });
     expect(player.alive).toBe(true);
     expect(engine.getState().failedCondition).toBeNull();
   });
@@ -175,10 +175,10 @@ describe('modifier selection and reconstruction', () => {
     expect(config.bootstrap?.encounterConfig).toEqual({ modifiers });
     const rebuilt = createSimulationEngineFromRunConfig(JSON.parse(JSON.stringify(config)), null);
     expect(rebuilt).not.toBeNull();
-    expect(rebuilt!.getState().encounter).toEqual(engine.getState().encounter);
+    expect(rebuilt!.getEncounterSnapshot()).toEqual(engine.getEncounterSnapshot());
     expect(rebuilt!['worldState'].getPlayer()!.vitals.maxHp).toBe(80);
     rebuilt!['applyDamage'](15, 'typeless', 'TestHazard', 0);
-    expect(rebuilt!.getState().encounter).toMatchObject({ state: { modifiers, doomStacks: 1 } });
+    expect(rebuilt!.getEncounterSnapshot()).toMatchObject({ state: { modifiers, doomStacks: 1 } });
     expect(rebuilt!['worldState'].getPlayer()!.prayerState.points).toBe(90);
   });
 });

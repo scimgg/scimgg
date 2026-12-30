@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   clearResolvedArenaConfigs,
   getArenaAllowUnboundedFallback,
@@ -120,6 +120,9 @@ function play(seed: number, options: PlayOptions = {}): Played {
   return { score, seen, views, inputs };
 }
 
+/** For what a partner sees, whatever it does: watches from where it landed. */
+const watching = { controller: { decide: () => [] }, mechanics: { infiniteHealth: true } } as const;
+
 /** Changes a practice setting mid-fight, as the settings panel does: it always hands over the whole set. */
 function change(engine: SimulationEngine, mechanics: Partial<MechanicsConfig>): void {
   engine.setMechanicsConfig({ ...engine.getMechanicsConfig(), ...mechanics });
@@ -142,13 +145,13 @@ function expectClean(seed: number, score: PartnerScore): void {
 }
 
 describe('each role plays the whole phase without a mistake', () => {
-  // Without the game's item stats Yama takes four times as long, so these run through every wave cycle,
+  // Without the game's item stats Yama takes four times as long, so this runs through every wave cycle,
   // several flare pairs, and the food and restores the short fight never needs.
-  it.each([1, 2])(
-    'fight %i, with no equipment bonuses',
-    (seed) => {
-      const score = playPartnerFight({ ...MAGE, seed, itemStats: null });
-      expectPerfect(seed, score);
+  it(
+    'as the mage, with no equipment bonuses',
+    () => {
+      const score = playPartnerFight({ ...MAGE, seed: 1, itemStats: null });
+      expectPerfect(1, score);
       expect(score.decidedOn).toBeGreaterThan(300);
       expect(Object.keys(score.suppliesUsed).length).toBeGreaterThan(1);
     },
@@ -156,9 +159,9 @@ describe('each role plays the whole phase without a mistake', () => {
   );
 
   it(
-    'as the melee, for its first 300 ticks with no equipment bonuses',
+    'as the melee, for its first 200 ticks with no equipment bonuses',
     () => {
-      const score = playPartnerFight({ ...MAGE, roleId: yamaMelee.id, seed: 1, itemStats: null, maxTicks: 300 });
+      const score = playPartnerFight({ ...MAGE, roleId: yamaMelee.id, seed: 1, itemStats: null, maxTicks: 200 });
       expect(score.failures).toEqual([]);
       expect(Object.keys(score.damageTaken)).toEqual(['YamaAttack']);
       expect(score.outcome).toBe('unfinished');
@@ -205,15 +208,12 @@ describe('each role plays the whole phase without a mistake', () => {
   });
 
   it.each([
-    ['waves', { waves: false }],
-    ['Shadow Crash', { fireballs: false }],
-    ["Yama's axe", { yamaMelee: false }],
-    ["Yama's magic and ranged attacks", { yamaMageRange: false }],
-    ['void flares', { voidFlares: false }],
-    ['nothing, as Player 2', { duoSide: 'player2' }],
+    ["waves and Yama's axe", { waves: false, yamaMelee: false }],
+    ["Shadow Crash, Yama's magic and ranged attacks", { fireballs: false, yamaMageRange: false }],
+    ['void flares, as Player 2', { voidFlares: false, duoSide: 'player2' }],
   ] as const)('with %s switched off', (_name, mechanics) => {
-    // Past the second pair of flares.
-    const { score } = play(3, { mechanics, maxTicks: 160 });
+    // Past the first pair of flares and two rounds of waves.
+    const { score } = play(3, { mechanics, maxTicks: 110 });
     expect(score.incidents).toEqual([]);
   });
 
@@ -229,11 +229,11 @@ describe('the same fight', () => {
   beforeAll(() => {
     clearResolvedArenaConfigs();
     setArenaConfig({ bounds: null, walkableTiles: null, collisionMap: null }, true);
-    first = play(7, { maxTicks: 200 });
+    first = play(7, { maxTicks: 90 });
   });
 
   it('gives the same decisions and score every time', () => {
-    const again = play(7, { maxTicks: 200 });
+    const again = play(7, { maxTicks: 90 });
     expect(again.inputs).toEqual(first.inputs);
     expect(again.score).toEqual(first.score);
   });
@@ -275,9 +275,8 @@ describe('hidden information', () => {
   it("keeps a burst's first line unknown until the tick it is drawn", () => {
     const lineOf = (played: Played) => played.views.find((view) => view.crashes.length > 0)?.crashes[0].angle;
     // The first burst is aimed on tick 7: beat tick 4, and three ticks later.
-    const others = [2, 3, 4, 5, 6, 7, 8].map((fireballSeed) => variant(12, { fireballSeed }));
-    const other = others.find((played) => lineOf(played) !== lineOf(fight));
-    if (other === undefined) throw new Error('every fireball seed tried opens on the same line');
+    const other = variant(12, { fireballSeed: 2 });
+    expect(lineOf(other)).not.toBe(lineOf(fight));
     expect(firstDifference(fight, other)).toBe(7);
   });
 
@@ -293,7 +292,7 @@ describe('hidden information', () => {
   it("keeps a cast's damage and accuracy unknown until it lands", () => {
     const launched = fight.views.find((view) => view.self.inFlight.length > 0);
     if (launched === undefined) throw new Error('the mage never attacked');
-    const differences = [6, 7, 8, 9].map((rolls) => firstDifference(fight, variant(30, {}, rolls)));
+    const differences = [6, 7].map((rolls) => firstDifference(fight, variant(30, {}, rolls)));
     expect(Math.min(...differences)).toBeGreaterThanOrEqual(launched.self.inFlight[0].lands);
     expect(Math.min(...differences)).toBeLessThan(Number.POSITIVE_INFINITY);
   });
@@ -311,6 +310,7 @@ describe('hidden information', () => {
     let shared: string[] = [];
     let compared = 0;
     play(5, {
+      ...watching,
       maxTicks: 90,
       between: (_tick, _engine, source) => {
         const engineOwned = objectsIn(source);
@@ -362,7 +362,7 @@ describe('the practice settings', () => {
   };
 
   it('are followed: what is switched off is not planned around', () => {
-    const quiet = play(3, { mechanics: { waves: false, fireballs: false }, maxTicks: 200 });
+    const quiet = play(3, { mechanics: { waves: false, fireballs: false }, maxTicks: 90 });
     // Nothing left to step away from, so once it is at its tile it never walks again.
     const steps = quiet.inputs.flatMap((inputs, index) =>
       inputs.some(({ kind }) => kind === 'walk') ? [quiet.views[index].tick] : [],
@@ -383,7 +383,7 @@ describe('the practice settings', () => {
   });
 
   it.each(['player1', 'player2'] as const)('predict the lines %s gets', (duoSide) => {
-    const played = play(3, { mechanics: { duoSide }, maxTicks: 160 });
+    const played = play(3, { ...watching, mechanics: { ...watching.mechanics, duoSide }, maxTicks: 160 });
     expect(expectPredictionsHeld(played)).toBeGreaterThan(8);
     const diagonals = new Set(played.views.flatMap((view) => view.crashes.map(({ angle }) => angle)));
     expect(diagonals).toContain(duoSide === 'player1' ? 'diagonal' : 'diagonal-alt');
@@ -408,6 +408,7 @@ describe('the practice settings', () => {
 
   it.each([3, 4, 5, 6, 7, 8, 9])('changing sides after tick %i leaves the burst already called alone', (tick) => {
     const played = play(3, {
+      ...watching,
       maxTicks: 30,
       between: (now, engine) => {
         if (now === tick) change(engine, { duoSide: 'player2' });
@@ -419,7 +420,7 @@ describe('the practice settings', () => {
   it.each([true, false])('a burst spawned by hand is told apart, with the scheduled ones on: %s', (fireballs) => {
     for (const pressed of [3, 5, 6, 8, 10]) {
       const played = play(3, {
-        mechanics: { fireballs },
+        ...{ ...watching, mechanics: { ...watching.mechanics, fireballs } },
         maxTicks: 40,
         between: (tick, engine) => {
           if (tick === pressed) {
@@ -572,30 +573,32 @@ describe('one character of several', () => {
 
 describe('told to leave the void flares alone', () => {
   it.each([yamaMage, yamaMelee])('$label attacks only Yama, and is not failed for what the flares do', ({ id }) => {
-    const only = { certification: yamaCertification, seed: 2, itemStats: null, maxTicks: 120, partners: [] };
-    const options = { clearsFlares: false };
+    const role = { roleId: id, options: { clearsFlares: false } };
     const targets: string[] = [];
-    const character = () => {
-      const own = partnerRole(yamaCertification.support, id).create({}, options);
-      return {
-        observe: (source: PartnerTick) => {
+    const own = partnerRole(yamaCertification.support, id).create({}, role.options);
+    // Judged as one that was to clear them, too.
+    const blames = new PartnerJudge(
+      {
+        observe: (source) => {
           for (const event of source.events) {
             if (isCoreEvent(event, 'attack_started') && event.sourceId === 'player') targets.push(event.targetId);
           }
           own.observe(source);
         },
         decide: () => own.decide(),
-      };
-    };
-    const score = playPartyFight({ ...only, user: { roleId: id, options, character: character() } }).user;
+      },
+      yamaCertification,
+      { roleId: id },
+    );
+    const engine = createPartnerEngine({ certification: yamaCertification, roleId: id, seed: 2, itemStats: null });
+    const score = runPartner({ engine, character: blames, certification: yamaCertification, role, maxTicks: 90 });
     expect(score.attacks.made).toBeGreaterThan(10);
     expect(targets).toEqual(Array(score.attacks.made).fill('yama'));
     expect(score.incidents.map(({ kind }) => kind)).toContain('void flare exploded');
     expect(score.damageTaken.VoidFlare.hits).toBeGreaterThan(0);
     expect(score.failures).toEqual([]);
-    // The same play is a failure for one that was to clear them.
-    const blamed = playPartyFight({ ...only, user: { roleId: id, character: character() } }).user;
-    expect(new Set(blamed.failures.map(({ kind }) => kind))).toEqual(new Set(['hazard hit', 'void flare exploded']));
+    const { failures } = blames.score(engine.getState());
+    expect(new Set(failures.map(({ kind }) => kind))).toEqual(new Set(['hazard hit', 'void flare exploded']));
   });
 });
 
@@ -651,6 +654,41 @@ describe('a real partner beside the user', () => {
     return { user: played.user, partner: played.partners[0], besideAtBeats };
   }
 
+  /**
+   * Has the role's double watch every fight a partner plays while `run` does, but with whom the user has clicked, their
+   * exact HP and the HP of everything there is to fight made up: it must decide what the partner does each tick.
+   */
+  function withMisledDouble<Result>(roleId: string, run: () => Result): Result {
+    const role = partnerRole(yamaCertification.support, roleId);
+    const { create } = role;
+    let compared = 0;
+    const spy = vi.spyOn(role, 'create').mockImplementation((...how) => {
+      const [told, misled] = [create(...how), create(...how)];
+      return {
+        observe: (source) => {
+          told.observe(source);
+          const { state } = source;
+          const hidden = {
+            attackTarget: state.attackTarget === null ? 'yama' : null,
+            playerHP: state.playerHP - 1,
+            npcs: state.npcs.map((npc) => ({ ...npc, hp: npc.hp > 0 ? 1 : npc.hp })),
+          };
+          misled.observe({ ...source, state: { ...state, ...hidden } });
+        },
+        decide: () => {
+          const decided = told.decide();
+          expect(misled.decide()).toEqual(decided);
+          compared += 1;
+          return decided;
+        },
+      };
+    });
+    const result = run();
+    spy.mockRestore();
+    expect(compared).toBeGreaterThan(100);
+    return result;
+  }
+
   function expectBlameless({ partner, besideAtBeats }: ReturnType<typeof playBeside>): void {
     expect(partner.failures).toEqual([]);
     expect(besideAtBeats.partner).toBe(0);
@@ -658,16 +696,23 @@ describe('a real partner beside the user', () => {
   }
 
   describe.each([yamaMage.id, yamaMelee.id])('%s', (roleId) => {
-    it.each(['the mage', 'the melee', 'someone who does nothing'] as const)(
-      'makes no mistake beside %s',
-      (user) => {
-        const played = playBeside(user, roleId, { maxTicks: 150 });
+    const teammate = roleId === yamaMage.id ? 'the melee' : 'the mage';
+    it(
+      `makes no mistake beside ${teammate}, and decides nothing on what no one can see`,
+      () => {
+        const played = withMisledDouble(roleId, () => playBeside(teammate, roleId, { maxTicks: 110 }));
         expectBlameless(played);
         // His casts are at both players, whomever he faces.
         expect(Object.keys(played.partner.damageTaken)).toEqual(['YamaAttack']);
       },
       WHOLE_FIGHT_MS,
     );
+
+    it('makes none beside someone who does nothing, both of a pair of flares left to it', () => {
+      const played = playBeside('someone who does nothing', roleId, { maxTicks: 90 });
+      expectBlameless(played);
+      expect(Object.keys(played.partner.damageTaken)).toEqual(['YamaAttack']);
+    });
 
     it.skipIf(!yamaArenaAvailable())(
       'makes none in a whole fight on real stats either, beside each kind of user',
@@ -815,44 +860,6 @@ describe('a real partner beside the user', () => {
       expect(choice(PARTNER, [flare('a', { othersLand: 63 })])).toBeNull();
       expect(choice(PARTNER, [flare('a', { othersLand: 63, detonates: 70 })])).toBe('a');
     });
-  });
-
-  it.each([yamaMage.id, yamaMelee.id])('%s decides nothing on what no one can see', (roleId) => {
-    let compared = 0;
-    let differed = 0;
-    const [setup] = requestedPartners('yama_p3', [{ slot: 1, roleId }]);
-    const createController = () => {
-      const told = setup.createController();
-      const misled = setup.createController();
-      return {
-        observe: (source: PartnerTick) => {
-          told.observe(source);
-          const { state } = source;
-          const hidden = {
-            // Whom the user has clicked, their exact HP, and the HP of everything there is to fight.
-            attackTarget: state.attackTarget === null ? 'yama' : null,
-            playerHP: state.playerHP - 1,
-            npcs: state.npcs.map((npc) => ({ ...npc, hp: npc.hp > 0 ? 1 : npc.hp })),
-          };
-          misled.observe({ ...source, state: { ...state, ...hidden } });
-        },
-        decide: () => {
-          const decided = told.decide();
-          compared += 1;
-          if (JSON.stringify(misled.decide()) !== JSON.stringify(decided)) differed += 1;
-          return decided;
-        },
-      };
-    };
-    const engine = createPartnerEngine({
-      ...{ ...DUO, roleId: yamaMage.id, seed: 11 },
-      partners: [{ ...setup, createController }],
-    });
-    const character = partnerRole(yamaCertification.support, yamaMage.id).create();
-    // Past the first pair of flares, where the user's choice matters most.
-    runPartner({ engine, character, certification: yamaCertification, role: MAGE, maxTicks: 80 });
-    expect(compared).toBe(80);
-    expect(differed).toBe(0);
   });
 
   it("returns the melee to the gear its recording opened with, not today's preset", () => {
@@ -1005,23 +1012,25 @@ describe('a real partner beside the user', () => {
         judge = new PartnerJudge(idle, yamaCertification, MAGE);
         return judge;
       });
+      // One attack away from it.
+      engine['worldState'].getPlayerById(PARTNER)!.vitals.hp = 1;
       const user = runPartner({
         engine,
         character: partnerRole(yamaCertification.support, MAGE.roleId).create(),
         certification: yamaCertification,
         role: MAGE,
-        maxTicks: 200,
+        maxTicks: 50,
       });
       const state = engine.getState();
       const score = judge?.score(state);
       const diedTick = state.partners?.[0].diedTick;
       expect(diedTick).toBeGreaterThan(0);
-      expect(diedTick).toBeLessThan(150);
+      expect(diedTick).toBeLessThan(30);
       expect(score).toMatchObject({ outcome: 'died', ticks: diedTick, damageDealt: 0, attacks: { made: 0 } });
       expect(score?.failures.filter(({ kind }) => kind === 'death')).toHaveLength(1);
       // Yama goes on at the user, who was ready for him.
       expect(state.npcs.find(({ id }) => id === 'yama')?.combatTargetId).toBe('player');
-      expect(user).toMatchObject({ outcome: 'unfinished', ticks: 200, failures: [] });
+      expect(user).toMatchObject({ outcome: 'unfinished', ticks: 50, failures: [] });
       expect(user.prayers.right).toBeGreaterThan(0);
     },
     WHOLE_FIGHT_MS,

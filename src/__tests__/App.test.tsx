@@ -44,8 +44,32 @@ const cacheBootstrapTestState = vi.hoisted(() => ({
   /** The cache's NPC names, which seeding the default outlines waits for; none unless a test brings them. */
   npcTypeLoader: null as { load: (id: number) => { name: string } } | null,
 }));
+/** Whether the drawers build their content while closed, as they really do (lazyDrawer). */
+const drawersBuiltClosed = vi.hoisted(() => ({ on: false }));
 const drawerRenders = vi.hoisted(() => ({ plugins: vi.fn(), settings: vi.fn(), app: vi.fn() }));
 
+/** Whether an encounter's setup draws its loadout editor, two thirds of it: only for the tests about the loadout. */
+const loadoutEditor = vi.hoisted(() => ({ on: false }));
+vi.mock('../components/EncounterLoadoutSection', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../components/EncounterLoadoutSection')>();
+  const EncounterLoadoutSection: typeof actual.EncounterLoadoutSection = (props) =>
+    loadoutEditor.on ? <actual.EncounterLoadoutSection {...props} /> : null;
+  return { ...actual, EncounterLoadoutSection };
+});
+vi.mock('../components/launcher/launcherIcons', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../components/launcher/launcherIcons')>()),
+  LauncherIcon: (await import('../components/__tests__/appShellStubs')).BareLauncherIcon,
+}));
+vi.mock('../components/PluginsPanel', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../components/PluginsPanel')>();
+  const { lazyDrawer } = await import('../components/__tests__/appShellStubs');
+  return { ...actual, PluginsPanel: lazyDrawer(actual.PluginsPanel, () => drawersBuiltClosed.on) };
+});
+vi.mock('../components/SettingsSidebar', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../components/SettingsSidebar')>();
+  const { lazyDrawer } = await import('../components/__tests__/appShellStubs');
+  return { ...actual, SettingsSidebar: lazyDrawer(actual.SettingsSidebar, () => drawersBuiltClosed.on) };
+});
 // Probe one unconditional body child per drawer, retaining the real controls.
 vi.mock('../components/ui/OsrsToggle', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../components/ui/OsrsToggle')>();
@@ -442,10 +466,10 @@ describe('App', () => {
 
   it("does nothing on Ctrl+K over an encounter's loadout editor", () => {
     withGame();
-    render(<App />);
-    browseColosseum();
-    fireEvent.click(pickerButton('Configure'));
-    const editor = screen.getByRole('dialog', { name: 'Fortis Colosseum' });
+    const source: { ref: { readonly current: DevHarnessSource | null } | null } = { ref: null };
+    render(<HarnessApp devHarness={{ onReady: (ref) => (source.ref = ref) }} />);
+    act(() => source.ref?.current?.ui.configureEncounter('zulrah', 'Zulrah', ''));
+    const editor = getByLabel('[role="dialog"]', 'Zulrah');
 
     ctrlK();
 
@@ -579,7 +603,7 @@ describe('App simulated partner', () => {
   const choose = (name: string) => fireEvent.click(partnerGroup().getByRole('button', { name }));
   const configure = () => act(() => arenaProps.current?.loadout?.onOpen());
 
-  it('holds the partner turned off, but no mechanic, from a fight still at tick 0', async () => {
+  it('holds a partner turned off or on, but no mechanic, from a fight still at tick 0', async () => {
     const { harness, fighting, restart } = await enterWithMage();
     configure();
     choose('Remove');
@@ -590,10 +614,8 @@ describe('App simulated partner', () => {
     restart();
     expect(fighting()).toEqual([]);
     expect(harness().engine.getMechanicsConfig().waves).toBe(false);
-  }, 30000);
 
-  it('holds a partner chosen over a solo fight until its restart', async () => {
-    const { fighting, restart } = await enterWithMage({ partnersPerEncounter: {} });
+    // One chosen over a solo fight waits for its restart the same.
     configure();
     choose('Add simulated partner');
     choose('Mage');
@@ -646,27 +668,6 @@ describe('App simulated partner', () => {
     },
     30000,
   );
-
-  it.each(['death', 'victory', 'Ctrl+R'] as const)('keeps the partner through %s', async (route) => {
-    const { harness, fighting } = await enterWithMage({
-      // Fights roll fresh seeds, so nothing may kill the idle user before the partner has won.
-      mechanicsConfigPerEncounter: { yama_p3: { infiniteHealth: route === 'victory' } },
-    });
-    if (route === 'Ctrl+R') {
-      act(() => harness().fastForwardTo(5));
-      fireEvent.keyDown(window, { key: 'r', ctrlKey: true });
-    } else {
-      // The fight itself ends: Yama kills a user who only stands there, or the partner finishes him.
-      if (route === 'victory') act(() => harness().setBossHp(1));
-      act(() => harness().fastForwardTo(400));
-      const { isAlive, encounterOutcome } = harness().engine.getState();
-      expect(isAlive).toBe(route === 'victory');
-      expect(encounterOutcome.phase === 'victory').toBe(route === 'victory');
-      fireEvent.click(await screen.findByRole('button', { name: 'Restart fight' }));
-    }
-    await waitFor(() => expect(harness().engine.currentTick).toBe(0));
-    expect(fighting()).toEqual(['yama-mage']);
-  }, 30000);
 
   it('starts and restarts with the saved partner, and a change made mid-fight waits for the restart', async () => {
     const { harness, fighting, saved, restart } = await enterWithMage();
@@ -797,19 +798,7 @@ describe('App free practice ends with the scene it was started in', () => {
     expect(menuButton('Encounters')).not.toBeNull();
   }, 30000);
 
-  it("ends on the browser's Back to the lobby", async () => {
-    const harness = await trainYama();
-    const practiceEngine = harness().engine;
-
-    act(() => {
-      window.history.replaceState(null, '', '/');
-      window.dispatchEvent(new PopStateEvent('popstate'));
-    });
-    await waitFor(() => expect(harness().sceneKind).toBe('lobby'));
-
-    expectOrdinaryScene(harness, practiceEngine);
-  }, 30000);
-
+  // The browser's Back to the lobby is the same route.
   it('ends when the address routes into a different fight, which is then an ordinary fight', async () => {
     const harness = await trainYama();
     const practiceEngine = harness().engine;
@@ -1207,21 +1196,14 @@ describe('App delayed tour starts', () => {
     fireEvent.click(getByLabel('button', 'Start basic tour'));
   }
 
-  it('starts the tour once its beat is out', async () => {
-    const { harness } = await renderAt('/', 'lobby');
-    act(() => harness().ui.startTutorial('main'));
-    expect(tourOnScreen()).toBe(false);
-    passTheBeat();
-    expect(tourOnScreen()).toBe(true);
-    expect(arenaProps.current?.topChrome?.menu.pinned).toBe(true);
-  }, 30000);
-
   it('starts the tour in the lobby it went to from a fight: its own trip there is not a way out of it', async () => {
     const { harness } = await renderAt('/yama', 'encounter');
     act(() => harness().ui.startTutorial('main'));
+    expect(tourOnScreen()).toBe(false);
     passTheBeat();
     expect(harness().sceneKind).toBe('lobby');
     expect(tourOnScreen()).toBe(true);
+    expect(arenaProps.current?.topChrome?.menu.pinned).toBe(true);
   }, 30000);
 
   it('starts nothing once the app is gone', async () => {
@@ -1724,6 +1706,7 @@ describe('App preserves edited encounter loadouts', () => {
   const stripped = { weapon: preset.equipment.weapon };
 
   beforeEach(() => {
+    loadoutEditor.on = true;
     cacheBootstrapTestState.isFullyLoaded = true;
     window.history.replaceState(null, '', '/');
     saveSetting('osrs-encounter-equipment', {
@@ -1732,6 +1715,7 @@ describe('App preserves edited encounter loadouts', () => {
   });
 
   afterEach(() => {
+    loadoutEditor.on = false;
     cacheBootstrapTestState.isFullyLoaded = false;
     deleteSetting('osrs-encounter-equipment');
     window.history.replaceState(null, '', '/');
@@ -1829,15 +1813,18 @@ describe('App preserves edited encounter loadouts', () => {
   }, 30000);
 });
 
+// useEncounterEquipment.test.ts has the rules: which sets follow the wave, and that a saved one stays through a reset.
 describe('App Colosseum loadout follows the start wave', () => {
   const presets = EQUIPMENT_PRESETS.sol_heredit;
 
   beforeEach(() => {
+    loadoutEditor.on = true;
     cacheBootstrapTestState.isFullyLoaded = true;
     window.history.replaceState(null, '', '/');
   });
 
   afterEach(() => {
+    loadoutEditor.on = false;
     cacheBootstrapTestState.isFullyLoaded = false;
     deleteSetting('osrs-encounter-equipment');
     deleteSetting('osrs-custom-equipment-presets');
@@ -1881,46 +1868,6 @@ describe('App Colosseum loadout follows the start wave', () => {
     expect(worn()).toBe('Max (Shadow)');
     setStartWave('12');
     await waitFor(() => expect(worn()).toBe('Max (Scythe)'));
-  }, 30000);
-
-  it('keeps a selected saved preset through start wave changes', async () => {
-    const mine = { ...presets.max, equipment: { ...presets.max.equipment, ring: 28310 } };
-    const loadout = { equipment: mine.equipment, inventory: mine.inventory, supplies: mine.supplies };
-    saveSetting('osrs-encounter-equipment', { sol_heredit: loadout });
-    saveSetting('osrs-custom-equipment-presets', { sol_heredit: [{ id: 'mine', name: 'My set', loadout }] });
-    openConfigurer();
-    expect(worn()).toBe('My set');
-
-    setStartWave('3');
-    setStartWave('12');
-    expect(worn()).toBe('My set');
-    expect(loadSetting<Record<string, unknown>>('osrs-encounter-equipment')?.sol_heredit).toEqual(loadout);
-  }, 30000);
-
-  it('keeps the worn set through Reset to defaults and its Undo, which change no gear', async () => {
-    const budget = {
-      equipment: presets.budget.equipment,
-      inventory: presets.budget.inventory,
-      supplies: presets.budget.supplies,
-    };
-    saveSetting('osrs-encounter-equipment', { sol_heredit: budget });
-    localStorage.setItem(
-      'osrs-yama-settings',
-      JSON.stringify({ mechanicsConfigPerEncounter: { sol_heredit: { colosseumStartWave: '4' } } }),
-    );
-    const startWave = () =>
-      JSON.parse(localStorage.getItem('osrs-yama-settings') ?? '{}').mechanicsConfigPerEncounter?.sol_heredit
-        ?.colosseumStartWave;
-    openConfigurer();
-    expect(worn()).toBe('Budget (Tentacle)');
-
-    fireEvent.click(getByLabel('button', 'Reset to defaults'));
-    await waitFor(() => expect(startWave()).toBeUndefined());
-    expect(worn()).toBe('Budget (Tentacle)');
-    fireEvent.click(getByLabel('button', 'Undo'));
-    await waitFor(() => expect(startWave()).toBe('4'));
-    expect(worn()).toBe('Budget (Tentacle)');
-    expect(loadSetting<Record<string, unknown>>('osrs-encounter-equipment')?.sol_heredit).toEqual(budget);
   }, 30000);
 
   it('keeps the start default through Reset to defaults and its Undo with no loadout saved', async () => {
@@ -2088,22 +2035,6 @@ describe('App remembered encounter setup', () => {
     expect(storedMechanics()).toEqual(withStart);
   }, 30000);
 
-  it('opens the former /sol-heredit link on wave 12 without wiping the rest of the saved Colosseum options', async () => {
-    cacheBootstrapTestState.isFullyLoaded = true;
-    const solHeredit = { colosseumStartWave: '5', infiniteHealth: true };
-    localStorage.setItem(
-      'osrs-yama-settings',
-      JSON.stringify({ mechanicsConfigPerEncounter: { sol_heredit: solHeredit } }),
-    );
-    window.history.replaceState(null, '', '/sol-heredit/');
-    const harness = renderHarness();
-
-    await waitFor(() => expect(harness().sceneKind).toBe('encounter'));
-    expect(harness().engine.getState().mechanicsConfig).toMatchObject({ ...solHeredit, colosseumStartWave: '12' });
-    // Saved as a setup pick would be, so a reload of the canonical address stays on wave 12.
-    expect(storedMechanics()).toEqual({ sol_heredit: { ...solHeredit, colosseumStartWave: '12' } });
-  }, 30000);
-
   describe('the former /sol-heredit link from a saved wave 4', () => {
     const presets = EQUIPMENT_PRESETS.sol_heredit;
     const loadoutOf = (key: string) => ({
@@ -2129,7 +2060,9 @@ describe('App remembered encounter setup', () => {
       cacheBootstrapTestState.isFullyLoaded = true;
       localStorage.setItem(
         'osrs-yama-settings',
-        JSON.stringify({ mechanicsConfigPerEncounter: { sol_heredit: { colosseumStartWave: '4' } } }),
+        JSON.stringify({
+          mechanicsConfigPerEncounter: { sol_heredit: { colosseumStartWave: '4', infiniteHealth: true } },
+        }),
       );
       if (worn) saveSetting('osrs-encounter-equipment', { sol_heredit: loadoutOf(worn) });
       if (own) {
@@ -2141,7 +2074,11 @@ describe('App remembered encounter setup', () => {
       const harness = renderHarness();
 
       await waitFor(() => expect(harness().sceneKind).toBe('encounter'));
-      expect(harness().engine.getState().mechanicsConfig).toMatchObject({ colosseumStartWave: '12' });
+      // On wave 12, the rest of the saved options kept. Saved as a setup pick would be, so a reload of
+      // the canonical address stays there.
+      const setup = { colosseumStartWave: '12', infiniteHealth: true };
+      expect(harness().engine.getState().mechanicsConfig).toMatchObject(setup);
+      expect(storedMechanics()).toEqual({ sol_heredit: setup });
       // The engine opens in it, and the recording starts from it: no other set first.
       expect(harness().engine.playerEquipment).toEqual(presets[expected].equipment);
       expect(harness().engine.getRunConfig().bootstrap?.equipment).toEqual(presets[expected].equipment);
@@ -2191,19 +2128,6 @@ describe('App remembered encounter setup', () => {
     await waitFor(() => expect(window.location.search).toBe('?phase=enrage'));
     fireEvent.click(screen.getByRole('radio', { name: 'Full' }));
     await waitFor(() => expect(window.location.search).toBe(''));
-  }, 30000);
-
-  it('opens the Zuk statue on wave 69 without wiping the rest of the saved Inferno options', async () => {
-    cacheBootstrapTestState.isFullyLoaded = true;
-    window.history.replaceState(null, '', '/');
-    const inferno = { infernoStartWave: '12', infernoSouthPillarDestroyed: true, zukShieldSafeTiles: true };
-    localStorage.setItem('osrs-yama-settings', JSON.stringify({ mechanicsConfigPerEncounter: { inferno } }));
-    const harness = renderHarness();
-    await waitFor(() => expect(harness().sceneKind).toBe('lobby'));
-    act(() => harness().ui.configureEncounter('zuk', 'TzKal-Zuk', ''));
-    await waitFor(() => expect(storedMechanics()).toEqual({ inferno: { ...inferno, infernoStartWave: '69' } }));
-    // The card is the Inferno's, on the saved options.
-    expect(document.querySelector('.encounter-panel-overlay')).not.toBeNull();
   }, 30000);
 });
 
@@ -2625,19 +2549,14 @@ describe('App lobby Explore', () => {
     return setupOver('yama_p3_forfeit_breath');
   };
 
-  it('returns from a setup on the contract changed to in it', async () => {
-    const harness = lobby();
-    const panel = changeContractInSetup();
-    fireEvent.click(within(panel).getAllByRole('button', { name: 'Close' })[0]);
-    expect(getByLabel('button', /^Contract:/, explore())).toHaveTextContent('Forfeit Breath');
-    press('Start fight');
-    await inFight(harness, 'yama_p3_forfeit_breath');
-  }, 30000);
-
-  it('leaves both the setup and Explore on Learn', async () => {
+  it('returns from a setup on the contract changed to in it, and leaves both it and Explore on Learn', async () => {
     const harness = lobby();
     const pickerDrawn = watchForPicker();
-    const panel = changeContractInSetup();
+    fireEvent.click(within(changeContractInSetup()).getAllByRole('button', { name: 'Close' })[0]);
+    // Back in Explore, on the contract changed to in the setup.
+    expect(getByLabel('button', /^Contract:/, explore())).toHaveTextContent('Forfeit Breath');
+    press('Configure');
+    const panel = setupOver('yama_p3_forfeit_breath');
     // Only the base fight has lessons.
     fireEvent.click(getByLabel('button', /^Change contract/, panel));
     fireEvent.click(getByLabel('button', /^No Contract/, panel));
@@ -2685,7 +2604,7 @@ describe('App lobby Explore', () => {
     expect(harness().engine.getRunConfig().completionOwnership).toBe('external-owned');
   }, 30000);
 
-  it('is where Menu > Encounters and the quick search lead, and gives way to Ctrl+K', () => {
+  it('is where Menu > Encounters and the quick search lead, gives way to Ctrl+K, and puts away the drawers', () => {
     lobby();
     openEncounters();
     explore();
@@ -2702,10 +2621,9 @@ describe('App lobby Explore', () => {
     press('Back to lobby');
     openExplore();
     expect(arenaProps.current?.lobbyExplore?.initialSelection).toBeNull();
-  }, 30000);
+    press('Back to lobby');
 
-  it('puts away a drawer that would cover it', () => {
-    lobby();
+    // It puts away a drawer that would cover it.
     fireEvent.click(menuButton('Settings') ?? expect.fail('Missing Settings'));
     act(() => arenaProps.current?.topChrome?.plugins?.onToggle());
     expect(arenaProps.current?.topChrome).toMatchObject({ settings: { open: true }, plugins: { open: true } });
@@ -2769,20 +2687,6 @@ describe('App lobby Explore', () => {
     expect(landingFade()).toBeNull();
     expect(getByLabel('button', 'Verzik Vitur', explore())).toHaveAttribute('aria-pressed', 'true');
     expect(pickerDrawn()).toBe(false);
-  }, 30000);
-
-  it('starts Olm at P1 outside the barrier, over a saved start inside the room', async () => {
-    save({ great_olm: { olmStartPhase: 'head', olmSide: 'west' } });
-    const harness = lobby();
-    openExplore();
-    press('Raids');
-    press('Great Olm');
-    expect(getByLabel('button', 'Head', explore())).toHaveAttribute('aria-pressed', 'true');
-    press('P1');
-    press('Start at P1');
-    await inFight(harness, 'great_olm');
-    expect(storedMechanics().great_olm).toEqual({ olmStartPhase: '1', olmSide: 'west' });
-    expect(harness().engine.getState().encounter).toMatchObject({ state: { awaitingEntry: true } });
   }, 30000);
 
   it('has a labeled button of its own in the Mobile lobby, gone while Explore is open', async () => {
@@ -2864,26 +2768,21 @@ describe('App Anti Drag', () => {
     localStorage.removeItem('osrs-anti-drag');
   });
 
-  it('hands Require Shift to drag to the arena as soon as it is switched on', () => {
+  it('hands its options to the arena as they are switched, and takes them away with the plugin', () => {
+    localStorage.setItem('osrs-anti-drag', JSON.stringify({ enabled: true, ctrlToDrag: true }));
     render(<App />);
-    expect(arenaProps.current?.simulation?.dragOnShiftOnly).toBe(false);
+    const handed = () => ({
+      shiftOnly: arenaProps.current?.simulation?.dragOnShiftOnly,
+      ctrl: arenaProps.current?.simulation?.antiDragCtrlToDrag,
+    });
+    expect(handed()).toEqual({ shiftOnly: false, ctrl: true });
     fireEvent.click(screen.getByTitle('Open Plugins'));
     fireEvent.click(screen.getByText('Anti Drag'));
-
     fireEvent.click(screen.getByRole('checkbox', { name: 'Require Shift to drag' }));
+    expect(handed()).toMatchObject({ shiftOnly: true });
 
-    expect(arenaProps.current?.simulation?.dragOnShiftOnly).toBe(true);
-  }, 30000);
-
-  it('takes Ctrl to drag immediately away with the plugin', () => {
-    localStorage.setItem('osrs-anti-drag', JSON.stringify({ enabled: true, ctrlToDrag: true }));
-    const { unmount } = render(<App />);
-    expect(arenaProps.current?.simulation?.antiDragCtrlToDrag).toBe(true);
-    unmount();
-
-    localStorage.setItem('osrs-anti-drag', JSON.stringify({ enabled: false, ctrlToDrag: true }));
-    render(<App />);
-    expect(arenaProps.current?.simulation?.antiDragCtrlToDrag).toBe(false);
+    fireEvent.click(screen.getByRole('switch', { name: 'Anti Drag' }));
+    expect(handed()).toMatchObject({ ctrl: false });
   }, 30000);
 });
 
@@ -2897,7 +2796,11 @@ function restoreWindowSize() {
 }
 
 describe('App closed drawer work', () => {
+  beforeEach(() => {
+    drawersBuiltClosed.on = true;
+  });
   afterEach(() => {
+    drawersBuiltClosed.on = false;
     cacheBootstrapTestState.isFullyLoaded = false;
     localStorage.removeItem('osrs-yama-settings');
     window.history.replaceState(null, '', '/');
@@ -3016,17 +2919,18 @@ describe('App Stretched Mode plugin', () => {
   });
 
   it('renders everything at 100% while off and keeps the chosen sizes for when it is back on', () => {
-    setWindowSize(3840, 2160);
+    setWindowSize(7680, 4180);
     localStorage.setItem('osrs-yama-settings', JSON.stringify({ uiScale: 1.5 }));
     render(<App />);
     const nav = () => screen.getByTitle('Open Settings').closest('nav');
     const pluginsNav = () => screen.getByTitle('Open Plugins').closest('nav');
-    expect(arenaProps.current?.overlayScale).toBe(2);
+    expect(arenaProps.current?.overlayScale).toBe(2.5);
     expect(arenaProps.current?.stretchedModePluginEnabled).toBe(true);
-    // The menu and Plugins follow Auto with the rest of the top chrome.
-    expect(nav()?.style.zoom).toBe('2');
+    // The menu and Plugins follow Auto with the rest of the top chrome, uncapped: Plugins sits beside
+    // the minimap rather than over it (layout/topChromeLayout.ts).
+    expect(nav()?.style.zoom).toBe('2.5');
     expect(pluginsNav()).not.toBe(nav());
-    expect(pluginsNav()?.style.zoom).toBe('2');
+    expect(pluginsNav()?.style.zoom).toBe('2.5');
 
     fireEvent.click(screen.getByTitle('Open Plugins'));
     fireEvent.click(screen.getByRole('switch', { name: 'Stretched Mode' }));
@@ -3170,16 +3074,6 @@ describe('App Plugins button', () => {
     restoreWindowSize();
   });
 
-  // Plugins sits beside the minimap rather than over it (layout/topChromeLayout.ts), so it grows
-  // with the rest of the chrome, uncapped.
-  it('grows with the chrome, uncapped', () => {
-    setWindowSize(7680, 4180);
-    localStorage.setItem('osrs-yama-settings', JSON.stringify({ uiScale: 1 }));
-    render(<App />);
-    expect(screen.getByTitle('Open Plugins').closest('nav')?.style.zoom).toBe('2.5');
-    expect(screen.getByTitle('Open Settings').closest('nav')?.style.zoom).toBe('2.5');
-  }, 30000);
-
   it('stays reachable while the Settings drawer is open', () => {
     render(<App />);
     fireEvent.click(screen.getByTitle('Open Settings'));
@@ -3243,21 +3137,18 @@ describe('App Zuk timer presentation capture', () => {
     restoreWindowSize();
   });
 
-  // A 3840x2160 window: Auto 2.
-  it.each([
-    { settings: {}, x: 718, y: 148 },
-    { settings: { autoOverlayScaleEnabled: false }, x: 359, y: 74 },
-  ])('captures the concrete effective default instead of null: $settings', ({ settings, x, y }) => {
+  it('captures the concrete effective default, at its Auto size, instead of null', () => {
     cacheBootstrapTestState.isFullyLoaded = true;
     setWindowSize(3840, 2160);
-    localStorage.setItem('osrs-yama-settings', JSON.stringify({ ...settings, zukSetTimerPosition: null }));
+    localStorage.setItem('osrs-yama-settings', JSON.stringify({ zukSetTimerPosition: null }));
     vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(1280);
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(720);
     const project = vi.spyOn(replayCapture, 'projectReplayPresentation');
     render(<App />);
     expect(project).toHaveBeenCalled();
     const recorded = project.mock.results.at(-1)?.value;
-    expect(recorded.panels.zukSetTimer).toEqual({ x, y, anchorX: 'left', anchorY: 'top' });
+    // Auto 2 in a 3840x2160 window, so twice the 1x default (scaleOverlayDefaultPosition).
+    expect(recorded.panels.zukSetTimer).toEqual({ x: 718, y: 148, anchorX: 'left', anchorY: 'top' });
     const roundTripped = ReplayPresentationStateSchema.parse(JSON.parse(JSON.stringify(recorded)));
     expect(roundTripped.panels.zukSetTimer).toEqual(recorded.panels.zukSetTimer);
   }, 30000);

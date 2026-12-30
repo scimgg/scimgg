@@ -18,6 +18,7 @@ import { createZukWaveEncounter } from '../../../test/helpers/zukWave';
 import { TUTORIAL_HUD_OPENED_EVENT, TUTORIAL_REPLAY_ENTERED_EVENT } from '../../../tutorial/events';
 import { saveTutorialProgress } from '../../../tutorial/persistence';
 import { useTutorialDirector } from '../../../tutorial/runtime/useTutorialDirector';
+import { getByLabel } from '../../__tests__/byLabel';
 import { makeReplayPractice } from '../../__tests__/ReplayPractice.fixtures';
 import { DraggablePanel } from '../../DraggablePanel';
 import { EncounterPicker } from '../../EncounterPicker';
@@ -26,15 +27,16 @@ import { PanelSnapRegistryProvider, usePanelSnapRegistry } from '../../snap/Pane
 import { TooltipProvider } from '../../Tooltip';
 import { TopChrome } from '../TopChrome';
 
-// The real icons, counted: an icon renders exactly when its launcher does.
+// Icons without their pixels, counted: an icon renders exactly when its launcher does.
 const iconRenders = vi.hoisted(() => ({ count: 0 }));
 vi.mock('../launcherIcons', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../launcherIcons')>();
+  const { BareLauncherIcon } = await import('../../__tests__/appShellStubs');
   return {
     ...actual,
     LauncherIcon: (props: ComponentProps<typeof actual.LauncherIcon>) => {
       iconRenders.count++;
-      return <actual.LauncherIcon {...props} />;
+      return <BareLauncherIcon {...props} />;
     },
   };
 });
@@ -121,7 +123,7 @@ function renderChrome(overrides: Partial<ComponentProps<typeof TopChrome>> = {})
 /** Plugins' measured width: the corner TopChrome places. */
 const CORNER_WIDTH = 66;
 const row = () => document.querySelector<HTMLElement>('nav.launcher-row');
-const launcher = (name: string) => within(row() as HTMLElement).getByRole('button', { name });
+const launcher = (name: string) => getByLabel('button', name, row() ?? expect.fail('No launcher row'));
 const pane = () => document.querySelector<HTMLElement>('.launcher-pane');
 
 describe('encounter-provided layout launcher', () => {
@@ -174,7 +176,7 @@ describe('encounter-provided layout launcher', () => {
     rerender({ mechanicsConfig: savedCustom, simulationState: { ...props.simulationState, encounter: custom } });
     expect(actionLabels()).toEqual(expect.arrayContaining(['Retry Wave', 'Random Spawns']));
     expect(actionLabels()).not.toContain('Lock Layout');
-    fireEvent.click(within(pane() as HTMLElement).getByRole('button', { name: 'Random Spawns' }));
+    fireEvent.click(getByLabel('button', 'Random Spawns', pane() as HTMLElement));
     expect(props.onExecuteEncounterCommand).toHaveBeenLastCalledWith({ encounter: 'inferno', type: 'reroll-wave' });
     // The saved setup gone random again, the run still custom: unchanged.
     rerender({
@@ -185,14 +187,14 @@ describe('encounter-provided layout launcher', () => {
     // The run random on the wave once more (after Random spawns): Lock Layout, which keeps those spawns.
     rerender({ mechanicsConfig: savedCustom, simulationState: { ...props.simulationState, encounter: random } });
     expect(actionLabels()).not.toContain('Random Spawns');
-    fireEvent.click(within(pane() as HTMLElement).getByRole('button', { name: 'Lock Layout' }));
+    fireEvent.click(getByLabel('button', 'Lock Layout', pane() as HTMLElement));
     expect(props.onExecuteEncounterCommand).toHaveBeenLastCalledWith({ encounter: 'inferno', type: 'keep-spawns' });
     // The run keeping wave 6's spawns (its snapshot, never the saved setup, which has no pin): Random Spawns.
     const pinned = { ...random, state: { ...random.state, pinnedWave: 6 } };
     rerender({ mechanicsConfig: savedCustom, simulationState: { ...props.simulationState, encounter: pinned } });
     expect(actionLabels()).toEqual(expect.arrayContaining(['Retry Wave', 'Random Spawns']));
     expect(actionLabels()).not.toContain('Lock Layout');
-    fireEvent.click(within(pane() as HTMLElement).getByRole('button', { name: 'Random Spawns' }));
+    fireEvent.click(getByLabel('button', 'Random Spawns', pane() as HTMLElement));
     expect(props.onExecuteEncounterCommand).toHaveBeenLastCalledWith({ encounter: 'inferno', type: 'reroll-wave' });
     // A pin the run has moved past no longer applies.
     const moved = { ...random, state: { ...random.state, wave: 7, pinnedWave: 6 } };
@@ -206,7 +208,7 @@ describe('encounter-provided layout launcher', () => {
     const open = () => fireEvent.click(launcher('Edit layout'));
     open();
     expect(held).toEqual([true]);
-    fireEvent.click(screen.getByRole('button', { name: 'Close Edit layout' }));
+    fireEvent.click(getByLabel('button', 'Close Edit layout'));
     open();
     fireEvent.keyDown(document, { key: 'Escape' });
     open();
@@ -232,7 +234,7 @@ describe('encounter-provided layout launcher', () => {
       onExecuteEncounterCommand: (command) => log.push(command.type),
     });
     fireEvent.click(launcher('Edit layout'));
-    fireEvent.click(screen.getByRole('button', { name: 'Start wave 52' }));
+    fireEvent.click(getByLabel('button', 'Start wave 52'));
     // The restart runs under the hold and the editor's close releases it, so the new run is never
     // left held, nor started while the editor still covers it.
     expect(log).toEqual(['held', 'go-to-wave', 'released']);
@@ -249,11 +251,11 @@ describe('encounter-provided layout launcher', () => {
     expect(tool).not.toHaveAttribute('aria-modal');
     expect(tool).toHaveClass('encounter-workbench');
     expect(within(tool).getByRole('spinbutton', { name: 'Start wave' })).toHaveValue(52);
-    fireEvent.click(within(tool).getByRole('button', { name: 'Mager 0/1' }));
-    fireEvent.click(within(tool).getByRole('button', { name: 'Close Edit layout' }));
+    fireEvent.click(getByLabel('button', 'Mager 0/1', tool));
+    fireEvent.click(getByLabel('button', 'Close Edit layout', tool));
     expect(screen.queryByRole('dialog', { name: 'Edit layout' })).toBeNull();
     fireEvent.click(launcher('Edit layout'));
-    expect(screen.getByRole('button', { name: 'Mager 0/1' })).toHaveAttribute('aria-pressed', 'true');
+    expect(getByLabel('button', 'Mager 0/1')).toHaveAttribute('aria-pressed', 'true');
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'Edit layout' })).toBeNull();
     fireEvent.click(launcher('Edit layout'));
@@ -282,8 +284,8 @@ describe('encounter-provided layout launcher', () => {
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Start wave' }), { target: { value: '62' } });
     expect(props.onMechanicsConfigChange).toHaveBeenCalledWith(expect.objectContaining({ infernoStartWave: '62' }));
     rerender({ mechanicsConfig: { ...props.mechanicsConfig, infernoStartWave: '62' } });
-    expect(screen.getByRole('button', { name: 'Meleer 0/1' })).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Start wave 62' }));
+    expect(getByLabel('button', 'Meleer 0/1')).toBeVisible();
+    fireEvent.click(getByLabel('button', 'Start wave 62'));
     expect(props.onExecuteEncounterCommand).toHaveBeenCalledWith({
       encounter: 'inferno',
       type: 'go-to-wave',
@@ -327,13 +329,13 @@ describe('the Fortis Colosseum layout launcher', () => {
     expect(within(tool).getByRole('spinbutton', { name: 'Start wave' })).toHaveValue(2);
     expect(within(tool).getByTestId('arena-map')).toBeTruthy();
     // West, inner is 4 from the default start: the game never spawns there.
-    fireEvent.click(within(tool).getByRole('button', { name: /^Javelin/ }));
-    fireEvent.click(within(tool).getByRole('button', { name: /^West, inner:/ }));
+    fireEvent.click(getByLabel('button', /^Javelin/, tool));
+    fireEvent.click(getByLabel('button', /^West, inner:/, tool));
     expect(props.onMechanicsConfigChange).toHaveBeenLastCalledWith(
       expect.objectContaining({ colosseumSpawnLayout: '2:----------j-' }),
     );
     expect(within(tool).getByText('Not possible in the game')).toBeTruthy();
-    fireEvent.click(within(tool).getByRole('button', { name: 'Start wave 2' }));
+    fireEvent.click(getByLabel('button', 'Start wave 2', tool));
     expect(log).toEqual(['held', 'go-to-wave', 'released']);
     expect(screen.queryByRole('dialog', { name: 'Edit layout' })).toBeNull();
   });
@@ -360,8 +362,8 @@ describe('the active practice session', () => {
     const session = screen.getByRole('group', { name: 'Practice session' });
     expect(session).toHaveClass('top-chrome__item', 'practice-session', 'practice-retry-bar--compact');
     expect(Number.parseFloat(session.style.top)).toBeLessThan(100);
-    expect(within(session).getByRole('button', { name: 'Restart from tick 124' })).toHaveTextContent('Restart: 124');
-    fireEvent.click(within(session).getByRole('button', { name: 'Restart from tick 124' }));
+    expect(getByLabel('button', 'Restart from tick 124', session)).toHaveTextContent('Restart: 124');
+    fireEvent.click(getByLabel('button', 'Restart from tick 124', session));
     expect(controls.onRetry).toHaveBeenCalledOnce();
     fireEvent.click(launcher('Practice'));
     expect(screen.getAllByRole('group', { name: 'Practice session' })).toHaveLength(1);
@@ -414,8 +416,8 @@ describe('the active practice session', () => {
     expect(session).toHaveClass('practice-retry-bar--compact');
     // The row's icon form never spreads to the session's own controls: a launcher glyph in here
     // would name Replay or "close this surface", not these actions.
-    expect(within(session).getByRole('button', { name: 'Change' })).toHaveTextContent('Change');
-    expect(within(session).getByRole('button', { name: 'Clear restart point' })).toHaveTextContent('Clear');
+    expect(getByLabel('button', 'Change', session)).toHaveTextContent('Change');
+    expect(getByLabel('button', 'Clear restart point', session)).toHaveTextContent('Clear');
     expect(session.querySelector('svg[data-glyph]')).toBeNull();
     fireEvent.click(launcher('Menu'));
     expect(pane()?.style.width).toBe('240px');
@@ -511,12 +513,11 @@ describe('the launcher row', () => {
     expect(forms()).toEqual(['text', 'text', 'text', 'text']);
   });
 
-  it('draws its icons monochrome in the label color, so hover, open, disabled and packs recolor them', () => {
+  // LauncherIcon paints in the label color (launcherIcons.test.tsx), so hover, open, disabled and packs recolor it.
+  it('draws its icons as launcher glyphs, disabled and in a replay too', () => {
     const { rerender } = renderChrome({ settings: { open: true, inset: 320 } });
-    for (const name of ['Menu', 'Practice', 'Actions', 'Replay']) {
-      const ink = launcher(name).querySelector('svg > g:last-child');
-      expect(ink?.getAttribute('fill'), name).toBe('currentColor');
-    }
+    for (const name of ['Menu', 'Practice', 'Actions', 'Replay'])
+      expect(launcher(name).querySelector('svg[data-glyph]'), name).not.toBeNull();
     rerender({
       settings: { open: true, inset: 320 },
       replay: { hasRecording: true, isReplaying: true, onEnter: vi.fn(), onExit: vi.fn(), notice: null },
@@ -954,7 +955,7 @@ describe('the panes', () => {
     expect(pane()).toBeNull();
 
     fireEvent.click(launcher('Practice'));
-    fireEvent.click(screen.getByRole('button', { name: 'Close Practice' }));
+    fireEvent.click(getByLabel('button', 'Close Practice'));
     expect(pane()).toBeNull();
 
     fireEvent.click(launcher('Actions'));
@@ -998,7 +999,7 @@ describe('the panes', () => {
     expect(pane()).toBeNull();
 
     fireEvent.click(launcher('Menu'));
-    fireEvent.click(within(pane() as HTMLElement).getByRole('button', { name: 'Settings' }));
+    fireEvent.click(getByLabel('button', 'Settings', pane() as HTMLElement));
     expect(onSettings).toHaveBeenCalledOnce();
     expect(pane()).toBeNull();
   });
@@ -1214,7 +1215,7 @@ describe('the panes', () => {
     expect(pane()?.dataset.pane).toBe('menu');
     expect(pane()?.dataset.column).toBe('launcher');
     expect(pane()?.querySelector('.launcher-pane__title')?.textContent).toBe('Menu');
-    expect(within(pane() as HTMLElement).getByRole('button', { name: 'Close Menu' })).toBeDefined();
+    expect(getByLabel('button', 'Close Menu', pane() as HTMLElement)).toBeDefined();
     expect(launcher('Menu')).toHaveAttribute('aria-expanded', 'true');
   });
 
@@ -1373,7 +1374,7 @@ describe('measuring', () => {
       return this.classList.contains('top-chrome__corner') ? 28 : 0;
     });
     renderChrome({ plugins: { open: false, inset: 0, onToggle: vi.fn() } });
-    const plugins = () => screen.getByRole('button', { name: 'Plugins' }).parentElement;
+    const plugins = () => getByLabel('button', 'Plugins').parentElement;
     expect(plugins()?.style.left).toBe(`${765 - 4 - CORNER_WIDTH}px`);
     vi.stubGlobal('innerWidth', 1000);
     act(() => {
@@ -1557,11 +1558,11 @@ describe('Practice', () => {
   it('remembers the tab across closing and reopening', () => {
     renderChrome();
     fireEvent.click(launcher('Practice'));
-    expect(screen.getByRole('button', { name: 'Setup' })).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(screen.getByRole('button', { name: 'Stats' }));
+    expect(getByLabel('button', 'Setup')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(getByLabel('button', 'Stats'));
     fireEvent.click(launcher('Practice'));
     fireEvent.click(launcher('Practice'));
-    expect(screen.getByRole('button', { name: 'Stats' })).toHaveAttribute('aria-pressed', 'true');
+    expect(getByLabel('button', 'Stats')).toHaveAttribute('aria-pressed', 'true');
   });
 
   it("jumps to a section in the body's own pixels above 1x zoom, not the zoomed ones on screen", () => {
@@ -1598,7 +1599,7 @@ describe('Practice', () => {
     try {
       renderChrome({ zoom });
       fireEvent.click(launcher('Practice'));
-      fireEvent.click(screen.getByRole('button', { name: /Options/ }));
+      fireEvent.click(getByLabel('button', /Options/));
       const sections = within(pane()?.querySelector('.launcher-sections') as HTMLElement);
       const body = pane()?.querySelector<HTMLElement>('.launcher-pane__body--setup') as HTMLElement;
 
@@ -1616,7 +1617,7 @@ describe('Practice', () => {
   it('keeps immediate controls outside collapsed Options and actions in their own palette', () => {
     renderChrome();
     fireEvent.click(launcher('Practice'));
-    const options = screen.getByRole('button', { name: /Options/ });
+    const options = getByLabel('button', /Options/);
     expect(options).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(options);
     const titles = Array.from(pane()?.querySelectorAll('.practice-options__heading') ?? []).map((t) => t.textContent);
@@ -1630,7 +1631,7 @@ describe('Practice', () => {
     const { rerender } = renderChrome();
     fireEvent.click(launcher('Practice'));
     rerender({ replay: { hasRecording: true, isReplaying: true, onEnter: vi.fn(), onExit: vi.fn(), notice: null } });
-    const setup = screen.getByRole('button', { name: 'Setup' });
+    const setup = getByLabel('button', 'Setup');
     expect(setup).toHaveAttribute('aria-disabled', 'true');
     fireEvent.pointerEnter(setup, { pointerType: 'mouse' });
     expect((await waitFor(() => screen.getByRole('tooltip'))).textContent).toMatch(/off while you watch a replay/);
@@ -1638,7 +1639,7 @@ describe('Practice', () => {
     await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
     expect(screen.getByText('From the replay')).toBeDefined();
     fireEvent.click(setup);
-    expect(screen.getByRole('button', { name: 'Stats' })).toHaveAttribute('aria-pressed', 'true');
+    expect(getByLabel('button', 'Stats')).toHaveAttribute('aria-pressed', 'true');
     expect(launcher('Actions')).toHaveAttribute('aria-disabled', 'true');
     fireEvent.pointerEnter(launcher('Actions'), { pointerType: 'mouse' });
     expect((await waitFor(() => screen.getByRole('tooltip'))).textContent).toBe(
@@ -1650,7 +1651,7 @@ describe('Practice', () => {
 
     // Live again: back on the tab that was chosen.
     rerender({ replay: { hasRecording: true, isReplaying: false, onEnter: vi.fn(), onExit: vi.fn(), notice: null } });
-    expect(screen.getByRole('button', { name: 'Setup' })).toHaveAttribute('aria-pressed', 'true');
+    expect(getByLabel('button', 'Setup')).toHaveAttribute('aria-pressed', 'true');
   });
 });
 
@@ -1658,7 +1659,7 @@ describe('Stats', () => {
   function openStats(overrides: Partial<ComponentProps<typeof TopChrome>> = {}) {
     renderChrome(overrides);
     fireEvent.click(launcher('Practice'));
-    fireEvent.click(screen.getByRole('button', { name: 'Stats' }));
+    fireEvent.click(getByLabel('button', 'Stats'));
     return pane() as HTMLElement;
   }
   const readValue = (stats: HTMLElement, label: string) =>
@@ -1708,8 +1709,8 @@ describe('Stats', () => {
       debugActions: [],
     });
     expect(within(stats).getByText('JalTok-Jad', { selector: '.launcher-stats__label' })).toBeDefined();
-    fireEvent.click(screen.getByRole('button', { name: 'Setup' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Set TzKal-Zuk to Start (1200 HP)' }));
+    fireEvent.click(getByLabel('button', 'Setup'));
+    fireEvent.click(getByLabel('button', 'Set TzKal-Zuk to Start (1200 HP)'));
     expect(onApplyBossHpPreset).toHaveBeenCalledExactlyOnceWith(1200);
     expect(screen.getByRole('slider', { name: 'Set TzKal-Zuk health' })).toHaveAttribute('max', '1200');
   });
@@ -1831,11 +1832,8 @@ describe('during the Getting Started tour', () => {
     expect(spotlit()).toBe(pane());
     expect(description()).toContain("Setup sets the boss's health and phase");
     expect(description()).toContain('Stats shows your DPS, max hit and the tick as you fight.');
-    const statsTab = within(pane() as HTMLElement).getByRole('button', { name: 'Stats' });
-    expect(within(pane() as HTMLElement).getByRole('button', { name: 'Setup' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    const statsTab = getByLabel('button', 'Stats', pane() as HTMLElement);
+    expect(getByLabel('button', 'Setup', pane() as HTMLElement)).toHaveAttribute('aria-pressed', 'true');
     expect(pressable(statsTab)).toBe(true);
     fireEvent.click(statsTab);
     for (const readout of ['DPS', 'Max hit', 'Tick']) {
@@ -1861,7 +1859,7 @@ describe('during the Getting Started tour', () => {
     next();
     expect(title()).toBe('Open Settings');
     await highlighted();
-    const settings = within(pane() as HTMLElement).getByRole('button', { name: 'Settings' });
+    const settings = getByLabel('button', 'Settings', pane() as HTMLElement);
     expect(spotlit()).toBe(settings);
     expect(pressable(settings)).toBe(true);
     expect(pressable(exit())).toBe(true);
@@ -1893,7 +1891,7 @@ describe('during the Getting Started tour', () => {
     await waitFor(() => expect(title()).toBe('Open Settings'));
     await highlighted();
     expect(pane()?.dataset.pane).toBe('menu');
-    const settings = within(pane() as HTMLElement).getByRole('button', { name: 'Settings' });
+    const settings = getByLabel('button', 'Settings', pane() as HTMLElement);
     expect(spotlit()).toBe(settings);
     expect(document.getElementById('driver-dummy-element')).toBeNull();
     expect(pressable(settings)).toBe(true);
@@ -1916,7 +1914,7 @@ describe('Plugins and the FPS readout', () => {
 
   const closed = (onToggle = vi.fn()) => ({ open: false, inset: 320, onToggle });
   const open = (inset: number, onToggle = vi.fn()) => ({ open: true, inset, onToggle });
-  const pluginsButton = () => screen.getByRole('button', { name: 'Plugins' });
+  const pluginsButton = () => getByLabel('button', 'Plugins');
 
   it("keeps Plugins labeled in the window's top-right corner, over the frame, with the FPS readout under it", () => {
     const onToggle = vi.fn();

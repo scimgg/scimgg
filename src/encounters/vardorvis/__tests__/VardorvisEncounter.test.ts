@@ -287,8 +287,8 @@ describe('Awakened Vardorvis encounter', () => {
       engine.setAttackTarget(VARDORVIS_ID);
       advanceTo(engine, 120);
       return engine
-        .getState()
-        .damageHistory.filter((hit) => hit.targetId === 'player')
+        .getDamageHistory()
+        .filter((hit) => hit.targetId === 'player')
         .reduce((sum, hit) => sum + hit.effectiveDamage, 0);
     };
     const open = total(null);
@@ -313,10 +313,8 @@ describe('Awakened Vardorvis encounter', () => {
     engine.setAttackTarget(VARDORVIS_ID);
     advanceTo(engine, 300);
     const protectedHits = engine
-      .getState()
-      .damageHistory.filter(
-        (hit) => hit.targetId === 'player' && hit.sourceNpcTypeId === VARDORVIS_NPC_ID && hit.prayedCorrectly,
-      );
+      .getDamageHistory()
+      .filter((hit) => hit.targetId === 'player' && hit.sourceNpcTypeId === VARDORVIS_NPC_ID && hit.prayedCorrectly);
     expect(protectedHits.length).toBeGreaterThan(30);
     const amounts = protectedHits.map((hit) => hit.effectiveDamage);
     expect(Math.max(...amounts)).toBeLessThanOrEqual(5);
@@ -333,9 +331,9 @@ describe('Awakened Vardorvis encounter', () => {
     vi.spyOn(engine as unknown as { combatRandom: () => number }, 'combatRandom').mockReturnValue(0);
     engine.setAttackTarget(VARDORVIS_ID);
     advanceTo(engine, 10);
-    expect(
-      engine.getState().damageHistory.some((hit) => hit.targetId === VARDORVIS_ID && hit.effectiveDamage > 0),
-    ).toBe(true);
+    expect(engine.getDamageHistory().some((hit) => hit.targetId === VARDORVIS_ID && hit.effectiveDamage > 0)).toBe(
+      true,
+    );
     const live = scaledVardorvisLevels(actor.vitals.hp);
     expect(live.strength).toBeGreaterThan(scaledVardorvisLevels(VARDORVIS_AWAKENED_MAX_HP).strength);
     expect(actor.formulaStats.levels).toMatchObject(live);
@@ -353,10 +351,8 @@ describe('Awakened Vardorvis encounter', () => {
     // Only his melee heals him: axe and bleed hits never do (docs/encounters/vardorvis-policy.md#healing).
     const hpOnly = (tick: number) =>
       engine
-        .getState()
-        .damageHistory.filter(
-          (hit) => hit.tick === tick && hit.targetId === 'player' && hit.sourceNpcTypeId === VARDORVIS_NPC_ID,
-        );
+        .getDamageHistory()
+        .filter((hit) => hit.tick === tick && hit.targetId === 'player' && hit.sourceNpcTypeId === VARDORVIS_NPC_ID);
     let checked = 0;
     for (let tick = engine.currentTick + 1; tick < 120; tick++) {
       const before = boss(engine).hp;
@@ -394,7 +390,7 @@ describe('Awakened Vardorvis: stat drain immunity', () => {
       .mockReturnValueOnce(0)
       .mockReturnValue(0.5);
     const landed = () =>
-      engine.getState().damageHistory.some((hit) => hit.targetId === VARDORVIS_ID && hit.effectiveDamage > 0);
+      engine.getDamageHistory().some((hit) => hit.targetId === VARDORVIS_ID && hit.effectiveDamage > 0);
     for (let guard = 0; guard < 20 && !landed(); guard++) engine.advanceTick(BESIDE_BOSS_TILE);
     roll.mockRestore();
     expect(landed()).toBe(true);

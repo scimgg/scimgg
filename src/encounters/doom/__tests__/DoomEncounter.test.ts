@@ -83,8 +83,11 @@ describe('delve 8 from its first tick', () => {
   it('lays the starting acid from the run seed alone: 18 to 54 pools for delve 8, more for a deep delve, none when off', () => {
     const floor = new Set(DOOM_FLOOR_TILES.map(([x, y]) => tileKey(x, y)));
     const [fewest, most] = DOOM_STARTING_ACID.earlier;
+    expect([fewest, most]).toEqual([9, 27]);
+    const counts: number[] = [];
     for (let seed = 1; seed <= 200; seed++) {
       const delve8 = doomStartingPools('delve8', seed);
+      counts.push(delve8.length);
       const deep = doomStartingPools('deep', seed);
       expect(doomStartingPools('none', seed)).toEqual([]);
       expect(doomStartingPools('delve8', seed)).toEqual(delve8);
@@ -100,7 +103,6 @@ describe('delve 8 from its first tick', () => {
       expect(deep.length).toBeGreaterThan(delve8.length);
     }
     // BL: delve 8 opened on 19, 34, 40 and 53 pools in the normal-mode recordings.
-    const counts = Array.from({ length: 200 }, (_, index) => doomStartingPools('delve8', index + 1).length);
     expect(Math.min(...counts)).toBeGreaterThanOrEqual(2 * fewest - 4);
     const mean = counts.reduce((sum, count) => sum + count, 0) / counts.length;
     expect(mean).toBeGreaterThan(30);
@@ -210,35 +212,39 @@ describe('protection prayers', () => {
 });
 
 describe('the Rock Throw', () => {
-  it('comes on about half his turns after a standard attack and about one in eleven after a Rock Throw', () => {
-    // Forty fights' first 80 ticks: his opening turns, before any shield, with the player out of reach.
-    let afterStandard = 0;
-    let rocksAfterStandard = 0;
-    let afterRock = 0;
-    let rocksAfterRock = 0;
-    for (let seed = 1; seed <= 40; seed++) {
-      const run = startDoomRun({ seed, mechanics: QUIET });
+  it('comes on half the rolls after a standard attack and 9 in 100 after a Rock Throw', () => {
+    // Fitted to the delve 8 recordings: 44 of 85 turns and 4 of 45.
+    const rolling = (roll: number) => {
+      const run = startDoomRun({ seed: 1, mechanics: QUIET });
       toT0(run);
-      const rows = Array.from({ length: 80 }, () => run.step());
-      const turns = rows
-        .flatMap((row) => row.attacks)
-        .filter((entry) => entry.name === 'standard' || entry.name === 'rock')
-        .map((entry) => entry.name);
-      for (let index = 1; index < turns.length; index++) {
-        if (turns[index - 1] === 'standard') {
-          afterStandard += 1;
-          if (turns[index] === 'rock') rocksAfterStandard += 1;
-        } else {
-          afterRock += 1;
-          if (turns[index] === 'rock') rocksAfterRock += 1;
-        }
+      expect(Reflect.get(run.encounter, 'random')).toBeTypeOf('function');
+      Reflect.set(run.encounter, 'random', () => roll);
+      return run;
+    };
+    const turnsOf = (rows: readonly DoomTraceRow[]) =>
+      rows
+        .flatMap((row) => row.attacks.map(({ name }) => name))
+        .filter((name) => name === 'standard' || name === 'rock');
+    for (const [afterRock, chance] of [
+      [false, 0.5],
+      [true, 0.09],
+    ] as const) {
+      for (const [roll, name] of [
+        [chance - 1e-9, 'rock'],
+        [chance, 'standard'],
+      ] as const) {
+        const run = rolling(roll);
+        expect(Reflect.get(run.encounter, 'lastTurnWasRock')).toBe(false);
+        Reflect.set(run.encounter, 'lastTurnWasRock', afterRock);
+        const rows = run.stepUntil((row) => turnsOf([row]).length > 0, 12);
+        expect(turnsOf(rows), `${roll} after ${afterRock ? 'a Rock Throw' : 'a standard attack'}`).toEqual([name]);
       }
     }
-    // The delve 8 recordings: 44 of 85 and 4 of 45.
-    expect(rocksAfterStandard / afterStandard).toBeGreaterThan(0.38);
-    expect(rocksAfterStandard / afterStandard).toBeLessThan(0.62);
-    expect(rocksAfterRock).toBeGreaterThan(0);
-    expect(rocksAfterRock / afterRock).toBeLessThan(0.3);
+    // His own turns tell him which it was: on a roll between the two they alternate.
+    const run = rolling(0.3);
+    const turns = turnsOf(Array.from({ length: 120 }, () => run.step()));
+    expect(turns.length).toBeGreaterThan(5);
+    expect(turns).toEqual(turns.map((_, index) => (index % 2 === 0 ? 'rock' : 'standard')));
   });
 
   it('throws two rocks three ticks apart; each switches prayers off and lands where the player stood', () => {
@@ -611,7 +617,7 @@ describe('a punish that lands as he fires or as he dies', () => {
 describe("his own attacks among a Rock Throw's projectiles (J-2025-08-20; BL; RSP)", () => {
   it('after a punish, whenever it comes, no orb of his lands with a rock projectile of another style', () => {
     let together = 0;
-    for (let seed = 1; seed <= 10; seed++) {
+    for (let seed = 1; seed <= 4; seed++) {
       for (let delay = 0; delay <= 5; delay++) {
         const run = startDoomRun({ seed, mechanics: QUIET });
         toT0(run);

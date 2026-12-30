@@ -29,7 +29,7 @@ function setup(modifiers: EncounterModifierSelection) {
   const world = engine['worldState'];
   const advance = () => engine.advanceTick(engine.playerPosition);
   const snapshot = () => {
-    const state = engine.getState().encounter;
+    const state = engine.getEncounterSnapshot();
     if (state.kind !== 'sol_heredit') throw new Error('Expected Sol snapshot');
     return state.state;
   };

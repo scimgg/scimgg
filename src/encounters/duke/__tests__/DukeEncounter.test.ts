@@ -87,7 +87,7 @@ function startOpeningAtHp(phase: string, infiniteHealth = true, encounterSeed = 
 }
 
 function snapshot(engine: SimulationEngine) {
-  const state = engine.getState().encounter;
+  const state = engine.getEncounterSnapshot();
   if (state.kind !== DUKE_KIND) throw new Error(`Unexpected encounter ${state.kind}`);
   return state;
 }
@@ -101,7 +101,7 @@ function advanceTo(engine: SimulationEngine, tick: number, target: Coordinate = 
 }
 
 function received(engine: SimulationEngine, source: string): boolean {
-  return engine.getState().damageHistory.some((hit) => hit.source === source && hit.targetId === 'player');
+  return engine.getDamageHistory().some((hit) => hit.source === source && hit.targetId === 'player');
 }
 
 function audioCues(engine: SimulationEngine) {
@@ -325,7 +325,7 @@ describe('Awakened Duke', () => {
     try {
       startAwakeDukeOpening(engine);
       advanceTo(engine, 2, [31, 51]);
-      const hits = engine.getState().damageHistory.filter(({ targetId }) => targetId === WARDEN_ID);
+      const hits = engine.getDamageHistory().filter(({ targetId }) => targetId === WARDEN_ID);
       expect(hits.map(({ effectiveDamage }) => effectiveDamage > 0)).toEqual(landed);
       expect(audioCues(engine).filter((event) => 'cue' in event && event.cue === 'dukeHit')).toHaveLength(
         DUKE_HIT_CUE_CAPTURE.cues,
@@ -686,7 +686,7 @@ describe('Awakened Duke', () => {
     }
     expect(snapshot(engine).state.perfectKillEligible).toBe(false);
     advanceTo(engine, 10, START_TILE);
-    expect(engine.getState().damageHistory.filter(({ source }) => source === 'Slam')).toEqual([
+    expect(engine.getDamageHistory().filter(({ source }) => source === 'Slam')).toEqual([
       expect.objectContaining({ tick: 8, baseDamage: base, effectiveDamage: damage, activePrayer: prayer }),
     ]);
   });

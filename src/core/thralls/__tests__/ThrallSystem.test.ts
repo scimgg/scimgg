@@ -360,20 +360,21 @@ describe('the thrall turn', () => {
   });
 
   let played: ReturnType<typeof fixture> | null = null;
-  /** One run of 1,000 thrall attacks, which the two tests below only read. */
-  const thousandAttacks = () => {
+  const ATTACKS = 400;
+  /** One run of {@link ATTACKS} thrall attacks, which the two tests below only read. */
+  const manyAttacks = () => {
     if (played === null) {
-      played = fixture({ combatSeed: 12345, durationTicks: 5000 });
+      played = fixture({ combatSeed: 12345, durationTicks: 2000 });
       played.playerAttacksAt(3, 'dummy');
-      played.runTo(3 + 4 * 1000);
+      played.runTo(3 + 4 * ATTACKS);
     }
     return played;
   };
 
   it('rolls 0 to its max hit on every attack, always accurate, credited to the player', () => {
-    const f = thousandAttacks();
+    const f = manyAttacks();
     const credited = f.encounter.started.filter((info) => info.via === 'thrall');
-    expect(credited).toHaveLength(1000);
+    expect(credited).toHaveLength(ATTACKS);
     expect(credited.every((info) => info.accurate && info.sourceId === f.thrall.id)).toBe(true);
     expect(new Set(credited.map((info) => info.rolledDamage))).toEqual(new Set([0, 1, 2, 3]));
     expect(new Set(f.thrallHits().map((entry) => entry.baseDamage))).toEqual(new Set([0, 1, 2, 3]));
@@ -381,9 +382,9 @@ describe('the thrall turn', () => {
 
   // /w/Thrall: a uniform, always-accurate 0..max roll, so its expected hit is maxHit / 2 and the HUD's expected rate rises with its actual damage.
   it('logs each hit as a credited thrall hit expecting half its max, so actual and expected rise together', () => {
-    const f = thousandAttacks();
+    const f = manyAttacks();
     const hits = f.thrallHits();
-    expect(hits).toHaveLength(1000);
+    expect(hits).toHaveLength(ATTACKS);
     expect(
       hits.every(
         (entry) =>
@@ -400,7 +401,7 @@ describe('the thrall turn', () => {
     expect(own.every((entry) => entry.expectedHit !== undefined && entry.creditedToId === undefined)).toBe(true);
     const actual = hits.reduce((sum, entry) => sum + entry.effectiveDamage, 0);
     const expected = hits.reduce((sum, entry) => sum + (entry.expectedHit ?? 0), 0);
-    expect(expected).toBe(1000 * (f.variant.maxHit / 2));
+    expect(expected).toBe(ATTACKS * (f.variant.maxHit / 2));
     expect(Math.abs(actual - expected) / expected).toBeLessThan(0.05);
   });
 

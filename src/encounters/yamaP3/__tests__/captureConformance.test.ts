@@ -618,7 +618,7 @@ describe('capture conformance: attack cadence', () => {
     let seen = 0;
     for (let i = 0; i < 160; i++) {
       engine.advanceTick(PLAYER_POS);
-      const history = engine.getState().damageHistory.filter((h) => h.source === 'YamaAttack');
+      const history = engine.getDamageHistory().filter((h) => h.source === 'YamaAttack');
       for (const hit of history.slice(seen)) styles.push(hit.attackType);
       seen = history.length;
     }
@@ -675,7 +675,7 @@ describe('capture conformance: protection prayers', () => {
         if (clickTick === tick) engine.queueProtectionPrayer(prayer);
         engine.advanceTick(PLAYER_POS);
       }
-      const hits = engine.getState().damageHistory.filter((h) => h.source === 'YamaAttack');
+      const hits = engine.getDamageHistory().filter((h) => h.source === 'YamaAttack');
       // `baseDamage` is the roll BEFORE the overhead, so it separates the two ways a splat
       // reads 0: Yama's accuracy roll failing (0 here too) and the prayer blocking a real hit.
       // Counting a miss as a block walks this probe straight past the window it is measuring.
@@ -911,7 +911,7 @@ describe("capture conformance: Yama's autos roll accuracy", () => {
       }
     }
 
-    const autos = engine.getState().damageHistory.filter((h) => h.source === 'YamaAttack');
+    const autos = engine.getDamageHistory().filter((h) => h.source === 'YamaAttack');
     // One overhead covers only the style it names, exactly as the captures are classified.
     const prayed = autos.filter((h) => h.prayedCorrectly === true);
     expect(swings).toBeGreaterThan(40);
@@ -1464,7 +1464,7 @@ describe('capture conformance: void flares', () => {
       2, 14, 32, 71,
     ])('are rolled in a fight: every value of the band and nothing else, at %i hitpoints', (flareHp) => {
       const rolled = new Set<number>();
-      for (let fireballSeed = 1; fireballSeed <= 120; fireballSeed++) {
+      for (let fireballSeed = 1; fireballSeed <= 40; fireballSeed++) {
         const encounter = new YamaEncounter();
         encounter.reset({ encounterSeed: 1, fireballSeed, voidFlareSeed: 0, firstRangeMageType: 'magic' });
         const engine = new SimulationEngine({

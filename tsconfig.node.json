@@ -10,6 +10,8 @@
   },
   "include": [
     "vite.config.ts",
+    "vitest.config.ts",
+    "src/test/sharedModuleTests.ts",
     "scripts/licenseNotices.ts",
     "scripts/licensePolicy.ts",
     "scripts/vendoredNotices.ts",

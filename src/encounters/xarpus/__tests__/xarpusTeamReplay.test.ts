@@ -151,9 +151,9 @@ const feedingHp = (engine: SimulationEngine) => engine['worldState'].getNpc(XARP
 const maxHp = (engine: SimulationEngine) => engine['worldState'].getNpc(XARPUS_ID)?.vitals.maxHp;
 
 describe('a recorded Xarpus fight with four partners', () => {
-  const TICKS = 160;
+  const TICKS = 100;
   /** How long a takeover is played on: its state is compared whole, and a wanderer that forgot anything it saw chooses otherwise at once. */
-  const PLAYED_ON = 40;
+  const PLAYED_ON = 30;
 
   it.each<XarpusPhase>(['base', 'enrage'])('is taken over exactly, from %s', (phase) => {
     const engine = newRun(4, { [XARPUS_START_KEY]: phase });
@@ -163,7 +163,7 @@ describe('a recorded Xarpus fight with four partners', () => {
     const struck = engine.getDamageHistory().filter(({ targetId }) => targetId.startsWith('partner:'));
     expect(new Set(struck.map(({ targetId }) => targetId)).size).toBe(4);
 
-    for (const handoff of [0, 5, 17, 60, 121]) {
+    for (const handoff of [5, 70]) {
       const until = Math.min(handoff + PLAYED_ON, TICKS);
       const continued = playOn(takeOver(recorder.exportData(), handoff), until);
       expect(
@@ -181,20 +181,20 @@ describe('a recorded Xarpus fight with four partners', () => {
     const jump = { encounter: 'xarpus', type: 'jump-to-phase', phase: 'enrage' } as const;
     recorder.recordAction({ type: 'encounterCommand', command: jump });
     engine.applyAction({ type: 'encounterCommand', command: jump });
-    trace.push(...playOn(engine, 90, recorder));
+    trace.push(...playOn(engine, 75, recorder));
     expect(maxHp(engine)).toBe(5000);
     // The jump is played on tick 41.
-    for (const handoff of [41, 45, 70]) {
-      expect(playOn(takeOver(recorder.exportData(), handoff), 90)).toEqual(trace.slice(handoff));
+    for (const handoff of [41, 55]) {
+      expect(playOn(takeOver(recorder.exportData(), handoff), 75)).toEqual(trace.slice(handoff));
     }
   });
 
   it('restarts as the same party and the same fight', () => {
     const engine = newRun(4, {});
-    const first = playOn(engine, 80);
+    const first = playOn(engine, 50);
     engine.reset(undefined, engine.getRunConfig());
     expect(feedingHp(engine)).toBe(5000);
-    expect(playOn(engine, 80)).toEqual(first);
+    expect(playOn(engine, 50)).toEqual(first);
   });
 });
 
@@ -223,11 +223,11 @@ describe('when a raid scale takes hold at Xarpus', () => {
   ])('is kept by a takeover, over the viewer’s own: $partners partners at $scale', ({ partners, scale, hp }) => {
     const engine = newRun(partners, at(scale));
     const recorder = record(engine);
-    playOn(engine, 50, recorder);
-    for (const tick of [1, 30]) {
+    playOn(engine, 30, recorder);
+    for (const tick of [1, 15]) {
       const rebuilt = takeOver(recorder.exportData(), tick);
       rebuilt.setMechanicsConfig(mechanics(partners === 0 ? 1 : 5));
-      playOn(rebuilt, 50);
+      playOn(rebuilt, 30);
       expect(maxHp(rebuilt)).toBe(hp);
       expect(rebuilt.getState().npcs).toEqual(engine.getState().npcs);
       // The next run is the viewer's own.

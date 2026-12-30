@@ -121,17 +121,16 @@ function playOn(engine: SimulationEngine, ticks: number, recorder?: ReplayRecord
   return trace;
 }
 
-const TICKS = 160;
-/** At the barrier, and in the thick of it. `partnerReplay.test.ts` hands a fight over on every tick. */
-const HANDOFFS = [5, 90];
+const TICKS = 130;
 
 describe('a recorded Great Olm team fight', () => {
-  it.each<{ phase: OlmPhase; element: string }>([
-    { phase: 1, element: 'acid' },
-    { phase: 2, element: 'flame' },
-    { phase: 3, element: 'random' },
-    { phase: 'head', element: 'random' },
-  ])('is taken over exactly, from phase $phase', ({ phase, element }) => {
+  // In the thick of it, and at the barrier. `partnerReplay.test.ts` hands a fight over on every tick.
+  it.each<{ phase: OlmPhase; element: string; handoffs: readonly number[] }>([
+    { phase: 1, element: 'acid', handoffs: [5, 90] },
+    { phase: 2, element: 'flame', handoffs: [90] },
+    { phase: 3, element: 'random', handoffs: [90] },
+    { phase: 'head', element: 'random', handoffs: [90] },
+  ])('is taken over exactly, from phase $phase', ({ phase, element, handoffs }) => {
     const engine = createSimulationEngineForNewRun({
       encounterConfig: {
         kind: GREAT_OLM_KIND,
@@ -155,7 +154,7 @@ describe('a recorded Great Olm team fight', () => {
     expect([...struck]).toEqual(expect.arrayContaining(['partner:1', 'partner:2', 'partner:3']));
 
     const data = JSON.parse(JSON.stringify(recorder.exportData())) as ReplayRecorderData;
-    for (const handoff of HANDOFFS) {
+    for (const handoff of handoffs) {
       const loaded = new ReplayRecorder();
       loaded.load(data);
       const config = loaded.getRunConfig();

@@ -103,7 +103,7 @@ describe('Sol launch presentation', () => {
     }
 
     const start = SOL_FIRST_ATTACK_TICK;
-    const snapshot = engine.getState().encounter;
+    const snapshot = engine.getEncounterSnapshot();
     if (snapshot.kind !== 'sol_heredit') throw new Error('wrong snapshot');
     expect(snapshot.state.grapple?.resolveTick).toBe(start + 4);
     const pending = sol.state.grapple.pending;
@@ -209,7 +209,7 @@ describe('molten sand after Sol dies', () => {
     engine.executeEncounterCommand({ encounter: 'sol_heredit', type: 'spawn-crystal' });
     engine.executeEncounterCommand({ encounter: 'sol_heredit', type: 'strike-sand' });
     while (engine.currentTick < 7) engine.advanceTick(engine.playerPosition);
-    const before = engine.getState().encounter;
+    const before = engine.getEncounterSnapshot();
     if (before.kind !== 'sol_heredit') throw new Error('wrong snapshot');
     expect(before.state.beamTiles.length).toBeGreaterThan(0); // Beam would fire at tick 8.
     expect(before.state.sandTiles.length).toBeGreaterThan(0);
@@ -227,7 +227,7 @@ describe('molten sand after Sol dies', () => {
       expect(runEncounterNpcActions(encounter, ctx, {}).environmentalDamages).toEqual([]);
       expect(encounter.resolveHazards(ctx, {})).toEqual([]);
       expect(encounter.processPostTick(ctx)).toEqual([]);
-      const snapshot = engine.getState().encounter;
+      const snapshot = engine.getEncounterSnapshot();
       if (snapshot.kind !== 'sol_heredit') throw new Error('wrong snapshot');
       expect(snapshot.state.crystalCount).toBe(tick === deathTick ? 1 : 0);
       // Pool LOCs play their despawn on D and D+1 and are replaced at D+2 (K/M/N/L, 4/4).
@@ -291,7 +291,7 @@ describe('molten sand after Sol dies', () => {
     const deathTick = strikeTick + SAND_POOL_DELAY_TICKS;
     while (engine.currentTick < deathTick) engine.advanceTick(engine.playerPosition);
     const poolsAt = () => {
-      const snapshot = engine.getState().encounter;
+      const snapshot = engine.getEncounterSnapshot();
       if (snapshot.kind !== 'sol_heredit') throw new Error('wrong snapshot');
       return snapshot.state.sandTiles;
     };
@@ -312,7 +312,7 @@ describe('molten sand after Sol dies', () => {
     engine.executeEncounterCommand({ encounter: 'sol_heredit', type: 'strike-sand' });
     for (let tick = 0; tick < 8; tick++) engine.advanceTick(engine.playerPosition);
 
-    const snapshot = engine.getState().encounter;
+    const snapshot = engine.getEncounterSnapshot();
     if (snapshot?.kind !== 'sol_heredit') throw new Error('wrong snapshot');
     expect(snapshot.state.sandTiles.length).toBeGreaterThan(0);
 
@@ -474,7 +474,7 @@ describe('beam damage debug tiles', () => {
     let lastCharging: Coordinate[] = [];
     for (let tick = 1; tick <= 12; tick++) {
       engine.advanceTick(player.position);
-      const snapshot = engine.getState().encounter;
+      const snapshot = engine.getEncounterSnapshot();
       if (snapshot.kind !== 'sol_heredit') throw new Error('wrong snapshot');
       if (snapshot.state.beamTiles.length > 0 && charging.length === 0) {
         // Stand on the charging line so the fire tick's damage lands too.
@@ -715,7 +715,7 @@ describe('named HP presets', () => {
     const { engine, sol } = setup();
     engine.setMechanicsConfig({ infiniteHealth: true, solHereditAttacks: false });
     const floorState = () => {
-      const snapshot = engine.getState().encounter;
+      const snapshot = engine.getEncounterSnapshot();
       if (snapshot?.kind !== 'sol_heredit') throw new Error('wrong snapshot');
       const { phase, crystalCount, sandTiles, beamTiles, grapple, tripleHitTicks } = snapshot.state;
       return { phase, crystalCount, sandTiles, beamTiles, grapple, tripleHitTicks };
@@ -1267,7 +1267,7 @@ describe('practice controls', () => {
           .filter(isEncounterVisualEvent)
           .some((event) => event.graphics.some((cue) => cue.spotAnimId === COLOSSEUM_SPOTANIMS.sunfireLightning));
         if (struck) strikes.push(tick);
-        const snapshot = engine.getState().encounter;
+        const snapshot = engine.getEncounterSnapshot();
         if (snapshot.kind !== 'sol_heredit') throw new Error('wrong snapshot');
         pools.push(JSON.stringify(snapshot.state.sandTiles));
       }

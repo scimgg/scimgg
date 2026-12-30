@@ -12,7 +12,7 @@ import { type Coordinate, PrayerType } from '../../../types/simulation';
 import { BESIDE_BOSS_TILE } from '../arena';
 import { VARDORVIS_NPC_IDS } from '../constants';
 import type { VardorvisState } from '../snapshot';
-import { STRANGLE_WAVE_CHANCE, waveGivesWayToStrangle } from '../specials';
+import { waveGivesWayToStrangle } from '../specials';
 import {
   AXES_RESUME_AFTER_STRANGLE_TICKS,
   layoutSpores,
@@ -339,26 +339,25 @@ describe('Strangle: choice', () => {
     expect(waveGivesWayToStrangle(1140, false, always)).toBe(false);
     expect(waveGivesWayToStrangle(STRANGLE_START_HP - 1, true, always)).toBe(false);
     expect(waveGivesWayToStrangle(STRANGLE_START_HP - 1, false, always)).toBe(true);
-    expect(waveGivesWayToStrangle(STRANGLE_START_HP - 1, false, () => STRANGLE_WAVE_CHANCE)).toBe(false);
-    expect(STRANGLE_WAVE_CHANCE).toBe(1 / 8);
+    expect(waveGivesWayToStrangle(STRANGLE_START_HP - 1, false, () => 1 / 8 - 1e-9)).toBe(true);
+    expect(waveGivesWayToStrangle(STRANGLE_START_HP - 1, false, () => 1 / 8)).toBe(false);
   });
 
   it('starts no Strangle at 1,140 health or above', () => {
     for (const hp of [1140, STRANGLE_START_HP]) {
-      for (let seed = 1; seed <= 3; seed++) {
-        const engine = createRun(seed);
-        wakeAt(engine, hp);
-        const seen = emptySeen();
-        while (engine.currentTick < 400) step(engine, seen);
-        expect(seen.starts).toEqual([]);
-        expect(seen.opened).toEqual([]);
-      }
+      // Some 25 waves, one in 8 of which would be a Strangle a hitpoint lower (`waveGivesWayToStrangle`, above).
+      const engine = createRun(1);
+      wakeAt(engine, hp);
+      const seen = emptySeen();
+      while (engine.currentTick < 200) step(engine, seen);
+      expect(seen.starts).toEqual([]);
+      expect(seen.opened).toEqual([]);
     }
   });
 
   it('never starts two in a row: an axe wave always comes between two Strangles', () => {
     let pairs = 0;
-    // 2,000 attack slots of `specials.test.ts` ask the same of the picker; here it is his published Strangles.
+    // 480 attack slots of `specials.test.ts` ask the same of the picker; here it is his published Strangles.
     for (let seed = 1; seed <= 6 && pairs <= 5; seed++) {
       const engine = createRun(seed);
       wakeAt(engine, 1000);

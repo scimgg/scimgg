@@ -29,7 +29,7 @@ function setup(tier: 1 | 2 | 3 = 1, withDoom = false) {
   const bees = () => world.getNpcs().filter(beesDefinition.isActor);
   const advance = () => engine.advanceTick(world.getPlayer()!.position);
   const snapshot = () => {
-    const state = engine.getState().encounter;
+    const state = engine.getEncounterSnapshot();
     if (state.kind !== 'sol_heredit') throw new Error('Expected Sol snapshot');
     return state.state;
   };

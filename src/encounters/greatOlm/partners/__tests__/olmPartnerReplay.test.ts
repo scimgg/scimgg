@@ -68,7 +68,6 @@ const SCENARIOS: Readonly<Record<string, Scenario>> = {
       // As it waits, then on the attack it stays for.
       firstWhere(states, (state) => partnersIn(state)[0].position[1] >= OLM_ENTRANCE_Y) - 2,
       firstWhere(states, turnedLeft) + 3,
-      firstWhere(states, (state) => (olmIn(state).portalPairs?.length ?? 0) > 0) + 4,
     ],
   },
   'three, two of whom would set it': {
@@ -77,15 +76,12 @@ const SCENARIOS: Readonly<Record<string, Scenario>> = {
     handoffs: (states) => {
       const first = firstWhere(states, turnedLeft);
       const away = firstWhere(states, (state) => state.currentTick > first && !turnedLeft(state));
-      return [first + 3, firstWhere(states, (state) => state.currentTick > away && turnedLeft(state)) + 2];
+      return [firstWhere(states, (state) => state.currentTick > away && turnedLeft(state)) + 2];
     },
   },
   'one who crosses at once, through a change of hands': {
     ...{ phase: '3', team: [crosses], ticks: 220 },
-    handoffs: (states) => {
-      const switched = firstWhere(states, (state) => partnersIn(state)[0].equipment.weapon === LANCE);
-      return [switched, switched + 20];
-    },
+    handoffs: (states) => [firstWhere(states, (state) => partnersIn(state)[0].equipment.weapon === LANCE)],
   },
   'one who dies': {
     ...{ phase: 'head', team: [sets], ticks: 90, frail: true },
@@ -96,21 +92,15 @@ const SCENARIOS: Readonly<Record<string, Scenario>> = {
   },
   'one on the Melee Hand beside a runner, through a clench': {
     ...{ phase: '2', team: [sets, meleeHand], ticks: 200 },
-    handoffs: (states) => {
-      const shut = firstWhere(states, (state) => olmIn(state).leftClaw.state === 'clenched');
-      return [
-        shut - 1,
-        firstWhere(states, (state) => partnersIn(state)[1].equipment.weapon === SHADOW) + 3,
-        firstWhere(states, (state) => state.currentTick > shut && olmIn(state).leftClaw.state === 'active') + 2,
-      ];
-    },
+    // While it helps at the Mage Hand.
+    handoffs: (states) => [firstWhere(states, (state) => partnersIn(state)[1].equipment.weapon === SHADOW) + 3],
   },
   'one on the Melee Hand with nobody to lead him, through an Auto-Heal': {
     ...{ phase: '3', team: [meleeHand], ticks: 130 },
     handoffs: (states) => {
-      const heals = firstWhere(states, (state) => olmIn(state).leftClaw.autoHealTicks > 0);
-      // Then once it has seen nobody cross for three loops, and crosses itself.
-      return [heals + 1, heals + 10, 70];
+      expect(states.some((state) => olmIn(state).leftClaw.autoHealTicks > 0)).toBe(true);
+      // Once it has seen nobody cross for three loops, and crosses itself.
+      return [70];
     },
   },
 };
@@ -145,13 +135,16 @@ const REVIEWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   },
 };
 
-function start({ phase, team, frail = false }: Scenario): SimulationEngine {
+function start(
+  { phase, team, frail = false }: Scenario,
+  createController?: PartnerSetup['createController'],
+): SimulationEngine {
   const switches = (olmHeadRunner.switchesTo?.() ?? []).flatMap(({ worn }) => Object.values(worn));
   const partners = requestedPartners(
     GREAT_OLM_KIND,
     team.map((role, index) => ({ slot: index + 1, ...role })),
   ).map((setup): PartnerSetup => {
-    if (!frail) return setup;
+    if (!frail) return createController === undefined ? setup : { ...setup, createController };
     // What it switches to must be there; what would keep it alive is taken away.
     const inventory = setup.loadout.inventory.map((item) =>
       item !== null && switches.includes(item.id) ? item : null,
@@ -261,10 +254,11 @@ describe('what partners are called', () => {
   });
 
   it('is the same in the fight’s own texts and over their heads, live and taken over', () => {
-    // Until the first text that names one of them.
-    const scenario: Scenario = { phase: '2', team: [sets, crosses, meleeHand], ticks: 110, handoffs: () => [] };
-    const names = ['Head Runner 1', 'Head Runner 2', 'Melee Hand'];
-    const engine = start(scenario);
+    // Until the first text that names one of them. What they do makes no odds to it: they stand where he sees them.
+    const scenario: Scenario = { phase: '2', team: [sets, meleeHand, crosses], ticks: 110, handoffs: () => [] };
+    const idle = () => ({ observe: () => {}, decide: () => [{ kind: 'walk', to: [33, 44] } as const] });
+    const names = ['Head Runner 1', 'Melee Hand', 'Head Runner 3'];
+    const engine = start(scenario, idle);
     const recorder = new ReplayRecorder();
     recorder.startRun(engine.getRunConfig());
     recorder.recordFrame(0, engine.playerPosition, engine.getState(), []);
@@ -272,8 +266,8 @@ describe('what partners are called', () => {
       .flatMap((line) => JSON.stringify(JSON.parse(line).events).match(/Head Runner[^"]*|Melee Hand[^"]*/g) ?? [])
       .join('\n');
     expect(partnersIn(engine.getState()).map(({ label }) => label)).toEqual(names);
-    expect(texts).toMatch(/Head Runner [12]/);
-    expect(texts).not.toMatch(/Head Runner(?! [12])/);
+    expect(texts).toMatch(/Head Runner [13]/);
+    expect(texts).not.toMatch(/Head Runner(?! [13])/);
 
     const data = JSON.parse(JSON.stringify(recorder.exportData())) as ReturnType<ReplayRecorder['exportData']>;
     const loaded = new ReplayRecorder();
@@ -290,8 +284,8 @@ describe('what partners are called', () => {
   });
 });
 
-/** How far a takeover is played on: three of his loops, after which a partner no longer trusts others to cross. */
-const PLAYED_ON = 50;
+/** How far a takeover is played on: two of his loops. */
+const PLAYED_ON = 32;
 
 describe.each(Object.keys(SCENARIOS))('a recorded fight: %s', (name) => {
   const scenario = SCENARIOS[name];

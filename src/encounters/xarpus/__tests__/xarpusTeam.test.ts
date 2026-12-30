@@ -156,7 +156,7 @@ function killNextTick(engine: SimulationEngine, encounter: XarpusEncounter, id: 
 }
 const bossOf = (engine: SimulationEngine) => engine['worldState'].getNpc(XARPUS_ID);
 const poolsOf = (engine: SimulationEngine) => {
-  const { encounter } = engine.getState();
+  const encounter = engine.getEncounterSnapshot();
   if (encounter.kind !== 'xarpus') throw new Error('expected Xarpus');
   return encounter.visuals.pools.map(({ tile }) => String(tile));
 };

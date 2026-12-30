@@ -14,6 +14,7 @@ import { useZukSetTimer } from '../../../hooks/useZukSetTimer';
 import { isCapturingKeybind } from '../../../input/keybindCapture';
 import { __resetKeyStateForTest, isKeyHeld } from '../../../input/keyState';
 import { deleteSetting, saveSetting } from '../../../util/storage';
+import { getByLabel, queryByLabel } from '../../__tests__/byLabel';
 import { KeybindingsContent } from '../KeybindingsContent';
 
 const dismissalLabel = KEYBINDING_DEFINITIONS.find((binding) => binding.domain === 'ui')?.label;
@@ -40,7 +41,7 @@ function openEditor(name: string) {
 
 function edit(name: string, key: string, modifiers: KeyboardEventInit = {}) {
   openEditor(name);
-  fireEvent.keyDown(screen.getByRole('button', { name: 'Record shortcut' }), { key, ...modifiers });
+  fireEvent.keyDown(getByLabel('button', 'Record shortcut'), { key, ...modifiers });
 }
 
 function bindingRow(name: string): HTMLElement {
@@ -68,17 +69,15 @@ describe('newly unbound row highlights', () => {
     mockVisibleRows(view.container);
     const inventory = bindingRow('Panel: Inventory');
     openEditor('Panel: Inventory');
-    fireEvent.click(screen.getByRole('button', { name: 'Unbind' }));
+    fireEvent.click(getByLabel('button', 'Unbind'));
     expect(inventory).toHaveAttribute('data-reveal-highlight', 'on');
     expect(view.container.querySelectorAll('[data-reveal-highlight]')).toHaveLength(1);
-    expect(screen.getByRole('button', { name: 'Rebind Panel: Inventory' })).not.toHaveAttribute(
-      'data-reveal-highlight',
-    );
+    expect(getByLabel('button', 'Rebind Panel: Inventory')).not.toHaveAttribute('data-reveal-highlight');
     act(() => vi.advanceTimersByTime(2500));
     expect(inventory).toHaveAttribute('data-reveal-highlight', 'fading');
     act(() => vi.advanceTimersByTime(700));
     expect(inventory).not.toHaveAttribute('data-reveal-highlight');
-    expect(screen.getByRole('button', { name: 'Rebind Panel: Inventory' })).toHaveClass('is-unbound');
+    expect(getByLabel('button', 'Rebind Panel: Inventory')).toHaveClass('is-unbound');
   });
 
   it('marks the displaced row, not the newly assigned field or an unrelated empty row', () => {
@@ -89,7 +88,7 @@ describe('newly unbound row highlights', () => {
     expect(bindingRow('Panel: Combat')).toHaveAttribute('data-reveal-highlight', 'on');
     expect(bindingRow('Panel: Prayer')).not.toHaveAttribute('data-reveal-highlight');
     expect(bindingRow('Panel: Skills')).not.toHaveAttribute('data-reveal-highlight');
-    expect(screen.getByRole('button', { name: 'Rebind Panel: Prayer' })).not.toHaveFocus();
+    expect(getByLabel('button', 'Rebind Panel: Prayer')).not.toHaveFocus();
   });
 
   it('marks every newly displaced visible row once', () => {
@@ -106,10 +105,10 @@ describe('newly unbound row highlights', () => {
     const view = render(<KeybindingsContent />);
     mockVisibleRows(view.container);
     edit('Panel: Prayer', 'w');
-    expect(screen.getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true');
+    expect(getByLabel('[role="tab"]', 'General')).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('status')).toHaveTextContent('Tilt Up');
     expect(view.container.querySelector('[data-reveal-highlight]')).toBeNull();
-    fireEvent.click(screen.getByRole('tab', { name: 'Camera' }));
+    fireEvent.click(getByLabel('[role="tab"]', 'Camera'));
     mockVisibleRows(view.container);
     view.rerender(<KeybindingsContent />);
     expect(view.container.querySelector('[data-reveal-highlight]')).toBeNull();
@@ -122,8 +121,8 @@ describe('newly unbound row highlights', () => {
     vi.mocked(bindingRow('Panel: Combat').getBoundingClientRect).mockReturnValue(new DOMRect(0, -40, 220, 22));
     const scroller = screen.getByRole('tabpanel', { name: 'General' });
     scroller.scrollTop = 40;
-    fireEvent.click(screen.getByRole('button', { name: 'Rebind Panel: Prayer' }));
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Record shortcut' }), { key: 'F1' });
+    fireEvent.click(getByLabel('button', 'Rebind Panel: Prayer'));
+    fireEvent.keyDown(getByLabel('button', 'Record shortcut'), { key: 'F1' });
     expect(bindingRow('Panel: Combat')).not.toHaveAttribute('data-reveal-highlight');
     expect(scroller.scrollTop).toBe(40);
     expect(screen.getByRole('status')).toHaveTextContent('Combat');
@@ -131,7 +130,7 @@ describe('newly unbound row highlights', () => {
     scroller.scrollTop = 0;
     fireEvent.scroll(scroller);
     view.rerender(<KeybindingsContent />);
-    expect(screen.getByRole('button', { name: 'Rebind Panel: Combat' })).toHaveClass('is-unbound');
+    expect(getByLabel('button', 'Rebind Panel: Combat')).toHaveClass('is-unbound');
     expect(bindingRow('Panel: Combat')).not.toHaveAttribute('data-reveal-highlight');
   });
 
@@ -147,7 +146,7 @@ describe('newly unbound row highlights', () => {
     fireEvent.click(screen.getByText('Free camera', { selector: 'summary' }));
     view.rerender(<KeybindingsContent category="Camera" />);
     expect(screen.getByText('Free camera', { selector: 'summary' }).closest('details')).toHaveAttribute('open');
-    expect(screen.getByRole('button', { name: 'Rebind Free Camera: Toggle Freeform' })).toHaveClass('is-unbound');
+    expect(getByLabel('button', 'Rebind Free Camera: Toggle Freeform')).toHaveClass('is-unbound');
     expect(bindingRow('Free Camera: Toggle Freeform')).not.toHaveAttribute('data-reveal-highlight');
   });
 
@@ -163,7 +162,7 @@ describe('newly unbound row highlights', () => {
     const view = render(<KeybindingsContent group="Zuk Set Timer" compact />);
     mockVisibleRows(view.container);
     openEditor('Zuk Set Timer: Advance timer');
-    fireEvent.click(screen.getByRole('button', { name: 'Unbind' }));
+    fireEvent.click(getByLabel('button', 'Unbind'));
     expect(bindingRow('Zuk Set Timer: Advance timer')).toHaveAttribute('data-reveal-highlight', 'on');
   });
 
@@ -171,14 +170,14 @@ describe('newly unbound row highlights', () => {
     const view = render(<KeybindingsContent />);
     mockVisibleRows(view.container);
     openEditor('Panel: Inventory');
-    fireEvent.click(screen.getByRole('button', { name: 'Unbind' }));
+    fireEvent.click(getByLabel('button', 'Unbind'));
     const inventory = bindingRow('Panel: Inventory');
     openEditor('Panel: Inventory');
     expect(inventory).not.toHaveAttribute('data-reveal-highlight');
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Record shortcut' }), { key: 'j' });
+    fireEvent.keyDown(getByLabel('button', 'Record shortcut'), { key: 'j' });
     expect(inventory).not.toHaveAttribute('data-reveal-highlight');
     openEditor('Panel: Inventory');
-    fireEvent.click(screen.getByRole('button', { name: 'Unbind' }));
+    fireEvent.click(getByLabel('button', 'Unbind'));
     expect(inventory).toHaveAttribute('data-reveal-highlight', 'on');
     view.unmount();
     expect(inventory).not.toHaveAttribute('data-reveal-highlight');
@@ -189,12 +188,12 @@ describe('newly unbound row highlights', () => {
     const view = render(<KeybindingsContent />);
     mockVisibleRows(view.container);
     openEditor('Panel: Inventory');
-    fireEvent.click(screen.getByRole('button', { name: 'Unbind' }));
+    fireEvent.click(getByLabel('button', 'Unbind'));
     const inventory = bindingRow('Panel: Inventory');
-    fireEvent.click(screen.getByRole('tab', { name: 'Plugins' }));
+    fireEvent.click(getByLabel('[role="tab"]', 'Plugins'));
     expect(inventory).not.toHaveAttribute('data-reveal-highlight');
     expect(vi.getTimerCount()).toBe(0);
-    fireEvent.click(screen.getByRole('tab', { name: 'General' }));
+    fireEvent.click(getByLabel('[role="tab"]', 'General'));
     mockVisibleRows(view.container);
     view.rerender(<KeybindingsContent />);
     expect(bindingRow('Panel: Inventory')).not.toHaveAttribute('data-reveal-highlight');
@@ -210,7 +209,7 @@ describe('KeybindingsContent', () => {
   ] as const)('keeps $domain capture active for unsupported keys, then accepts a real key', (target) => {
     render(<KeybindingsContent group={target.domain === 'plugins' ? 'Zuk Set Timer' : undefined} />);
     openEditor(target.name);
-    const field = screen.getByRole('button', { name: 'Record shortcut' });
+    const field = getByLabel('button', 'Record shortcut');
     const before = loadUnifiedKeybindStore();
     for (const event of [
       { key: 'Alt', altKey: true },
@@ -238,7 +237,7 @@ describe('KeybindingsContent', () => {
   ])('waits for the key after $modifier, preserving plugin modifier chords', ({ modifier, flags, expected }) => {
     render(<KeybindingsContent group="Zuk Set Timer" />);
     openEditor('Zuk Set Timer: Advance timer');
-    const field = screen.getByRole('button', { name: 'Record shortcut' });
+    const field = getByLabel('button', 'Record shortcut');
     fireEvent.keyDown(field, { key: modifier, ...flags });
     expect(isCapturingKeybind()).toBe(true);
     fireEvent.keyDown(field, { key: 'j', ...flags });
@@ -256,25 +255,25 @@ describe('KeybindingsContent', () => {
   it('keeps the same key field and surrounding list mounted during capture', () => {
     render(<KeybindingsContent />);
     const list = screen.getByRole('tabpanel', { name: 'General' });
-    const prayer = screen.getByRole('button', { name: 'Rebind Panel: Prayer' });
-    const combat = screen.getByRole('button', { name: 'Rebind Panel: Combat' });
+    const prayer = getByLabel('button', 'Rebind Panel: Prayer');
+    const combat = getByLabel('button', 'Rebind Panel: Combat');
 
     fireEvent.click(prayer);
 
-    expect(screen.getByRole('button', { name: 'Record shortcut' })).toBe(prayer);
+    expect(getByLabel('button', 'Record shortcut')).toBe(prayer);
     expect(prayer).toHaveTextContent('F5');
     expect(screen.getByRole('tabpanel', { name: 'General' })).toBe(list);
-    expect(screen.getByRole('button', { name: 'Rebind Panel: Combat' })).toBe(combat);
-    expect(list).not.toContainElement(screen.getByRole('button', { name: 'Unbind' }));
-    expect(screen.getByRole('tab', { name: 'Camera' })).toBeVisible();
+    expect(getByLabel('button', 'Rebind Panel: Combat')).toBe(combat);
+    expect(list).not.toContainElement(getByLabel('button', 'Unbind'));
+    expect(getByLabel('[role="tab"]', 'Camera')).toBeVisible();
   });
 
   it('switches directly to another binding without changing the first', () => {
     render(<KeybindingsContent />);
     openEditor('Panel: Prayer');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Rebind Panel: Inventory' }));
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Record shortcut' }), { key: 'j' });
+    fireEvent.click(getByLabel('button', 'Rebind Panel: Inventory'));
+    fireEvent.keyDown(getByLabel('button', 'Record shortcut'), { key: 'j' });
 
     expect(loadUnifiedKeybindStore().gamePanel.inventory).toBe('j');
     expect(loadUnifiedKeybindStore().gamePanel.prayer).toBe('F5');
@@ -284,10 +283,10 @@ describe('KeybindingsContent', () => {
     render(<KeybindingsContent />);
     openEditor('Panel: Prayer');
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Camera' }));
+    fireEvent.click(getByLabel('[role="tab"]', 'Camera'));
 
     expect(isCapturingKeybind()).toBe(false);
-    expect(screen.queryByRole('button', { name: 'Record shortcut' })).toBeNull();
+    expect(queryByLabel('button', 'Record shortcut')).toBeNull();
     expect(loadUnifiedKeybindStore().gamePanel.prayer).toBe('F5');
   });
 
@@ -303,24 +302,22 @@ describe('KeybindingsContent', () => {
     ).toEqual(['Panel', 'General']);
     const general = within(list).getByRole('region', { name: 'General' });
     expect(general.firstElementChild).toBe(within(general).getByRole('separator'));
-    expect(
-      within(list).getByRole('button', { name: 'Rebind Panel: Keybinds' }).closest('section')?.nextElementSibling,
-    ).toBe(general);
+    expect(getByLabel('button', 'Rebind Panel: Keybinds', list).closest('section')?.nextElementSibling).toBe(general);
 
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['General', 'Camera', 'Plugins']);
-    fireEvent.click(screen.getByRole('tab', { name: 'Camera' }));
+    fireEvent.click(getByLabel('[role="tab"]', 'Camera'));
 
-    expect(screen.getByRole('button', { name: 'Rebind Camera: Rotate Left' })).toBeDefined();
-    expect(screen.queryByRole('button', { name: 'Rebind Panel: Prayer' })).toBeNull();
+    expect(getByLabel('button', 'Rebind Camera: Rotate Left')).toBeDefined();
+    expect(queryByLabel('button', 'Rebind Panel: Prayer')).toBeNull();
     expect(screen.queryByRole('button', { name: `Rebind ${dismissalName}` })).toBeNull();
     expect(screen.queryByText('Zuk Set Timer', { selector: 'summary' })).toBeNull();
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Plugins' }));
+    fireEvent.click(getByLabel('[role="tab"]', 'Plugins'));
     expect(screen.getByText('Zuk Set Timer', { selector: 'summary' }).closest('details')).toHaveAttribute('open');
-    expect(screen.getByRole('button', { name: 'Rebind Zuk Set Timer: Advance timer' })).toBeVisible();
+    expect(getByLabel('button', 'Rebind Zuk Set Timer: Advance timer')).toBeVisible();
     expect(screen.getByText('Tick plugins', { selector: 'summary' }).closest('details')).toHaveAttribute('open');
-    expect(screen.getByRole('button', { name: 'Rebind Tick plugins: Restart count' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Rebind Panel: Prayer' })).toBeNull();
+    expect(getByLabel('button', 'Rebind Tick plugins: Restart count')).toBeVisible();
+    expect(queryByLabel('button', 'Rebind Panel: Prayer')).toBeNull();
     expect(screen.queryByRole('button', { name: `Rebind ${dismissalName}` })).toBeNull();
   });
 
@@ -334,15 +331,15 @@ describe('KeybindingsContent', () => {
 
   it('edits a plugin shortcut directly from the Plugins tab', () => {
     render(<KeybindingsContent />);
-    fireEvent.click(screen.getByRole('tab', { name: 'Plugins' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Rebind Zuk Set Timer: Advance timer' }));
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Record shortcut' }), { key: 'j' });
+    fireEvent.click(getByLabel('[role="tab"]', 'Plugins'));
+    fireEvent.click(getByLabel('button', 'Rebind Zuk Set Timer: Advance timer'));
+    fireEvent.keyDown(getByLabel('button', 'Record shortcut'), { key: 'j' });
     expect(loadUnifiedKeybindStore().plugins.zukSetTimerAdvance).toBe('J');
   });
 
   it('uses the shared stroked disclosure shape and toggles without starting capture', () => {
     render(<KeybindingsContent />);
-    fireEvent.click(screen.getByRole('tab', { name: 'Plugins' }));
+    fireEvent.click(getByLabel('[role="tab"]', 'Plugins'));
     const summary = screen.getByText('Zuk Set Timer', { selector: 'summary' });
     const chevron = summary.querySelector('svg');
     expect(chevron).toHaveClass('disclosure-chevron', 'keybindings-chevron');
@@ -360,9 +357,9 @@ describe('KeybindingsContent', () => {
     saveSetting('osrs-unified-keybinds', { gamePanel: { prayer: 'j' }, plugins: { zukSetTimerAdvance: 'k' } });
     render(<KeybindingsContent />);
     openEditor('Panel: Prayer');
-    fireEvent.click(screen.getByRole('tab', { name: 'Plugins' }));
+    fireEvent.click(getByLabel('[role="tab"]', 'Plugins'));
     expect(isCapturingKeybind()).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: 'Reset Plugins bindings to defaults' }));
+    fireEvent.click(getByLabel('button', 'Reset Plugins bindings to defaults'));
     expect(loadUnifiedKeybindStore().plugins.zukSetTimerAdvance).toBe('Z');
     expect(loadUnifiedKeybindStore().gamePanel.prayer).toBe('j');
     expect(loadUnifiedKeybindStore().gamePanel.inventory).toBe('F3');
@@ -433,7 +430,7 @@ describe('KeybindingsContent', () => {
     expect(screen.queryByText(help)).toBeNull();
     expect(screen.getByRole('status')).toHaveTextContent('Click a key to rebind.');
     // Compact is presentation only: the fields and their states stay fully there.
-    expect(screen.getByRole('button', { name: 'Rebind Zuk Set Timer: Advance timer' })).toBeDefined();
+    expect(getByLabel('button', 'Rebind Zuk Set Timer: Advance timer')).toBeDefined();
   });
 
   it('automatically reassigns a conflicting key and announces the action unbound', () => {
@@ -464,7 +461,7 @@ describe('KeybindingsContent', () => {
     render(<KeybindingsContent />);
     openEditor('Panel: Prayer');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(getByLabel('button', 'Cancel'));
 
     expect(loadUnifiedKeybindStore().gamePanel).toEqual(DEFAULT_KEYBINDS);
     expect(isCapturingKeybind()).toBe(false);
@@ -476,14 +473,14 @@ describe('KeybindingsContent', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Press a key.');
     expect(screen.getByRole('status')).not.toHaveTextContent(/Esc cancels/i);
 
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Record shortcut' }), { key: 'Escape' });
+    fireEvent.keyDown(getByLabel('button', 'Record shortcut'), { key: 'Escape' });
 
     expect(isCapturingKeybind()).toBe(false);
     expect(loadUnifiedKeybindStore().gamePanel.prayer).toBe('Escape');
     expect(loadUnifiedKeybindStore().gamePanel.inventory).toBe('F3');
     expect(loadUnifiedKeybindStore().ui.closeOverlay).toBe('');
     expect(screen.getByRole('status')).toHaveTextContent(dismissalLabel ?? '');
-    expect(screen.getByRole('button', { name: 'Rebind Panel: Prayer' })).toHaveTextContent('Esc');
+    expect(getByLabel('button', 'Rebind Panel: Prayer')).toHaveTextContent('Esc');
   });
 
   it('records Escape for a feature shortcut', () => {
@@ -500,7 +497,7 @@ describe('KeybindingsContent', () => {
     expect(screen.getByRole('status')).toHaveTextContent(`${dismissalLabel} saved.`);
 
     openEditor(dismissalName);
-    fireEvent.click(screen.getByRole('button', { name: 'Unbind' }));
+    fireEvent.click(getByLabel('button', 'Unbind'));
     expect(loadUnifiedKeybindStore().ui.closeOverlay).toBe('');
     expect(screen.getByRole('button', { name: `Rebind ${dismissalName}` })).toHaveTextContent('Unbound');
 
@@ -513,12 +510,12 @@ describe('KeybindingsContent', () => {
   it('unbinds the selected action and disables unbinding an empty binding', () => {
     render(<KeybindingsContent />);
     openEditor('Panel: Inventory');
-    fireEvent.click(screen.getByRole('button', { name: 'Unbind' }));
+    fireEvent.click(getByLabel('button', 'Unbind'));
     expect(loadUnifiedKeybindStore().gamePanel.inventory).toBe('');
-    expect(screen.getByRole('button', { name: 'Rebind Panel: Inventory' })).toHaveTextContent('Unbound');
-    expect(screen.getByRole('button', { name: 'Rebind Panel: Inventory' })).toHaveClass('is-unbound');
+    expect(getByLabel('button', 'Rebind Panel: Inventory')).toHaveTextContent('Unbound');
+    expect(getByLabel('button', 'Rebind Panel: Inventory')).toHaveClass('is-unbound');
     openEditor('Panel: Inventory');
-    expect(screen.getByRole('button', { name: 'Unbind' })).toBeDisabled();
+    expect(getByLabel('button', 'Unbind')).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Use Esc' })).toBeNull();
   });
 
@@ -526,14 +523,14 @@ describe('KeybindingsContent', () => {
     render(<KeybindingsContent />);
     openEditor('Panel: Prayer');
 
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Record shortcut' }), { key: 'F1' });
+    fireEvent.keyDown(getByLabel('button', 'Record shortcut'), { key: 'F1' });
 
     expect(loadUnifiedKeybindStore().gamePanel.prayer).toBe('F1');
     expect(loadUnifiedKeybindStore().gamePanel.combat).toBe('');
-    expect(screen.getByRole('button', { name: 'Rebind Panel: Combat' })).toHaveClass('is-unbound');
+    expect(getByLabel('button', 'Rebind Panel: Combat')).toHaveClass('is-unbound');
     expect(screen.getByRole('status')).toHaveTextContent('Combat');
     // Recorded, the field lets go of focus: Space and Enter are game keys again.
-    expect(screen.getByRole('button', { name: 'Rebind Panel: Prayer' })).not.toHaveFocus();
+    expect(getByLabel('button', 'Rebind Panel: Prayer')).not.toHaveFocus();
   });
 
   it('does not trigger game, camera or timer input while capturing', () => {
@@ -545,7 +542,7 @@ describe('KeybindingsContent', () => {
     openEditor('Panel: Prayer');
     expect(isCapturingKeybind()).toBe(true);
 
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Record shortcut' }), { key: 'z' });
+    fireEvent.keyDown(getByLabel('button', 'Record shortcut'), { key: 'z' });
 
     expect(onTabChange).not.toHaveBeenCalled();
     expect(timer.result.current?.timer.status).toBe('idle');
@@ -567,7 +564,7 @@ describe('KeybindingsContent', () => {
     expect(screen.getByRole('status')).toHaveTextContent(/reserved/i);
     expect(screen.getByRole('status').parentElement).not.toHaveClass('has-unbound');
     expect(isCapturingKeybind()).toBe(true);
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Record shortcut' }), { key: 'j' });
+    fireEvent.keyDown(getByLabel('button', 'Record shortcut'), { key: 'j' });
     expect(loadUnifiedKeybindStore().plugins.zukSetTimerAdvance).toBe('J');
   });
 
@@ -575,7 +572,7 @@ describe('KeybindingsContent', () => {
     saveSetting('osrs-unified-keybinds', { gamePanel: { prayer: 'z' } });
     render(<KeybindingsContent group="Zuk Set Timer" />);
 
-    expect(screen.getByRole('button', { name: 'Rebind Zuk Set Timer: Advance timer' })).toHaveAccessibleDescription(
+    expect(getByLabel('button', 'Rebind Zuk Set Timer: Advance timer')).toHaveAccessibleDescription(
       /In use: Panel: Prayer/,
     );
   });
@@ -584,12 +581,12 @@ describe('KeybindingsContent', () => {
     saveSetting('osrs-unified-keybinds', { gamePanel: { prayer: 'z' }, plugins: { zukSetTimerAdvance: 'j' } });
     render(<KeybindingsContent group="Zuk Set Timer" />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Reset Zuk Set Timer bindings to defaults' }));
+    fireEvent.click(getByLabel('button', 'Reset Zuk Set Timer bindings to defaults'));
 
     expect(loadUnifiedKeybindStore().plugins.zukSetTimerAdvance).toBe('Z');
     expect(loadUnifiedKeybindStore().gamePanel.prayer).toBe('');
     expect(screen.getByRole('status').textContent?.match(/Prayer/g)).toHaveLength(1);
-    expect(screen.getByRole('button', { name: 'Rebind Zuk Set Timer: Advance timer' })).toBeVisible();
+    expect(getByLabel('button', 'Rebind Zuk Set Timer: Advance timer')).toBeVisible();
   });
 
   it('releases capture when unmounted', () => {
@@ -617,8 +614,8 @@ describe('KeybindingsContent', () => {
   it('renders feature bindings directly without global navigation', () => {
     render(<KeybindingsContent group="Zuk Set Timer" />);
     expect(screen.queryByRole('tablist')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Rebind Zuk Set Timer: Advance timer' })).toBeEnabled();
-    expect(screen.queryByRole('button', { name: 'Rebind Panel: Prayer' })).toBeNull();
+    expect(getByLabel('button', 'Rebind Zuk Set Timer: Advance timer')).toBeEnabled();
+    expect(queryByLabel('button', 'Rebind Panel: Prayer')).toBeNull();
   });
 
   it('identifies hidden feature owners when a global key displaces them', () => {
@@ -650,10 +647,10 @@ describe('KeybindingsContent', () => {
 
   it('switches categories by pointer only', () => {
     render(<KeybindingsContent />);
-    fireEvent.keyDown(screen.getByRole('tab', { name: 'General' }), { key: 'ArrowRight' });
-    expect(screen.getByRole('tab', { name: 'Camera' })).toHaveAttribute('aria-selected', 'false');
-    fireEvent.click(screen.getByRole('tab', { name: 'Camera' }));
-    expect(screen.getByRole('tab', { name: 'Camera' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(getByLabel('[role="tab"]', 'General'), { key: 'ArrowRight' });
+    expect(getByLabel('[role="tab"]', 'Camera')).toHaveAttribute('aria-selected', 'false');
+    fireEvent.click(getByLabel('[role="tab"]', 'Camera'));
+    expect(getByLabel('[role="tab"]', 'Camera')).toHaveAttribute('aria-selected', 'true');
   });
 
   it.each([
@@ -678,7 +675,7 @@ describe('KeybindingsContent', () => {
     );
     render(<KeybindingsContent group={target.domain === 'plugins' ? 'Zuk Set Timer' : undefined} />);
     openEditor(target.name);
-    const field = screen.getByRole('button', { name: 'Record shortcut' });
+    const field = getByLabel('button', 'Record shortcut');
     const later = vi.fn();
     window.addEventListener('keydown', later);
     try {
@@ -716,7 +713,7 @@ describe('KeybindingsContent', () => {
 
   it('disables editing while replay owns the panel', () => {
     render(<KeybindingsContent readOnly />);
-    expect(screen.getByRole('button', { name: 'Rebind Panel: Prayer' })).toBeDisabled();
+    expect(getByLabel('button', 'Rebind Panel: Prayer')).toBeDisabled();
   });
 
   it('records a lone Alt for Drag camera and says where Adjust layout went', () => {
@@ -727,24 +724,24 @@ describe('KeybindingsContent', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Key changed: GeneralAdjust layout: L');
     expect(screen.getByRole('status').parentElement).toHaveClass('has-unbound');
     expect(screen.getByRole('status')).not.toHaveTextContent('Unbound');
-    fireEvent.click(screen.getByRole('tab', { name: 'General' }));
-    expect(screen.getByRole('button', { name: 'Rebind General: Adjust layout' })).toHaveTextContent('L');
+    fireEvent.click(getByLabel('[role="tab"]', 'General'));
+    expect(getByLabel('button', 'Rebind General: Adjust layout')).toHaveTextContent('L');
   });
 
   it('records a lone Ctrl for Adjust layout, and keeps recording past Shift', () => {
     render(<KeybindingsContent />);
     edit('General: Adjust layout', 'Shift', { shiftKey: true });
     expect(isCapturingKeybind()).toBe(true);
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Record shortcut' }), { key: 'Control', ctrlKey: true });
+    fireEvent.keyDown(getByLabel('button', 'Record shortcut'), { key: 'Control', ctrlKey: true });
     expect(loadUnifiedKeybindStore().ui.adjustLayout).toBe('Control');
-    expect(screen.getByRole('button', { name: 'Rebind General: Adjust layout' })).toHaveTextContent('Ctrl');
+    expect(getByLabel('button', 'Rebind General: Adjust layout')).toHaveTextContent('Ctrl');
   });
 
   it('unbinds Drag camera when Adjust layout is reset to the key it holds', () => {
     saveSetting('osrs-unified-keybinds', { camera: { dragCamera: 'Alt' }, ui: { adjustLayout: 'l' } });
     render(<KeybindingsContent />);
     openEditor('General: Adjust layout');
-    fireEvent.click(screen.getByRole('button', { name: 'Reset Adjust layout binding to default' }));
+    fireEvent.click(getByLabel('button', 'Reset Adjust layout binding to default'));
     expect(loadUnifiedKeybindStore()).toMatchObject({ camera: { dragCamera: '' }, ui: { adjustLayout: 'Alt' } });
     expect(screen.getByRole('status')).toHaveTextContent('Unbound: CameraDrag Camera');
   });

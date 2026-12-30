@@ -257,8 +257,12 @@ function loaded(data: ReplayRecorderData): ReplayRecorder {
   return recorder;
 }
 
-function takeOver(data: ReplayRecorderData, frameIndex: number, work?: ReplayTakeoverWork): SimulationEngine | null {
-  const recorder = loaded(data);
+function takeOver(
+  data: ReplayRecorderData | ReplayRecorder,
+  frameIndex: number,
+  work?: ReplayTakeoverWork,
+): SimulationEngine | null {
+  const recorder = data instanceof ReplayRecorder ? data : loaded(data);
   const runConfig = recorder.getRunConfig();
   if (runConfig === null) throw new Error('Expected a run config');
   return reconstructReplayPrefix(runConfig, recorder.getReconstructionFrames(), frameIndex, null, work);
@@ -340,10 +344,11 @@ describe('a recorded run with partners', () => {
     expect(partnerOn(LAST_TICK, TWO)).toMatchObject({ alive: false, diedTick: 29 });
     expect(partnerOn(LAST_TICK, ONE)?.alive).toBe(true);
 
+    const recorded = loaded(data);
     for (const handoff of handoffs) {
-      const rebuilt = takeOver(data, handoff);
+      const rebuilt = takeOver(recorded, handoff);
       if (rebuilt === null) throw new Error(`Expected a takeover on tick ${handoff}`);
-      expect(diffResumableState(loaded(data).getFrame(handoff)!.state, rebuilt.getState())).toEqual([]);
+      expect(diffResumableState(recorded.getFrame(handoff)!.state, rebuilt.getState())).toEqual([]);
       rebuilt.releaseReplayTakeoverLimits();
       const walkTarget = rebuilt.didLastTickDiscardWalkTarget() ? null : data.frames[handoff].input;
       // Long enough for a hit in the air to land, and for each partner to change its mind on all it remembers.

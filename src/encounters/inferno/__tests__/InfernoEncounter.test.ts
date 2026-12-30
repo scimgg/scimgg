@@ -2180,7 +2180,7 @@ describe('Inferno wave 68 into wave 69', () => {
     expect(run.engine.getEncounterSnapshot()).toMatchObject({ state: { wave: 69, phase: 'active' } });
     expect(run.engine.getEncounterOutcome().phase).toBe('active');
     // Same kind throughout: the opening camera, re-read only on a kind change, is never reset here.
-    expect(run.engine.getState().encounter.kind).toBe('inferno');
+    expect(run.engine.getEncounterSnapshot().kind).toBe('inferno');
   });
 
   it('carries the player, loadout, ground items and clocks straight through, with no prepot, heal or reset', () => {

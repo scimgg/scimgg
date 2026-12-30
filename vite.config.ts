@@ -1,7 +1,6 @@
 /// <reference types="vitest" />
 
 import { statSync } from 'node:fs';
-import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
@@ -171,10 +170,6 @@ export default defineConfig(({ command }) => {
         include: ['src/core/**/*', 'src/components/**/*'],
       },
       pool: 'threads',
-      // Never oversubscribe the box. A dev machine has plenty of cores, but a slower
-      // machine has 2-4 - and a fixed pool of 8 there inflates every test's wall clock
-      // past vitest's 5s default, timing out a different test on each run.
-      maxWorkers: Math.min(8, availableParallelism()),
       fileParallelism: true,
       // A guard against hangs, not a speed limit: CI machines run a test two to three times slower
       // than a dev machine, and vitest's 5s default failed sound tests there at random.

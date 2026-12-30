@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resetPageActivityForTests } from '../../../hooks/pageActivity';
 import { setMobileLayoutEditing } from '../../../layout/mobileLayoutEdit';
 import { resetDeviceModeForTests } from '../../../util/deviceMode';
-import { installHarnessEnvironment, uninstallHarnessEnvironment } from '../harnessEnvironment';
+import { installHarnessEnvironment } from '../harnessEnvironment';
 import { HARNESS_DEFAULT_OPTIONS, parseHarnessOptions, surfaceRequests } from '../harnessOptions';
 import {
   HARNESS_SURFACES,
@@ -21,6 +21,21 @@ import {
   stepUntil,
   waitForHarnessBoot,
 } from './mountedAppEnvironment';
+
+vi.mock('../../../components/launcher/launcherIcons', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../components/launcher/launcherIcons')>()),
+  LauncherIcon: (await import('../../../components/__tests__/appShellStubs')).BareLauncherIcon,
+}));
+vi.mock('../../../components/PluginsPanel', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../components/PluginsPanel')>();
+  const { lazyDrawer } = await import('../../../components/__tests__/appShellStubs');
+  return { ...actual, PluginsPanel: lazyDrawer(actual.PluginsPanel) };
+});
+vi.mock('../../../components/SettingsSidebar', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../components/SettingsSidebar')>();
+  const { lazyDrawer } = await import('../../../components/__tests__/appShellStubs');
+  return { ...actual, SettingsSidebar: lazyDrawer(actual.SettingsSidebar) };
+});
 
 describe('harnessGpuStatus', () => {
   it('reports hardware unless a GPU surface is asked for', () => {
@@ -86,9 +101,6 @@ describe('UiHarnessApp boot surfaces (?open=)', () => {
     for (const node of document.querySelectorAll('.driver-popover, .driver-overlay')) node.remove();
   });
 
-  // The encounter each surface needs, where the default yama_p3 will not do.
-  const ENCOUNTER: Partial<Record<HarnessSurface, string>> = { modifiers: 'sol_heredit' };
-
   it.each([
     ['centred:confirm', '[data-training-menu][aria-modal="true"] [data-confirm-leave]'],
     ['panel:confirm', '[data-presentation=panel] [data-confirm-leave]'],
@@ -103,33 +115,23 @@ describe('UiHarnessApp boot surfaces (?open=)', () => {
     20000,
   );
 
-  it.each([
-    'death',
-    'victory',
-  ] as const)('opens the %s dialog through the same terminal fixture as ?outcome=', async (surface) => {
-    // Beside the seeded GPU warning for one of them: the two show together.
-    await boot(surface === 'death' ? [surface, 'hardware-warning'] : [surface]);
+  // uiHarness.test.tsx boots each ending through ?outcome=, and the base-Yama refusal.
+  it('opens a terminal dialog through the same fixture as ?outcome=, beside the seeded GPU warning', async () => {
+    await boot(['death', 'hardware-warning']);
     expect(status(), status()).not.toMatch(/failed/);
     expect(document.body.dataset.harnessReady).toBe('true');
     const state = window.uiHarness?.getState();
     // The fixture's authored ending at its fixed tick, not a fight run to an arbitrary one.
     expect(state?.currentTick).toBe(12);
-    if (surface === 'death') expect(state?.failedCondition).not.toBeNull();
-    else expect(state?.encounterOutcome.phase).toBe('victory');
-    expect(document.querySelector(`.${surface}-modal-overlay`)).not.toBeNull();
-    if (surface === 'death') expect(screen.getByText(/SwiftShader/)).toBeInTheDocument();
+    expect(state?.failedCondition).not.toBeNull();
+    expect(document.querySelector('.death-modal-overlay')).not.toBeNull();
+    expect(screen.getByText(/SwiftShader/)).toBeInTheDocument();
     expect(glContexts).toEqual([]);
     expect(requests).toEqual([]);
   });
 
-  it('fails clearly outside the base Yama encounter, as the fixture does', async () => {
-    await boot(['death'], 'zuk');
-    expect(document.body.dataset.harnessError).toBe('true');
-    expect(screen.getByTestId('harness-status').textContent).toMatch(/settled base Yama encounter/);
-  });
-
-  // Each has its own boot test here (the terminal dialogs, the gate and the two encounter libraries).
-  const BOOTED_ELSEWHERE: readonly HarnessSurface[] = [
+  // Each has a test of its own here or, for victory, in uiHarness.test.tsx.
+  const TESTED_ALONE: readonly HarnessSurface[] = [
     'death',
     'victory',
     'hardware-warning',
@@ -137,29 +139,30 @@ describe('UiHarnessApp boot surfaces (?open=)', () => {
     'encounter-picker',
     'training',
   ];
-  // Surfaces that show together share a boot: `open` waits for each in turn and names one that does
-  // not come up, and the boot then checks that all of them still are. A surface not listed gets its own.
-  const TOGETHER: readonly (readonly HarnessSurface[])[] = [
-    ['settings', 'plugins', 'practice'],
+  // Opened one after another in one boot, each over whatever the last ones left up, which is far
+  // quicker than a boot each. A surface not listed here gets its own.
+  const IN_TURN: readonly (readonly HarnessSurface[])[] = [
     ['dps-overlay', 'prayer-flick', 'status-bars', 'fps', 'tick-timing', 'sound-debug', 'modifier-keys'],
-    ['viewport-size-warning', 'hint-toast', 'hint-bar'],
-    ['actions', 'shortcuts', 'credits', 'cache-explorer'],
-    ['mobile', 'mobile-edit-bar'],
-    ['menu', 'replay', 'clip'],
+    ['viewport-size-warning', 'hint-toast', 'hint-bar', 'menu', 'practice', 'actions', 'replay', 'clip'],
+    ['settings', 'plugins', 'quick-search', 'shortcuts', 'credits', 'cache-explorer'],
+    // On the Colosseum, which has the modifiers. The countdown first: an open panel holds it.
+    ['countdown', 'title-card', 'modifiers', 'encounter-panel', 'mobile', 'mobile-edit-bar', 'tour'],
   ];
-  const ALONE = (Object.keys(HARNESS_SURFACES) as HarnessSurface[]).filter(
-    (surface) => !BOOTED_ELSEWHERE.includes(surface) && !TOGETHER.flat().includes(surface),
+  const UNLISTED = (Object.keys(HARNESS_SURFACES) as HarnessSurface[]).filter(
+    (surface) => !TESTED_ALONE.includes(surface) && !IN_TURN.flat().includes(surface),
   );
 
-  it.each([...TOGETHER, ...ALONE.map((surface) => [surface])].map((open) => ({ open })))('?open=$open mounts', async ({
-    open,
-  }) => {
-    await boot([...open], ENCOUNTER[open[0]]);
+  it.each(
+    [...IN_TURN, ...UNLISTED.map((surface) => [surface])].map((surfaces) => ({ surfaces })),
+  )('opens $surfaces', async ({ surfaces }) => {
+    await boot([], surfaces.includes('modifiers') ? 'sol_heredit' : 'yama_p3');
     expect(status(), status()).not.toMatch(/failed/);
-    expect(document.body.dataset.harnessReady).toBe('true');
-    for (const surface of open) {
-      // A transient surface was on screen when `open` resolved (it waits for it); it may be gone now.
+    for (const surface of surfaces) {
       const entry: HarnessSurfaceEntry = HARNESS_SURFACES[surface];
+      // Not up beforehand, once the boot's own title card has gone. The FPS readout is on by default.
+      if (surface !== 'fps') await stepUntil(() => entry.find() === null, `${surface} not to be up yet`);
+      // Resolves once the surface is on screen, which a transient one may since have left.
+      await settles(window.uiHarness?.open(surface), surface);
       if (!entry.transient) expect(entry.find(), surface).not.toBeNull();
     }
     // Every route stays GL-free and offline.
@@ -209,27 +212,12 @@ describe('UiHarnessApp boot surfaces (?open=)', () => {
     expectOnExplore(['Yama'], /Bloodied Blows/);
     await settles(window.uiHarness?.open('encounter-picker'), 'no kind');
     expectOnExplore([]);
+    // The Mobile layout's Explore the same.
+    await settles(window.uiHarness?.open('mobile'), 'mobile');
+    await settles(window.uiHarness?.open('encounter-picker:inferno'), 'inferno on Mobile');
+    expectOnExplore(['The Inferno'], /^Wave \d+$/);
     expect(glContexts).toEqual([]);
     expect(requests).toEqual([]);
-  });
-
-  it('opens Explore on the encounter named in the Mobile layout', async () => {
-    measureScene();
-    await boot(['mobile', 'encounter-picker:inferno'], 'lobby');
-    expect(status(), status()).not.toMatch(/failed/);
-    expectOnExplore(['The Inferno'], /^Wave \d+$/);
-  });
-
-  it('opens the modal picker in a fight, on the contract named', async () => {
-    await boot(['encounter-picker:yama_p3_bloodied'], 'zulrah');
-    expect(status(), status()).not.toMatch(/failed/);
-    expect(document.querySelector('.lobby-explore')).toBeNull();
-    expect(screen.getByRole('dialog', { name: 'Encounters' }).closest('.picker-overlay')).not.toBeNull();
-    expect(document.querySelector('.picker-boss.active .picker-boss-name')?.textContent).toBe('Yama');
-    expect(document.querySelector('.picker-contract.selected .picker-contract-name')?.textContent).toBe(
-      'Bloodied Blows',
-    );
-    expect(window.uiHarness?.getEncounterKind()).toBe('zulrah');
   });
 
   it('fails the boot on a list that cannot be shown, ?outcome= counted in it', async () => {
@@ -293,7 +281,7 @@ describe('UiHarnessApp boot surfaces (?open=)', () => {
     expect(status()).toMatch(/'shortcuts' closed while the rest/);
   });
 
-  it('refuses a request its route cannot open, on the boot and through the live API', async () => {
+  it('refuses a request its route cannot open, on the boot and through the live API, and opens the picker on one it can', async () => {
     await boot(['tour:nope']);
     expect(document.body.dataset.harnessError).toBe('true');
     expect(status()).toMatch(/'nope' is not a tour\. Known: main, advanced, plugins/);
@@ -306,28 +294,32 @@ describe('UiHarnessApp boot surfaces (?open=)', () => {
     ] as const) {
       await expect(window.uiHarness?.open(request), request).rejects.toThrow(message);
     }
+
+    // In a fight the modal picker opens, on the contract named.
+    await settles(window.uiHarness?.open('encounter-picker:yama_p3_bloodied'), 'the picker');
+    expect(document.querySelector('.lobby-explore')).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Encounters' }).closest('.picker-overlay')).not.toBeNull();
+    expect(document.querySelector('.picker-boss.active .picker-boss-name')?.textContent).toBe('Yama');
+    expect(document.querySelector('.picker-contract.selected .picker-contract-name')?.textContent).toBe(
+      'Bloodied Blows',
+    );
+    expect(window.uiHarness?.getEncounterKind()).toBe('yama_p3');
   });
 
-  it('keeps its address and surface across a reload', async () => {
+  it('keeps its address, so a reload boots the same surface', async () => {
     // The app's router must not treat the harness page as a route: rewriting it to `/` or an
     // encounter path would make the reload boot the full app instead of the harness.
     const address = '/ui-harness.html?encounter=yama_p3&open=settings';
     window.history.replaceState(null, '', address);
     try {
-      for (const load of ['first load', 'reload']) {
-        // Each load boots as the entry does: options from the address, a fresh environment.
-        const options = parseHarnessOptions(window.location.search);
-        resetPageActivityForTests();
-        installHarnessEnvironment(options.open);
-        const { unmount } = render(<UiHarnessApp options={options} />);
-        await waitForHarnessBoot();
-        expect(document.querySelector('.controls-overlay.open'), load).not.toBeNull();
-        expect(`${window.location.pathname}${window.location.search}`, load).toBe(address);
-        unmount();
-        delete document.body.dataset.harnessReady;
-        delete window.uiHarness;
-        uninstallHarnessEnvironment();
-      }
+      // Booted as the entry does: options from the address, a fresh environment.
+      const options = parseHarnessOptions(window.location.search);
+      resetPageActivityForTests();
+      installHarnessEnvironment(options.open);
+      render(<UiHarnessApp options={options} />);
+      await waitForHarnessBoot();
+      expect(document.querySelector('.controls-overlay.open')).not.toBeNull();
+      expect(`${window.location.pathname}${window.location.search}`).toBe(address);
     } finally {
       window.history.replaceState(null, '', '/');
     }

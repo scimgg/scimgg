@@ -1,10 +1,13 @@
 import { expect } from 'vitest';
+import type { ActorId } from '../../../../core/actors/types';
 import { isGreatOlmSnapshot } from '../../../../core/encounters/snapshot';
+import { isCoreEvent } from '../../../../core/events/types';
+import { PartnerJudge } from '../../../../core/partners/judge';
 import { observeTick, type PartnerTick } from '../../../../core/partners/observation';
 import { type PartnerControllerInstance, partnerRole } from '../../../../core/partners/partner';
 import type { Tile } from '../../../../core/partners/view';
 import type { PlayerInput } from '../../../../core/playerInput';
-import { OLM_HEAD_ACTOR_ID, OLM_LEFT_CLAW_ACTOR_ID } from '../../../../npcs/olm/constants';
+import { OLM_HEAD_ACTOR_ID, OLM_LEFT_CLAW_ACTOR_ID, OLM_RIGHT_CLAW_ACTOR_ID } from '../../../../npcs/olm/constants';
 import type { MechanicsConfig } from '../../../../types/simulation';
 import { createPartnerEngine, type FightRole, playPartyFight } from '../../../partnerFight';
 import { requestedPartners } from '../../../partnerRoster';
@@ -12,11 +15,13 @@ import { createOlmTestObjTypeLoader } from '../../__tests__/olmTestHelpers';
 import {
   isInOlmFov,
   lateralOffset,
+  OLM_BARRIER_APPROACH_Y,
   OLM_BARRIER_KEY,
   OLM_ENTRANCE_Y,
   type OlmHeadDirection,
   type OlmSide,
 } from '../../constants';
+import type { GreatOlmEncounter } from '../../GreatOlmEncounter';
 import type { GreatOlmPublicState } from '../../snapshot';
 import { olmCertification } from '../certification';
 import { olmHeadRunner } from '../headRunner';
@@ -28,7 +33,7 @@ import { createOlmObserver, type OlmPartnerView, olmFacts } from '../view';
 const act = (action: Extract<PlayerInput, { kind: 'action' }>['action']): PlayerInput => ({ kind: 'action', action });
 export const runner = (setsHead = true): FightRole => ({ roleId: olmHeadRunner.id, options: { setsHead } });
 
-export const olmOf = ({ state }: PartnerTick): GreatOlmPublicState => {
+const olmOf = ({ state }: PartnerTick): GreatOlmPublicState => {
   if (!isGreatOlmSnapshot(state.encounter)) throw new Error('not a Great Olm fight');
   return state.encounter.state;
 };
@@ -138,52 +143,55 @@ export function fight({ seed = 1, team, user: played, userRole, mechanics = {}, 
 /** What a partner beside a user is hit by only when nothing it could do would have spared it; the rest is `avoidable`. */
 const NOT_AVOIDABLE = new Set(['GreatOlm', 'OlmDeepBurn', 'Poison', 'OlmPortal', 'OlmAcidPool', 'OlmLifeSiphon']);
 
-/** Everything `role` was shown in the user's place beside another, and what it did. */
-export function watch(
-  { id, create }: typeof olmHeadRunner | typeof olmMeleeHand,
-  mechanics: Readonly<Partial<MechanicsConfig>>,
-  maxTicks: number,
-  /** Changes each tick before the observer sees it. */
-  shown: (tick: PartnerTick) => PartnerTick = (tick) => tick,
-  /** Decides on each view after it went through JSON, which leaves only data: no engine, function or class. */
-  plainViews = false,
-) {
-  const views: OlmPartnerView[] = [];
-  const inputs: (readonly PlayerInput[])[] = [];
-  const observe = createOlmObserver();
-  const role = create();
-  const character: PartnerControllerInstance = {
-    observe: (source) => {
-      const tick = shown(source);
-      views.push(observe(observeTick(tick, views.at(-1) ?? null, olmFacts(tick))));
-    },
-    decide: () => {
-      const view = views[views.length - 1];
-      const decided = role.decide(plainViews ? (JSON.parse(JSON.stringify(view)) as OlmPartnerView) : view);
-      inputs.push(decided);
-      return decided;
-    },
-  };
-  fight({ team: [runner(false)], userRole: { roleId: id }, user: character, mechanics, maxTicks });
-  return { views, inputs };
+interface StageOptions {
+  readonly seed?: number;
+  /** Each partner has a double that watches the same fight with what nobody could see made up ({@link misleading}). */
+  readonly mislead?: (tick: PartnerTick) => PartnerTick;
 }
 
-/** A team beside a user who stands still, a tick at a time, with everything each was shown and chose. */
-export function staged(team: readonly FightRole[], mechanics: Readonly<Partial<MechanicsConfig>>, seed = 1) {
+/**
+ * A team beside a user who goes in and stands still, a tick at a time, with everything each was shown and chose. While
+ * `asleep` they only watch, and nothing hurts them: for the way to what a test is about, as nearly all a fight costs to
+ * play is their deciding. A double must be shown and decide what its partner is, and on views that went through JSON,
+ * which leaves only data: no engine, function or class.
+ */
+export function staged(
+  team: readonly FightRole[],
+  mechanics: Readonly<Partial<MechanicsConfig>>,
+  { seed = 1, mislead }: StageOptions = {},
+) {
+  let asleep = false;
   const minds = team.map(({ roleId, options }) => {
     const role = [olmHeadRunner, olmMeleeHand].find(({ id }) => id === roleId);
     if (role === undefined) throw new Error(`no '${roleId}'`);
     const views: OlmPartnerView[] = [];
     const inputs: (readonly PlayerInput[])[] = [];
     const [observe, controller] = [createOlmObserver(), role.create({}, options)];
+    const double = {
+      observe: createOlmObserver(),
+      role: role.create({}, options),
+      view: null as OlmPartnerView | null,
+    };
     const character: PartnerControllerInstance = {
-      observe: (tick) => void views.push(observe(observeTick(tick, views.at(-1) ?? null, olmFacts(tick)))),
+      observe: (tick) => {
+        views.push(observe(observeTick(tick, views.at(-1) ?? null, olmFacts(tick))));
+        if (mislead === undefined) return;
+        const madeUp = mislead(tick);
+        double.view = double.observe(observeTick(madeUp, double.view, olmFacts(madeUp)));
+      },
       decide: () => {
-        inputs.push(controller.decide(views[views.length - 1]));
-        return inputs[inputs.length - 1];
+        const view = views[views.length - 1];
+        const decided = asleep ? [] : controller.decide(view);
+        inputs.push(decided);
+        if (double.view !== null && !asleep) {
+          const plain = JSON.parse(JSON.stringify(double.view)) as OlmPartnerView;
+          expect(plain, `${roleId} on ${view.tick}`).toEqual(JSON.parse(JSON.stringify(view)));
+          expect(double.role.decide(plain), `${roleId} on ${view.tick}`).toEqual(decided);
+        }
+        return decided;
       },
     };
-    return { views, inputs, character };
+    return { views, inputs, judge: new PartnerJudge(character, olmCertification, { roleId, options }) };
   });
   const settings = { infiniteHealth: true, infiniteStamina: true, olmSide: 'east', ...mechanics } as const;
   const engine = createPartnerEngine({
@@ -195,19 +203,81 @@ export function staged(team: readonly FightRole[], mechanics: Readonly<Partial<M
     partners: requestedPartners(
       olmCertification.support.kind,
       team.map((role, index) => ({ slot: index + 1, ...role })),
-    ).map((setup, index) => ({ ...setup, createController: () => minds[index].character })),
+    ).map((setup, index) => ({ ...setup, createController: () => minds[index].judge })),
   });
+  /** Every attack a partner made, and the fight as it was made. */
+  const swings: {
+    readonly tick: number;
+    readonly by: ActorId;
+    readonly at: ActorId;
+    /** The row it stood on, the Melee Hand's side positive. */
+    readonly row: number;
+    readonly olm: GreatOlmPublicState;
+  }[] = [];
+  const olm = (): GreatOlmPublicState => {
+    const { encounter } = engine.getState();
+    if (!isGreatOlmSnapshot(encounter)) throw new Error('not a Great Olm fight');
+    return encounter.state;
+  };
+  const advance = (ticks = 1): void => {
+    for (let n = 0; n < ticks; n++) {
+      const [x, y] = engine.playerPosition;
+      const outside = y < OLM_ENTRANCE_Y;
+      const before = olm();
+      if (outside && y === OLM_BARRIER_APPROACH_Y) engine.applyAction({ type: 'locInteraction', key: OLM_BARRIER_KEY });
+      engine.advanceTick([x, outside ? OLM_BARRIER_APPROACH_Y : y]);
+      if (asleep) for (const { vitals } of engine['worldState'].getPlayers()) vitals.hp = vitals.maxHp;
+      for (const event of engine.getLastTickEvents()) {
+        if (!isCoreEvent(event, 'attack_started') || !event.sourceId.startsWith('partner')) continue;
+        const { sourceId: by, targetId: at } = event;
+        const [, onY] = engine['worldState'].getPlayerById(by)!.position;
+        swings.push({ tick: engine.currentTick, by, at, row: lateralOffset(before.side, onY), olm: before });
+      }
+    }
+  };
   return {
     engine,
+    encounter: engine['encounter'] as GreatOlmEncounter,
     minds,
-    advance: (ticks = 1) => {
-      for (let n = 0; n < ticks; n++) engine.advanceTick(engine.playerPosition);
+    swings,
+    olm,
+    advance,
+    /** Plays on until `holds` after a tick. */
+    until: (what: string, holds: () => boolean, ticks: number) => {
+      for (let n = 0; n < ticks; n++) {
+        advance();
+        if (holds()) return;
+      }
+      throw new Error(`${what}: not within ${ticks} ticks`);
     },
+    sleep: (still: boolean) => {
+      asleep = still;
+    },
+    npc: (id: ActorId) => engine['worldState'].getNpc(id),
+    player: (id: ActorId) => engine['worldState'].getPlayerById(id)!,
+    /** Leaves a part of Olm at most this share of its health. */
+    cut: (id: ActorId, share: number) => {
+      const vitals = engine['worldState'].getNpc(id)?.vitals;
+      if (vitals) vitals.hp = Math.min(vitals.hp, Math.max(1, Math.floor(vitals.maxHp * share)));
+    },
+    /** How each partner did, and what it was hit by that something it could do would have spared it. */
+    scores: () =>
+      minds.map(({ judge }) => {
+        const score = judge.score(engine.getState());
+        return {
+          ...score,
+          avoidable: score.incidents.filter(
+            ({ kind, source = '' }) => kind === 'hazard hit' && !NOT_AVOIDABLE.has(source),
+          ),
+        };
+      }),
     /** Changes the practice settings on top of the ones it started with. */
     set: (changes: Readonly<Partial<MechanicsConfig>>) => engine.setMechanicsConfig({ ...settings, ...changes }),
   };
 }
+export type Stage = ReturnType<typeof staged>;
 
+export const HANDS = [OLM_LEFT_CLAW_ACTOR_ID, OLM_RIGHT_CLAW_ACTOR_ID] as const;
 /** Whether each action of the head from view `from` on came on the tick the view before had said it would. */
 export function expectActionsForetold(views: readonly OlmPartnerView[], from = 0): number {
   let actions = 0;

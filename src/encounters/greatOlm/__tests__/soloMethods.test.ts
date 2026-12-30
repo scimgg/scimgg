@@ -477,7 +477,7 @@ describe('Great Olm solo running methods (headless SimulationEngine)', () => {
       expect(rightClaw?.hp ?? 600).toBeLessThan(600);
       expect(result.metrics.headAttackTicks).toHaveLength(0);
       expect(result.metrics.clawSpecialTicks).toHaveLength(0);
-      expect(result.engine.getState().damageHistory.filter((h) => h.source === 'GreatOlm')).toHaveLength(0);
+      expect(result.engine.getDamageHistory().filter((h) => h.source === 'GreatOlm')).toHaveLength(0);
       expect(new Set(result.metrics.headDirectionHistory)).toEqual(new Set(['LEFT', 'MIDDLE', 'RIGHT']));
     });
 
@@ -502,7 +502,7 @@ describe('Great Olm solo running methods (headless SimulationEngine)', () => {
       ).toBe(true);
       expect(recovered.metrics.headAttackTicks).toHaveLength(0);
       expect(recovered.metrics.clawSpecialTicks).toHaveLength(0);
-      expect(recovered.engine.getState().damageHistory.filter((h) => h.source === 'GreatOlm')).toHaveLength(0);
+      expect(recovered.engine.getDamageHistory().filter((h) => h.source === 'GreatOlm')).toHaveLength(0);
 
       // Without splash recovery: running back south to Mage Back stays in MIDDLE LOS -> Olm fires auto-attacks!
       const failed = runMage30(tiles, { side: 'east', loops: 3, seed: splashSeed, recoverOnSplash: false });
@@ -593,7 +593,7 @@ describe('Great Olm solo running methods (headless SimulationEngine)', () => {
     expect(rightClaw?.hp ?? 600).toBeLessThan(600);
     expect(result.metrics.headAttackTicks).toHaveLength(0);
     expect(result.metrics.clawSpecialTicks).toHaveLength(0);
-    expect(result.engine.getState().damageHistory.filter((h) => h.source === 'GreatOlm')).toHaveLength(0);
+    expect(result.engine.getDamageHistory().filter((h) => h.source === 'GreatOlm')).toHaveLength(0);
   });
 
   // Not one of the marker pack's cycles (a cast every 5 ticks; 8:1 with Olm East, 12:0 with Olm West): its tiles do
@@ -625,7 +625,7 @@ describe('Great Olm solo running methods (headless SimulationEngine)', () => {
     expect(run(4, [34, 50])).toBe('LEFT');
 
     expect(mageHandHp()).toBeLessThan(startHp);
-    expect(engine.getState().damageHistory.filter((h) => h.source === 'GreatOlm')).toHaveLength(0);
+    expect(engine.getDamageHistory().filter((h) => h.source === 'GreatOlm')).toHaveLength(0);
 
     run(6, OLM_WEST_ALCOVE);
     expect(engine.getState().playerPosition).toEqual(OLM_WEST_ALCOVE);
@@ -673,7 +673,7 @@ describe('Great Olm solo running methods (headless SimulationEngine)', () => {
     }
     const endHp = engine.getState().npcs.find((n) => n.id === OLM_RIGHT_CLAW_ACTOR_ID)?.hp ?? 0;
     expect(endHp).toBeLessThan(startHp);
-    expect(engine.getState().damageHistory.filter((h) => h.source === 'GreatOlm').length).toBeLessThanOrEqual(1);
+    expect(engine.getDamageHistory().filter((h) => h.source === 'GreatOlm').length).toBeLessThanOrEqual(1);
   });
 
   it('validates 2:0 Head Phase ranged running against Great Olm Head (7554) with Twisted bow', () => {
@@ -719,6 +719,6 @@ describe('Great Olm solo running methods (headless SimulationEngine)', () => {
 
     const endHeadHp = engine.getState().npcs.find((n) => n.id === OLM_HEAD_ACTOR_ID)?.hp ?? 0;
     expect(endHeadHp).toBeLessThan(startHeadHp);
-    expect(engine.getState().damageHistory.filter((h) => h.source === 'GreatOlm')).toHaveLength(0);
+    expect(engine.getDamageHistory().filter((h) => h.source === 'GreatOlm')).toHaveLength(0);
   });
 });

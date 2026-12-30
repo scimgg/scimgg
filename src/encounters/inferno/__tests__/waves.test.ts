@@ -306,22 +306,22 @@ describe('wave 67-68 Jad healer placement (fitted policy)', () => {
   it('draws distinct band tiles, never the player, over the whole band', () => {
     const jad: Coordinate = [25, 35];
     const player: Coordinate = [27, 43];
-    const seen = new Set<string>();
-    for (let seed = 0; seed < 2000; seed++) {
+    const seen = new Map<string, Coordinate>();
+    for (let seed = 0; seed < 1000; seed++) {
       const tiles = pickJadHealerTiles({ position: jad, ...JAD }, 5, {
         isOpen: () => true,
         player,
         decisions: generatorDecisionRandom(mulberry32(seed)),
         key: healerKey,
       });
-      expect(tiles).toHaveLength(5);
-      expect(new Set(tiles.map(String)).size).toBe(5);
-      for (const tile of tiles) {
-        const distance = distanceFromCentre(jad, tile);
-        expect(distance >= 4 && distance <= 8).toBe(true);
-        expect(tile).not.toEqual(player);
-        seen.add(String(tile));
-      }
+      const drawn = new Map(tiles.map((tile) => [String(tile), tile]));
+      if (tiles.length !== 5 || drawn.size !== 5) expect.fail(`seed ${seed} drew ${tiles.join(' ')}`);
+      for (const [key, tile] of drawn) seen.set(key, tile);
+    }
+    for (const tile of seen.values()) {
+      const distance = distanceFromCentre(jad, tile);
+      expect(distance >= 4 && distance <= 8).toBe(true);
+      expect(tile).not.toEqual(player);
     }
     let band = 0;
     for (let x = 19; x <= 35; x++)

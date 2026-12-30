@@ -1,3 +1,4 @@
+// @isolate-modules: it checks what happens before the bzip2 decoder is loaded.
 import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Archive } from '../../src/rs/cache/Archive';

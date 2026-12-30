@@ -58,7 +58,6 @@ import {
   createOlmHazardEngine,
   createOlmTestObjTypeLoader,
   graphicsOf,
-  headAttackedThisTick,
   LANCE_GEAR,
   olmState,
   positionOf,
@@ -211,17 +210,24 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
 
   it('erupts a Crystal Burst 4 ticks after the cast for 20–40, shoving onto a random neighbour, with a sound event and no graphic', () => {
     const shoves = new Set<string>();
+    // His lowest roll, his highest, and his own.
+    const rolled = new Map<number, number>([
+      [1, 0],
+      [2, 1 - Number.EPSILON],
+    ]);
     const damages: number[] = [];
-    for (let seed = 1; seed <= 40; seed++) {
+    for (let seed = 1; seed <= 14; seed++) {
       const engine = makeEngine({}, [33, 44], seed);
       engine.executeEncounterCommand({ encounter: 'great_olm', type: 'trigger-crystal-burst' });
       expect(olmState(engine).crystalBursts).toHaveLength(1);
       for (let i = 0; i < 3; i++) engine.advanceTick([33, 44]);
-      expect(engine.getState().damageHistory.some((h) => h.source === 'OlmCrystalBurst')).toBe(false);
+      expect(engine.getDamageHistory().some((h) => h.source === 'OlmCrystalBurst')).toBe(false);
+      const roll = rolled.get(seed);
+      if (roll !== undefined) Reflect.set(engine['encounter'], 'random', () => roll);
 
       engine.advanceTick([33, 44]);
       const events = engine.getLastTickEvents();
-      const hit = engine.getState().damageHistory.find((h) => h.source === 'OlmCrystalBurst');
+      const hit = engine.getDamageHistory().find((h) => h.source === 'OlmCrystalBurst');
       expect(hit?.tick).toBe(4);
       expect(hit?.baseDamage).toBeGreaterThanOrEqual(20);
       expect(hit?.baseDamage).toBeLessThanOrEqual(40);
@@ -237,8 +243,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     }
     // Not a fixed direction (recordings: NE, NE, N, NW, E; RSProx N = 38 all 8 directions).
     expect(shoves.size).toBeGreaterThan(2);
-    expect(Math.min(...damages)).toBeLessThan(24);
-    expect(Math.max(...damages)).toBeGreaterThan(32);
+    expect(damages.slice(0, 2)).toEqual([20, 40]);
   });
 
   it('erupts a live (queued) Crystal Burst trigger at cast + 4, large crystals shown for exactly that tick', () => {
@@ -260,7 +265,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     expect(burstTicks).toEqual(
       [0, 1, 2, 3, 4].map((dt) => ({ tick: castTick + dt, erupted: dt === 4, ticksRemaining: 4 - dt })),
     );
-    const hits = engine.getState().damageHistory.filter((h) => h.source === 'OlmCrystalBurst');
+    const hits = engine.getDamageHistory().filter((h) => h.source === 'OlmCrystalBurst');
     expect(hits.map((h) => h.tick)).toEqual([castTick + 4]);
   });
 
@@ -283,7 +288,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     }
     engine.advanceTick([33, 44]);
     expect(olmState(engine).crystalBursts).toEqual([]);
-    const hits = engine.getState().damageHistory.filter((h) => h.source === 'OlmCrystalBurst');
+    const hits = engine.getDamageHistory().filter((h) => h.source === 'OlmCrystalBurst');
     expect(hits.map((h) => h.tick)).toEqual([castTick + 4]);
   });
 
@@ -365,7 +370,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     const side = [bolt.x - 1, bolt.x + 1].find((x) => isOlmMainFloorTile(x, row) && !bolts.some((o) => o.x === x));
     if (side === undefined) throw new Error('unreachable');
     const lightningHits = (engine: SimulationEngine) =>
-      engine.getState().damageHistory.filter((h) => h.source === 'OlmLightning');
+      engine.getDamageHistory().filter((h) => h.source === 'OlmLightning');
 
     // Stepping onto the bolt's tile on the tick it is there does not hit.
     const stepIn = makeEngine({ olmStartPhase: phase }, [side, row], seed);
@@ -418,28 +423,24 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     }
     expect(lightningHits(stepOut)).toHaveLength(1);
 
-    // Sample across seeds to verify exact min and phase-scaled max (5–15 in P1/P2, 5–16 in P3).
-    const sampled: number[] = [];
-    for (let s = 1; s <= 120; s++) {
-      const wave = triggeredLightning(s, [32, 38]);
-      const sampleBolt = wave[0];
-      const hitRow = sampleBolt.y + sampleBolt.dy;
-      const e = makeEngine({ olmStartPhase: phase }, [sampleBolt.x, hitRow], s);
+    // The lowest and the highest roll (5–15 in P1/P2, 5–16 in P3).
+    const [first] = bolts;
+    const hitRow = first.y + first.dy;
+    const rolled = [0, 0.999_999].map((roll) => {
+      const e = makeEngine({ olmStartPhase: phase }, [first.x, hitRow], seed);
       e.executeEncounterCommand({ encounter: 'great_olm', type: 'trigger-lightning' });
-      e.advanceTick([sampleBolt.x, hitRow]);
-      const h = lightningHits(e)[0];
-      if (h) {
-        sampled.push(h.baseDamage);
-        // No protection prayer to drop: no injury line (policy; no such hit recorded). A P1 run opens
-        // with the element's rise line on this first tick.
-        expect(chatLinesOf(e.getLastTickEvents())).toEqual([
-          ...(phase === '1' ? riseLine(olmState(e).element) : []),
-          { text: "You've been electrocuted to the spot!", color: '#ff0000' },
-        ]);
-      }
-    }
-    expect(Math.min(...sampled)).toBe(minDmg);
-    expect(Math.max(...sampled)).toBe(maxDmg);
+      expect(Reflect.get(e['encounter'], 'random')).toBeTypeOf('function');
+      Reflect.set(e['encounter'], 'random', () => roll);
+      e.advanceTick([first.x, hitRow]);
+      // No protection prayer to drop: no injury line (policy; no such hit recorded). A P1 run opens
+      // with the element's rise line on this first tick.
+      expect(chatLinesOf(e.getLastTickEvents())).toEqual([
+        ...(phase === '1' ? riseLine(olmState(e).element) : []),
+        { text: "You've been electrocuted to the spot!", color: '#ff0000' },
+      ]);
+      return lightningHits(e)[0]?.baseDamage;
+    });
+    expect(rolled).toEqual([minDmg, maxDmg]);
   });
 
   it('leaves the lightning bind and prayer lockout to the engine, untouched by a phase chip', () => {
@@ -458,8 +459,8 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     for (let t = 1; t <= 3; t++) engine.advanceTick([bolt.x, row]);
     expect(
       engine
-        .getState()
-        .damageHistory.filter((h) => h.source === 'OlmLightning')
+        .getDamageHistory()
+        .filter((h) => h.source === 'OlmLightning')
         .map((h) => h.tick),
     ).toEqual([3]);
 
@@ -552,7 +553,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
 
   it('hits with a falling crystal by the start-of-tick 3x3, not the tile stepped onto', () => {
     const crystalHits = (engine: SimulationEngine) =>
-      engine.getState().damageHistory.filter((h) => h.source === 'OlmFallingCrystal');
+      engine.getDamageHistory().filter((h) => h.source === 'OlmFallingCrystal');
 
     // The tick-4 crystal falls on [33, 44] and lands on tick 8. Starting tick 8 on it hits in full.
     const stepOut = makeEngine({ olmStartPhase: 'head', olmAttacks: true }, [33, 44], 83);
@@ -611,7 +612,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
         expect(chatLinesOf(engine.getLastTickEvents())).toContainEqual({
           text: 'As you had no pairing... you are taken to a random spot.',
         });
-        expect(engine.getState().damageHistory.some((h) => h.source === 'OlmPortal')).toBe(false);
+        expect(engine.getDamageHistory().some((h) => h.source === 'OlmPortal')).toBe(false);
       }
     }
     // The cast tick (0) is not simulated here; a real cast plays it on its own tick too.
@@ -620,7 +621,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     // One warp sound, from the tile the player left (recordings 6/6).
     expect(events.filter((ev) => ev.type === OLM_PORTAL_WARP_EVENT).map(positionOf)).toEqual([[34, 44]]);
     const d = Math.max(Math.abs(portal.x - 34), Math.abs(portal.y - 44));
-    const hit = engine.getState().damageHistory.find((h) => h.source === 'OlmPortal');
+    const hit = engine.getDamageHistory().find((h) => h.source === 'OlmPortal');
     expect(hit?.tick).toBe(9);
     expect(hit?.baseDamage).toBe(5 * d);
     const olmIds: readonly unknown[] = [OLM_HEAD_ACTOR_ID, OLM_LEFT_CLAW_ACTOR_ID, OLM_RIGHT_CLAW_ACTOR_ID];
@@ -636,7 +637,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
       const p3Portal = revealedPortal(p3, [32, 38]);
       const dist = Math.max(Math.abs(p3Portal.x - 32), Math.abs(p3Portal.y - 38));
       for (let t = 3; t <= 9; t++) p3.advanceTick([32, 38]);
-      const p3Hit = p3.getState().damageHistory.find((h) => h.source === 'OlmPortal');
+      const p3Hit = p3.getDamageHistory().find((h) => h.source === 'OlmPortal');
       expect(p3Hit?.baseDamage, `seed ${seed} d=${dist}`).toBe(Math.floor((27 * dist) / 5));
       if ((p3Hit?.baseDamage ?? 0) > 50) sawOver50 = true;
     }
@@ -662,8 +663,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
       expect(engine.getState()).toMatchObject({ playerPosition: [32, 48], playerHP: hp });
       return engine;
     }
-    const portalHit = (engine: SimulationEngine) =>
-      engine.getState().damageHistory.filter((h) => h.source === 'OlmPortal');
+    const portalHit = (engine: SimulationEngine) => engine.getDamageHistory().filter((h) => h.source === 'OlmPortal');
 
     it('deals no more than the HP at the warp, so eating on the next tick survives it', () => {
       const engine = warpedAt(30);
@@ -736,7 +736,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     expect(chatLinesOf(engine.getLastTickEvents())).toContainEqual({ text: 'The teleport attack has no effect!' });
     expect(olmState(engine).portals).toEqual([]);
     engine.advanceTick([portal.x, portal.y]);
-    expect(engine.getState().damageHistory.some((h) => h.source === 'OlmPortal')).toBe(false);
+    expect(engine.getDamageHistory().some((h) => h.source === 'OlmPortal')).toBe(false);
   });
 
   it('shows Life Siphon pools as their 46 + 10d projectiles land or their graphic is re-sent at cast + 3, and resolves them at cast + 8 for floor(HP / 5) + 1, healing the head 5x', () => {
@@ -779,11 +779,11 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
         resent.map((g) => tileOf(g.target)),
         `tick ${t}`,
       ).toEqual(t === 3 || t === 6 ? pools.map((p) => p.tile) : []);
-      expect(engine.getState().damageHistory.some((h) => h.source === 'OlmLifeSiphon')).toBe(false);
+      expect(engine.getDamageHistory().some((h) => h.source === 'OlmLifeSiphon')).toBe(false);
     }
     const hp = engine.getState().playerHP;
     engine.advanceTick([33, 44]);
-    const hit = engine.getState().damageHistory.find((h) => h.source === 'OlmLifeSiphon');
+    const hit = engine.getDamageHistory().find((h) => h.source === 'OlmLifeSiphon');
     expect(hit).toMatchObject({ tick: 8, baseDamage: Math.floor(hp / 5) + 1 });
     expect(chatLinesOf(engine.getLastTickEvents())).toContainEqual({ text: 'Your health is sapped!' });
     expect(engine.getState().npcs.find((n) => n.id === OLM_HEAD_ACTOR_ID)?.hp).toBe(500 + 5 * (Math.floor(hp / 5) + 1));
@@ -808,13 +808,13 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     });
     advanceToTick(engine, castTick + 8, [33, 44]);
     const onPool = pools.some(([x, y]) => x === 33 && y === 44);
-    const hits = engine.getState().damageHistory.filter((h) => h.source === 'OlmLifeSiphon');
+    const hits = engine.getDamageHistory().filter((h) => h.source === 'OlmLifeSiphon');
     expect(hits.map((h) => h.tick)).toEqual(onPool ? [] : [castTick + 8]);
   });
 
   it('judges Life Siphon by the start-of-tick tile at cast + 8', () => {
     const siphonHits = (engine: SimulationEngine) =>
-      engine.getState().damageHistory.filter((h) => h.source === 'OlmLifeSiphon');
+      engine.getDamageHistory().filter((h) => h.source === 'OlmLifeSiphon');
     const setup = () => {
       const engine = makeEngine({ olmStartPhase: 'head' }, [33, 44], 34);
       engine.executeEncounterCommand({ encounter: 'great_olm', type: 'trigger-life-siphon' });
@@ -1291,7 +1291,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     ).toBe(true);
     engine.advanceTick([33, 44]);
     expect(engine.getState().prayerState.points).toBeGreaterThanOrEqual(pointsBeforeImpact - 1);
-    expect(engine.getState().damageHistory.some((h) => h.source === 'OlmPrayerSphere')).toBe(false);
+    expect(engine.getDamageHistory().some((h) => h.source === 'OlmPrayerSphere')).toBe(false);
   });
 
   it('launches a sphere without touching prayer when no protection prayer is on', () => {
@@ -1360,11 +1360,11 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
         .filter(isEncounterVisualEvent)
         .some((ev) => ev.graphics.some((g) => g.spotAnimId === OLM_SPOTANIMS.rangeSphereHit)),
     ).toBe(true);
-    expect(engine.getState().damageHistory.some((h) => h.source === 'OlmPrayerSphere')).toBe(false);
+    expect(engine.getDamageHistory().some((h) => h.source === 'OlmPrayerSphere')).toBe(false);
 
     engine.advanceTick([33, 44]); // A's damage; B's impact on the same tick
     engine.advanceTick([33, 44]); // B's damage
-    const sphereHits = engine.getState().damageHistory.filter((h) => h.source === 'OlmPrayerSphere');
+    const sphereHits = engine.getDamageHistory().filter((h) => h.source === 'OlmPrayerSphere');
     expect(sphereHits.map((h) => [h.tick, h.effectiveDamage])).toEqual([
       [launchA + 7, Math.floor(startHp / 2)],
       // B saw the HP before A's same-tick damage.
@@ -1403,44 +1403,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     expect(seenSpotAnims.has(OLM_SPOTANIMS.acidSpit)).toBe(true);
   });
 
-  it('caps solo standard auto max hits by phase (26/28/29, no clench) and reduces protected hits by 75% (floor(raw / 4))', () => {
-    const samplePhaseMax = (phase: '1' | '2' | '3' | 'head', protectStyle: 'magic' | null) => {
-      let maxObserved = 0;
-      for (const seed of [101, 202, 303]) {
-        const engine = makeEngine(
-          { olmAttacks: true, olmSpecials: false, olmStartPhase: phase, infinitePrayer: true },
-          [33, 44],
-          seed,
-        );
-        if (protectStyle === 'magic') engine.queueProtectionPrayer(PrayerType.ProtectMagic);
-        for (let t = 1; t <= 800; t++) {
-          if (protectStyle === 'magic' && engine['worldState'].getPlayer()?.activePrayer !== PrayerType.ProtectMagic) {
-            engine.queueProtectionPrayer(PrayerType.ProtectMagic);
-          }
-          engine.advanceTick([33, 44]);
-        }
-        for (const h of engine.getState().damageHistory) {
-          if (h.source !== 'GreatOlm') continue;
-          if (protectStyle === 'magic' && h.attackType !== 'magic') continue;
-          if (h.effectiveDamage > maxObserved) maxObserved = h.effectiveDamage;
-        }
-      }
-      return maxObserved;
-    };
-
-    // Unprayed solo Normal max hits: P1/P2 26 with the Melee Hand open (27 is the clenched one), P3 28, Head 29.
-    expect(samplePhaseMax('1', null)).toBe(26);
-    expect(samplePhaseMax('2', null)).toBe(26);
-    expect(samplePhaseMax('3', null)).toBe(28);
-    expect(samplePhaseMax('head', null)).toBe(29);
-
-    // 75% protection reduction (floor(raw / 4)): P1 max floor(26/4)=6, P3 max floor(28/4)=7, Head max floor(29/4)=7.
-    expect(samplePhaseMax('1', 'magic')).toBe(6);
-    expect(samplePhaseMax('3', 'magic')).toBe(7);
-    expect(samplePhaseMax('head', 'magic')).toBe(7);
-  });
-
-  describe('P1/P2 auto max hit around a clench', () => {
+  describe('solo auto max hit, by phase and around a clench', () => {
     /**
      * Fixes the encounter's draws: every auto passes its accuracy roll and hits for its maximum. Elsewhere the top
      * of the stream casts no Prayer Sphere and switches style on every attack, so both styles come up.
@@ -1458,7 +1421,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     }
 
     interface AutoRun {
-      readonly phase?: '1' | '2' | '3';
+      readonly phase?: '1' | '2' | '3' | 'head';
       readonly stand?: Coordinate;
       readonly mageHandDead?: boolean;
       /** 30 melee damage lands on this NULL or SPECIAL step, so the hand clenches on it. */
@@ -1609,6 +1572,19 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
       );
     });
 
+    it('is 28 in P3 and 29 in the Head Phase, and a quarter of it, rounded down, through the matching prayer', () => {
+      for (const [phase, max] of [
+        ['3', 28],
+        ['head', 29],
+      ] as const) {
+        const { rolls, landed } = maxRolls({ phase, protect: true, ticks: 60 });
+        expect(new Set(Object.values(rolls)), phase).toEqual(new Set([max]));
+        const through = (kind: string) =>
+          new Set(landed.filter(({ style }) => style === kind).map((hit) => hit.damage));
+        expect([through('magic'), through('range')], phase).toEqual([new Set([7]), new Set([max])]);
+      }
+    });
+
     it('leaves P3 at 28 whatever the Melee Hand takes', () => {
       const { rolls } = maxRolls({ phase: '3', mageHandDead: true, clenchAt: 8, ticks: 60 });
       expect(new Set(Object.values(rolls))).toEqual(new Set([28]));
@@ -1653,25 +1629,24 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     });
   });
 
-  it('rolls Prayer Spheres at ~6% with a 20-tick minimum spacing and rolls 1/5 style switches on Prayer Spheres too', () => {
+  // Its chance, and its place after the special roll, are rolled exactly in `headSpecials.test.ts`.
+  it('casts Prayer Spheres 20 ticks apart or more, and rolls 1/5 style switches on them too', () => {
     const sphereSpotAnims = new Set<number>([
       OLM_SPOTANIMS.magicSphere,
       OLM_SPOTANIMS.rangeSphere,
       OLM_SPOTANIMS.meleeSphere,
     ]);
-    let headAttacks = 0;
     let sphereCount = 0;
     let minSphereGap = Infinity;
     let sphereStyleSwitches = 0;
 
-    for (const seed of [11, 22, 33, 44]) {
+    for (const seed of [11, 22]) {
       const engine = makeEngine({ olmAttacks: true, olmStartPhase: '1', infinitePrayer: true }, [33, 44], seed);
       let prevStyle = olmState(engine).head.lastAutoStyle;
       let lastSphereTick = -1e9;
-      for (let t = 1; t <= 1600; t++) {
+      for (let t = 1; t <= 1000; t++) {
         engine.advanceTick([33, 44]);
         const curStyle = olmState(engine).head.lastAutoStyle;
-        if (headAttackedThisTick(engine)) headAttacks++;
         for (const ev of engine.getLastTickEvents()) {
           if (!isEncounterVisualEvent(ev)) continue;
           for (const p of ev.projectiles) {
@@ -1687,10 +1662,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
       }
     }
 
-    const sphereRate = sphereCount / headAttacks;
-    // Steady-state ~6.0% in P1 (well below the old ~18% direct 1/3 roll).
-    expect(sphereRate).toBeGreaterThan(0.035);
-    expect(sphereRate).toBeLessThan(0.09);
+    expect(sphereCount).toBeGreaterThan(3);
     // 20-tick minimum spacing (blocks <= 16t; unshifted autos on an 8t grid space spheres by >= 24t).
     expect(minSphereGap).toBeGreaterThanOrEqual(20);
     // Prayer Spheres participate in the 1/5 style switch roll (not frozen at 0).
@@ -2488,7 +2460,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
       const fall = engine.currentTick;
       engine.executeEncounterCommand({ encounter: 'great_olm', type: 'jump-phase', phase: 2 });
       advanceToTick(engine, fall + 3, [28, 44]);
-      expect(engine.getState().damageHistory.filter((h) => h.tick > fall && h.source === 'GreatOlm')).toEqual([]);
+      expect(engine.getDamageHistory().filter((h) => h.tick > fall && h.source === 'GreatOlm')).toEqual([]);
       checked = true;
     }
     expect(checked).toBe(true);
@@ -2505,7 +2477,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     expect(autos).toHaveLength(1);
     engine.applyAction({ type: 'applyBossHpPreset', hp: preset.hp, phase: preset.phase });
     advanceToTick(engine, 12, [31, 44]);
-    expect(engine.getState().damageHistory.filter((h) => h.tick > 7 && h.source === 'GreatOlm')).toEqual([]);
+    expect(engine.getDamageHistory().filter((h) => h.tick > 7 && h.source === 'GreatOlm')).toEqual([]);
   });
 
   it('leaves the phase chips and HP slider inert from a P1 head fall until the rise, its NPC still standing', () => {
@@ -2980,7 +2952,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
       advanceToTick(probe, 7, [33, 44]);
       (Reflect.get(probe, 'worldState') as WorldState).getPlayer()!.vitals.hp = 99;
       probe.advanceTick([33, 44]);
-      const tick8 = probe.getState().damageHistory.filter((h) => h.tick === 8);
+      const tick8 = probe.getDamageHistory().filter((h) => h.tick === 8);
       const siphonIdx = tick8.findIndex((h) => h.source === 'OlmLifeSiphon');
       const priorDamage = tick8.slice(0, siphonIdx).reduce((sum, h) => sum + h.effectiveDamage, 0);
       world.getPlayer()!.vitals.hp = priorDamage + 1;
@@ -2988,7 +2960,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
       world.getPlayer()!.vitals.hp = playerHp;
     }
     engine.advanceTick([33, 44]);
-    const hits = engine.getState().damageHistory.filter((h) => h.tick === 8);
+    const hits = engine.getDamageHistory().filter((h) => h.tick === 8);
     expect(hits.map((h) => h.source)[0]).toBe('OlmFallingCrystal');
     const siphon = hits.find((h) => h.source === 'OlmLifeSiphon');
     const sapped = chatLinesOf(engine.getLastTickEvents()).some((m) => m.text === 'Your health is sapped!');
@@ -3049,7 +3021,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
     expect(fallOf(engine)).toBe(fall);
     advanceToTick(engine, launch + 8, [37, 40]);
     // Unprayed: floor(HP / 2) the tick after the impact.
-    const hit = engine.getState().damageHistory.find((h) => h.source === 'OlmPrayerSphere');
+    const hit = engine.getDamageHistory().find((h) => h.source === 'OlmPrayerSphere');
     expect(hit?.tick).toBe(launch + 7);
   });
 
@@ -3527,7 +3499,7 @@ describe('Great Olm combat rules, specials, and phase progression', () => {
 
     // Tick 4: Band-3 Crystal Burst erupts, shoves off [34, 44], suppresses Band-4 step, and flags discard.
     engine.advanceTick(walkTarget);
-    const burstHit = engine.getState().damageHistory.find((h) => h.source === 'OlmCrystalBurst');
+    const burstHit = engine.getDamageHistory().find((h) => h.source === 'OlmCrystalBurst');
     expect(burstHit?.baseDamage).toBeGreaterThanOrEqual(20);
     expect(burstHit?.baseDamage).toBeLessThanOrEqual(40);
     const shovedPos = [...engine.playerPosition];

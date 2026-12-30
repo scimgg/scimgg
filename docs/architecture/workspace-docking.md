@@ -447,7 +447,7 @@ open and collapsed, fitted Fixed, Fixed with margins, Modern, Modern 765 with th
 Modern 480 tool window, and the strip's own grid: 16 at 1× in two rows, 10 at 1.5× in one). `InfoBoxPanel.layout.test.tsx` holds the strip's click-through contract.
 `launcher/__tests__/TopChrome.test.tsx` owns the row, pane exclusivity, dismissal, the fallback
 column and tool window (title row, one close, one scroller, the wheel kept from the frame),
-remembered tabs, replay, Stats and Plugins placement. `InfoBoxPanel.attached.test.tsx` owns
+remembered tabs, replay, Stats and Plugins placement. `InfoBoxPanel.test.tsx` owns
 the Chatbox rows. Browser checks use the UI harness at Modern 1909 and 1270, Classic 1366, Fixed 1×
 with the chat open and collapsed, Fixed in a larger window, fitted Fixed, replay and the lobby. Many
 or scaled infoboxes are not reachable in the harness; the tests cover them. For scrollbar checks
