@@ -3,12 +3,14 @@ import { EQUIPMENT_COMBAT_FAMILIES } from '../../../data/equipmentCombatFamilies
 import { getAutocastableSpells, isCastableSpell } from '../../../data/spellCatalog';
 import {
   COMBINATION_RUNE,
+  CURE_ME_SPELL,
   DEATH_CHARGE_SPELL,
   getSpellLevelRequirement,
   getSpellRuneRequirement,
   MARK_OF_DARKNESS_SPELL,
   RUNE,
   SPELL_RUNE_REQUIREMENTS,
+  SPELLBOOK_SWAP_SPELL,
   VENGEANCE_SPELL,
 } from '../../../data/spellRunes';
 import type { RunePouch } from '../../../types/encounterLoadout';
@@ -199,6 +201,8 @@ describe('rune requirement coverage', () => {
       MARK_OF_DARKNESS_SPELL,
       DEATH_CHARGE_SPELL,
       VENGEANCE_SPELL,
+      CURE_ME_SPELL,
+      SPELLBOOK_SWAP_SPELL,
       'Humidify',
       ...THRALL_VARIANTS.map((variant) => variant.spellName),
     ];

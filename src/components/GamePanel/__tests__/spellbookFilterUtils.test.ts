@@ -423,8 +423,13 @@ describe('LUNAR_GRID', () => {
     expect(levels).toEqual([...levels].sort((a, b) => a - b));
   });
 
-  it('simulates only the lobby teleport and Vengeance', () => {
-    expect(LUNAR_GRID.filter(isSpellSimulated).map((slot) => slot.label)).toEqual(['Lunar Home Teleport', 'Vengeance']);
+  it('simulates only the lobby teleport and the spells the engine casts', () => {
+    expect(LUNAR_GRID.filter(isSpellSimulated).map((slot) => slot.label)).toEqual([
+      'Lunar Home Teleport',
+      'Cure Me',
+      'Vengeance',
+      'Spellbook Swap',
+    ]);
   });
 });
 

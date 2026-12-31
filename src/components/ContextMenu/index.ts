@@ -8,6 +8,7 @@ export {
   buildPrayerReorderContextMenu,
   buildRunOrbContextMenu,
   buildSpecialOrbContextMenu,
+  buildSpellbookSwapMenu,
   buildSpellContextMenu,
   buildSpellReorderContextMenu,
   buildTabReorderToggleMenu,

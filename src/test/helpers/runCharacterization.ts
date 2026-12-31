@@ -78,7 +78,7 @@ export function characterizeRun(
     const before = engine.currentTick;
     engine.advanceTick(walkTarget ?? engine.playerPosition);
     if (engine.currentTick === before) break;
-    if (engine.didLastTickDiscardWalkTarget()) walkTarget = null;
+    walkTarget = engine.walkTargetAfterTick(walkTarget);
     played += 1;
     record();
   }

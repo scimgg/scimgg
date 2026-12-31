@@ -6,6 +6,7 @@ import {
   type CompatMouseSwallow,
   dispatchTap,
   holdTouchPanBlockUntilLift,
+  isDispatchingTap,
   isTouchPointer,
   listenCompatMouseSwallow,
   listenTouchPanBlock,
@@ -34,6 +35,7 @@ export const ContextMenuProvider: React.FC<{
   const [menuX, setMenuX] = useState(0);
   const [menuY, setMenuY] = useState(0);
   const [touchOpener, setTouchOpener] = useState<TouchMenuOpener | null>(null);
+  const [tapRowHeight, setTapRowHeight] = useState<number | null>(null);
   const { hideTooltip, recheckHover } = useTooltip();
   const touchHoldStopRef = useRef<(() => void) | null>(null);
   const compatSwallowRef = useRef<CompatMouseSwallow | null>(null);
@@ -81,6 +83,7 @@ export const ContextMenuProvider: React.FC<{
       setMenuX(x);
       setMenuY(y);
       setTouchOpener(heldTouch && { ...heldTouch, rowHeight: getTouchPrefs().menuRowHeight });
+      setTapRowHeight(!heldTouch && isDispatchingTap() ? getTouchPrefs().menuRowHeight : null);
       setVisible(true);
       if (heldTouch) pulseLongPressHaptic();
     },
@@ -175,6 +178,7 @@ export const ContextMenuProvider: React.FC<{
       menuX,
       menuY,
       touchOpener,
+      tapRowHeight,
       isReplaying,
       onReplayCursorClick,
       showContextMenu,
@@ -188,6 +192,7 @@ export const ContextMenuProvider: React.FC<{
       menuX,
       menuY,
       touchOpener,
+      tapRowHeight,
       isReplaying,
       onReplayCursorClick,
       showContextMenu,

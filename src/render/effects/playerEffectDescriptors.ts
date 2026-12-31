@@ -212,7 +212,12 @@ export function describePlayerEffects(frame: ReplayEffectSourceFrame): readonly 
       event.spotAnimId >= 0 &&
       typeof event.animationId === 'number'
     ) {
-      showGraphic(eventPlayerActorId(event), { key, tick: event.tick, spotAnimId: event.spotAnimId, height: 0 });
+      showGraphic(eventPlayerActorId(event), {
+        key,
+        tick: event.tick,
+        spotAnimId: event.spotAnimId,
+        height: typeof event.height === 'number' ? event.height : 0,
+      });
     }
     if (!isCoreEvent(event, 'attack_started') && !isCoreEvent(event, 'spell_targeted')) continue;
     const { sourceId } = event;

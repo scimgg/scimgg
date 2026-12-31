@@ -8,6 +8,9 @@
  * the change and add the new pair beside the old one.
  */
 export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  'inferno/wave1-spellbook-swap': {
+    'engine=42,inferno=1': '3d05e137',
+  },
   'lobby/walk-pray-and-drink': {
     'engine=17,lobby=1': '5cf5d845',
     'engine=17,lobby=2': '5cf5d845',
@@ -56,6 +59,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     // Version 15 narrows the north aisle but leaves the pinned walk near the center unchanged.
     'engine=40,lobby=15': '5cf5d845',
     'engine=41,lobby=15': '5cf5d845',
+    'engine=42,lobby=15': '5cf5d845',
   },
   'inferno/wave1': {
     'engine=17,inferno=1': '9208b313',
@@ -83,6 +87,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,inferno=1': '9208b313',
     'engine=40,inferno=1': '9208b313',
     'engine=41,inferno=1': '9208b313',
+    'engine=42,inferno=1': '9208b313',
   },
   'inferno/wave1-greater-ghost-thrall': {
     'engine=21,inferno=1': '8d0c69c6',
@@ -106,6 +111,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,inferno=1': '8d0c69c6',
     'engine=40,inferno=1': '8d0c69c6',
     'engine=41,inferno=1': '8d0c69c6',
+    'engine=42,inferno=1': '8d0c69c6',
   },
   'inferno/wave61': {
     'engine=17,inferno=1': 'ba546cf1',
@@ -133,6 +139,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,inferno=1': 'dd45e38f',
     'engine=40,inferno=1': 'dd45e38f',
     'engine=41,inferno=1': 'dd45e38f',
+    'engine=42,inferno=1': 'dd45e38f',
   },
   'inferno/wave67-jad': {
     'engine=17,inferno=1': '09f83926',
@@ -160,6 +167,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,inferno=1': '09f83926',
     'engine=40,inferno=1': '09f83926',
     'engine=41,inferno=1': '09f83926',
+    'engine=42,inferno=1': '09f83926',
   },
   'inferno/wave69': {
     'engine=17,inferno=1': 'af6f9eca',
@@ -187,6 +195,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,inferno=1': 'b6c40478',
     'engine=40,inferno=1': 'b6c40478',
     'engine=41,inferno=1': 'b6c40478',
+    'engine=42,inferno=1': 'b6c40478',
   },
   'yama_p3/no-contract': {
     'engine=17,yama_p3=1': '51f528fe',
@@ -219,6 +228,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,yama_p3=4': '51f528fe',
     'engine=40,yama_p3=4': '51f528fe',
     'engine=41,yama_p3=4': '51f528fe',
+    'engine=42,yama_p3=4': '51f528fe',
   },
   'yama_p3/divine-severance': {
     'engine=17,yama_p3=1': '34ad0f2f',
@@ -251,6 +261,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,yama_p3=4': '34ad0f2f',
     'engine=40,yama_p3=4': '34ad0f2f',
     'engine=41,yama_p3=4': '34ad0f2f',
+    'engine=42,yama_p3=4': '34ad0f2f',
   },
   'yama_p3/forfeit-breath': {
     'engine=17,yama_p3=1': '704eb408',
@@ -283,6 +294,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,yama_p3=4': '704eb408',
     'engine=40,yama_p3=4': '704eb408',
     'engine=41,yama_p3=4': '704eb408',
+    'engine=42,yama_p3=4': '704eb408',
   },
   'yama_p3/sensory-clouding': {
     'engine=17,yama_p3=1': 'ab83b27c',
@@ -316,6 +328,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     // Poison and venom hit a tick after the counter steps.
     'engine=40,yama_p3=4': 'e5a0db0e',
     'engine=41,yama_p3=4': 'e5a0db0e',
+    'engine=42,yama_p3=4': 'e5a0db0e',
   },
   'yama_p3/bloodied-blows': {
     'engine=17,yama_p3=1': 'd3aa8b58',
@@ -348,6 +361,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,yama_p3=4': 'd3aa8b58',
     'engine=40,yama_p3=4': 'd3aa8b58',
     'engine=41,yama_p3=4': 'd3aa8b58',
+    'engine=42,yama_p3=4': 'd3aa8b58',
   },
   'yama_p3/glyphic-attenuation': {
     'engine=17,yama_p3=1': '2072ed75',
@@ -380,6 +394,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,yama_p3=4': '2072ed75',
     'engine=40,yama_p3=4': '2072ed75',
     'engine=41,yama_p3=4': '2072ed75',
+    'engine=42,yama_p3=4': '2072ed75',
   },
   'sol_heredit/no-modifiers': {
     'engine=17,sol_heredit=1': 'b891d3f8',
@@ -415,6 +430,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,sol_heredit=6': 'eac86462',
     'engine=40,sol_heredit=6': 'eac86462',
     'engine=41,sol_heredit=6': 'eac86462',
+    'engine=42,sol_heredit=6': 'eac86462',
   },
   'sol_heredit/colosseum-modifiers': {
     'engine=17,sol_heredit=1': '6bf76cc7',
@@ -450,6 +466,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,sol_heredit=6': '1e444d01',
     'engine=40,sol_heredit=6': '1e444d01',
     'engine=41,sol_heredit=6': '1e444d01',
+    'engine=42,sol_heredit=6': '1e444d01',
   },
   'duke/feed-and-opening': {
     'engine=17,duke=1': '8b346f41',
@@ -481,6 +498,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,duke=4': '8b346f41',
     'engine=40,duke=4': '8b346f41',
     'engine=41,duke=4': '8b346f41',
+    'engine=42,duke=4': '8b346f41',
   },
   'duke/off-row-bolts-and-orbs': {
     'engine=20,duke=3': 'e517db09',
@@ -507,6 +525,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     // Poison and venom hit a tick after the counter steps.
     'engine=40,duke=4': '68c04677',
     'engine=41,duke=4': '68c04677',
+    'engine=42,duke=4': '68c04677',
   },
   'zulrah/rotation4-recoil-and-anti-venom': {
     'engine=17,zulrah=1': '2ec7f8fb',
@@ -539,6 +558,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,zulrah=4': '041f4e62',
     'engine=40,zulrah=4': '041f4e62',
     'engine=41,zulrah=4': '041f4e62',
+    'engine=42,zulrah=4': '041f4e62',
   },
   'zulrah/rotation1-suffering-and-venom': {
     'engine=17,zulrah=1': '2906dc52',
@@ -572,6 +592,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     // Poison and venom hit a tick after the counter steps.
     'engine=40,zulrah=4': '751f9632',
     'engine=41,zulrah=4': '751f9632',
+    'engine=42,zulrah=4': '751f9632',
   },
   'vardorvis/heads-start': {
     'engine=20,vardorvis=1': '94e557d6',
@@ -600,6 +621,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,vardorvis=3': '94e557d6',
     'engine=40,vardorvis=3': '94e557d6',
     'engine=41,vardorvis=3': '94e557d6',
+    'engine=42,vardorvis=3': '94e557d6',
   },
   'vardorvis/enrage-start': {
     'engine=20,vardorvis=1': '9928de71',
@@ -628,6 +650,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,vardorvis=3': '9928de71',
     'engine=40,vardorvis=3': '9928de71',
     'engine=41,vardorvis=3': '9928de71',
+    'engine=42,vardorvis=3': '9928de71',
   },
   'great_olm/barrier-entry': {
     // Version 9: P1 starts outside the Mystical Barrier at [32, 31], Quick-passes through with
@@ -647,6 +670,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,great_olm=10': 'df0965f6',
     'engine=40,great_olm=10': 'df0965f6',
     'engine=41,great_olm=10': 'df0965f6',
+    'engine=42,great_olm=10': 'df0965f6',
   },
   'great_olm/opening-and-turn': {
     'engine=22,great_olm=1': '2018a653',
@@ -708,6 +732,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,great_olm=10': '4800299e',
     'engine=40,great_olm=10': '4800299e',
     'engine=41,great_olm=10': '4800299e',
+    'engine=42,great_olm=10': '4800299e',
   },
   'great_olm/crystal-phase': {
     // Crystal phase added: a Crystal Bomb and a Targeted Falling Crystals cast against the Left Claw.
@@ -735,6 +760,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,great_olm=10': 'f6c99564',
     'engine=40,great_olm=10': 'f6c99564',
     'engine=41,great_olm=10': 'f6c99564',
+    'engine=42,great_olm=10': 'f6c99564',
   },
   'great_olm/acid-spray-and-drip': {
     // Acid Spray (31) and Acid Drip (55) with their pools, judged on the start-of-tick tile.
@@ -771,6 +797,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,great_olm=10': 'f1618338',
     'engine=40,great_olm=10': 'f1618338',
     'engine=41,great_olm=10': 'f1618338',
+    'engine=42,great_olm=10': 'f1618338',
   },
   'great_olm/flame-wall-and-douse': {
     // A Flame Wall (cast 31) with a Fire doused (36) by a watering can to walk out through its tile, then a
@@ -800,6 +827,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,great_olm=10': 'aa8e1664',
     'engine=40,great_olm=10': 'aa8e1664',
     'engine=41,great_olm=10': 'aa8e1664',
+    'engine=42,great_olm=10': 'aa8e1664',
   },
   'leviathan/volley-and-debris': {
     // Restarted at 1 for the encounter's first release on main, where no earlier pair was ever published:
@@ -827,6 +855,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     // Version 4: an enraged start or an "Enrage" pick has the rubble of six Smoke Blasts. This run opens at full health: the same run.
     'engine=40,leviathan=4': 'bd53e1cf',
     'engine=41,leviathan=4': 'bd53e1cf',
+    'engine=42,leviathan=4': 'bd53e1cf',
   },
   'leviathan/enrage-start': {
     // Restarted at 1 for the encounter's first release on main, where no earlier pair was ever published:
@@ -853,6 +882,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     // player's path: the same run.
     'engine=40,leviathan=4': 'e7519226',
     'engine=41,leviathan=4': 'e7519226',
+    'engine=42,leviathan=4': 'e7519226',
   },
   'leviathan/stun-wound-special': {
     // Added before the encounter's first release on main: a stun, a wound attack on the late tick, its Lightning
@@ -878,6 +908,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     // Version 4 (listed under 'leviathan/volley-and-debris'): no enrage in this run.
     'engine=40,leviathan=4': '29746ac5',
     'engine=41,leviathan=4': '29746ac5',
+    'engine=42,leviathan=4': '29746ac5',
   },
   'bandos/altar-door-lap': {
     'engine=30,bandos=1': 'f2732667',
@@ -893,6 +924,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,bandos=2': 'f2732667',
     'engine=40,bandos=2': 'f2732667',
     'engine=41,bandos=2': 'f2732667',
+    'engine=42,bandos=2': 'f2732667',
   },
   'whisperer/volleys-and-melee': {
     'engine=28,whisperer=1': '15a86040',
@@ -943,6 +975,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,whisperer=22': '30a6c3e3',
     'engine=40,whisperer=22': '30a6c3e3',
     'engine=41,whisperer=22': '30a6c3e3',
+    'engine=42,whisperer=22': '30a6c3e3',
   },
   'whisperer/first-special-and-enrage-preset': {
     'engine=34,whisperer=15': '5396f646',
@@ -958,6 +991,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,whisperer=22': 'b3f1af57',
     'engine=40,whisperer=22': 'b3f1af57',
     'engine=41,whisperer=22': 'b3f1af57',
+    'engine=42,whisperer=22': 'b3f1af57',
   },
   'verzik/phase-two-urn-impact': {
     'engine=32,verzik=1': '206216aa',
@@ -977,6 +1011,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=40,verzik=5': '206216aa',
     'engine=40,verzik=6': '206216aa',
     'engine=41,verzik=6': '206216aa',
+    'engine=42,verzik=6': '206216aa',
   },
   'verzik/phase-two-center-stomp': {
     'engine=32,verzik=1': '796d7b84',
@@ -996,6 +1031,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=40,verzik=5': '796d7b84',
     'engine=40,verzik=6': '796d7b84',
     'engine=41,verzik=6': '796d7b84',
+    'engine=42,verzik=6': '796d7b84',
   },
   'verzik/phase-two-entry': {
     'engine=32,verzik=1': '635c074e',
@@ -1015,6 +1051,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=40,verzik=5': '635c074e',
     'engine=40,verzik=6': '635c074e',
     'engine=41,verzik=6': '635c074e',
+    'engine=42,verzik=6': '635c074e',
   },
   'verzik/practice-enrage-after-bounce': {
     'engine=32,verzik=1': '59d8f107',
@@ -1034,6 +1071,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=40,verzik=5': '59d8f107',
     'engine=40,verzik=6': '59d8f107',
     'engine=41,verzik=6': '59d8f107',
+    'engine=42,verzik=6': '59d8f107',
   },
   'verzik/enrage': {
     'engine=32,verzik=1': '25404d77',
@@ -1054,6 +1092,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=40,verzik=5': '720e3163',
     'engine=40,verzik=6': '720e3163',
     'engine=41,verzik=6': '720e3163',
+    'engine=42,verzik=6': '720e3163',
   },
   'verzik/practice-p3-jump': {
     'engine=32,verzik=1': '9019bfe9',
@@ -1074,6 +1113,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=40,verzik=5': '9019bfe9',
     'engine=40,verzik=6': '9019bfe9',
     'engine=41,verzik=6': '9019bfe9',
+    'engine=42,verzik=6': '9019bfe9',
   },
   'verzik/practice-p3-from-full': {
     'engine=32,verzik=1': '5bbaf685',
@@ -1094,6 +1134,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=40,verzik=5': '5bbaf685',
     'engine=40,verzik=6': '5bbaf685',
     'engine=41,verzik=6': '5bbaf685',
+    'engine=42,verzik=6': '5bbaf685',
   },
   'verzik/webs': {
     'engine=32,verzik=1': '0e24b55a',
@@ -1117,6 +1158,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=40,verzik=5': 'e50a107f',
     'engine=40,verzik=6': 'e50a107f',
     'engine=41,verzik=6': 'e50a107f',
+    'engine=42,verzik=6': 'e50a107f',
   },
   'wardens/enrage-first-row': {
     'engine=35,wardens=1': '0375c696',
@@ -1130,6 +1172,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,wardens=3': '1833297e',
     'engine=40,wardens=3': '1833297e',
     'engine=41,wardens=3': '1833297e',
+    'engine=42,wardens=3': '1833297e',
   },
   'doom/delve-8-opening': {
     'engine=34,doom=1': 'f5f45faa',
@@ -1142,6 +1185,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,doom=2': 'f5f45faa',
     'engine=40,doom=2': 'f5f45faa',
     'engine=41,doom=2': 'f5f45faa',
+    'engine=42,doom=2': 'f5f45faa',
   },
   'xarpus/base-spits': {
     'engine=38,xarpus=1': '2c2790c9',
@@ -1151,6 +1195,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     // Poison and venom hit a tick after the counter steps.
     'engine=40,xarpus=2': '5122258f',
     'engine=41,xarpus=2': '5122258f',
+    'engine=42,xarpus=2': '5122258f',
   },
   'xarpus/enrage-retaliation': {
     'engine=38,xarpus=1': '0dfaadcb',
@@ -1159,5 +1204,6 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=39,xarpus=2': '22a3480d',
     'engine=40,xarpus=2': '22a3480d',
     'engine=41,xarpus=2': '22a3480d',
+    'engine=42,xarpus=2': '22a3480d',
   },
 };

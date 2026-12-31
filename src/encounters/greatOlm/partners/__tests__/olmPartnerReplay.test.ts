@@ -111,33 +111,39 @@ const REVIEWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'engine=39,great_olm=10,partners=1': '443cda83',
     'engine=40,great_olm=10,partners=1': '443cda83',
     'engine=41,great_olm=10,partners=1': '443cda83',
+    'engine=42,great_olm=10,partners=1': '443cda83',
   },
   'three, two of whom would set it': {
     'engine=39,great_olm=10,partners=1': '1cee7947',
     'engine=40,great_olm=10,partners=1': '1cee7947',
     'engine=41,great_olm=10,partners=1': '1cee7947',
+    'engine=42,great_olm=10,partners=1': '1cee7947',
   },
   'one who crosses at once, through a change of hands': {
     'engine=39,great_olm=10,partners=1': '4519f540',
     // Poison hits a tick after its counter steps.
     'engine=40,great_olm=10,partners=1': '3510f66e',
     'engine=41,great_olm=10,partners=1': '3510f66e',
+    'engine=42,great_olm=10,partners=1': '3510f66e',
   },
   'one who dies': {
     'engine=39,great_olm=10,partners=1': '3c124717',
     'engine=40,great_olm=10,partners=1': '3c124717',
     'engine=41,great_olm=10,partners=1': '3c124717',
+    'engine=42,great_olm=10,partners=1': '3c124717',
   },
   'one on the Melee Hand beside a runner, through a clench': {
     'engine=39,great_olm=10,partners=1': 'ef3df798',
     'engine=40,great_olm=10,partners=1': 'ef3df798',
     'engine=41,great_olm=10,partners=1': 'ef3df798',
+    'engine=42,great_olm=10,partners=1': 'ef3df798',
   },
   'one on the Melee Hand with nobody to lead him, through an Auto-Heal': {
     'engine=39,great_olm=10,partners=1': '4df2460a',
     // Poison hits a tick after its counter steps.
     'engine=40,great_olm=10,partners=1': '2faccbf1',
     'engine=41,great_olm=10,partners=1': '2faccbf1',
+    'engine=42,great_olm=10,partners=1': '2faccbf1',
   },
 };
 

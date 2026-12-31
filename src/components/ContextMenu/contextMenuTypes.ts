@@ -42,6 +42,8 @@ export interface ContextMenuContextType {
   menuY: number;
   /** Set while the visible menu was opened by a touch long-press; null for a mouse menu. */
   readonly touchOpener?: TouchMenuOpener | null;
+  /** Row height of a menu a tap opened, whose finger has lifted; null for any other. */
+  readonly tapRowHeight?: number | null;
   onReplayCursorClick?: (clientX: number, clientY: number, type: ClickType, nowMs?: number) => void;
   showContextMenu: (content: ContextMenuContent, x: number, y: number) => void;
   hideContextMenu: () => void;

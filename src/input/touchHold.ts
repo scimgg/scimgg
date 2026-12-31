@@ -179,6 +179,11 @@ type TapModifiers = Pick<MouseEventInit, 'shiftKey' | 'ctrlKey' | 'altKey' | 'me
 /** Set while {@link dispatchTap} sends the page's own tap, which no swallow may take. */
 let dispatchingTap = false;
 
+/** Whether the mouse event being handled is a tap the page sent, so what it opens is for a finger. */
+export function isDispatchingTap(): boolean {
+  return dispatchingTap;
+}
+
 /**
  * Sends `target` the left-button mouse events of a tap at (`clientX`, `clientY`), for a touch the
  * page recognized itself: browsers drop their compatibility mouse events for a touch held a

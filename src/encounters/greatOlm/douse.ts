@@ -7,6 +7,7 @@
 import type { PlayerActor } from '../../core/actors/PlayerActor';
 import { checkSpellCast } from '../../core/combat/runeAvailability';
 import type { NpcInteractionReach } from '../../core/encounters/types';
+import { activeSpellbook } from '../../core/spellbookSwap';
 import {
   EMPTY_GOURD_VIAL_ITEM_ID,
   EMPTY_VIAL_ID,
@@ -182,9 +183,7 @@ export function findDouseSpell(player: PlayerActor): DouseSpell | null {
     runePouch: player.combatSupplies.runePouch,
     magicLevel: player.stats.magic.current,
   };
-  return (
-    DOUSE_SPELLS[player.combatSupplies.spellbook].find((spell) => checkSpellCast(spell.name, castContext).ok) ?? null
-  );
+  return DOUSE_SPELLS[activeSpellbook(player)].find((spell) => checkSpellCast(spell.name, castContext).ok) ?? null;
 }
 
 /** What a Douse would use now: a spell first, else the first water vessel in the inventory, else null. */

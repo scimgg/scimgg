@@ -190,6 +190,8 @@ const DEATH_CHARGE_PROC = 5047; // 1543, 1546: once per kill that pays out, with
 const DEATH_CHARGE_FADED = 5056; // 2257: window ran out with a proc unspent, "has faded away".
 /** `lunar_vengence` (https://oldschool.runescape.wiki/w/Vengeance). The proc has no sound listed. */
 const VENGEANCE_CAST = 2907;
+/** `sub-820`, beside spotanim 742 in all 7 casts. Spellbook Swap's sounds are in its animation's frames instead. */
+const CURE_ME_CAST = 2884;
 const DEATH_CHARGE_CAST_SPOTANIMS: ReadonlySet<unknown> = new Set([
   SpotAnimID.VFX_PLAYER_DEATH_CHARGE,
   SpotAnimID.VFX_PLAYER_DEATH_CHARGE_UPGRADE,
@@ -1056,6 +1058,7 @@ export const coreAudioRules: Record<string, SoundRule> = {
       if (spotAnimId === SpotAnimID.VFX_PLAYER_MARK_OF_DARKNESS) return play(MARK_OF_DARKNESS_CAST);
       if (DEATH_CHARGE_CAST_SPOTANIMS.has(spotAnimId)) return play(DEATH_CHARGE_CAST);
       if (spotAnimId === SpotAnimID.VFX_PLAYER_VENGEANCE) return play(VENGEANCE_CAST);
+      if (spotAnimId === SpotAnimID.VFX_PLAYER_CURE_ME) return play(CURE_ME_CAST);
       const thrallSounds = THRALL_CAST_SOUNDS.get(spotAnimId);
       if (thrallSounds) return play([...thrallSounds]);
       return silent;
@@ -1064,6 +1067,7 @@ export const coreAudioRules: Record<string, SoundRule> = {
       ...MARK_OF_DARKNESS_CAST,
       DEATH_CHARGE_CAST,
       VENGEANCE_CAST,
+      CURE_ME_CAST,
       ...[...THRALL_CAST_SOUNDS.values()].flat(),
     ],
     heardFromPartners: true,

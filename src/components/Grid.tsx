@@ -17,6 +17,7 @@ import type { GameEvent } from '../core/events/types';
 import type { ReplayClickType, ReplayCursorTrack, ReplayViewportState } from '../core/ReplayRecorder';
 import { resolveReplayMobileChromeScale, resolveReplaySafeAreaInsets } from '../core/replayPresentation';
 import type { SimulationEngine } from '../core/SimulationEngine';
+import type { SwappableSpellbook } from '../core/spellbookSwap';
 import type { EncounterPluginKey } from '../data/encounterPlugins';
 import type { ItemActionOption } from '../data/itemEffects';
 import { weaponHasSimulatedSpecialAttack } from '../data/specialAttacks';
@@ -632,6 +633,8 @@ export interface GridProps {
   onMarkOfDarknessCast?: () => void;
   onDeathChargeCast?: () => void;
   onVengeanceCast?: () => void;
+  onCureMeCast?: () => void;
+  onSpellbookSwapCast?: (book: SwappableSpellbook) => void;
   onThrallCast?: (spellName: string) => void;
   onRunToggle: () => void;
   onSpecialAttackToggle: () => void;
@@ -1518,6 +1521,8 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     onMarkOfDarknessCast,
     onDeathChargeCast,
     onVengeanceCast,
+    onCureMeCast,
+    onSpellbookSwapCast,
     onThrallCast,
     onRunToggle,
     onSpecialAttackToggle,
@@ -4010,6 +4015,8 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                         onMarkOfDarknessCast={onMarkOfDarknessCast}
                         onDeathChargeCast={onDeathChargeCast}
                         onVengeanceCast={onVengeanceCast}
+                        onCureMeCast={onCureMeCast}
+                        onSpellbookSwapCast={onSpellbookSwapCast}
                         onThrallCast={onThrallCast}
                         onHomeTeleportCast={encounterKind !== 'lobby' ? onReturnToLobby : undefined}
                         inventory={inventory}
@@ -4050,6 +4057,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                         mobileHotkeysOpenOnLeft={mobileHotkeysOpenOnLeft}
                         onAttackStyleChange={onAttackStyleChange}
                         spellbook={simulationState.playerCombatSupplies.spellbook}
+                        swappedSpellbook={simulationState.swappedSpellbook?.book}
                         onSelectedSpellChange={onSelectedSpellChange}
                         armedSpell={armedSpell}
                         onArmSpell={onArmSpell}

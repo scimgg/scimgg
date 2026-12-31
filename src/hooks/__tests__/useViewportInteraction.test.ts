@@ -29,6 +29,7 @@ function makeState(
     playerPosition,
     inventory: [],
     playerEquipment: {},
+    playerCombatSupplies: { spellbook: 'lunar' },
     groundItems,
   } as unknown as SimulationState;
 }
@@ -52,7 +53,7 @@ function makeEngine(paused: boolean, events: GameEvent[] = []): SimulationEngine
     acceptsEncounterInput: vi.fn(() => false),
     advanceTick: vi.fn(),
     canAdvance: vi.fn(() => true),
-    didLastTickDiscardWalkTarget: vi.fn(() => false),
+    walkTargetAfterTick: vi.fn((target: Coordinate | null) => target),
     getHostileTargetResets: vi.fn(() => 0),
     getLastTickEvents: vi.fn(() => events),
     getState: vi.fn(() => state),
@@ -96,7 +97,15 @@ function renderInteraction(engine: SimulationEngine, options: RenderInteractionO
   const previewTargetTile = options.previewTargetTile ?? vi.fn(() => vi.fn());
 
   const hook = renderHook(
-    ({ graphicsHeld, presentationAttempt }: { graphicsHeld: boolean; presentationAttempt?: number }) =>
+    ({
+      graphicsHeld,
+      presentationAttempt,
+      swappedSpellbook,
+    }: {
+      graphicsHeld: boolean;
+      presentationAttempt?: number;
+      swappedSpellbook?: SimulationState['swappedSpellbook'];
+    }) =>
       useViewportInteraction({
         autoAdvance: false,
         graphicsHeld,
@@ -110,7 +119,7 @@ function renderInteraction(engine: SimulationEngine, options: RenderInteractionO
         publishEngineState,
         setSimulationState,
         setTargetTile,
-        simulationState: makeState(0, [31, 37], groundItems),
+        simulationState: { ...makeState(0, [31, 37], groundItems), swappedSpellbook },
         targetTileRef,
         armedSpell: options.armedSpell ?? null,
         setArmedSpell,
@@ -124,7 +133,11 @@ function renderInteraction(engine: SimulationEngine, options: RenderInteractionO
       initialProps: {
         graphicsHeld: options.graphicsHeld ?? false,
         presentationAttempt: options.presentationAttempt,
-      } as { graphicsHeld: boolean; presentationAttempt?: number },
+      } as {
+        graphicsHeld: boolean;
+        presentationAttempt?: number;
+        swappedSpellbook?: SimulationState['swappedSpellbook'];
+      },
     },
   );
 
@@ -453,6 +466,16 @@ describe('useViewportInteraction', () => {
     now = 3;
     rerender({ graphicsHeld: false, presentationAttempt: 3 });
     expect(setArmedSpell).toHaveBeenCalledExactlyOnceWith(null);
+  });
+
+  it('puts an armed spell away when its spellbook goes, but not while the same one ticks down', () => {
+    const { rerender, setArmedSpell } = renderInteraction(makeEngine(false), { armedSpell: 'Ice Barrage' });
+    rerender({ graphicsHeld: false, swappedSpellbook: { book: 'ancient', ticksRemaining: 200 } });
+    expect(setArmedSpell).toHaveBeenCalledExactlyOnceWith(null);
+    rerender({ graphicsHeld: false, swappedSpellbook: { book: 'ancient', ticksRemaining: 199 } });
+    expect(setArmedSpell).toHaveBeenCalledTimes(1);
+    rerender({ graphicsHeld: false });
+    expect(setArmedSpell).toHaveBeenCalledTimes(2);
   });
 
   it('preserves the armed spell when a clicked NPC only offers a claimed interaction', () => {

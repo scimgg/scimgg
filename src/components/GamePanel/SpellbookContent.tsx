@@ -2,9 +2,16 @@ import type React from 'react';
 import { useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { missingRunes } from '../../core/combat/runeAvailability';
 import type { ReplayClickType } from '../../core/ReplayRecorder';
+import { SWAPPABLE_SPELLBOOKS, type SwappableSpellbook } from '../../core/spellbookSwap';
 import { getThrallVariant } from '../../core/thralls/thrallData';
 import { findSupportedRune } from '../../data/runePouch';
-import { DEATH_CHARGE_SPELL, MARK_OF_DARKNESS_SPELL, VENGEANCE_SPELL } from '../../data/spellRunes';
+import {
+  CURE_ME_SPELL,
+  DEATH_CHARGE_SPELL,
+  MARK_OF_DARKNESS_SPELL,
+  SPELLBOOK_SWAP_SPELL,
+  VENGEANCE_SPELL,
+} from '../../data/spellRunes';
 import { useRafDrag } from '../../hooks/useRafDrag';
 import { pressWithoutFocus } from '../../input/focus';
 import { isLayoutKeyHeld } from '../../input/holdKeys';
@@ -14,7 +21,12 @@ import type { SpellFilterOptions } from '../../types/panelFilters';
 import { ALL_SPELL_CATEGORIES, type SpellCategory } from '../../types/panelFilters';
 import type { SpellbookType } from '../../types/spellbook';
 import { unstretchedClientPoint } from '../../util/viewportBounds';
-import { buildSpellContextMenu, buildSpellReorderContextMenu, useContextMenu } from '../ContextMenu';
+import {
+  buildSpellbookSwapMenu,
+  buildSpellContextMenu,
+  buildSpellReorderContextMenu,
+  useContextMenu,
+} from '../ContextMenu';
 import { NineSliceBg } from '../NineSliceBg';
 import { PixelSprite } from '../PixelSprite';
 import { type LayerSprite, PixelSpriteLayer } from '../PixelSpriteLayer';
@@ -44,6 +56,8 @@ interface SpellbookContentProps {
   onHomeTeleportCast?: () => void;
   onDeathChargeCast?: () => void;
   onVengeanceCast?: () => void;
+  onCureMeCast?: () => void;
+  onSpellbookSwapCast?: (book: SwappableSpellbook) => void;
   onThrallCast?: (spellName: string) => void;
   onReplayCursorClick?: (clientX: number, clientY: number, type: ReplayClickType, nowMs?: number) => void;
   /**
@@ -104,6 +118,21 @@ interface DragState {
 
 const HOME_TELEPORT_ICON = 'home_teleport';
 
+/** Cast on the click itself, unlike a combat spell, which arms and waits for a target. */
+const SELF_CAST_SPELLS: ReadonlySet<string> = new Set([
+  MARK_OF_DARKNESS_SPELL,
+  DEATH_CHARGE_SPELL,
+  VENGEANCE_SPELL,
+  CURE_ME_SPELL,
+  SPELLBOOK_SWAP_SPELL,
+]);
+
+const SWAP_CHOICE_LABELS: Readonly<Record<SwappableSpellbook, string>> = {
+  standard: 'Standard',
+  ancient: 'Ancient',
+  arceuus: 'Arceuus',
+};
+
 const DRAG_TIME_THRESHOLD_MS = 100;
 const DRAG_PIXEL_THRESHOLD = 5;
 
@@ -155,6 +184,8 @@ export const SpellbookContent: React.FC<SpellbookContentProps> = ({
   onHomeTeleportCast,
   onDeathChargeCast,
   onVengeanceCast,
+  onCureMeCast,
+  onSpellbookSwapCast,
   onThrallCast,
   onReplayCursorClick,
   runeContext,
@@ -179,7 +210,7 @@ export const SpellbookContent: React.FC<SpellbookContentProps> = ({
 }) => {
   const { bindTooltip } = useTooltip();
   const uiScale = usePanelContentScale();
-  const { bindContextMenu } = useContextMenu();
+  const { bindContextMenu, showContextMenu } = useContextMenu();
   const def = SPELLBOOKS[spellbook];
 
   const [dragState, setDragState] = useState<DragState | null>(null);
@@ -256,14 +287,21 @@ export const SpellbookContent: React.FC<SpellbookContentProps> = ({
   /**
    * What using a spell does now, or undefined while it does nothing. The press, the reorder press and
    * the menus all go through it, so a spell the player cannot pay for is inert everywhere at once: the
-   * engine would refuse the cast, and an ungated click would look like a dead button.
+   * engine would refuse the cast, and an ungated click would look like a dead button. `x, y` is where it was
+   * used, for a spell that asks for more there.
    */
-  const resolveActivation = (slot: SpellSlot): (() => void) | undefined => {
+  const resolveActivation = (slot: SpellSlot): ((x: number, y: number) => void) | undefined => {
     if (!isSpellSlotEnabled(slot, runeContext)) return undefined;
     if (slot.icon === HOME_TELEPORT_ICON) return onHomeTeleportCast;
     if (slot.label === MARK_OF_DARKNESS_SPELL) return onMarkOfDarknessCast;
     if (slot.label === DEATH_CHARGE_SPELL) return onDeathChargeCast;
     if (slot.label === VENGEANCE_SPELL) return onVengeanceCast;
+    if (slot.label === CURE_ME_SPELL) return onCureMeCast;
+    if (slot.label === SPELLBOOK_SWAP_SPELL) {
+      return (
+        onSpellbookSwapCast && ((x, y) => showContextMenu(buildSpellbookSwapMenu(slot.label, swapChoices(slot)), x, y))
+      );
+    }
     if (getThrallVariant(slot.label)) return onThrallCast && (() => onThrallCast(slot.label));
     // OSRS arms a combat spell and waits for a target; using the armed spell again puts it away.
     if (slot.category === 'combat') {
@@ -271,14 +309,25 @@ export const SpellbookContent: React.FC<SpellbookContentProps> = ({
     }
     return undefined;
   };
+  const onSpellbookSwapCastRef = useRef(onSpellbookSwapCast);
+  onSpellbookSwapCastRef.current = onSpellbookSwapCast;
   const resolveActivationRef = useRef(resolveActivation);
   resolveActivationRef.current = resolveActivation;
+  /** Whether a menu opened on `slot` can still use it: its book can have gone, or the runes, while the menu is open. */
+  const stillUsable = (slot: SpellSlot): boolean =>
+    spellbookRef.current === spellbook && resolveActivationRef.current(slot) !== undefined;
+  const swapChoices = (slot: SpellSlot) =>
+    SWAPPABLE_SPELLBOOKS.map((book) => ({
+      label: SWAP_CHOICE_LABELS[book],
+      onChoose: resolveActivation(slot) && (() => stillUsable(slot) && onSpellbookSwapCastRef.current?.(book)),
+    }));
 
   /** Uses the spell under a press that never became a drag. */
   const activatePressed = (drag: DragState, released: boolean) => {
     const slot = displayGridRef.current[drag.sourceIndex];
-    // Home Teleport leaves the fight, so only a real release confirms it.
-    if (slot && (released || slot.icon !== HOME_TELEPORT_ICON)) resolveActivation(slot)?.();
+    // Home Teleport leaves the fight, so only a real release confirms it, and a chooser needs the panel to stay.
+    const needsRelease = slot?.icon === HOME_TELEPORT_ICON || slot?.label === SPELLBOOK_SWAP_SPELL;
+    if (slot && (released || !needsRelease)) resolveActivation(slot)?.(drag.currentX, drag.currentY);
   };
 
   const { startDrag: startRafDrag, interruptDrag } = useRafDrag({
@@ -535,12 +584,7 @@ export const SpellbookContent: React.FC<SpellbookContentProps> = ({
             const hidden = hiddenSet.has(slot.icon);
             const isHomeTeleport = slot.icon === HOME_TELEPORT_ICON;
             const isThrall = getThrallVariant(slot.label) !== null;
-            const isCastable =
-              isHomeTeleport ||
-              slot.label === MARK_OF_DARKNESS_SPELL ||
-              slot.label === DEATH_CHARGE_SPELL ||
-              slot.label === VENGEANCE_SPELL ||
-              isThrall;
+            const isCastable = isHomeTeleport || SELF_CAST_SPELLS.has(slot.label) || isThrall;
             const enabled = isSpellSlotEnabled(slot, runeContext);
             const activate = resolveActivation(slot);
             const isManualCastable = !isCastable && enabled && slot.category === 'combat';
@@ -572,9 +616,20 @@ export const SpellbookContent: React.FC<SpellbookContentProps> = ({
                   : buildSpellTooltip(slot.label);
 
             const contextMenuProps = bindContextMenu(() => {
+              if (slot.label === SPELLBOOK_SWAP_SPELL) {
+                // Its three books are the ways to cast it, so a bare Cast, a click more, is left out.
+                return buildSpellbookSwapMenu(
+                  slot.label,
+                  swapChoices(slot),
+                  reorderMode
+                    ? { isHidden: hidden, onToggleHidden: () => onToggleHidden(spellbook, slot.icon) }
+                    : undefined,
+                );
+              }
               // Offered as things stand now, but resolved again when chosen: Magic or runes can run out,
-              // or the spell be armed or put away, while the menu is open.
-              const onCast = activate && (() => resolveActivationRef.current(slot)?.());
+              // the spell be armed or put away, or the book change, while the menu is open.
+              // Only Spellbook Swap, whose menu is above, asks where it was used.
+              const onCast = activate && (() => stillUsable(slot) && resolveActivationRef.current(slot)?.(0, 0));
               if (reorderMode) {
                 return buildSpellReorderContextMenu(slot.label, hidden, {
                   onCast,
@@ -598,7 +653,7 @@ export const SpellbookContent: React.FC<SpellbookContentProps> = ({
                     pressWithoutFocus(e);
                     handleMouseDown(e, index);
                     if (!reorderMode && !isHomeTeleport && activate) {
-                      activate();
+                      activate(e.clientX, e.clientY);
                       onReplayCursorClick?.(e.clientX, e.clientY, 'yellow', e.timeStamp);
                     }
                   }
@@ -626,7 +681,7 @@ export const SpellbookContent: React.FC<SpellbookContentProps> = ({
                 onClick={
                   !reorderMode && isHomeTeleport && activate
                     ? (e) => {
-                        activate();
+                        activate(e.clientX, e.clientY);
                         onReplayCursorClick?.(e.clientX, e.clientY, 'yellow', e.timeStamp);
                       }
                     : undefined

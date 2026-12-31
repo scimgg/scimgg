@@ -268,7 +268,7 @@ function runScenario(scenario: Scenario): ScenarioRun {
     engine.advanceTick(walkTarget ?? engine.getState().playerPosition);
     // The run ended (a death or a failed contract): nothing further can happen.
     if (engine.currentTick === before) break;
-    if (engine.didLastTickDiscardWalkTarget()) walkTarget = null;
+    walkTarget = engine.walkTargetAfterTick(walkTarget);
     const state = engine.getState();
     const tickHits = state.damageHistory.filter((hit) => hit.tick === state.currentTick);
     states.push(state);
@@ -326,7 +326,7 @@ function runThroughTakeover(
     }
     const input = walkTarget ?? engine.getState().playerPosition;
     engine.advanceTick(input);
-    if (engine.didLastTickDiscardWalkTarget()) walkTarget = null;
+    walkTarget = engine.walkTargetAfterTick(walkTarget);
     return { input, actions };
   };
   const record = (engine: SimulationEngine): string => {
@@ -361,7 +361,7 @@ function runThroughTakeover(
   const rebuilt = reconstructReplayPrefix(runConfig, frames as ReplayFrame[], handoff, null);
   if (!rebuilt) throw new Error(`${scenario.id}: the recorded run could not be taken over`);
   // The takeover continues from the handoff frame's walk input, as production does (`useReplay.ts`).
-  walkTarget = rebuilt.didLastTickDiscardWalkTarget() ? null : frames[handoff].input;
+  walkTarget = rebuilt.walkTargetAfterTick(frames[handoff].input);
   // The rebuilt engine already stands on the handoff tick: it must match the recording there.
   const takenOver: string[] = recorded.slice(0, handoff);
   takenOver.push(record(rebuilt));
@@ -599,6 +599,61 @@ const SCENARIOS: readonly Scenario[] = [
         ),
         'a credited thrall hit followed the thrall attack on its target',
       ).toBe(true);
+    },
+  },
+  {
+    // Two swaps under fire: the first while walking, with a bat's hit held through the delay.
+    id: 'inferno/wave1-spellbook-swap',
+    kind: 'inferno',
+    mechanics: { infernoStartWave: '1', infiniteHealth: true },
+    seeds: { runSeed: 0x1f201 },
+    combatSeed: 0x1f301,
+    arena: infernoFloor,
+    spellbook: 'lunar',
+    startPosition: [30, 32],
+    equipment: { weapon: BOW_OF_FAERDHINEN },
+    inventory: [
+      RUNE.astral,
+      RUNE.cosmic,
+      RUNE.law,
+      RUNE.fire,
+      RUNE.blood,
+      RUNE.water,
+      RUNE.death,
+      BOOK_OF_THE_DEAD_ITEM_ID,
+      SUPER_RESTORE_4,
+    ],
+    ticks: 60,
+    script: {
+      10: { actions: [attack('inferno_bat_0')] },
+      22: { walk: [30, 20] },
+      23: { actions: [{ type: 'castSpellbookSwap', book: 'ancient' }] },
+      // Dropped, without ending the walk, and held until tick 26.
+      24: { walk: [36, 32], actions: [protect(PrayerType.ProtectRange)] },
+      27: { actions: [{ type: 'manualCast', spellName: 'Ice Barrage', targetId: 'inferno_bat_0' }] },
+      // The bat drained Magic below the swap's 96.
+      32: { actions: [use(8)] },
+      33: { actions: [attack('inferno_nibbler_1')] },
+      35: { actions: [{ type: 'castSpellbookSwap', book: 'arceuus' }] },
+      39: { actions: [{ type: 'castThrall', spellName: 'Resurrect Greater Ghost' }] },
+    },
+    verify(run) {
+      const books = run.states.map((state) => state.swappedSpellbook?.book ?? 'lunar');
+      expect([22, 23, 26, 27, 34, 35, 38, 39].map((tick) => books[tick])).toEqual([
+        'lunar',
+        'ancient',
+        'ancient',
+        'lunar',
+        'lunar',
+        'arceuus',
+        'arceuus',
+        'lunar',
+      ]);
+      const taken = run.hits.filter((hit) => hit.targetId === 'player').map((hit) => hit.tick);
+      expect(taken.filter((tick) => tick >= 23 && tick <= 26)).toEqual([26]);
+      expect([25, 26].map((tick) => run.states[tick].activePrayer)).toEqual([null, PrayerType.ProtectRange]);
+      expect(run.states.slice(23, 27).every((state) => state.playerIsMoving)).toBe(true);
+      expect(run.thrallAttacks.length).toBeGreaterThan(0);
     },
   },
   {
@@ -1797,6 +1852,17 @@ describe('taking over a run with a thrall out', () => {
       ),
       'the rebuilt thrall landed a credited hit after the handoff',
     ).toBe(true);
+  });
+});
+
+describe('taking over a run around a Spellbook Swap', () => {
+  const swap = SCENARIOS.find((scenario) => scenario.id === 'inferno/wave1-spellbook-swap')!;
+
+  it.each([
+    23, 24, 25, 26,
+  ])('continues the walk, the held clicks and hits and the borrowed book from tick %i', (handoff) => {
+    const { recorded, takenOver } = runThroughTakeover(swap, handoff);
+    expect(takenOver).toEqual(recorded);
   });
 });
 

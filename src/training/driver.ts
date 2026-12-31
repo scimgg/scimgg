@@ -43,7 +43,7 @@ export type TrainingEngine = Pick<
   | 'setBossHp'
   | 'applyAction'
   | 'advanceTick'
-  | 'didLastTickDiscardWalkTarget'
+  | 'walkTargetAfterTick'
   | 'isWalkHeldNextTick'
   | 'getState'
   | 'getGroundItem'

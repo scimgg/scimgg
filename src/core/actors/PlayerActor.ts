@@ -17,6 +17,7 @@ import type { PendingConflictionAttack } from '../combat/player/confliction';
 import type { SoulreaperState } from '../combat/player/soulreaper';
 import type { XpSkill } from '../events/types';
 import type { PendingInputOp } from '../inputOps';
+import type { SwappedSpellbook } from '../spellbookSwap';
 import type { ActorBase } from './ActorBase';
 import type { ActorId, PendingItemPickup } from './types';
 
@@ -51,6 +52,8 @@ export interface PlayerActor extends ActorBase {
   combatTimers: CombatTimers;
   inventory: Inventory;
   combatSupplies: CombatSupplies;
+  /** The book Spellbook Swap lent; absent while the player has their own (`activeSpellbook`). */
+  swappedSpellbook?: SwappedSpellbook;
   isRunEnabled: boolean;
   isSpecialAttackActive: boolean;
   /** /w/Staff_of_the_dead#Special_attack; exclusive expiry tick, refreshed rather than stacked. */

@@ -52,6 +52,9 @@ export const SpotAnimID = {
   // VENGEANCE one, but `sub-820` plays 726 on what look like self-casts, and RuneLite's hand-kept
   // `GraphicID` (runelite-parent-1.10.30) has VENGEANCE = 726 and VENGEANCE_OTHER = 725.
   VFX_PLAYER_VENGEANCE: 726,
+  VFX_PLAYER_CURE_ME: 742,
+  // gameval DREAM_SPELLBOOK_SPOTANIM.
+  VFX_PLAYER_SPELLBOOK_SWAP: 1062,
   VFX_TELEPORT_CASTING: 111,
   VFX_IGNITE_STAFF_01_1X1: 2811,
   VFX_IGNITE_STAFF_01_2X2: 2812,

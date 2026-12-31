@@ -148,7 +148,7 @@ describe('Doom', () => {
 
   it('adds two stacks for a javelin artillery hit (Wiki Javelin Colossus rev 15411467)', () => {
     const { encounter, engine, player } = setup({ doom: 3 });
-    engine['applyEnvironmentalDamage']({ baseDamage: 20, attackType: 'typeless', source: JAVELIN_ARTILLERY_SOURCE }, 0);
+    engine['applyEnvironmentalDamage']({ baseDamage: 20, attackType: 'typeless', source: JAVELIN_ARTILLERY_SOURCE });
     expect(encounter.modifiers.doomStacks).toBe(2);
     const events = engine['tickEvents'].flush();
     expect(events.filter((event) => event.type === 'hitsplat_spawned')).toMatchObject([
@@ -160,7 +160,7 @@ describe('Doom', () => {
     ]);
     engine['applyDamage'](1, 'typeless', 'TestHazard', engine['worldState'].tick);
     expect(encounter.modifiers.doomStacks).toBe(3);
-    engine['applyEnvironmentalDamage']({ baseDamage: 1, attackType: 'typeless', source: JAVELIN_ARTILLERY_SOURCE }, 0);
+    engine['applyEnvironmentalDamage']({ baseDamage: 1, attackType: 'typeless', source: JAVELIN_ARTILLERY_SOURCE });
     expect(encounter.modifiers.doomStacks).toBe(5);
     expect(player.alive).toBe(false);
     expect(engine.getState().failedCondition).toBe('Doom');
@@ -183,7 +183,7 @@ describe('Blasphemy', () => {
     BEES_DAMAGE_SOURCE,
   ])('excludes %s prayer drain without excluding Doom (A:3487/4026)', (source) => {
     const { engine, encounter, player } = setup({ doom: 1, blasphemy: 3 });
-    engine['applyEnvironmentalDamage']({ baseDamage: 20, attackType: 'typeless', source }, 0);
+    engine['applyEnvironmentalDamage']({ baseDamage: 20, attackType: 'typeless', source });
     expect(player.prayerState.points).toBe(99);
     expect(encounter.modifiers.doomStacks).toBe(1);
   });
@@ -191,7 +191,7 @@ describe('Blasphemy', () => {
   it('drains prayer for javelin artillery, an enemy hit taken off-prayer', () => {
     const { engine, player } = setup({ blasphemy: 3 });
     player.prayerState.points = 99;
-    engine['applyEnvironmentalDamage']({ baseDamage: 33, attackType: 'typeless', source: JAVELIN_ARTILLERY_SOURCE }, 0);
+    engine['applyEnvironmentalDamage']({ baseDamage: 33, attackType: 'typeless', source: JAVELIN_ARTILLERY_SOURCE });
     expect(player.prayerState.points).toBe(99 - 18);
   });
 

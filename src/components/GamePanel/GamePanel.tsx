@@ -6,6 +6,7 @@ import type { AmmoSlot } from '../../core/encounters/types';
 import type { GamePanelShowRequest } from '../../core/gamePanelTabStore';
 import type { ReplayClickType } from '../../core/ReplayRecorder';
 import { type ReplayMobilePanelModes, resolveReplayMobilePanelModes } from '../../core/replayPresentation';
+import type { SwappableSpellbook } from '../../core/spellbookSwap';
 import type { ItemActionOption } from '../../data/itemEffects';
 import { type CameraKeybindMap, useCameraKeybinds } from '../../hooks/useCameraKeybinds';
 import {
@@ -361,6 +362,8 @@ interface GamePanelProps {
   onMarkOfDarknessCast?: () => void;
   onDeathChargeCast?: () => void;
   onVengeanceCast?: () => void;
+  onCureMeCast?: () => void;
+  onSpellbookSwapCast?: (book: SwappableSpellbook) => void;
   onThrallCast?: (spellName: string) => void;
   onHomeTeleportCast?: () => void;
   inventory?: Inventory;
@@ -412,6 +415,8 @@ interface GamePanelProps {
   onAttackStyleChange?: (index: number) => void;
   /** Spellbook the active loadout is on. Drives the Magic tab and the autocast picker. */
   spellbook?: SpellbookType;
+  /** The book Spellbook Swap lent, which the spellbook tab shows instead while there is one. */
+  swappedSpellbook?: SpellbookType;
   /** Explicitly selected autocast spell name, or null to fall back to the weapon default. */
   selectedSpell?: string | null;
   onSelectedSpellChange?: (spellName: string) => void;
@@ -616,6 +621,8 @@ export const GamePanel: React.FC<GamePanelProps> = ({
   onMarkOfDarknessCast,
   onDeathChargeCast,
   onVengeanceCast,
+  onCureMeCast,
+  onSpellbookSwapCast,
   onThrallCast,
   onHomeTeleportCast,
   inventory,
@@ -659,6 +666,7 @@ export const GamePanel: React.FC<GamePanelProps> = ({
   selectedAttackStyleIndex,
   onAttackStyleChange,
   spellbook,
+  swappedSpellbook,
   selectedSpell,
   onSelectedSpellChange,
   runeContext,
@@ -1168,13 +1176,15 @@ export const GamePanel: React.FC<GamePanelProps> = ({
       case 'spellbook':
         return (
           <SpellbookContent
-            spellbook={spellbook}
+            spellbook={swappedSpellbook ?? spellbook}
             runeContext={runeContext}
             armedSpell={armedSpell}
             onArmSpell={onArmSpell}
             onMarkOfDarknessCast={onMarkOfDarknessCast}
             onDeathChargeCast={onDeathChargeCast}
             onVengeanceCast={onVengeanceCast}
+            onCureMeCast={onCureMeCast}
+            onSpellbookSwapCast={onSpellbookSwapCast}
             onThrallCast={onThrallCast}
             onHomeTeleportCast={onHomeTeleportCast}
             onReplayCursorClick={onReplayCursorClick}

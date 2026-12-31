@@ -1032,6 +1032,29 @@ export function buildSpellContextMenu(label: string, onCast?: () => void, action
   };
 }
 
+/** The books a Spellbook Swap cast can open, each its own option. `onChoose` absent: the spell cannot be cast now. */
+export interface SpellbookSwapChoice {
+  readonly label: string;
+  readonly onChoose?: () => void;
+}
+
+/** The chooser a click on Spellbook Swap opens, and, with `onToggleHidden`, the spell's own menu while reordering. */
+export function buildSpellbookSwapMenu(
+  label: string,
+  choices: readonly SpellbookSwapChoice[],
+  reorder?: { readonly isHidden: boolean; readonly onToggleHidden: () => void },
+): ContextMenuContent {
+  return {
+    entries: [
+      ...choices.map((choice) => ({ action: choice.label, target: label, onClick: choice.onChoose })),
+      ...(reorder
+        ? [{ action: reorder.isHidden ? 'Unhide' : 'Hide', target: label, onClick: reorder.onToggleHidden }]
+        : []),
+      { action: 'Cancel' },
+    ],
+  };
+}
+
 export function buildRunOrbContextMenu(isEnabled: boolean, onToggle: () => void): ContextMenuContent {
   return {
     entries: [

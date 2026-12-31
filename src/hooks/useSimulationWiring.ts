@@ -33,6 +33,7 @@ import { type QueuedPrayerAction, resolvePrayerActions } from '../core/prayerInp
 import { type ReplayFrame, ReplayRecorder, type ReplayUiState, type ReplayViewportState } from '../core/ReplayRecorder';
 import type { ReplayOverlays, ReplayPresentationState } from '../core/replayPresentation';
 import { type EngineAction, type EquipmentInputState, SimulationEngine } from '../core/SimulationEngine';
+import type { SwappableSpellbook } from '../core/spellbookSwap';
 import { resolveEquipmentItemName } from '../data/equipmentCatalog';
 import type { ItemActionOption } from '../data/itemEffects';
 import { getSpellCastInfo } from '../data/spellCatalog';
@@ -487,6 +488,8 @@ export interface UseSimulationWiringReturn {
   sendPlayerAction: (action: EngineAction) => void;
   handleDeathChargeCast: () => void;
   handleVengeanceCast: () => void;
+  handleCureMeCast: () => void;
+  handleSpellbookSwapCast: (book: SwappableSpellbook) => void;
   handleThrallCast: (spellName: string) => void;
   handleIndependentPrayerChange: (prayer: PrayerType) => void;
   handleBoostPrayerChange: (prayer: PrayerType | null) => void;
@@ -1960,10 +1963,12 @@ export function useSimulationWiring({
           const previousTick = engine.currentTick;
           const moveTarget = targetTileRef.current ?? engine.playerPosition;
           engine.advanceTick(moveTarget);
-          // A locked player's clicks are dropped and a teleport ends the walk, so it does not resume.
-          if (engine.didLastTickDiscardWalkTarget()) {
-            targetTileRef.current = null;
-            setTargetTile(null);
+          // A locked player's clicks are dropped and a teleport ends the walk, so it does not resume; a
+          // Spellbook Swap drops the clicks of its delay but walks on to the tile it began with.
+          const walkTarget = engine.walkTargetAfterTick(targetTileRef.current);
+          if (walkTarget !== targetTileRef.current) {
+            targetTileRef.current = walkTarget;
+            setTargetTile(walkTarget);
           }
           const newState = engine.getState();
           if (schedule.countdownKey !== null && newState.currentTick > previousTick) {
@@ -2274,9 +2279,10 @@ export function useSimulationWiring({
         engine.advanceTick(moveTarget);
         // The seek stands still, but a walk clicked before it must not resume after a tick that
         // discarded it (an action lock or a teleport), exactly as the live loop drops it.
-        if (engine.didLastTickDiscardWalkTarget()) {
-          targetTileRef.current = null;
-          setTargetTile(null);
+        const walkTarget = engine.walkTargetAfterTick(targetTileRef.current);
+        if (walkTarget !== targetTileRef.current) {
+          targetTileRef.current = walkTarget;
+          setTargetTile(walkTarget);
         }
         const newState = engine.getState();
         const tickEvents = engine.getLastTickEvents();
@@ -2905,6 +2911,8 @@ export function useSimulationWiring({
   };
 
   const handleVengeanceCast = () => sendPlayerAction({ type: 'castVengeance' });
+  const handleCureMeCast = () => sendPlayerAction({ type: 'castCureMe' });
+  const handleSpellbookSwapCast = (book: SwappableSpellbook) => sendPlayerAction({ type: 'castSpellbookSwap', book });
 
   const handleThrallCast = (spellName: string) => {
     const dispatch = admitLearnerIntent(act({ type: 'castThrall', spellName }));
@@ -2922,9 +2930,9 @@ export function useSimulationWiring({
     const retirePreview = attackStylePreview.show(index);
     dispatch(() => {
       replay.recordAction({ type: 'attackStyleChange', index });
-      engineRef.current.setSelectedAttackStyleIndex(index);
+      const taken = engineRef.current.setSelectedAttackStyleIndex(index);
       // A drill's style is the drill run's own, not the player's saved choice.
-      if (!trainingHoldsRun()) {
+      if (taken && !trainingHoldsRun()) {
         const categoryKey = getWeaponCategoryKey(playerConfig.equipment.weapon);
         updateAttackStylePerCategory({
           ...attackStylePerCategory,
@@ -2947,9 +2955,9 @@ export function useSimulationWiring({
     const retirePreview = selectedSpellPreview.show(spellName);
     dispatch(() => {
       replay.recordAction({ type: 'selectedSpellChange', spellName });
-      engineRef.current.setSelectedSpell(spellName);
+      const taken = engineRef.current.setSelectedSpell(spellName);
       // A drill's autocast is the drill run's own: its supplies are never the player's saved ones.
-      if (trainingHoldsRun()) {
+      if (!taken || trainingHoldsRun()) {
         retirePreview();
         setSimulationState(engineRef.current.getState());
         return;
@@ -3197,6 +3205,8 @@ export function useSimulationWiring({
     sendPlayerAction,
     handleDeathChargeCast,
     handleVengeanceCast,
+    handleCureMeCast,
+    handleSpellbookSwapCast,
     handleThrallCast,
     handleIndependentPrayerChange,
     handleBoostPrayerChange,

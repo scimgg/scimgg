@@ -8,6 +8,7 @@ import {
   type RaidSupplyEffectType,
 } from '../../types/playerState';
 import type { SimulationState } from '../../types/simulation';
+import { SPELLBOOK_DISPLAY_NAMES } from '../../types/spellbook';
 import {
   resolveTickColor,
   type TickColorOverrides,
@@ -246,6 +247,21 @@ export function selectInfoboxes(state: SimulationState, settings?: InfoBoxSettin
       sampledAtTick: state.currentTick,
       tooltipTitle: 'Vengeance',
       tooltipDetail: `Can be recast in ${cooldownText}`,
+    });
+  }
+
+  // RuneLite's Spellbook Reset timer (`GameTimer.SPELLBOOK_SWAP`).
+  const { swappedSpellbook } = state;
+  if (swappedSpellbook !== undefined) {
+    const resetText = formatTicksToClock(swappedSpellbook.ticksRemaining);
+    infoboxes.push({
+      id: 'spellbook-swap',
+      spriteUrl: '/assets/ui/packs/pack-vanilla/spells/lunar_spell/spellbook_swap.png',
+      text: resetText,
+      ticksRemaining: swappedSpellbook.ticksRemaining,
+      sampledAtTick: state.currentTick,
+      tooltipTitle: 'Spellbook Swap',
+      tooltipDetail: `One ${SPELLBOOK_DISPLAY_NAMES[swappedSpellbook.book]} spell (${resetText} remaining)`,
     });
   }
 

@@ -184,7 +184,7 @@ export interface UseReplayParams {
   /**
    * `state` is the restored anchor (the tick before the one the viewer chose), and
    * `resumeTarget` is the move target that anchor tick was advanced with, or null when that tick
-   * discarded it (`SimulationEngine.didLastTickDiscardWalkTarget`), as live play would have, or the
+   * discarded it (`SimulationEngine.walkTargetAfterTick`), as live play would have, or the
    * player had no destination (`ReplayUiState.destinationTile` recorded as null). The
    * live tick loop reads its own target ref on the very next tick, so without it a takeover
    * inherits whatever tile the viewer had queued before entering replay and walks the player off
@@ -1313,8 +1313,9 @@ export function useReplay({
       // The frame records the target its tick was given, even one that tick discarded, and the tile the
       // player stood on where a click on an NPC had cleared the walk. A recorded "no destination" says
       // so; recordings from before destinations have no field and keep their input.
-      const walkCleared = newEngine.didLastTickDiscardWalkTarget() || targetFrame.uiState.destinationTile === null;
-      const resumeTarget = walkCleared ? null : targetFrame.input;
+      const resumeTarget = newEngine.walkTargetAfterTick(
+        targetFrame.uiState.destinationTile === null ? null : targetFrame.input,
+      );
       onTakeOver(newEngine, reconstructed, targetFrame.uiState, resumeTarget, recorder.getDisplayFrames());
       recordLivePresentationBaseline(forkTimeMs);
       return true;

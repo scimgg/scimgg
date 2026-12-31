@@ -462,6 +462,14 @@ export function toSimulationState(world: WorldState, engineSnapshot: EngineSnaps
       return enhance && enhance.ticksRemaining > 0 ? { prayerEnhanceTicksRemaining: enhance.ticksRemaining } : {};
     })(),
     ...raidSupplyTicks(player),
+    ...(player.swappedSpellbook === undefined
+      ? {}
+      : {
+          swappedSpellbook: {
+            book: player.swappedSpellbook.book,
+            ticksRemaining: player.swappedSpellbook.expiresTick - world.tick,
+          },
+        }),
     combatTimers: player.combatTimers,
     inventory: player.inventory,
     groundItems: world.groundItems.map((item) => ({ ...item, position: [...item.position] as Coordinate })),

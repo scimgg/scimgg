@@ -72,6 +72,8 @@ const CACHE_INFO: CacheInfo = {
 const CORE_SEQ_IDS: Record<number, string> = {
   714: 'Player eat',
   829: 'Player eat (renderer)',
+  4411: 'Cure Me cast',
+  6299: 'Spellbook Swap cast',
   8970: 'Player death',
   12152: 'Player intro',
   12156: 'Yama summon',

@@ -342,6 +342,38 @@ describe('ContextMenuProvider press-and-hold (touch-only devices)', () => {
     expect(clickAction).not.toHaveBeenCalled();
   });
 
+  it('gives a menu the press itself opens finger-sized rows for a tap, and native ones for a mouse', () => {
+    stubPointers('touch-only');
+    function Chooser() {
+      const { bindContextMenu, showContextMenu, tapRowHeight } = useContextMenu();
+      const binding = bindContextMenu(otherFactory);
+      return (
+        <button
+          type="button"
+          data-row-height={String(tapRowHeight)}
+          onPointerDownCapture={binding.onPointerDownCapture}
+          onMouseDown={(e) => showContextMenu({ entries: [{ action: 'Pick' }] }, e.clientX, e.clientY)}
+        >
+          Chooser
+        </button>
+      );
+    }
+    render(
+      <TooltipProvider>
+        <ContextMenuProvider>
+          <Chooser />
+        </ContextMenuProvider>
+      </TooltipProvider>,
+    );
+    const chooser = screen.getByRole('button', { name: 'Chooser' });
+    chooser.getBoundingClientRect = () => SLOT_BOX;
+    touch(chooser, 'pointerdown', 40);
+    touch(chooser, 'pointerup', 40);
+    expect(chooser).toHaveAttribute('data-row-height', String(DEFAULT_TOUCH_PREFS.menuRowHeight));
+    mouseClick(chooser, 40);
+    expect(chooser).toHaveAttribute('data-row-height', 'null');
+  });
+
   it('does not pick with the release of the hold that opened the menu under the finger', () => {
     stubPointers('touch-only');
     vi.useFakeTimers();

@@ -53,6 +53,7 @@ import { canNpcActThisTurn } from '../../core/npcDeath';
 import { NpcDefinitionCollection } from '../../core/npcs';
 import { eventOwner, isPartner, PLAYER_ACTOR_ID } from '../../core/players/playerIds';
 import { mulberry32 } from '../../core/rng';
+import { spendSpellbookSwap } from '../../core/spellbookSwap';
 import { drainStat, withStatCurrent } from '../../core/statLevels';
 import {
   type CreateOlmPartOptions,
@@ -1464,6 +1465,7 @@ export class GreatOlmEncounter implements Encounter {
       return;
     }
     if (method.kind === 'item' && method.leaves !== null) player.replaceInventoryItem(method.slotIndex, method.leaves);
+    if (method.kind === 'spell') spendSpellbookSwap(player.actor);
 
     const tile: Coordinate = [...fireNpc.position];
     this.pendingDouses.push({

@@ -4,6 +4,7 @@ import type { ActorId, DamageType } from '../core/actors/types';
 import type { EncounterOutcome } from '../core/encounters/outcome';
 import type { EncounterSnapshot } from '../core/encounters/snapshot';
 import type { MechanicsToggleInfo } from '../core/encounters/types';
+import type { SwappableSpellbook } from '../core/spellbookSwap';
 import type { PlayerEquipment } from '../rs/model/PlayerModelLoader';
 import { DUKE_ALWAYS_BILE_KEY } from './duke';
 import type { CombatSupplies } from './encounterLoadout';
@@ -515,6 +516,11 @@ export interface SimulationState {
   prayerEnhanceTicksRemaining?: number;
   /** Remaining ticks on each running Tombs of Amascut supply; absent when none is. */
   raidSupplyTicksRemaining?: RaidSupplyTicks;
+  /**
+   * The spellbook Spellbook Swap lent the player and the ticks it has left; absent while they have their own
+   * (`playerCombatSupplies.spellbook`), and so in every recording from before the spell.
+   */
+  swappedSpellbook?: { readonly book: SwappableSpellbook; readonly ticksRemaining: number };
   combatTimers: CombatTimers;
   inventory: Inventory;
   groundItems: readonly GroundItem[];

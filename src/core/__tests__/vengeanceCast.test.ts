@@ -133,11 +133,12 @@ describe('hits Vengeance can return', () => {
     cast();
     const world = Reflect.get(engine, 'worldState') as WorldState;
     const before = world.pendingHits.length;
-    (Reflect.get(engine, 'applyEnvironmentalDamage') as (damage: EnvironmentalDamage, tick: number) => void).call(
-      engine,
-      { baseDamage: 20, attackType: 'typeless', source: 'Waves', ...(dealtById === undefined ? {} : { dealtById }) },
-      world.tick,
-    );
+    (Reflect.get(engine, 'applyEnvironmentalDamage') as (damage: EnvironmentalDamage) => void).call(engine, {
+      baseDamage: 20,
+      attackType: 'typeless',
+      source: 'Waves',
+      ...(dealtById === undefined ? {} : { dealtById }),
+    });
     return { active: timers().vengeanceActive, reflected: world.pendingHits.slice(before) };
   }
 

@@ -863,6 +863,8 @@ function family(input: LearnerIntent): string {
     case 'castMarkOfDarkness':
     case 'castDeathCharge':
     case 'castVengeance':
+    case 'castCureMe':
+    case 'castSpellbookSwap':
     case 'castThrall':
     case 'manualCast':
     case 'selectedSpellChange':

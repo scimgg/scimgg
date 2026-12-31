@@ -143,7 +143,10 @@ export interface PartnerBootstrap {
 // re-simulates as before, and no recording had partners to be misread.
 // Version 41: Vengeance (`castVengeance`), the Lunar spellbook and astral runes: a hit an NPC dealt can spend a
 // cast and reflect 75% of itself, and which hits recoil changed with it. Version 40 plays back only.
-export const ENGINE_RUN_BOOTSTRAP_VERSION = 41;
+// Version 42: Spellbook Swap (`castSpellbookSwap`), whose cast holds the player's clicks and hits, and Cure Me
+// (`castCureMe`); a spell clicked on an NPC is cast only while its spellbook is the active one. Version 41 plays
+// back only.
+export const ENGINE_RUN_BOOTSTRAP_VERSION = 42;
 
 export interface EngineRunConfig {
   completionOwnership: EncounterCompletionOwnership;

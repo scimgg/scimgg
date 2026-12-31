@@ -102,13 +102,14 @@ export const ContextMenuOverlay: React.FC = () => {
     onReplayCursorClick,
     swallowTouchCompatMouse,
     touchOpener: liveTouchOpener = null,
+    tapRowHeight = null,
     isReplaying = false,
   } = useContextMenu();
   const touchOpener = isReplaying ? null : liveTouchOpener;
   const recordedMenu = useReplayMenuState();
-  // Finger-sized rows for a menu a long-press opened, whatever the device, and for a recording
+  // Finger-sized rows for a menu a long-press or a tap opened, whatever the device, and for a recording
   // of one. Typography stays native.
-  const touchRowHeight = isReplaying ? (recordedMenu?.rowHeight ?? null) : (touchOpener?.rowHeight ?? null);
+  const touchRowHeight = isReplaying ? (recordedMenu?.rowHeight ?? null) : (touchOpener?.rowHeight ?? tapRowHeight);
   // Held in state, not read off the list, so a scroll re-renders and reaches the recording.
   const [listScrollTop, setListScrollTop] = useState(0);
   const content = isReplaying ? recordedMenu : liveContent;
@@ -145,7 +146,7 @@ export const ContextMenuOverlay: React.FC = () => {
 
   useLayoutEffect(() => {
     if (isReplaying || !visible || !menuRef.current) return;
-    applyPosition(menuRef.current, menuX, menuY, touchOpener !== null);
+    applyPosition(menuRef.current, menuX, menuY, touchRowHeight !== null);
     setListScrollTop(0);
     hoveredIndexRef.current = -1;
     submenuParentIndexRef.current = -1;
@@ -153,7 +154,7 @@ export const ContextMenuOverlay: React.FC = () => {
     setHoveredIndex(-1);
     setSubmenuParentIndex(-1);
     setHoveredSubmenuIndex(-1);
-  }, [visible, menuX, menuY, isReplaying, touchOpener]);
+  }, [visible, menuX, menuY, isReplaying, touchRowHeight]);
 
   const getMenuEntryIndexAt = useCallback((clientX: number, clientY: number): number => {
     const el = menuRef.current;

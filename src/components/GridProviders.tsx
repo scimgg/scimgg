@@ -14,6 +14,7 @@ import type { GameEvent } from '../core/events/types';
 import type { GamePanelTabStore } from '../core/gamePanelTabStore';
 import type { SimulationEngine } from '../core/SimulationEngine';
 import { SceneArrival, type ShownScene } from '../core/sceneArrival';
+import type { SwappableSpellbook } from '../core/spellbookSwap';
 import { TickProgressStore } from '../core/tickProgressStore';
 import { encounterPresentationModuleForKind } from '../encounters/presentationModules';
 import type { InfoboxPinTarget, UIPosition } from '../hooks/usePersistedSettings';
@@ -76,6 +77,8 @@ interface GridProvidersSimulationProps {
   handleMarkOfDarknessCast: () => void;
   handleDeathChargeCast: () => void;
   handleVengeanceCast: () => void;
+  handleCureMeCast: () => void;
+  handleSpellbookSwapCast: (book: SwappableSpellbook) => void;
   handleThrallCast: (spellName: string) => void;
   handleMechanicsConfigChange: (config: MechanicsConfig) => void;
   /** The active setup's context and actions (`GridProps.setupContext`). */
@@ -333,6 +336,8 @@ export function GridProviders({
     handleMarkOfDarknessCast,
     handleDeathChargeCast,
     handleVengeanceCast,
+    handleCureMeCast,
+    handleSpellbookSwapCast,
     handleThrallCast,
     handleMechanicsConfigChange,
     setupContext,
@@ -641,6 +646,8 @@ export function GridProviders({
       onMarkOfDarknessCast: handleMarkOfDarknessCast,
       onDeathChargeCast: handleDeathChargeCast,
       onVengeanceCast: handleVengeanceCast,
+      onCureMeCast: handleCureMeCast,
+      onSpellbookSwapCast: handleSpellbookSwapCast,
       onThrallCast: handleThrallCast,
       onMechanicsConfigChange: handleMechanicsConfigChange,
       onBoostPrayerChange: handleBoostPrayerChange,
@@ -765,6 +772,8 @@ export function GridProviders({
       handleMarkOfDarknessCast,
       handleDeathChargeCast,
       handleVengeanceCast,
+      handleCureMeCast,
+      handleSpellbookSwapCast,
       handleThrallCast,
       handleMechanicsConfigChange,
       setupContext,

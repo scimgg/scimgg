@@ -136,6 +136,7 @@ function holdBlowpipeWithBloodRunes(testEngine: SimulationEngine): PlayerActor {
   testEngine.setEquipment({ weapon: TOXIC_BLOWPIPE });
   testEngine.setCombatSupplies({
     ...createEmptyCombatSupplies(),
+    spellbook: 'ancient',
     runePouch: { kind: 'standard', slots: [{ id: RUNE.blood }, { id: RUNE.death }, { id: RUNE.soul }] },
   });
   const player = getWorldState(testEngine).getPlayer();

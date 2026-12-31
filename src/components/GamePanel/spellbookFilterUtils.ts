@@ -1,6 +1,13 @@
 import { canCastSpell, hasRune, meetsSpellLevel, type SpellCastContext } from '../../core/combat/runeAvailability';
 import { isCastableSpell, spellIconName } from '../../data/spellCatalog';
-import { getSpellLevelRequirement, getSpellRuneRequirement, RUNE, VENGEANCE_SPELL } from '../../data/spellRunes';
+import {
+  CURE_ME_SPELL,
+  getSpellLevelRequirement,
+  getSpellRuneRequirement,
+  RUNE,
+  SPELLBOOK_SWAP_SPELL,
+  VENGEANCE_SPELL,
+} from '../../data/spellRunes';
 import { packSprite } from '../../resourcePack';
 import type { SpellCategory, SpellFilterOptions } from '../../types/panelFilters';
 import type { SpellbookType } from '../../types/spellbook';
@@ -359,7 +366,7 @@ export const STANDARD_GRID: SpellSlot[] = [
  * Level order, ties in the spellbook interface's component order, as on {@link STANDARD_GRID}, except
  * Geomancy: "placed at the bottom of the spellbook rather than in level order to preserve the position of
  * the vengeance spell" (that page's changes, 15 October 2015).
- * Only Vengeance and the lobby teleport are simulated: Vengeance Other and the rest are drawn disabled.
+ * Only Cure Me, Vengeance, Spellbook Swap and the lobby teleport are simulated; the rest are drawn disabled.
  */
 export const LUNAR_GRID: SpellSlot[] = [
   spell('home_teleport', 'Lunar Home Teleport', 'teleport', 1, [], true),
@@ -372,7 +379,7 @@ export const LUNAR_GRID: SpellSlot[] = [
   spell('humidify', 'Humidify', 'utility', 68, [RUNE.fire, RUNE.water, RUNE.astral]),
   spell('moonclan_teleport', 'Moonclan Teleport', 'teleport', 69, [RUNE.earth, RUNE.astral, RUNE.law]),
   spell('tele_group_moonclan', 'Tele Group Moonclan', 'teleport', 70, [RUNE.earth, RUNE.astral, RUNE.law]),
-  spell('cure_me', 'Cure Me', 'combat', 71, [RUNE.astral, RUNE.cosmic, RUNE.law]),
+  spell('cure_me', CURE_ME_SPELL, 'combat', 71, [RUNE.astral, RUNE.cosmic, RUNE.law], true),
   spell('hunter_kit', 'Hunter Kit', 'utility', 71, [RUNE.earth, RUNE.astral]),
   spell('ourania_teleport', 'Ourania Teleport', 'teleport', 71, [RUNE.earth, RUNE.astral, RUNE.law]),
   spell('waterbirth_teleport', 'Waterbirth Teleport', 'teleport', 72, [RUNE.water, RUNE.astral, RUNE.law]),
@@ -406,7 +413,7 @@ export const LUNAR_GRID: SpellSlot[] = [
   spell('vengeance_other', 'Vengeance Other', 'combat', 93, [RUNE.earth, RUNE.astral, RUNE.death]),
   spell('vengeance', VENGEANCE_SPELL, 'combat', 94, [RUNE.earth, RUNE.astral, RUNE.death], true),
   spell('heal_group', 'Heal Group', 'combat', 95, [RUNE.astral, RUNE.blood, RUNE.law]),
-  spell('spellbook_swap', 'Spellbook Swap', 'utility', 96, [RUNE.astral, RUNE.cosmic, RUNE.law]),
+  spell('spellbook_swap', SPELLBOOK_SWAP_SPELL, 'utility', 96, [RUNE.astral, RUNE.cosmic, RUNE.law], true),
   spell('geomancy', 'Geomancy', 'utility', 65, [RUNE.earth, RUNE.astral, RUNE.nature]),
 ];
 

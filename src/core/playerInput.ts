@@ -29,6 +29,8 @@ export const PLAYABLE_ACTION_TYPES = [
   'castMarkOfDarkness',
   'castDeathCharge',
   'castVengeance',
+  'castCureMe',
+  'castSpellbookSwap',
   'castThrall',
   'swapInventory',
   'attackTarget',
@@ -50,10 +52,10 @@ export type CharacterAction = PlayableAction | Extract<EngineAction, { type: 'ct
 
 /**
  * Whether a simulated partner may make this action: any of a character's own but a thrall cast, since a thrall
- * is the user's alone.
+ * is the user's alone, and a Spellbook Swap, which no role is written to play through.
  */
 export function isPartnerControl(action: EngineAction): action is CharacterAction {
-  return (PLAYABLE_ACTIONS.has(action.type) || action.type === 'ctrlClick') && action.type !== 'castThrall';
+  return (PLAYABLE_ACTIONS.has(action.type) || action.type === 'ctrlClick') && !USER_ONLY_ACTIONS.has(action.type);
 }
 
 /** The actions made by clicking an NPC in the world: the only actions a click modifier applies to. */
@@ -80,6 +82,7 @@ export type PlayerInputEngine = Pick<
   'applyAction' | 'getGroundItem' | 'getLocInteractionDestination' | 'acceptsEncounterInput'
 >;
 
+const USER_ONLY_ACTIONS: ReadonlySet<string> = new Set(['castThrall', 'castSpellbookSwap']);
 const PLAYABLE_ACTIONS: ReadonlySet<string> = new Set(PLAYABLE_ACTION_TYPES);
 const NPC_CLICKS: ReadonlySet<string> = new Set(NPC_CLICK_ACTION_TYPES);
 
@@ -155,7 +158,7 @@ export class PlayerInputDriver {
 
   constructor(
     private readonly engine: PlayerInputEngine &
-      Pick<SimulationEngine, 'advanceTick' | 'currentTick' | 'didLastTickDiscardWalkTarget'>,
+      Pick<SimulationEngine, 'advanceTick' | 'currentTick' | 'walkTargetAfterTick'>,
   ) {}
 
   /** The ground click still in force, or null. */
@@ -181,7 +184,7 @@ export class PlayerInputDriver {
     const before = this.engine.currentTick;
     this.engine.advanceTick(this.target ?? [standingOn[0], standingOn[1]]);
     if (this.engine.currentTick === before) return false;
-    if (this.engine.didLastTickDiscardWalkTarget()) this.target = null;
+    this.target = this.engine.walkTargetAfterTick(this.target);
     return true;
   }
 }

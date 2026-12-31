@@ -86,7 +86,7 @@ To settle one, take the hit with Vengeance up. Note whether "Taste vengeance!" a
 
 ## The spellbook
 
-- The Lunar book lists every spell in level order with Geomancy last, from the Wiki's [Lunar spellbook](https://oldschool.runescape.wiki/w/Lunar_spellbook) page (`LUNAR_GRID` in `src/components/GamePanel/spellbookFilterUtils.ts`). Only Vengeance and Lunar Home Teleport can be clicked. Vengeance Other and the rest are drawn disabled. Hovering a spell the simulator casts names the runes the player lacks for it.
+- The Lunar book lists every spell in level order with Geomancy last, from the Wiki's [Lunar spellbook](https://oldschool.runescape.wiki/w/Lunar_spellbook) page (`LUNAR_GRID` in `src/components/GamePanel/spellbookFilterUtils.ts`). Only Lunar Home Teleport, Vengeance, and [Cure Me and Spellbook Swap](spellbook-swap.md) can be clicked. Vengeance Other and the rest are drawn disabled. Hovering a spell the simulator casts names the runes the player lacks for it.
 - Humidify cannot be cast from the book, but the Great Olm's `Douse` uses it from level 68. Its unrecorded details are in [Great Olm questions](../encounters/great-olm-open-questions.md).
 - Astral runes can go in the rune pouch.
 

@@ -58,6 +58,14 @@ function renderWithProviders(element: ReactElement) {
     return (
       <div data-testid="context-menu-probe">
         {content?.entries.map((entry) => `${entry.action}${entry.target ? ` ${entry.target}` : ''}`).join('|')}
+        {content?.entries.map((entry) => (
+          <button
+            key={`${entry.action} ${entry.target}`}
+            type="button"
+            data-testid={`menu-entry-${entry.action}`}
+            onMouseDown={entry.onClick}
+          />
+        ))}
       </div>
     );
   };
@@ -532,6 +540,160 @@ describe('GamePanel replay tab state', () => {
       expect(onVengeanceCast).not.toHaveBeenCalled();
       expect(document.body.textContent).toContain('Missing: Earth rune, Astral rune');
     });
+  });
+
+  describe('Spellbook Swap', () => {
+    afterEach(() => localStorage.removeItem(PANEL_FILTER_STORAGE_KEY));
+
+    const paid = {
+      equipment: {},
+      inventory: createEmptyInventory(),
+      runePouch: {
+        kind: 'divine',
+        slots: [{ id: RUNE.astral }, { id: RUNE.cosmic }, { id: RUNE.law }, null],
+      } satisfies RunePouch,
+      magicLevel: 99,
+    };
+    const panel = (props: Partial<GamePanelProps> = {}) => (
+      <GamePanel
+        activePrayer={null}
+        onPrayerChange={vi.fn()}
+        replayActiveTab="spellbook"
+        spellbook="lunar"
+        runeContext={paid}
+        {...props}
+      />
+    );
+    const menu = () => screen.getByTestId('context-menu-probe').textContent;
+    const choose = (action: string) => fireEvent.mouseDown(screen.getAllByTestId(`menu-entry-${action}`)[0]);
+    const CHOOSER = 'Standard Spellbook Swap|Ancient Spellbook Swap|Arceuus Spellbook Swap|Cancel';
+
+    it.each([
+      ['left', 0],
+      ['right', 2],
+    ])('offers the three books on a %s click and casts the one chosen', (_name, button) => {
+      const onSpellbookSwapCast = vi.fn();
+      const onArmSpell = vi.fn();
+      renderWithProviders(panel({ onSpellbookSwapCast, onArmSpell }));
+      fireEvent(buttonForAltText('Spellbook Swap'), mouseEvent('mousedown', { button }, 1000));
+      expect(menu()).toBe(CHOOSER);
+      expect(onSpellbookSwapCast).not.toHaveBeenCalled();
+      choose('Ancient');
+      expect(onSpellbookSwapCast.mock.calls).toEqual([['ancient']]);
+      expect(onArmSpell).not.toHaveBeenCalled();
+    });
+
+    it('is inert below 96 Magic, as boosted, or without its runes', () => {
+      const onSpellbookSwapCast = vi.fn();
+      const view = renderWithProviders(panel({ onSpellbookSwapCast, runeContext: { ...paid, magicLevel: 95 } }));
+      fireEvent(buttonForAltText('Spellbook Swap'), mouseEvent('mousedown', { button: 0 }, 1000));
+      expect(menu()).toBe('');
+      view.rerender(panel({ onSpellbookSwapCast, runeContext: { ...paid, runePouch: null } }));
+      fireEvent(buttonForAltText('Spellbook Swap'), mouseEvent('mousedown', { button: 0 }, 2000));
+      expect(menu()).toBe('');
+    });
+
+    it('shows the borrowed book in place of Lunar while there is one', () => {
+      const view = renderWithProviders(panel());
+      view.rerender(panel({ swappedSpellbook: 'ancient' }));
+      expect(queryByLabel('button', 'Ice Barrage')).not.toBeNull();
+      expect(queryByLabel('button', 'Spellbook Swap')).toBeNull();
+      view.rerender(panel());
+      expect(queryByLabel('button', 'Ice Barrage')).toBeNull();
+      expect(queryByLabel('button', 'Spellbook Swap')).not.toBeNull();
+    });
+
+    it('casts nothing from a menu left open while its book went away', () => {
+      const onSpellbookSwapCast = vi.fn();
+      const onVengeanceCast = vi.fn();
+      const pouch: RunePouch = {
+        kind: 'divine',
+        slots: [{ id: RUNE.earth }, { id: RUNE.astral }, { id: RUNE.death }, null],
+      };
+      const vengeance = { ...paid, runePouch: pouch, vengeanceCooldownTicks: 0 };
+      const view = renderWithProviders(panel({ onSpellbookSwapCast }));
+      fireEvent(buttonForAltText('Spellbook Swap'), mouseEvent('mousedown', { button: 0 }, 1000));
+      view.rerender(panel({ onSpellbookSwapCast, swappedSpellbook: 'arceuus' }));
+      choose('Standard');
+      expect(onSpellbookSwapCast).not.toHaveBeenCalled();
+
+      view.rerender(panel({ onVengeanceCast, runeContext: vengeance }));
+      fireEvent(buttonForAltText('Vengeance'), mouseEvent('mousedown', { button: 2 }, 2000));
+      view.rerender(panel({ onVengeanceCast, runeContext: vengeance, swappedSpellbook: 'arceuus' }));
+      choose('Cast');
+      expect(onVengeanceCast).not.toHaveBeenCalled();
+    });
+
+    it('uses the borrowed book’s own order and hidden spells, and edits neither Lunar’s nor any other', () => {
+      const spellbook = {
+        hidden: { lunar: ['vengeance'], ancient: ['ice_barrage'] },
+        order: { lunar: LUNAR_GRID.map((slot) => slot.icon).reverse() },
+      };
+      localStorage.setItem(
+        PANEL_FILTER_STORAGE_KEY,
+        JSON.stringify({ spellbook, filteringEnabled: { prayer: false, spellbook: true } }),
+      );
+      const stored = () => JSON.parse(localStorage.getItem(PANEL_FILTER_STORAGE_KEY) ?? '{}').spellbook;
+      const view = renderWithProviders(panel());
+      const names = () => [...document.querySelectorAll('[data-spell]')].map((node) => node.getAttribute('data-spell'));
+      const lunar = names();
+      expect(lunar).not.toContain('vengeance');
+      expect(lunar[0]).toBe('geomancy');
+      view.rerender(panel({ swappedSpellbook: 'ancient' }));
+      expect(names()).toContain('blood_barrage');
+      expect(names()).not.toContain('ice_barrage');
+      view.rerender(panel());
+      expect(names()).toEqual(lunar);
+      expect(stored()).toMatchObject(spellbook);
+    });
+
+    it('drops a drag the book changes under, and keeps later ones on the book shown', () => {
+      const panelProps = { onSpellbookSwapCast: vi.fn() };
+      const view = renderWithProviders(panel(panelProps));
+      const stored = () => JSON.parse(localStorage.getItem(PANEL_FILTER_STORAGE_KEY) ?? '{}').spellbook?.order ?? {};
+      fireEvent.mouseDown(getByLabel('button', /^Spellbook(?! Swap)/), { button: 2 });
+      choose('Enable');
+      const grid = document.querySelector<HTMLElement>('[data-spell]')?.parentElement?.parentElement;
+      if (!grid) throw new Error('Missing spell grid');
+      grid.getBoundingClientRect = () => new DOMRect(0, 0, 204, 275);
+      const centers = () =>
+        [...document.querySelectorAll<HTMLElement>('[data-spell]')].map((node) => ({
+          clientX: Number.parseFloat(node.style.left) + 5,
+          clientY: Number.parseFloat(node.style.top) + 5,
+        }));
+      const drag = (whileHeld?: () => void) => {
+        const [from, , to] = centers();
+        const source = document.querySelector('[data-spell]') as HTMLElement;
+        fireEvent(source, mouseEvent('mousedown', { button: 0, buttons: 1, ...from }, 1000));
+        fireEvent(window, mouseEvent('mousemove', { buttons: 1, ...to }, 2000));
+        whileHeld?.();
+        fireEvent(window, mouseEvent('mouseup', { button: 0, ...to }, 2100));
+      };
+      drag(() => view.rerender(panel({ ...panelProps, swappedSpellbook: 'ancient' })));
+      expect(stored()).toEqual({});
+      drag();
+      expect(Object.keys(stored())).toEqual(['ancient']);
+    });
+  });
+
+  it('casts Cure Me on the click', () => {
+    const onCureMeCast = vi.fn();
+    const runePouch: RunePouch = {
+      kind: 'divine',
+      slots: [{ id: RUNE.astral }, { id: RUNE.cosmic }, { id: RUNE.law }, null],
+    };
+    renderPanel('spellbook', {
+      spellbook: 'lunar',
+      onCureMeCast,
+      runeContext: {
+        equipment: {},
+        inventory: createEmptyInventory(),
+        runePouch,
+        magicLevel: 71,
+      },
+    });
+    fireEvent(buttonForAltText('Cure Me'), mouseEvent('mousedown', { button: 0 }, 1000));
+    expect(onCureMeCast).toHaveBeenCalledTimes(1);
   });
 
   it('casts a Resurrect spell from the spellbook with its label', () => {

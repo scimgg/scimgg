@@ -5,6 +5,7 @@ import type { NpcActor } from '../../actors/NpcActor';
 import type { PlayerActor } from '../../actors/PlayerActor';
 import type { RicochetFlight, WeaponMotion } from '../../events/types';
 import { isPartner } from '../../players/playerIds';
+import { spendSpellbookSwap } from '../../spellbookSwap';
 import type { ResolvedAttackResources } from '../attackResources';
 import type { AttackResolution, DamageAppliedInfo } from '../CombatSystem';
 import { chebyshevDistanceToRect } from '../distance';
@@ -159,6 +160,8 @@ export function launchPlayerAttack(input: PlayerAttackLaunchInput): void {
     },
     onDamageApplied: (info: DamageAppliedInfo): void => input.deps.onDamageApplied(info),
     onAttackStarted: (): void => {
+      // Only the clicked spell itself: a special that casts its own in its place (Condemn) has no spell resources.
+      if (input.manualCast && input.resources.kind === 'spell') spendSpellbookSwap(input.player);
       // Healing resolves HERE, on the fire tick, not on the hitsplat — see {@link LaunchHeal}. For
       // a Blood Burst/Barrage that means one heal per target the cast rolled against, all of them
       // before any of the damage lands.

@@ -26,6 +26,8 @@ export interface PlayerRuntime {
   redemptionDamageCap: number | undefined;
   /** The poison or venom hit the counter's last step dealt, which lands on the next tick; null for none. */
   poisonHitDue: { readonly damage: number; readonly kind: 'poison' | 'venom' } | null;
+  /** The tick Cure Me was last cast on, which can take only one; null before the first. */
+  cureMeTick: number | null;
   /** The encounter clicks made since the last tick took them. */
   pendingEncounterInputs: PendingEncounterInputs;
   /** The encounter clicks the current tick took. */
@@ -47,6 +49,28 @@ export interface PlayerRuntime {
   walkTargetDiscarded: boolean;
   /** Whether the last advanced tick had the player stunned (`EncounterEngineRules.playerStunned`). */
   stunned: boolean;
+  /** The Spellbook Swap still holding the player, through the tick their hits and prayers land on; else null. */
+  spellbookSwap: SpellbookSwapDelay | null;
+}
+
+/**
+ * What a Spellbook Swap cast on `castTick` holds of its caster (docs/architecture/spellbook-swap.md). Not an action
+ * lock ({@link PlayerRuntime.actionsUnlockTick}): the target and the walk in hand live on, prayer clicks wait in
+ * `PlayerActor.pendingInputOps`, and hits wait here.
+ */
+export interface SpellbookSwapDelay {
+  readonly castTick: number;
+  /**
+   * The ground click in force on the cast tick, which the caster keeps whatever is clicked during the delay; null
+   * for none, or once something took the walk away.
+   */
+  walkTarget: Coordinate | null;
+  /** The NPC the caster was already walking to before the cast tick's clicks: the only one they step toward on it. */
+  chasedNpcId: ActorId | null;
+  /** Whether the caster took a step on the last tick: one who stands stays put until the delay ends. */
+  walking: boolean;
+  /** The hits that came due during the delay, in that order, each landing on its own when run. */
+  heldHits: (() => void)[];
 }
 
 /** A simulated partner's own part: its setup, what plays it, and what the user's caller keeps for the user. */
@@ -89,6 +113,7 @@ export function createPlayerRuntime(
     selfDamageHitPending: null,
     redemptionDamageCap: undefined,
     poisonHitDue: null,
+    cureMeTick: null,
     pendingEncounterInputs: createEncounterInputs(),
     encounterInputs: createEncounterInputs(),
     bandPosition: [0, 0],
@@ -97,6 +122,7 @@ export function createPlayerRuntime(
     movementUnbindTick: Number.NEGATIVE_INFINITY,
     walkTargetDiscarded: false,
     stunned: false,
+    spellbookSwap: null,
   };
 }
 

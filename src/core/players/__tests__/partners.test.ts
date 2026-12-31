@@ -708,9 +708,10 @@ describe('simulated partners in the engine', () => {
       expect(theirs).toStrictEqual({ ...mine, sourceId: ONE });
     });
 
-    it('refuses a partner a thrall and every control that is not a character’s own', () => {
+    it('refuses a partner a thrall, a Spellbook Swap and every control that is not a character’s own', () => {
       for (const action of [
         { type: 'castThrall', spellName: 'Resurrect Greater Ghost' },
+        { type: 'castSpellbookSwap', book: 'ancient' },
         { type: 'setBossHp', hp: 1 },
       ]) {
         const inputs = { 1: act(action as PlayableAction) };

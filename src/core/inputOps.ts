@@ -1,5 +1,6 @@
 import type { ActorId, QueuedDropAction, QueuedEquipmentAction, QueuedItemAction } from './actors/types';
 import type { QueuedPrayerAction } from './prayerInput';
+import type { SwappableSpellbook } from './spellbookSwap';
 
 /**
  * One client operation, as the server receives it.
@@ -27,8 +28,20 @@ export type PendingInputOp =
   | { readonly type: 'loc_interaction'; readonly key: string }
   | { readonly type: 'pickup_ground_item'; readonly groundItemId: string }
   | { readonly type: 'cast_thrall'; readonly spellName: string }
-  | { readonly type: 'cast_vengeance' };
+  | { readonly type: 'cast_vengeance' }
+  | { readonly type: 'cast_cure_me' }
+  | { readonly type: 'cast_spellbook_swap'; readonly book: SwappableSpellbook };
 
 export function isPrayerOp(op: PendingInputOp): op is QueuedPrayerAction {
   return op.type === 'protection' || op.type === 'boost' || op.type === 'independent' || op.type === 'quickPrayers';
+}
+
+/** A click on a tile, or on something in the world to attack, talk to, use or take. A spell aimed at an NPC is not one. */
+export function isWorldClickOp(op: PendingInputOp): boolean {
+  return (
+    (op.type === 'attack_target' && op.manualCastSpell === null) ||
+    op.type === 'npc_interaction' ||
+    op.type === 'loc_interaction' ||
+    op.type === 'pickup_ground_item'
+  );
 }
