@@ -5,6 +5,7 @@ import { StrictMode, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AudioEngine, EventAudioPlayer, FrameSoundTracker } from '../../audio';
 import { prayerFlickTimeline } from '../../components/prayerFlickTimeline';
+import { trainingCourseForEncounterKind } from '../../components/trainingCourses';
 import type { SimulationEngine } from '../../core/SimulationEngine';
 import { TickProgressStore } from '../../core/tickProgressStore';
 import { getPresetById } from '../../data/tilePackPresets';
@@ -18,8 +19,11 @@ import { TrainingDriver } from '../../training/driver';
 import { NOT_ASKED } from '../../training/guided';
 import type { HostEvent, IntentDecision, LearnerIntent } from '../../training/host';
 import { TechJudge } from '../../training/judge';
-import type { Tech } from '../../training/model';
+import { type ActiveSetupFilter, EVERY_SETUP, type LessonMarkers, type Tech } from '../../training/model';
+import { loadPracticePath, loadTechProgress, recordPracticeStart, recordSoloVerdict } from '../../training/progress';
 import { REARM_DELAY_MS, TrainingSession } from '../../training/session';
+import type { ResultReceipt } from '../../training/sessionView';
+import { tech, techVariation } from '../../training/tech';
 import { tickBus } from '../../tutorial/runtime/tickBus';
 import { tutorialCompletionOwnership, useTutorialDirector } from '../../tutorial/runtime/useTutorialDirector';
 import { type CombatSupplies, createEmptyCombatSupplies } from '../../types/encounterLoadout';
@@ -31,20 +35,70 @@ import { resetPageActivityForTests } from '../pageActivity';
 import { AppTrainingHost } from '../trainingHost';
 import { GUIDED_PAUSE_SPEECH, promptSpeech } from '../trainingSpeech';
 import { useSimulationWiring } from '../useSimulationWiring';
-import { lessonPlaceMarkers, useTraining } from '../useTraining';
+import { coursePractice, lessonPlaceMarkers, useTraining } from '../useTraining';
 import { useViewportInteraction } from '../useViewportInteraction';
 
 type WiringParams = Parameters<typeof useSimulationWiring>[0];
 
 /** The catalog, with the framework's fixture Techs these tests start by id: a second encounter's among them. */
 const shortFight = { ...prayerSwitch, id: 'short-test-fight', purpose: 'fight' } as const;
+/** The prayer switch on two walls of a course with a wall filter: two worlds on East, one on West. */
+const EAST_TILE: LessonMarkers = { places: [[31, 37]], placeLabels: ['East tile'] };
+const WEST_TILE: LessonMarkers = { places: [[30, 36]], placeLabels: ['West tile'] };
+const walledSwitch = tech({
+  ...prayerSwitch,
+  id: 'walled-switch',
+  situation: {
+    ...prayerSwitch.situation,
+    trainingMenu: {
+      summary: 'A wall at a time.',
+      topics: {},
+      filter: {
+        key: 'wall',
+        label: 'Wall',
+        choices: [
+          { id: 'east', label: 'East' },
+          { id: 'west', label: 'West' },
+        ],
+        everyLabel: 'Both walls',
+      },
+    },
+  },
+  ...EAST_TILE,
+  variations: [
+    { name: 'East', setup: 'east' },
+    { name: 'East again', setup: 'east' },
+    { name: 'West', setup: 'west', markers: WEST_TILE },
+  ],
+});
+const eastOnly = tech({ ...walledSwitch, id: 'east-only-switch', variations: walledSwitch.variations!.slice(0, 2) });
+const onWall = (choice: string): ActiveSetupFilter => ({
+  encounter: prayerSwitch.situation.encounter,
+  key: 'wall',
+  choice,
+});
 /** Counted from its first tick after the quiet seek. */
 const countedSwitch: Tech = {
   ...prayerSwitch,
   id: 'counted-test-switch',
   count: { starts: ({ tick }) => tick === 19, length: 4 },
 };
-const TEST_TECHS = [...TECHS, prayerSwitch, waveLane, lineDodge, gazeCover, shortFight, countedSwitch];
+/** Practices the switch alone, on both walls; its own miss offers a further one, and the lesson it came from. */
+const offeredSwitch = tech({ ...walledSwitch, id: 'offered-switch', title: 'Practice the switch' });
+const furtherSwitch = tech({ ...walledSwitch, id: 'further-switch', title: 'Practice it slower' });
+const TEST_TECHS = [
+  offeredSwitch,
+  furtherSwitch,
+  ...TECHS,
+  prayerSwitch,
+  waveLane,
+  lineDodge,
+  gazeCover,
+  shortFight,
+  walledSwitch,
+  eastOnly,
+  countedSwitch,
+];
 /** Where the prayer switch's quiet seek stops. */
 const SEEK_TICK = 18;
 const SHARK = 385;
@@ -232,6 +286,52 @@ describe('useTraining over the live wiring', () => {
     }
   });
 
+  it('opens Watch quietly: its whole demonstration replayed with nothing published, played, chatted or clicked', async () => {
+    const published: number[] = [];
+    const unsubscribe = tickBus.subscribe((tick) => published.push(tick));
+    try {
+      const { result, engine } = render();
+      const played = vi.spyOn(props.wiring.eventAudioPlayerRef.current, 'onEvents');
+      showGamePanelTab.mockClear();
+      act(() => result.current.training.startTech(prayerSwitch.id, 'preview'));
+      await settle();
+      // A preview plays at once; no frame has run, so nothing of it is out yet.
+      expect(result.current.training.view?.watch?.state).toBe('playing');
+      expect(published).toEqual([]);
+      // Back on the held opening, which plays nothing until asked.
+      act(() => result.current.training.controls!.openExample());
+      await settle();
+
+      const view = result.current.training.view!;
+      expect(view).toMatchObject({ watch: { state: 'opening' }, transport: { position: 0, captured: 9, length: 9 } });
+      expect(published).toEqual([]);
+      expect(played).not.toHaveBeenCalled();
+      expect(showGamePanelTab).not.toHaveBeenCalled();
+      // The fight is set on the opening, the replay's events and chat gone with it.
+      expect(engine.currentTick).toBe(SEEK_TICK);
+      expect(engine.isTutorialPaused()).toBe(true);
+      expect(engine.getLastTickEvents()).toEqual([]);
+      expect(result.current.sim.replay.controlProps.totalFrames).toBe(1);
+      expect(result.current.sim.replay.captureDisplayFrame()?.events).toEqual([]);
+      expect(result.current.training.presentedFrame).toBeNull();
+
+      // A replayed frame is a real display frame of its tick.
+      act(() => result.current.training.controls!.seek(4));
+      expect(result.current.training.presentedFrame?.state.currentTick).toBe(SEEK_TICK + 4);
+      expect(engine.currentTick).toBe(SEEK_TICK);
+
+      // Played from the opening, each tick of the demonstration is published once, live.
+      act(() => result.current.training.controls!.seek(0));
+      expect(result.current.training.presentedFrame).toBeNull();
+      act(() => result.current.training.controls!.watch());
+      runFrames(12);
+      expect(result.current.training.view?.watch?.state).toBe('ended');
+      expect(published).toEqual([19, 20, 21, 22, 23, 24, 25, 26]);
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it('records as training from the claim, so a setup that fails leaves no replay of the run it changed', async () => {
     // The player's saved setup, unlike the engine's: two sharks.
     const saved = createEmptyInventory();
@@ -405,6 +505,44 @@ describe('useTraining over the live wiring', () => {
     // A normal run again: exportable and viewable.
     expect(result.current.sim.replay.controlProps.hasRecording).toBe(true);
     expect(result.current.sim.replay.exportReplayData().frames.map((frame) => frame.state.currentTick)).toEqual([0]);
+  });
+
+  // These encounters refuse a reset whose seeds are missing, so the run leaving rebuilds must be handed real ones.
+  it.each([
+    // A lesson that plays without the game's item stats.
+    'olm-crystal-burst',
+    'zulrah-start-and-tail',
+    gazeCover.id,
+  ])('leaves %s, whose encounter requires recorded seeds, to a normal run', async (id) => {
+    const tech = TEST_TECHS.find((candidate) => candidate.id === id) ?? expect.fail(`No Tech '${id}'`);
+    const kind = tech.situation.encounter;
+    props = { ...props, settled: 'lobby' };
+    const { result, rerender } = render();
+    act(() => result.current.training.startTech(id, 'solo'));
+    const engine = engineFor(tech);
+    act(() => result.current.sim.setEngine(engine));
+    const own = engine.getRunConfig();
+    expect(own.bootstrap).toBeDefined();
+    rerender({ ...props, settled: null });
+    rerender({ ...props, settled: kind });
+    await settle();
+    expect(result.current.training.view?.phase).toBe('ready');
+    const drill = engine.getRunConfig().encounter.seeds;
+
+    act(() => result.current.training.controls!.exit());
+
+    expect(result.current.training.view).toBeNull();
+    expect(engine.currentTick).toBe(0);
+    // A fresh run: neither the drill's seeds nor the player's earlier ones.
+    const { seeds } = engine.getRunConfig().encounter;
+    expect(seeds).not.toEqual(drill);
+    expect(seeds).not.toEqual(own.encounter.seeds);
+    expect(engine.getRunConfig()).toMatchObject({
+      completionOwnership: 'encounter-owned',
+      encounter: { kind },
+      bootstrap: { mechanicsConfig: { infiniteHealth: true }, attackStylePerCategory: PLAYER_STYLES },
+    });
+    expect(result.current.sim.replay.controlProps.hasRecording).toBe(true);
   });
 
   it('starts once its encounter has settled, and a scene load ends it without restoring', async () => {
@@ -732,16 +870,401 @@ describe('opening a Tech in each mode', () => {
   });
 });
 
+describe('a launch under a setup filter', () => {
+  const played = (prepare: { mock: { calls: unknown[][] } }) => prepare.mock.calls.map(([world]) => world);
+
+  it('plays only worlds the filter keeps, for every preparation, until a new start', async () => {
+    const prepare = vi.spyOn(AppTrainingHost.prototype, 'prepare');
+    const { result } = render();
+    act(() => result.current.training.startTech(walledSwitch.id, 'solo', { filter: onWall('west') }));
+    await settle();
+    act(() => result.current.training.controls!.guided());
+    await settle();
+    act(() => result.current.training.controls!.restart());
+    await settle();
+    act(() => result.current.training.controls!.solo());
+    await settle();
+    expect(new Set(played(prepare))).toEqual(new Set([techVariation(walledSwitch, 2)]));
+    expect(played(prepare).length).toBeGreaterThanOrEqual(3);
+    // The marked tiles are the shown world's set alone.
+    expect(result.current.training.view?.markers).toEqual(WEST_TILE);
+    expect(result.current.training.placeMarkers).toEqual([
+      { x: 30, y: 36, color: '#FFD700', opacity: 0.9, label: 'West tile' },
+    ]);
+    // A new start without the filter plays the example's usual wall again, either of its worlds.
+    prepare.mockClear();
+    // The default pick draws 1 of two: an East world the last launch excluded.
+    const draws = vi.spyOn(crypto, 'getRandomValues').mockImplementation((array) => {
+      (array as Uint32Array)[0] = 1;
+      return array;
+    });
+    act(() => result.current.training.startTech(walledSwitch.id, 'solo'));
+    await settle();
+    expect(played(prepare)).toEqual([techVariation(walledSwitch, 1)]);
+    draws.mockRestore();
+  });
+
+  it('plays the wall of the example last shown in a later Guided or Drill start, until a filter says otherwise', async () => {
+    const prepare = vi.spyOn(AppTrainingHost.prototype, 'prepare');
+    const { result } = render();
+    const start = async (...args: Parameters<typeof result.current.training.startTech>) => {
+      act(() => result.current.training.startTech(...args));
+      await settle();
+    };
+    /** The walls and worlds dealt by many starts and retries, by the default pick. */
+    const dealt = async (mode: 'guided' | 'drill', filter?: ActiveSetupFilter) => {
+      prepare.mockClear();
+      for (let launch = 0; launch < 5; launch++) {
+        await start(walledSwitch.id, mode, filter && { filter });
+        for (let retry = 0; retry < 8; retry++) {
+          act(() => result.current.training.controls!.restart());
+          await settle();
+        }
+      }
+      return new Set(prepare.mock.calls.map(([world]) => world.variation));
+    };
+    // No example shown yet: the wall Watch would open on.
+    expect(await dealt('drill')).toEqual(new Set([0, 1]));
+    // West's example shown, then ended: its session is gone, its wall is not.
+    await start(walledSwitch.id, 'preview', { watch: 'open', variation: 2 });
+    act(() => result.current.training.endPreview());
+    expect(await dealt('guided')).toEqual(new Set([2]));
+    expect(await dealt('drill')).toEqual(new Set([2]));
+    // The example the learner launched from wins over the one last shown.
+    prepare.mockClear();
+    await start(walledSwitch.id, 'drill', { variation: 0 });
+    for (let retry = 0; retry < 12; retry++) {
+      act(() => result.current.training.controls!.restart());
+      await settle();
+    }
+    expect(new Set(prepare.mock.calls.map(([world]) => world.variation))).toEqual(new Set([0, 1]));
+    // The filter wins over it, one wall or both.
+    expect(await dealt('drill', onWall('east'))).toEqual(new Set([0, 1]));
+    expect(await dealt('guided', onWall(EVERY_SETUP))).toEqual(new Set([0, 1, 2]));
+    // A world asked for inside the session counts as shown too.
+    act(() => result.current.training.controls!.openExample(1));
+    await settle();
+    expect(await dealt('drill')).toEqual(new Set([0, 1]));
+    // Each lesson has its own.
+    await start(eastOnly.id, 'guided');
+    expect(result.current.training.view?.phase).not.toBe('error');
+  }, 30000);
+
+  it('plays the wall of an example chosen while its encounter still loads', async () => {
+    const prepare = vi.spyOn(AppTrainingHost.prototype, 'prepare');
+    props = { ...props, settled: 'lobby' };
+    const { result, rerender } = render();
+    act(() => result.current.training.startTech(walledSwitch.id, 'preview', { watch: 'open', variation: 2 }));
+    act(() => result.current.training.startTech(walledSwitch.id, 'drill'));
+    rerender({ ...props, settled: null });
+    rerender({ ...props, settled: prayerSwitch.situation.encounter });
+    await settle();
+    expect(new Set(played(prepare))).toEqual(new Set([techVariation(walledSwitch, 2)]));
+  });
+
+  it('says a world was set up for each opening and attempt, never for a scrub, a play from a seek or Review', async () => {
+    const { result } = render();
+    const opening = () => result.current.training.lessonOpening;
+    expect(opening()).toBeNull();
+    act(() => result.current.training.startTech(prayerSwitch.id, 'preview', { watch: 'open' }));
+    await settle();
+    const example = opening();
+    expect(example?.encounter).toEqual(result.current.sim.simulationState.encounter);
+    act(() => result.current.training.controls!.seek(4));
+    act(() => result.current.training.controls!.play());
+    await settle();
+    runFrames(2);
+    act(() => result.current.training.controls!.replay());
+    await settle();
+    expect(opening()).toBe(example);
+    act(() => result.current.training.controls!.startDrill());
+    await settle();
+    const drill = opening();
+    expect(drill).not.toBe(example);
+    for (let frame = 0; result.current.training.view?.phase !== 'verdict'; frame++) {
+      expect(frame).toBeLessThan(100);
+      runFrames(1);
+    }
+    expect(result.current.training.reviewedWorld).toBeNull();
+    act(() => result.current.training.controls!.review());
+    act(() => result.current.training.controls!.seek(0));
+    // Review's world is its own, shown only while it is open.
+    expect(result.current.training.reviewedWorld).toBe(result.current.training.presentedFrame?.state);
+    act(() => result.current.training.controls!.closeReview());
+    expect(result.current.training.reviewedWorld).toBeNull();
+    expect(opening()).toBe(drill);
+    act(() => result.current.training.controls!.restart());
+    await settle();
+    expect(opening()).not.toBe(drill);
+  });
+
+  it('refuses a filter the course does not declare, or one no world is on, leaving what runs as it was', async () => {
+    const { result } = render();
+    act(() => result.current.training.startTech(walledSwitch.id, 'solo'));
+    await settle();
+    const running = result.current.training.view;
+    const before = vi.mocked(props.onBeforeStart).mock.calls.length;
+    for (const [techId, options, expected] of [
+      [walledSwitch.id, { filter: onWall('north') }, "got 'north'"],
+      [eastOnly.id, { filter: onWall('west') }, "expected a world on 'west', but none of its worlds is"],
+      [walledSwitch.id, { filter: onWall('west'), variation: 0 }, 'world 0 is not one the launch may show'],
+    ] as const) {
+      expect(() => act(() => result.current.training.startTech(techId, 'watch', options))).toThrow(expected);
+    }
+    await settle();
+    expect(result.current.training.view).toBe(running);
+    expect(props.onBeforeStart).toHaveBeenCalledTimes(before);
+    expect(props.enterEncounter).not.toHaveBeenCalled();
+  });
+
+  it('lets no earlier launch through when the filter changes while a preparation is pending', async () => {
+    const prepare = vi.spyOn(AppTrainingHost.prototype, 'prepare');
+    const { result } = render();
+    act(() => {
+      result.current.training.startTech(walledSwitch.id, 'drill', { filter: onWall('east') });
+      result.current.training.startTech(walledSwitch.id, 'drill', { filter: onWall('west') });
+    });
+    await settle();
+    expect(new Set(played(prepare))).toEqual(new Set([techVariation(walledSwitch, 2)]));
+    expect(result.current.training.view).toMatchObject({ mode: 'solo', phase: 'live', markers: WEST_TILE });
+  });
+
+  it('lets no earlier launch through when the filter changes while its encounter loads', async () => {
+    const prepare = vi.spyOn(AppTrainingHost.prototype, 'prepare');
+    props = { ...props, settled: 'lobby' };
+    const { result, rerender } = render();
+    act(() => result.current.training.startTech(walledSwitch.id, 'drill', { filter: onWall('east') }));
+    act(() => result.current.training.startTech(walledSwitch.id, 'drill', { filter: onWall('west') }));
+    expect(result.current.training).toMatchObject({ pending: true, view: null });
+    rerender({ ...props, settled: null });
+    rerender({ ...props, settled: prayerSwitch.situation.encounter });
+    await settle();
+    expect(new Set(played(prepare))).toEqual(new Set([techVariation(walledSwitch, 2)]));
+    expect(result.current.training.view).toMatchObject({ mode: 'solo', markers: WEST_TILE });
+  });
+});
+
+describe("a lesson's practice path", () => {
+  it('is selected by a deliberate Guided or Drill start of a step on it, never by Watch or a drill', async () => {
+    const { result } = render();
+    expect(loadPracticePath()).toBeNull();
+    act(() => result.current.training.startTech('yama-mage-waves', 'watch'));
+    await settle();
+    expect(loadPracticePath()).toBeNull();
+    act(() => result.current.training.startTech('yama-mage-crash', 'guided'));
+    await settle();
+    expect(result.current.training.view?.phase).not.toBe('error');
+    const path = { courseId: 'yama_p3', rootTechId: 'yama-mage-prayers' };
+    expect(loadPracticePath()).toEqual(path);
+    // A drill a step links to (`practicedIn`), practiced from its own row, keeps the path.
+    act(() => result.current.training.startTech('yama-crash-read', 'drill'));
+    await settle();
+    expect(result.current.training.view?.phase).not.toBe('error');
+    expect(loadPracticePath()).toEqual(path);
+    // Another path's step, started in a Drill, selects that path.
+    act(() => result.current.training.startTech('yama-melee-step-out', 'solo'));
+    await settle();
+    expect(loadPracticePath()).toEqual({ courseId: 'yama_p3', rootTechId: 'yama-melee-step-out' });
+    expect(result.current.training.view?.next).toMatchObject({ courseId: 'yama_p3' });
+  });
+
+  it("gives the Lessons surface the practice path's next step and last miss, and nothing without a path", async () => {
+    // A miss with no path stored: nothing to continue, and no last miss.
+    const yama = TECHS.find((tech) => tech.id === 'yama-mage-prayers')!;
+    recordSoloVerdict({ techId: yama.id, goalVersion: yama.goalVersion, passed: false, reason: 'Too late.' });
+    expect(loadPracticePath()).toBeNull();
+    expect(coursePractice()).toEqual({ next: null, lastMiss: null });
+
+    // With a path, both come from it: its course's next step, its own last miss.
+    const olm = TECHS.find((tech) => tech.id === 'olm-mage-drag')!;
+    const olmCourse = trainingCourseForEncounterKind(olm.situation.encounter)!;
+    recordPracticeStart({ courseId: olmCourse.id, rootTechId: olm.id });
+    recordSoloVerdict({ techId: olm.id, goalVersion: olm.goalVersion, passed: false, reason: 'Wrong side.' });
+    const standing = coursePractice();
+    expect(standing).toEqual({
+      next: expect.objectContaining({ courseId: olmCourse.id }),
+      lastMiss: { techId: olm.id, title: olm.title, reason: 'Wrong side.' },
+    });
+
+    // Previewing another course's lesson moves neither.
+    const { result } = render();
+    act(() => result.current.training.startTech(yama.id, 'preview', { watch: 'open' }));
+    await settle();
+    expect(result.current.training.previewing).toBe(true);
+    expect(loadPracticePath()).toEqual({ courseId: olmCourse.id, rootTechId: olm.id });
+    expect(coursePractice()).toEqual(standing);
+  });
+
+  it("opens Next's lesson on its held example, starting no practice", async () => {
+    const { result, engine } = render();
+    act(() => result.current.training.startTech(prayerSwitch.id, 'watch', { watch: 'open' }));
+    await settle();
+    expect(result.current.training.view).toMatchObject({ mode: 'watch', watch: { state: 'opening' } });
+    runFrames(3);
+    expect(engine.currentTick).toBe(SEEK_TICK);
+  });
+});
+
+describe('Review when the lesson is left', () => {
+  it.each([
+    'another lesson',
+    'unmount',
+  ] as const)('ends the session under Review on %s, and the miss stays recorded once', async (how) => {
+    const { result, engine, unmount } = render();
+    act(() => result.current.training.startTech(prayerSwitch.id, 'drill'));
+    await settle();
+    for (let guard = 0; result.current.training.view?.phase !== 'verdict' && guard < 20; guard++) runFrames(1);
+    expect(result.current.training.view?.latestJudged).toMatchObject({ unit: 1, outcome: 'miss' });
+    const once = loadTechProgress(prayerSwitch.id, 1);
+    expect(once).toMatchObject({ attempts: 1, lastResult: { outcome: 'miss' } });
+    const exit = vi.spyOn(TrainingSession.prototype, 'exit');
+    act(() => result.current.training.controls!.review());
+    expect(result.current.training.view?.mode).toBe('review');
+    const tick = engine.currentTick;
+    runFrames(3);
+    expect(engine.currentTick).toBe(tick);
+    if (how === 'unmount') unmount();
+    else {
+      act(() => result.current.training.startTech(waveLane.id, 'solo'));
+      await settle();
+      expect(result.current.training.view).toMatchObject({ techId: waveLane.id, mode: 'solo', reviewReturn: null });
+    }
+    expect(exit).toHaveBeenCalledTimes(1);
+    expect(loadTechProgress(prayerSwitch.id, 1)).toEqual(once);
+  });
+});
+
+describe('the way back from offered practice', () => {
+  /** Drills the walled switch on West, then takes up the practice its miss offers. */
+  async function detour(mode: 'watch' | 'guided' | 'drill' | 'preview' = 'drill', from: 'guided' | 'drill' = 'drill') {
+    const { result } = render();
+    const training = () => result.current.training;
+    const start = async (...args: Parameters<ReturnType<typeof training>['startTech']>) => {
+      act(() => training().startTech(...args));
+      await settle();
+    };
+    await start(walledSwitch.id, from, { variation: 2 });
+    expect(training().returnTo).toBeNull();
+    await start(offeredSwitch.id, mode, { offered: true, filter: onWall('west') });
+    return { training, start };
+  }
+  const HOME = {
+    techId: walledSwitch.id,
+    title: walledSwitch.title,
+    mode: 'drill',
+    variation: 2,
+    setup: 'West wall',
+  };
+
+  it.each(['watch', 'guided', 'drill', 'preview'] as const)('is kept when the practice opens in %s', async (mode) => {
+    const { training } = await detour(mode);
+    expect(training().runningTechId).toBe(offeredSwitch.id);
+    expect(training().returnTo).toEqual(HOME);
+  });
+  it('goes back to Guided where Guided was left, and to both walls where both were mixed', async () => {
+    const guided = await detour('drill', 'guided');
+    expect(guided.training().returnTo).toMatchObject({ mode: 'guided', setup: 'West wall' });
+    await guided.start(walledSwitch.id, 'drill', { filter: onWall(EVERY_SETUP) });
+    await guided.start(offeredSwitch.id, 'drill', { offered: true });
+    expect(guided.training().returnTo).toMatchObject({ filter: onWall(EVERY_SETUP), setup: 'Both walls' });
+  });
+  it('outlives retries, a miss, mode changes and starting the practice again', async () => {
+    const { training, start } = await detour();
+    const kept = training().returnTo;
+    act(() => training().controls!.restart());
+    await settle();
+    expect(training().returnTo).toBe(kept);
+    // Nothing prayed against the hit: a miss.
+    for (let guard = 0; training().view?.latestJudged == null && guard < 30; guard++) runFrames(1);
+    expect(training().view?.latestJudged).toMatchObject({ outcome: 'miss', setup: 'west' });
+    expect(training().returnTo).toBe(kept);
+    for (const switchMode of ['watch', 'startGuided', 'startDrill'] as const) {
+      act(() => training().controls![switchMode]());
+      await settle();
+      expect(training().returnTo, switchMode).toBe(kept);
+    }
+    // Chosen again in the chooser: another session of the same practice.
+    const session = training().sessionId;
+    await start(offeredSwitch.id, 'guided');
+    expect(training().sessionId).not.toBe(session);
+    expect(training().returnTo).toBe(kept);
+  });
+  it('stays the first run’s through practice offered inside the practice, never a chain', async () => {
+    const { training, start } = await detour();
+    await start(furtherSwitch.id, 'watch', { offered: true });
+    expect(training().returnTo).toEqual(HOME);
+  });
+  it('is spent once taken, on the same mode and wall, and by a practice that offers the way back itself', async () => {
+    const { training, start } = await detour();
+    const { techId, mode, variation } = training().returnTo!;
+    await start(techId, mode, { variation });
+    expect(training()).toMatchObject({ runningTechId: walledSwitch.id, returnTo: null });
+    expect(training().view?.mode).toBe('solo');
+    expect(training().view?.markers?.places).toEqual(WEST_TILE.places);
+    await start(offeredSwitch.id, 'drill', { offered: true });
+    await start(walledSwitch.id, 'drill', { offered: true });
+    expect(training().returnTo).toBeNull();
+    // Nor does it come back with the practice, started for itself.
+    await start(offeredSwitch.id, 'drill');
+    expect(training().returnTo).toBeNull();
+  });
+  it('ends with any other lesson started, but not with an example only looked at', async () => {
+    const { training, start } = await detour('preview');
+    await start(prayerSwitch.id, 'preview', { watch: 'open' });
+    expect(training().returnTo).toBeNull();
+    await start(offeredSwitch.id, 'drill');
+    expect(training().returnTo).toEqual(HOME);
+    await start(prayerSwitch.id, 'drill');
+    await start(offeredSwitch.id, 'drill');
+    expect(training().returnTo).toBeNull();
+  });
+  it.each(['exit', 'end'] as const)('ends with training, by %s', async (how) => {
+    const { training, start } = await detour();
+    act(() => (how === 'exit' ? training().controls!.exit() : training().end()));
+    expect(training()).toMatchObject({ active: false, returnTo: null });
+    await start(offeredSwitch.id, 'drill');
+    expect(training().returnTo).toBeNull();
+  });
+  it('offers nothing that only goes where the way back does', async () => {
+    const { training } = await detour();
+    const miss = (...techIds: string[]) =>
+      ({ practice: techIds.map((techId) => ({ check: 'hit', techId })), setup: 'west' }) as unknown as ResultReceipt;
+    const offers = training().offersFor(miss(walledSwitch.id, furtherSwitch.id));
+    expect(offers).toEqual([{ techId: furtherSwitch.id, title: furtherSwitch.title, checks: ['hit'], setup: 'west' }]);
+  });
+});
+
 describe('a preview beside the Training menu', () => {
-  it('opens as a looping Watch, and endPreview leaves training as end does', async () => {
+  it('plays at once from its held opening, with no second Play, and endPreview leaves training as end does', async () => {
     const { result, engine } = render();
     act(() => result.current.training.startTech(prayerSwitch.id, 'preview'));
     await settle();
     expect(result.current.training).toMatchObject({ previewing: true, runningTechId: prayerSwitch.id });
-    expect(result.current.training.view).toMatchObject({ mode: 'watch', phase: 'watching', preview: true });
+    expect(result.current.training.view).toMatchObject({ mode: 'watch', preview: true, watch: { state: 'playing' } });
+    expect(engine.currentTick).toBe(SEEK_TICK);
     runToTick(engine, SEEK_TICK + 2);
     act(() => result.current.training.endPreview());
     expect(result.current.training).toMatchObject({ active: false, previewing: false, view: null });
+  });
+
+  it("opens on the example's held opening when asked, and plays only when played", async () => {
+    const { result, engine } = render();
+    act(() => result.current.training.startTech(prayerSwitch.id, 'preview', { watch: 'open', variation: 0 }));
+    await settle();
+    expect(result.current.training).toMatchObject({ previewing: true });
+    expect(result.current.training.view).toMatchObject({ preview: true, watch: { state: 'opening', variation: 0 } });
+    runFrames(3);
+    expect(engine.currentTick).toBe(SEEK_TICK);
+    act(() => result.current.training.controls!.watch(0));
+    expect(result.current.training.view?.watch?.state).toBe('playing');
+    runToTick(engine, SEEK_TICK + 2);
+  });
+
+  it('opens the world asked for', async () => {
+    const { result } = render();
+    act(() => result.current.training.startTech(prayerSwitch.id, 'preview', { variation: 0 }));
+    await settle();
+    expect(result.current.training.view?.watch).toMatchObject({ state: 'playing', variation: 0 });
   });
 
   it('leaves a start that replaced the preview alone, the start made first in the same handler', async () => {
@@ -793,9 +1316,36 @@ describe('the controls façade', () => {
     expect(review).toHaveBeenLastCalledWith(7);
     act(() => controls.review());
     expect(review).toHaveBeenLastCalledWith(undefined);
+    const closeReview = vi.spyOn(TrainingSession.prototype, 'closeReview');
+    act(() => controls.closeReview());
+    expect(closeReview).toHaveBeenCalledTimes(1);
     await settle();
     // The last intent wins: Drill, started once.
     expect(result.current.training.view).toMatchObject({ mode: 'solo', phase: 'live' });
+    const retryUnaided = vi.spyOn(TrainingSession.prototype, 'retryUnaided');
+    act(() => controls.retryUnaided());
+    expect(retryUnaided).toHaveBeenCalledTimes(1);
+    await settle();
+    expect(result.current.training.view).toMatchObject({
+      mode: 'solo',
+      phase: 'live',
+      help: { ghost: false, drillStepMarkers: false },
+    });
+  });
+
+  it("passes Watch's two entries through with the world asked for", async () => {
+    const { result } = render();
+    await startSolo(result);
+    const controls = result.current.training.controls!;
+    const watch = vi.spyOn(TrainingSession.prototype, 'watch');
+    const openExample = vi.spyOn(TrainingSession.prototype, 'openExample');
+    act(() => controls.openExample(0));
+    expect(openExample).toHaveBeenLastCalledWith(0, undefined);
+    await settle();
+    expect(result.current.training.view).toMatchObject({ mode: 'watch', watch: { state: 'opening' } });
+    act(() => controls.watch());
+    expect(watch).toHaveBeenLastCalledWith(undefined);
+    expect(result.current.training.view?.watch?.state).toBe('playing');
   });
 });
 
@@ -833,10 +1383,16 @@ describe('restart and the clock while training holds the run', () => {
     act(() => result.current.training.controls!.pause());
     runFrames(2);
     expect(engine.currentTick).toBe(SEEK_TICK + 2);
+    // A step shows the next frame, already replayed: the fight does not move.
     act(() => result.current.training.controls!.step(1));
     runFrames(2);
-    expect(engine.currentTick).toBe(SEEK_TICK + 3);
-    expect(result.current.training.view?.transport).toMatchObject({ position: 2, playing: false });
+    expect(engine.currentTick).toBe(SEEK_TICK + 2);
+    expect(result.current.training.view?.transport).toMatchObject({ position: 3, playing: false });
+    expect(result.current.training.presentedFrame?.state.currentTick).toBe(SEEK_TICK + 3);
+    act(() => result.current.training.controls!.step(-1));
+    expect(result.current.training.presentedFrame).toBeNull();
+    act(() => result.current.training.controls!.play());
+    runToTick(engine, SEEK_TICK + 3);
 
     act(() => result.current.training.controls!.exit());
     expect(result.current.sim.clockAutoAdvances).toBe(false);
@@ -871,6 +1427,7 @@ describe("Solo on the player's own clock (auto-advance off)", () => {
       setArmedSpell,
       previewTargetTile: sim.previewTargetTile,
       isLearnerInputBlocked: sim.isLearnerInputBlocked,
+      tickMayRun: sim.tickMayRun,
       admitLearnerIntent: sim.admitLearnerIntent,
       presentationAttempt: sim.presentationAttempt,
       getPresentationAttempt: sim.getPresentationAttempt,
@@ -1216,6 +1773,22 @@ describe("Solo on the player's own clock (auto-advance off)", () => {
     expect(engine.getState().playerPosition).toEqual([30, 25]);
   });
 
+  it('asks the gate before a manual step too: a step it holds back does not run', async () => {
+    const { result, engine } = renderManual();
+    act(() => result.current.training.startTech(prayerSwitch.id, 'solo'));
+    await settle();
+    act(() => result.current.training.controls!.start());
+    const tick = engine.currentTick;
+    let runs = false;
+    const { training } = result.current.sim;
+    act(() => training.setLearnerInput({ decide: () => 'drop', tickDue: () => runs }));
+    act(() => result.current.viewport.handleTileClick([30, 25]));
+    expect(engine.currentTick).toBe(tick);
+    runs = true;
+    act(() => result.current.viewport.handleTileClick([30, 25]));
+    expect(engine.currentTick).toBe(tick + 1);
+  });
+
   it('puts only gameplay intents to the gate: arming a spell is not one, the cast it makes is', async () => {
     const { result, engine } = renderManual();
     act(() => result.current.training.startTech(prayerSwitch.id, 'solo'));
@@ -1289,24 +1862,19 @@ describe("Solo on the player's own clock (auto-advance off)", () => {
       return view;
     }
 
-    it('freezes Watch playback where it is, and plays on with the rest of the frame after', async () => {
+    it('freezes Watch playback where it is, and plays on after', async () => {
       const view = renderManual();
       act(() => view.result.current.training.startTech(prayerSwitch.id, 'watch'));
       await settle();
-      runToTick(view.engine, SEEK_TICK + 4);
-      act(() => view.result.current.training.controls!.seek(0));
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-      act(() => view.result.current.training.controls!.play());
-      await advance(OSRS_TICK_MS);
-      expect(position(view)).toBe(1);
-      await advance(OSRS_TICK_MS / 2);
-      cover(view, true);
-      await advance(OSRS_TICK_MS * 10);
-      expect(position(view)).toBe(1);
-      cover(view, false);
-      // The half frame left, not a whole one from zero.
-      await advance(OSRS_TICK_MS / 2);
+      runToTick(view.engine, SEEK_TICK + 2);
       expect(position(view)).toBe(2);
+      cover(view, true);
+      runFrames(5);
+      expect(view.engine.currentTick).toBe(SEEK_TICK + 2);
+      expect(position(view)).toBe(2);
+      cover(view, false);
+      runToTick(view.engine, SEEK_TICK + 3);
+      expect(position(view)).toBe(3);
     });
 
     it('keeps Watch paused by the learner paused, covered or not', async () => {
@@ -1866,5 +2434,166 @@ describe('Guided at gameplay ingress', () => {
     });
     runToTick(engine, SEEK_TICK + 2);
     expect(engine.getState().activePrayer).toBe(PrayerType.ProtectMagic);
+  });
+});
+
+// Stage 6: each lesson's paused example, for the running app session only.
+describe('paused examples', () => {
+  type Harness = { current: ReturnType<typeof useHarness> };
+
+  /** A preview of `id`, played from its opening for `frames` frames, then paused. */
+  async function pauseExample(result: Harness, id: string, frames: number): Promise<number> {
+    act(() => result.current.training.startTech(id, 'preview', { watch: 'open' }));
+    await settle();
+    act(() => result.current.training.controls!.play());
+    runFrames(frames);
+    act(() => result.current.training.controls!.pause());
+    expect(result.current.training.view?.watch?.state).toBe('paused');
+    return result.current.training.view!.transport!.position;
+  }
+
+  const bookmark = (id: string, position: number, variation = 0) => ({
+    techId: id,
+    goalVersion: TEST_TECHS.find((candidate) => candidate.id === id)!.goalVersion,
+    variation,
+    position,
+  });
+
+  it('keeps a paused or playing example when something replaces it, latest first, and nothing else', async () => {
+    const { result } = render();
+    const paused = await pauseExample(result, prayerSwitch.id, 3);
+    expect(paused).toBeGreaterThan(0);
+    // Kept only once replaced: browsing beside it keeps the real session.
+    expect(result.current.training.pausedExamples).toEqual([]);
+    act(() => result.current.training.startTech(waveLane.id, 'preview', { watch: 'open' }));
+    await settle();
+    expect(result.current.training.pausedExamples).toEqual([bookmark(prayerSwitch.id, paused)]);
+    // A playing example is kept where it stood; ending it (the chooser closing) keeps it too.
+    act(() => result.current.training.controls!.play());
+    runFrames(2);
+    const playing = result.current.training.view!.transport!.position;
+    act(() => result.current.training.endPreview());
+    expect(result.current.training.pausedExamples).toEqual([
+      bookmark(waveLane.id, playing),
+      bookmark(prayerSwitch.id, paused),
+    ]);
+    // Plain data, one a lesson: no frames or sessions are retained with them.
+    for (const kept of result.current.training.pausedExamples) {
+      expect(Object.keys(kept).sort()).toEqual(['goalVersion', 'position', 'techId', 'variation']);
+    }
+    // Never progress, never the practice path.
+    expect(loadTechProgress(prayerSwitch.id, prayerSwitch.goalVersion)).toBeNull();
+    expect(loadPracticePath()).toBeNull();
+  });
+
+  it('keeps nothing for an example never played, and leaves one already kept alone', async () => {
+    const { result } = render();
+    const paused = await pauseExample(result, prayerSwitch.id, 3);
+    act(() => result.current.training.end());
+    // Opened from its start (`fromStart`) and left on its opening: the kept one stands.
+    act(() => result.current.training.startTech(prayerSwitch.id, 'preview', { watch: 'open' }));
+    await settle();
+    act(() => result.current.training.startTech(waveLane.id, 'preview', { watch: 'open' }));
+    await settle();
+    act(() => result.current.training.end());
+    expect(result.current.training.pausedExamples).toEqual([bookmark(prayerSwitch.id, paused)]);
+  });
+
+  it('restores a paused example on its frame, paused, and its bookmark follows the frame until the ending retires it', async () => {
+    const published: number[] = [];
+    const unsubscribe = tickBus.subscribe((tick) => published.push(tick));
+    try {
+      const { result, engine } = render();
+      const paused = await pauseExample(result, prayerSwitch.id, 3);
+      const pausedTick = engine.currentTick;
+      act(() => result.current.training.end());
+      const kept = result.current.training.bookmarkOf(prayerSwitch.id)!;
+      expect(kept).toEqual(bookmark(prayerSwitch.id, paused));
+      published.length = 0;
+      const played = vi.spyOn(props.wiring.eventAudioPlayerRef.current, 'onEvents');
+
+      act(() => result.current.training.startTech(prayerSwitch.id, 'preview', { watch: 'open', resume: kept }));
+      await settle();
+      expect(result.current.training.view).toMatchObject({
+        watch: { state: 'paused', variation: 0 },
+        transport: { position: paused, playing: false },
+      });
+      // Reconstructed quietly onto the frame: nothing published or heard, the clock held there.
+      expect(engine.currentTick).toBe(pausedTick);
+      expect(published).toEqual([]);
+      expect(played).not.toHaveBeenCalled();
+      runFrames(3);
+      expect(engine.currentTick).toBe(pausedTick);
+      // Restoring keeps the bookmark; played on, it follows the frame.
+      expect(result.current.training.pausedExamples).toEqual([kept]);
+      act(() => result.current.training.controls!.play());
+      runFrames(1);
+      expect(result.current.training.pausedExamples).toEqual([bookmark(prayerSwitch.id, paused + 1)]);
+      // Played to its ending: retired.
+      for (let guard = 0; result.current.training.view?.watch?.state !== 'ended' && guard < 40; guard++) runFrames(1);
+      expect(result.current.training.view?.watch?.state).toBe('ended');
+      expect(result.current.training.pausedExamples).toEqual([]);
+      act(() => result.current.training.end());
+      expect(result.current.training.pausedExamples).toEqual([]);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('never keeps an ended example, and an ending replaced retires the bookmark', async () => {
+    const { result } = render();
+    const paused = await pauseExample(result, prayerSwitch.id, 3);
+    act(() => result.current.training.end());
+    act(() => result.current.training.startTech(prayerSwitch.id, 'preview', { watch: 'open' }));
+    await settle();
+    act(() => result.current.training.controls!.seek(Number.MAX_SAFE_INTEGER));
+    expect(result.current.training.view?.watch?.state).toBe('ended');
+    act(() => result.current.training.end());
+    expect(paused).toBeGreaterThan(0);
+    expect(result.current.training.pausedExamples).toEqual([]);
+  });
+
+  it('opens a stale bookmark on the held opening instead, and drops it', async () => {
+    const { result } = render();
+    const paused = await pauseExample(result, prayerSwitch.id, 3);
+    act(() => result.current.training.end());
+    // Another goal version: dropped before anything is prepared.
+    const older = { ...bookmark(prayerSwitch.id, paused), goalVersion: prayerSwitch.goalVersion + 1 };
+    act(() => result.current.training.startTech(prayerSwitch.id, 'preview', { watch: 'open', resume: older }));
+    await settle();
+    expect(result.current.training.view).toMatchObject({ watch: { state: 'opening' }, transport: { position: 0 } });
+    // A frame the demonstration does not have: the session falls back, and the bookmark goes.
+    const length = result.current.training.view!.transport!.length;
+    act(() => result.current.training.end());
+    const beyond = bookmark(prayerSwitch.id, length + 4);
+    act(() => result.current.training.startTech(prayerSwitch.id, 'preview', { watch: 'open', resume: beyond }));
+    await settle();
+    expect(result.current.training.view).toMatchObject({ watch: { state: 'opening' }, transport: { position: 0 } });
+    expect(result.current.training.bookmarkOf(prayerSwitch.id)).toBeNull();
+  });
+
+  it('keeps its bookmark through rapid navigation and a superseded restore', async () => {
+    const { result } = render();
+    const paused = await pauseExample(result, prayerSwitch.id, 3);
+    act(() => result.current.training.end());
+    const kept = result.current.training.bookmarkOf(prayerSwitch.id)!;
+    // Restore asked, then something else before it was prepared, then another, all in one burst.
+    act(() => {
+      result.current.training.startTech(prayerSwitch.id, 'preview', { watch: 'open', resume: kept });
+      result.current.training.startTech(waveLane.id, 'preview', { watch: 'open' });
+    });
+    act(() => result.current.training.startTech(prayerSwitch.id, 'preview', { watch: 'open', resume: kept }));
+    act(() => result.current.training.startTech(waveLane.id, 'preview', { watch: 'open' }));
+    await settle();
+    expect(result.current.training.view).toMatchObject({ techId: waveLane.id, watch: { state: 'opening' } });
+    expect(result.current.training.pausedExamples).toEqual([kept]);
+    // And restores exactly after all that.
+    act(() => result.current.training.startTech(prayerSwitch.id, 'preview', { watch: 'open', resume: kept }));
+    await settle();
+    expect(result.current.training.view).toMatchObject({
+      techId: prayerSwitch.id,
+      watch: { state: 'paused' },
+      transport: { position: paused },
+    });
   });
 });

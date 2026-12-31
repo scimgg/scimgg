@@ -200,7 +200,7 @@ scaled group raids do not give base-scale (solo) values. Timing, cadence, and me
 7. **P1 opening & Mystical Barrier entry (resolved & implemented: anteroom start, `Quick-pass` with `p_arrivedelay`, 1-tick post-cross bind, 4-tick room clock `b + 7..10`, first head action at `spawn + 7`)**:
    - *Implemented*: a P1 start opens outside the Mystical Barrier at `[32, 31]` (114-tile anteroom from
      cache 2772; `y = 33` solid LOC `29879` at `[31..34, 33]`), camera facing north, empty wall pockets,
-     both Shadow alcoves closed, and no fight-start countdown. Clicking `Quick-pass` (`olm-barrier`)
+     both wall alcoves closed, and no fight-start countdown. Clicking `Quick-pass` (`olm-barrier`)
      routes to `[31..34, 32]`, pauses 1 tick when arriving from movement (`p_arrivedelay`) or crosses
      immediately when already stationary on `y = 32`, walks `(x, 32) -> (x, 34)` on `b + 0` as one
      two-tile step at walk speed (`ctx.walkPlayerTo()`) with the dread spam line, binds movement on
@@ -280,6 +280,9 @@ scaled group raids do not give base-scale (solo) values. Timing, cadence, and me
       A thrall's rolled 0 still counts as 1 for the turn, as a player's does, though it lands as 0. The
       group recordings show otherwise: a thrall that dealt damage turned the head (2 of 2) and one that
       dealt 0 did not (4 of 4; [facts](./great-olm-facts-spec.md#teams)), whose thrall it was unknown.
+      The solo 12:0 rests on it every other lap, on the turn after the Longrange one
+      ([facts](./great-olm-facts-spec.md)): where a 0 does not count, a thrall that rolled one there
+      would let Olm attack.
       Any hit of a multi-hit attack (a Scythe, claws) can turn the head under the same rule (solo `OeNrkmq8`: a swing at 3811 hitting `[0, 14, 0]` on the Melee
       Hand at 3812, turn `7377` at 3815; `3641` `[0, 5, 11]`, turn at 3647; `3721` and `3726`
       `[0, 21, 3]` and `[0, 9, 6]`, turn at 3727).
@@ -779,7 +782,7 @@ small recurring gains, separate from the pre-final head damage restoration in it
       with the scorch line, with a protection prayer on and no shield that reduces them; other players
       on the corridor row took 52, 53, 56, 60, 62, 63 and 64 at expiry. `sub-820` has 49. The
       simulator uses 41–65. It scorches a player on the corridor row whatever the
-      column, a Shadow alcove included; whether the game does is unverified.
+      column, a wall alcove included; whether the game does is unverified.
     - *Leap*: the Wiki gives 8–10. Leaps of 5–10 were observed in live kills and 7 and 9 in `sub-820`;
       12 and 16 were also seen, probably with another hit. The simulator uses 5–10.
     - *Flame Skip and blank flame attacks*: settled for both room-edge bounds (`y <= 35` and `y >= 51`)
@@ -927,3 +930,11 @@ small recurring gains, separate from the pre-final head damage restoration in it
     four returns all showed 0. That could be the head's immunity in that phase or the special mode's rules.
     The simulator would return 2 to 4 for those hits. A head attack taken with Vengeance up in a normal
     raid, before and during the Head Phase, would settle it ([Vengeance](../architecture/vengeance.md)).
+
+38. **A shorter Shadow loop on the West wall (unconfirmed, not taught)**: with a thrall out the simulator
+    also plays a 20-tick, 4-cast loop on the West wall with no Longrange cast and no attack: casts from
+    `[33, 48]`, `[33, 42]`, `[33, 49]` and `[35, 45]`, five ticks apart. No guide or recording found shows
+    it. The turn from far out that it needs is in 4 recorded beats and a pull that ends past the middle
+    in 16, but never the two together. The lesson teaches the documented 12:0. It was found before a turn on an auto
+    kept claw hits (question 17) and has not been played again since. A recording of a West solo playing
+    it for a few laps would settle it.

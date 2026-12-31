@@ -75,7 +75,7 @@ describe('a burst in Guided on the mirrored route', () => {
           expect(hold.prompt).toMatch(
             tech === perfectDodge
               ? /^One tile .* of the center fireball\.$/
-              : /^Fireballs (north–south|east–west|diagonal): step to either side\.$/,
+              : /^(?:Fireballs (?:north–south|east–west)|Diagonal fireballs): step to either side\.$/,
           );
         }
       });

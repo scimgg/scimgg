@@ -3,7 +3,9 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { type ComponentProps, type ReactElement, type ReactNode, useState } from 'react';
 import { afterEach, describe, expect, it, type Mock, vi } from 'vitest';
+import { GamePanelTabProvider } from '../../../contexts/GamePanelTabContext';
 import { ReplayPresentationProvider } from '../../../contexts/ReplayPresentationContext';
+import { GamePanelTabStore } from '../../../core/gamePanelTabStore';
 import type {
   ReplayPanelModes,
   ReplayPanelPresentation,
@@ -163,6 +165,22 @@ describe('GamePanel replay tab state', () => {
     fireEvent.click(getByLabel('button', /^Inventory/));
     fireEvent.click(getByLabel('button', /^Inventory/));
     expect(panelBody()).not.toBeNull();
+  });
+
+  it('reports no tab on screen to the tab store while the Modern body is closed on it', () => {
+    const store = new GamePanelTabStore('prayer');
+    renderWithProviders(
+      <GamePanelTabProvider store={store}>
+        <GamePanel activePrayer={null} onPrayerChange={vi.fn()} clientLayoutMode="modern" />
+      </GamePanelTabProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /^Prayer/ }));
+    expect(store.getShownTab()).toBe('prayer');
+    fireEvent.click(screen.getByRole('button', { name: /^Prayer/ }));
+    expect(panelBody()).toBeNull();
+    expect(store.getShownTab()).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Prayer/ }));
+    expect(store.getShownTab()).toBe('prayer');
   });
 
   it('opens a closed side panel on its own tab for a show request, as the keybind does', () => {
@@ -1025,6 +1043,40 @@ describe('GamePanel mobile layout', () => {
     fireEvent.click(railButton(container, /^Prayer/));
     expect(sidePanel(container)).not.toBeNull();
     expect(railButton(container, /^Prayer/)).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('reports the tab on screen to the tab store, and none while the panel is closed on it', () => {
+    const store = new GamePanelTabStore('inventory');
+    let heard = 0;
+    store.subscribeShown(() => heard++);
+    const { container, unmount } = renderWithProviders(
+      <GamePanelTabProvider store={store}>
+        <GamePanel
+          activePrayer={null}
+          onPrayerChange={vi.fn()}
+          inventory={createEmptyInventory()}
+          clientLayoutMode="mobile"
+          mobileFrame={frame}
+          viewportWidth={844}
+          viewportHeight={390}
+        />
+      </GamePanelTabProvider>,
+    );
+    expect(store.getShownTab()).toBe('inventory');
+
+    fireEvent.click(railButton(container, /^Prayer/));
+    expect(store.getShownTab()).toBe('prayer');
+    // Tapped again, the panel closes on Prayer: still the tab selected, but not on screen.
+    fireEvent.click(railButton(container, /^Prayer/));
+    expect(sidePanel(container)).toBeNull();
+    expect(railButton(container, /^Prayer/)).toHaveAttribute('aria-pressed', 'false');
+    expect(store.getShownTab()).toBeNull();
+    fireEvent.click(railButton(container, /^Prayer/));
+    expect(store.getShownTab()).toBe('prayer');
+    expect(heard).toBeGreaterThan(0);
+
+    unmount();
+    expect(store.getShownTab()).toBeNull();
   });
 
   it('reopens a closed panel on its own tab from the tab’s keybind', () => {

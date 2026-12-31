@@ -1812,7 +1812,7 @@ describe('during the Getting Started tour', () => {
   const highlighted = () => act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
   const pressable = (element: Element | null) => element !== null && getComputedStyle(element).pointerEvents !== 'none';
 
-  it('opens Practice, moves on, and still finds Settings, with Exit reachable throughout', async () => {
+  it('opens Practice and goes straight to the first fight, with Exit reachable throughout', async () => {
     let director: ReturnType<typeof useTutorialDirector> | null = null;
     render(<Tour onReady={(live) => (director = live)} />);
     // Nothing pinned yet: the menu is closed until the tour starts.
@@ -1849,29 +1849,18 @@ describe('during the Getting Started tour', () => {
 
     // A later step: leaving the stats closes Practice, and the pinned menu is back with Exit.
     next();
-    expect(title()).toBe('Keybindings and audio');
+    expect(title()).toBe('Your first fight');
+    expect(description()).toContain('Choose a boss to start.');
+    expect(description()).toContain('Home Teleport');
     await waitFor(() => expect(pane()?.dataset.pane).toBe('menu'));
     expect(pressable(exit())).toBe(true);
-    next();
-    expect(title()).toBe('Back to the lobby');
-
-    // The Settings step points at the pinned menu's first row, which takes the click.
-    next();
-    expect(title()).toBe('Open Settings');
-    await highlighted();
-    const settings = getByLabel('button', 'Settings', pane() as HTMLElement);
-    expect(spotlit()).toBe(settings);
-    expect(pressable(settings)).toBe(true);
-    expect(pressable(exit())).toBe(true);
-    fireEvent.click(settings);
-    await waitFor(() => expect(title()).toBe('Settings'));
 
     act(() => director?.exitTutorial());
     expect(document.querySelector('.driver-popover')).toBeNull();
     expect(exit()).toBeNull();
   });
 
-  it('jumps from the Practice step straight to Settings through the step drawer, and spotlights the menu row', async () => {
+  it('restores the pinned menu and Exit on a drawer jump from Practice to the first fight', async () => {
     let director: ReturnType<typeof useTutorialDirector> | null = null;
     render(<Tour onReady={(live) => (director = live)} />);
     act(() => director?.startTutorial('main'));
@@ -1880,23 +1869,16 @@ describe('during the Getting Started tour', () => {
     await waitFor(() => expect(title()).toBe('Setup and stats'));
     expect(pane()?.dataset.pane).toBe('practice');
 
-    // Driver resolves the destination before it deselects this step, so the menu Practice covers
-    // has to be back before the move, not after it.
     fireEvent.click(document.querySelector('.tutorial-stepnav-trigger') as HTMLElement);
     const row = Array.from(document.querySelectorAll<HTMLButtonElement>('.tutorial-stepnav-item-btn')).find(
-      (button) => button.querySelector('.tutorial-stepnav-label')?.textContent === 'Open Settings',
+      (button) => button.querySelector('.tutorial-stepnav-label')?.textContent === 'Your first fight',
     );
     fireEvent.click(row as HTMLButtonElement);
 
-    await waitFor(() => expect(title()).toBe('Open Settings'));
+    await waitFor(() => expect(title()).toBe('Your first fight'));
     await highlighted();
     expect(pane()?.dataset.pane).toBe('menu');
-    const settings = getByLabel('button', 'Settings', pane() as HTMLElement);
-    expect(spotlit()).toBe(settings);
-    expect(document.getElementById('driver-dummy-element')).toBeNull();
-    expect(pressable(settings)).toBe(true);
-    fireEvent.click(settings);
-    await waitFor(() => expect(title()).toBe('Settings'));
+    expect(pressable(exit())).toBe(true);
 
     act(() => director?.exitTutorial());
   });

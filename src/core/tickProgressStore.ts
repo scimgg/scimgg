@@ -28,9 +28,16 @@
  */
 export class TickProgressStore {
   private interpolatedTick = 0;
+  private sceneTick = 0;
   private readonly listeners = new Set<() => void>();
 
   getSnapshot = (): number => this.interpolatedTick;
+
+  /**
+   * The interpolated tick the scene draws its actors at: the snapshot's, except while a tick is shown
+   * finished on arrival (`SceneArrival`), when time runs on through it over actors that stand still.
+   */
+  getSceneTick = (): number => this.sceneTick;
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -39,7 +46,8 @@ export class TickProgressStore {
     };
   };
 
-  set(interpolatedTick: number): void {
+  set(interpolatedTick: number, sceneTick = interpolatedTick): void {
+    this.sceneTick = sceneTick;
     if (this.interpolatedTick === interpolatedTick) return;
     this.interpolatedTick = interpolatedTick;
     for (const listener of this.listeners) listener();

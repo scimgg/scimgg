@@ -29,6 +29,8 @@ export interface PlayerMotionClock {
     /** `ReplayFrameStore.getSeekRevision`: a new one places the player as recorded, however near the last frame. */
     readonly seekRevision: number;
   };
+  /** The tick is shown finished (`SceneArrival`): players stand where it left them until the next one. */
+  readonly settled?: boolean;
   /** A frame of a run restored from a recording, until live play carries on from it. */
   readonly restored?: { readonly firstFrame: boolean; readonly held: boolean };
 }
@@ -72,7 +74,8 @@ export class PlayerMotion {
     preparation: StartPositionPreparation | null = null,
   ): PlayerMotionFrame {
     const { tracker } = this;
-    const { currentTick, replay, restored, paused, tickProgress } = clock;
+    const { currentTick, replay, restored, tickProgress } = clock;
+    const held = clock.paused || clock.settled === true;
     const { tile, facing, forcedMove } = facts;
     const place = (at: readonly [number, number], angle: number) => {
       tracker.reset(at[0], at[1]);
@@ -90,6 +93,22 @@ export class PlayerMotion {
     let replayDeltaMs = 0;
     let { path } = facts;
     let snapped = false;
+    /**
+     * Placed as far into the displayed tick's movement as the clock is, with only the rest of its route
+     * left to walk. A tick already over is not walked again from the tile it ended on.
+     */
+    const cutToTick = () => {
+      const over = held || tickProgress >= 1;
+      const cut = over ? null : recordedPlayerVisual(facts, tickProgress);
+      if (cut) {
+        place(cut.position, tickProgress === 0 ? facing : cut.facingAngle);
+        path = path.slice(Math.floor(tickProgress * path.length));
+      } else {
+        place(tile, facing);
+        tracker.lastProcessedTick = currentTick;
+      }
+      snapped = true;
+    };
     if (replay && recorded) {
       const timeMs = (replay.frameIndex + tickProgress) * OSRS_TICK_MS;
       const previous = this.lastReplayFrame;
@@ -110,20 +129,17 @@ export class PlayerMotion {
       place(restored.held ? tile : facts.previousTile, facing);
       tracker.lastProcessedTick = restored.held ? currentTick : currentTick - 1;
     } else if (
-      timelineChanged ||
-      paused ||
+      held ||
+      // The next tick of what is drawn, on a timeline of its own (Watch stepping on from the live fight
+      // to its recorded frame), is walked on to from here.
+      (timelineChanged && !(tickDelta === 1 && tracker.routeEndsOn(facts.previousTile))) ||
       // A rewind onto the tile the in-flight step is already heading for (a restart where the player
       // stands) lets that step finish rather than jumping the model there.
-      (tickDelta < 0 && !tracker.routeEndsOn(tile))
+      (tickDelta < 0 && !tracker.routeEndsOn(tile)) ||
+      tickDelta > 8
     ) {
-      place(tile, facing);
-      snapped = true;
-      if (paused) tracker.lastProcessedTick = currentTick;
+      cutToTick();
     } else if (tickDelta > 1) {
-      if (tickDelta > 8) {
-        place(tile, facing);
-        snapped = true;
-      }
       tracker.lastProcessedTick = currentTick - 1;
     }
     this.lastTick = currentTick;

@@ -30,8 +30,8 @@ const LOOP_START = phase3.firstLoopTick - LEAD;
 
 /** The fights the learner meets: Yama's first cast is either style (facts spec §1). */
 const WORLDS = [
-  { opener: 'range', name: 'Yama opens with shadow' },
-  { opener: 'magic', name: 'Yama opens with fire' },
+  { opener: 'range', name: 'Yama opens with shadow', aliases: ['shadow first'] },
+  { opener: 'magic', name: 'Yama opens with fire', aliases: ['fire first'] },
 ] as const;
 
 const byOffset = (inputs: readonly OffsetInput[]) =>
@@ -112,17 +112,23 @@ const situation = (opener: 'range' | 'magic') =>
 const shadowFirst = example('range');
 const variations: Variation[] = WORLDS.map((world, index) =>
   index === 0
-    ? { name: world.name }
-    : { name: world.name, situation: situation(world.opener), example: example(world.opener) },
+    ? { name: world.name, aliases: world.aliases }
+    : { name: world.name, aliases: world.aliases, situation: situation(world.opener), example: example(world.opener) },
 );
 
 export default tech({
   id: 'yama-melee-step-out',
-  title: 'Step out before he attacks',
+  title: "Step out of reach of Yama's axe",
   goalVersion: 4,
   purpose: 'method',
   topic: 'Melee',
-  about: 'Hit Yama in melee each cycle, never draw his axe, and pray against every other attack.',
+  about: 'Attack Yama in melee each cycle. Step out to avoid his axe and pray against every Magic and Ranged attack.',
+  aliases: ['melee range', 'step back in'],
+  teaching: {
+    opening: "Yama's axe hits through prayer. In melee range, he swings every seven ticks.",
+    focus: 'Click Yama to step in. Count his attack as 1. Click out on 6 and click Yama again on 7.',
+    ending: 'Yama picks his attack before you see it. Stepping out early made him use Magic or Ranged instead.',
+  },
   evidence: [
     'src/npcs/yama/yama.ts',
     'src/npcs/yama/timing.ts',

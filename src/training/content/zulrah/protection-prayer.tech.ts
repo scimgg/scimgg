@@ -28,18 +28,36 @@ const PRAYER_TICKS = Math.max(
  * For green the snakeling advice, where the learner meets them; for blue, which mixes in Ranged
  * attacks, that the prayer stays. Guided's hold keeps the short prompt.
  */
-const SAY_GREEN = 'Green: Protect from Missiles. Let your ring handle the little snakes.';
+const SAY_GREEN = 'Green: Protect from Missiles. Ignore snakelings.';
 const SAY_BLUE = 'Blue: Protect from Magic, even when it uses Ranged.';
 
 const situation = (rotation: 3 | 4) =>
   zulrah.situation({ rotation, snakelings: true, prefix: zulrah.openingRoute(), throughTick: THROUGH_TICK });
 
+/**
+ * Each color's example names its prayer: green (rotation 3, ranged
+ * only) needs Protect from Missiles, blue (rotation 4, mostly magic) Protect from Magic
+ * (`PRAYER_FOR` in the binding, judged in `__tests__/zulrahBinding.test.ts`). The Tech's own teaching
+ * leaves the answer open: Guided and Drill draw a world at random before Zulrah comes up.
+ */
 const variations: Variation[] = [
-  { name: 'Green Zulrah' },
+  {
+    name: 'Green Zulrah',
+    aliases: ['Serpentine', 'Protect from Missiles'],
+    teaching: {
+      focus: 'When green Zulrah surfaces in the east, use Protect from Missiles.',
+      ending: 'Green used only Ranged here. Later, in the Jad phase, it switches styles.',
+    },
+  },
   {
     name: 'Blue Zulrah',
     situation: situation(4),
     example: { prayer: [zulrah.prayerDecision('blue', SAY_BLUE)] },
+    aliases: ['Tanzanite', 'Protect from Magic'],
+    teaching: {
+      focus: 'When blue surfaces in the east, use Protect from Magic.',
+      ending: 'Blue mostly uses Magic. Keep Protect from Magic on even if it fires a Ranged attack.',
+    },
   },
 ];
 
@@ -49,9 +67,13 @@ export default tech({
   goalVersion: 1,
   purpose: 'learn',
   buildsOn: 'zulrah-start-and-tail',
-  // `about` is the one line of this lesson every learner reads (the chooser's row and preview), so it
-  // carries the snakeling advice.
-  about: 'Pray by color. A ring of recoil kills little snakes when they hurt you.',
+  about: "Choose your prayer by Zulrah's color. Let your ring of recoil handle the snakelings.",
+  // The snakeling advice is in the opening shared by both examples.
+  teaching: {
+    opening: 'Your ring of recoil kills snakelings when they hurt you. Focus on Zulrah.',
+    focus: "Watch Zulrah's color as it surfaces in the east. Turn on the matching protection prayer.",
+  },
+  aliases: ['prayer', 'protection prayer', 'green', 'blue', 'snakelings', 'pray by color'],
   evidence: [
     'docs/encounters/zulrah-facts-spec.md#fight-structure',
     'docs/encounters/zulrah-facts-spec.md#mechanics',

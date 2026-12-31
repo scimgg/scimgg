@@ -1,6 +1,7 @@
 import type { Tech } from '../model';
 import { TrainingSession } from '../session';
 import type { TrainingSessionView } from '../sessionView';
+import { variationsOf } from '../tech';
 import { type FakeFrame, FakeHost } from './fakeHost';
 import { markerNpcs, markers } from './lessonFixtures';
 import { engineFor } from './testEngine';
@@ -11,6 +12,19 @@ import { engineFor } from './testEngine';
  */
 
 export * from './lessonFixtures';
+
+/**
+ * Session options that play exactly world `index` of `lesson` in Guided and Drill: its setup's and
+ * arrangement's example was shown, and the pick among the worlds they share is this one.
+ */
+export function inWorld(lesson: Tech, index: number) {
+  const worlds = variationsOf(lesson);
+  const { variations } = lesson;
+  const outcomes = worlds.flatMap((world, at) =>
+    world.setup === worlds[index].setup && variations?.[at].arrangement === variations?.[index].arrangement ? [at] : [],
+  );
+  return { variation: index, pickVariation: () => outcomes.indexOf(index) };
+}
 
 export function open(
   subject: Tech,

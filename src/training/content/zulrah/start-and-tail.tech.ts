@@ -17,7 +17,15 @@ export default tech({
   title: 'Start the fight and dodge the tail',
   goalVersion: 1,
   purpose: 'learn',
+  // The opening's clouds leave five of the island's 69 tiles clear, four at the north-east tip
+  // (`__tests__/zulrahArena.test.ts`); both marked places are among them.
   about: 'Find a clear spot, attack Zulrah, and dodge two tail slams.',
+  teaching: {
+    opening: 'Run to the northeast tip to avoid the first venom clouds.',
+    focus: 'Attack Zulrah. Each time red Zulrah stares at you, move two tiles to dodge its tail.',
+    ending: "The tail struck where you stood when the stare began. Prayer alone can't stop it.",
+  },
+  aliases: ['tail', 'dodging', 'red Zulrah', 'Magma', 'stare'],
   evidence: [
     'docs/encounters/zulrah-facts-spec.md#mechanics',
     'docs/encounters/zulrah-facts-spec.md#measured-in-the-captures',

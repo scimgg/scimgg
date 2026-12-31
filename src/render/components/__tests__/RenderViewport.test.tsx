@@ -47,10 +47,12 @@ import type { WorldToClient } from '../worldToClient';
 
 const restoredContext = vi.hoisted(() => ({
   current: undefined as RestoredPresentation | undefined,
+  sceneSettled: false,
 }));
 vi.mock('../../../contexts/SimulationContext', () => ({
   useSimulationContext: () => ({
     restoredPresentation: restoredContext.current,
+    sceneSettled: restoredContext.sceneSettled,
   }),
 }));
 const initialArena = getArenaConfig();
@@ -404,6 +406,57 @@ describe('restored presentation in both viewport clocks', () => {
       expect(draw(600)?.interpolatedTick).toBe(11.5);
     }
     expect(build.mock.calls.at(-1)?.[0].restoredPresentation).toBe(restoredContext.current);
+  });
+});
+
+describe.each([
+  { name: '2D', ViewportComponent: RenderViewport },
+  { name: '3D', ViewportComponent: RenderViewport3D },
+])('$name view of a tick shown finished on arrival', ({ ViewportComponent }) => {
+  afterEach(() => {
+    restoredContext.sceneSettled = false;
+  });
+
+  it('draws it over from its first frame while its time runs on, then plays the next tick', () => {
+    let nowMs = 1000;
+    let frame: FrameRequestCallback | undefined;
+    vi.spyOn(performance, 'now').mockImplementation(() => nowMs);
+    animationFrames.clock.reset();
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      frame = callback;
+      return 1;
+    });
+    const store = new TickProgressStore();
+    const build = vi.fn((_context: RenderContext) => createQueue());
+    const props = {
+      onTileClick: vi.fn(),
+      showCoordinates: false,
+      renderer: makeRenderer(),
+      sceneBuilder: { ...makeSceneBuilder(), build },
+    };
+    const viewport = (currentTick: number) => (
+      <TickProgressProvider store={store}>
+        <ViewportComponent {...props} simulationState={{ ...makeSimulationState(), currentTick }} />
+      </TickProgressProvider>
+    );
+    const draw = (atMs: number) => {
+      nowMs = atMs;
+      act(() => frame?.(atMs));
+      const drawn = build.mock.lastCall?.[0].interpolatedTick;
+      expect(store.getSceneTick()).toBe(drawn);
+      return { drawn, time: store.getSnapshot() };
+    };
+
+    restoredContext.sceneSettled = true;
+    const view = render(viewport(10));
+    expect(draw(1000)).toEqual({ drawn: 11, time: 10 });
+    expect(draw(1300)).toEqual({ drawn: 11, time: 10.5 });
+    expect(draw(5000)).toEqual({ drawn: 11, time: 11 });
+
+    restoredContext.sceneSettled = false;
+    view.rerender(viewport(11));
+    expect(draw(5000)).toEqual({ drawn: 11, time: 11 });
+    expect(draw(5300)).toEqual({ drawn: 11.5, time: 11.5 });
   });
 });
 

@@ -49,12 +49,13 @@ const END: RunEnd = {
 
 export default tech({
   id: 'verzik-p3-webs',
-  title: 'Running webs',
+  title: 'Swing while running webs',
   goalVersion: 1,
   purpose: 'method',
   topic: 'Webs',
   pauseAfterAttempt: true,
-  about: 'Six swings clockwise, from the south to your second west hit.',
+  about: 'Run clockwise and swing six times. Start on the south side and finish on your second swing from the west.',
+  teaching: { focus: 'Click Verzik as you reach the middle of each side, then run around the next corner.' },
   evidence: [
     'docs/encounters/verzik-facts-spec.md#webs-and-yellow-pools',
     'src/encounters/verzik/partner/webRun.ts',

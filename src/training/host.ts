@@ -34,6 +34,11 @@ export interface LearnerInputGate {
    * applied, so a step the application itself makes comes after.
    */
   applied?(intent: LearnerIntent, beforeTick: number): void;
+  /**
+   * Asked while the clock runs, each time a tick is due and before anything of it happens. False: this gate
+   * has just held the clock (`TrainingHost.holdClock`), and the tick waits for its release. Absent, true.
+   */
+  tickDue?(): boolean;
 }
 
 /**
@@ -49,6 +54,13 @@ export type LearnerInputPolicy = 'allowed' | 'blocked' | LearnerInputGate;
  * does, automatically with auto-advance on, by their own manual stepping with it off.
  */
 export type ClockPace = 'self' | 'player';
+
+/**
+ * One step of a quiet replay (`TrainingHost.reconstruct`): `sample` is the seek's last sample on the
+ * first call, then each tick replayed; `frame` captures that tick's display frame. Returns the inputs
+ * to apply before the next advance, or null to stop.
+ */
+export type Reconstruction<Frame> = (sample: Sample, frame: () => Frame) => readonly TakeInput[] | null;
 
 /** What the mounted fight reports to the session. */
 export type HostEvent =
@@ -85,6 +97,19 @@ export interface TrainingHost<Frame = unknown> {
    * refused.
    */
   prepare(tech: Tech): Promise<SeekBoundary>;
+  /**
+   * Replays `tech`'s situation quietly and plays on from it: applies the situation as `prepare` does,
+   * then hands `play` the seek's last sample and, after each advance, the sample just committed, each
+   * with a way to take that tick's display frame (`captureFrame`'s kind). `play` answers with the
+   * inputs to apply before the next advance (applied as `feed` applies them), or null to stop there;
+   * the replay also stops when the engine cannot advance. Read each sample during its call only.
+   *
+   * Like `prepare`, it is quiet: no host events, sounds, chat, recording or published fight results
+   * while it runs, and none of its ticks' events reach the renderer afterwards. The engine is left on
+   * the last tick replayed, shown as the live fight, with the walk then in force kept going once the
+   * clock runs. Returns that tick as a boundary. Rejects when the baseline is refused or `play` throws.
+   */
+  reconstruct(tech: Tech, play: Reconstruction<Frame>): Promise<SeekBoundary>;
   /**
    * The example's performance, pre-rolled quietly on the mounted engine (`PerformanceCache`), which
    * it leaves on the situation. Rejects when the example fails its own goal.

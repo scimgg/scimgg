@@ -1,5 +1,6 @@
 import type React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useReportGamePanelShownTab } from '../../contexts/GamePanelTabContext';
 import { useReplayPanelPresentation, useReportPanelPresentation } from '../../contexts/ReplayPresentationContext';
 import type { AmmoSlot } from '../../core/encounters/types';
 import type { GamePanelShowRequest } from '../../core/gamePanelTabStore';
@@ -921,11 +922,12 @@ export const GamePanel: React.FC<GamePanelProps> = ({
   // modes, so the panel could not get there, and writing the viewer's own state would surface
   // when playback ended. The one exception is the Audio page while the replay is already showing
   // it: its volumes are the viewer's own and stay editable, so the reveal just marks the control.
-  const replayShowsAudio =
-    activeTab === 'settings' &&
-    settingsSubTab === 'audio' &&
-    (clientLayoutMode !== 'mobile' || mobileModes.panelOpen) &&
-    (clientLayoutMode !== 'modern' || modernPanelShown);
+  const panelBodyShown =
+    (clientLayoutMode !== 'mobile' || mobileModes.panelOpen) && (clientLayoutMode !== 'modern' || modernPanelShown);
+  const replayShowsAudio = activeTab === 'settings' && settingsSubTab === 'audio' && panelBodyShown;
+  // The tab on screen, for a Guided hold pointing at a control (App's `openTab`): none while the
+  // Mobile or Modern panel is closed, though its last tab stays selected.
+  useReportGamePanelShownTab(panelBodyShown ? activeTab : null);
   useGamePanelRevealDestination(
     (id) => {
       if (!navigationFollowsReplay) return null;

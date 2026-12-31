@@ -2,9 +2,9 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { TECHS } from '../catalog';
-import type { Tech } from '../model';
+import type { MethodDetails, Tech } from '../model';
 import { wordCount } from '../reading';
-import { variationName, variationsOf } from '../tech';
+import { resolvedTeaching, TEACHING_FIELDS, variationName, variationsOf } from '../tech';
 
 /**
  * Lesson text is American English: every string of a shipped Tech a learner can read. Game names stay
@@ -50,11 +50,16 @@ const NOT_IN_GAME_FONTS = /[\u2019\u2039\u203a\u2192\u2190\u25b8\u2715\u2026]/;
  */
 const MISS_REASON_WORDS = 30;
 
+/** What to notice and what to do, with room to explain why if the cue alone would mislead. */
+const FOCUS_WORDS = 25;
+/** One decision while Guided waits. Allow a short cue plus the full name of a tile or prayer. */
+const PROMPT_WORDS = 14;
+
 /**
  * Where a lesson teaches at length, and so may run past {@link MISS_REASON_WORDS}: its goal and the
  * chooser's lines.
  */
-const TEACHING = /\/ (about|menu summary|menu intro|menu topic .*)$/;
+const TEACHING = /\/ (about|menu .*|.* teaching .*|study mark .*)$/;
 
 /** Every authored string of `tech` a learner can be shown, with where it is. */
 function copyOf(tech: Tech): { where: string; text: string }[] {
@@ -77,9 +82,31 @@ function copyOf(tech: Tech): { where: string; text: string }[] {
     add(`menu topic ${topic} intro`, intro);
     add(`menu topic ${topic} heading`, listHeading);
   }
-  for (const world of variationsOf(tech)) {
+  for (const alias of menu?.aliases ?? []) add('menu alias', alias);
+  for (const term of menu?.startHere?.terms ?? []) add('menu start here', term);
+  const method = (at: string, details: MethodDetails) => {
+    for (const field of ['target', 'weapon', 'where'] as const) add(`${at} ${field}`, details[field]);
+    for (const alias of details.aliases ?? []) add(`${at} alias`, alias);
+  };
+  for (const [topic, details] of Object.entries(menu?.methods ?? {})) method(`menu method ${topic}`, details);
+  add('menu filter', menu?.filter?.label);
+  for (const choice of menu?.filter?.choices ?? []) {
+    add('menu filter choice', choice.label);
+    for (const alias of choice.aliases ?? []) add('menu filter alias', alias);
+  }
+  for (const alias of tech.aliases ?? []) add('alias', alias);
+  add('exercise group', tech.exerciseGroup);
+  add('count', tech.count?.beat?.acts);
+  for (const [index, mark] of (tech.study?.marks ?? []).entries()) {
+    add(`study mark ${index} label`, mark.label);
+    add(`study mark ${index} observation`, mark.observation);
+  }
+  for (const [index, world] of variationsOf(tech).entries()) {
     const name = variationName(world);
     add('variation', name);
+    const teaching = resolvedTeaching(tech, index);
+    for (const field of TEACHING_FIELDS) add(`${name ?? 'world'} teaching ${field}`, teaching[field]);
+    for (const alias of tech.variations?.[index]?.aliases ?? []) add(`${name} alias`, alias);
     for (const section of world.sections) {
       const at = `${name ?? 'world'} / ${section.id}`;
       add(`${at} name`, section.name);
@@ -106,6 +133,19 @@ const copy = TECHS.flatMap(copyOf);
 describe('lesson text', () => {
   it('is found for every Tech', () => {
     for (const tech of TECHS) expect(copy.some((entry) => entry.where.startsWith(`${tech.id} /`))).toBe(true);
+  });
+
+  it('keeps the focus and each Guided prompt short', () => {
+    const tooLong = copy.filter(({ where, text }) => {
+      if (where.endsWith(' teaching focus')) return wordCount(text) > FOCUS_WORDS;
+      if (where.endsWith(' prompt')) return wordCount(text) > PROMPT_WORDS;
+      return false;
+    });
+    expect(tooLong).toEqual([]);
+  });
+
+  it('leaves attack ratios to method labels and search, not lesson titles', () => {
+    for (const lesson of TECHS) expect(lesson.title, lesson.id).not.toMatch(/\d+\s*:\s*\d+/);
   });
 
   it('uses American spelling', () => {

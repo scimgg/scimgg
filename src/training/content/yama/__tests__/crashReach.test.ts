@@ -41,7 +41,10 @@ describe.skipIf(!yamaArenaAvailable())("Guided's crash holds on Yama's real aren
     // The diagonal set aimed on 59 at [18,37]: its perfect tiles [19,38] and [17,36] are walls.
     expect(arena.walkableTiles?.has('19,38')).toBe(false);
     expect(arena.walkableTiles?.has('17,36')).toBe(false);
-    expect(view().guided?.hold).toMatchObject({ tick: 59, prompt: 'No perfect tile reachable: step to either side.' });
+    expect(view().guided?.hold).toMatchObject({
+      tick: 59,
+      prompt: 'No perfect dodge in reach. Step to either side.',
+    });
     // Some click clears it: the learner tries tiles nearby until one is taken.
     const tried: string[] = [];
     for (let dx = -2; dx <= 2 && view().guided?.state === 'holding'; dx++) {

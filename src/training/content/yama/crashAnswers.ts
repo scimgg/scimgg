@@ -114,8 +114,8 @@ export function crashStillCatches(set: CrashSet, tell: number, at: (tick: number
 export const CRASH_LINES: Record<FireballAngle, { readonly name: string; readonly across: string }> = {
   vertical: { name: 'Fireballs north–south', across: 'east or west' },
   horizontal: { name: 'Fireballs east–west', across: 'north or south' },
-  diagonal: { name: 'Fireballs diagonal', across: 'north-east or south-west' },
-  'diagonal-alt': { name: 'Fireballs diagonal', across: 'north-west or south-east' },
+  diagonal: { name: 'Diagonal fireballs', across: 'northeast or southwest' },
+  'diagonal-alt': { name: 'Diagonal fireballs', across: 'northwest or southeast' },
 };
 
 export type CrashAnswer = { readonly accepted: true } | { readonly accepted: false; readonly reason: string };
@@ -172,7 +172,7 @@ export function perfectAnswer(set: CrashSet, at: (tick: number) => Tile): CrashA
     ? { accepted: true }
     : {
         accepted: false,
-        reason: 'Not a perfect dodge. Only the tile exactly one step to the side of the center fireball counts.',
+        reason: 'For a perfect dodge, step exactly one tile to the side of the center fireball.',
       };
 }
 
@@ -248,5 +248,5 @@ export function crashAim(tell: CrashTell, rule: 'ordinary' | 'perfect'): CrashHo
   };
   return someClickAnswers(tell.facts, lastRead(set), sides, perfect.answer)
     ? perfect
-    : { ...ordinary, instruction: 'No perfect tile reachable: step to either side.' };
+    : { ...ordinary, instruction: 'No perfect dodge in reach. Step to either side.' };
 }

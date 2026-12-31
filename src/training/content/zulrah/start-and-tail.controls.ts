@@ -120,24 +120,49 @@ export default controls(startAndTail, [
     failsOn: { ...second, evidence: 'tail slam', kind: 'hazard', tick: 43 },
   },
   {
-    name: 'Guided refuses a run to the tile beside the tip',
+    // The clouds miss it: Guided takes the run, and says the learner has to move on for the tail.
+    name: 'Guided takes a run to the tile beside the tip',
+    take: example,
+    guidedAnswer: { sectionId: 'opening', offset: 1, click: walkTo([33, 69]), expect: 'accepted' },
+  },
+  {
+    name: 'Guided takes a run to the northwest tip',
+    take: example,
+    guidedAnswer: { sectionId: 'opening', offset: 1, click: walkTo(NW_TIP), expect: 'accepted' },
+  },
+  {
+    name: 'Guided refuses a run the clouds catch',
     take: example,
     guidedAnswer: {
       sectionId: 'opening',
       offset: 1,
-      click: walkTo([33, 69]),
-      expect: { refused: 'Click the northeast tip' },
+      click: walkTo([33, 67]),
+      expect: { refused: 'Clouds will land on that tile.' },
     },
   },
   {
-    name: 'Guided refuses a run to the northwest tip',
-    take: example,
-    guidedAnswer: {
-      sectionId: 'opening',
-      offset: 1,
-      click: walkTo(NW_TIP),
-      expect: { refused: 'Click the northeast tip' },
-    },
+    // Moving on straight away gets round before the clouds close the bottom of the island.
+    name: 'runs to the northwest tip, then straight back to the northeast one',
+    take: withSection('opening', [
+      beforeOffset(1, walkTo(NW_TIP)),
+      beforeOffset(7, walkTo(NE_TIP)),
+      beforeOffset(19, zulrah.attackZulrah),
+    ]),
+    passes: true,
+  },
+  {
+    name: 'leaves the northwest tip a tick too late',
+    take: withSection('opening', [beforeOffset(1, walkTo(NW_TIP)), beforeOffset(8, walkTo(NE_TIP))]),
+    failsOn: { ...opening, evidence: 'venom cloud at the start', kind: 'hazard', tick: 15 },
+  },
+  {
+    name: 'stands beside the tip, then moves onto it before the stare',
+    take: withSection('opening', [
+      beforeOffset(1, walkTo([33, 69])),
+      beforeOffset(8, zulrah.attackZulrah),
+      beforeOffset(25, walkTo(NE_TIP)),
+    ]),
+    passes: true,
   },
   {
     name: 'Guided refuses a dodge of one tile',

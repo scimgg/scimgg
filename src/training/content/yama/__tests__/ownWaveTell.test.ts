@@ -23,7 +23,7 @@ afterEach(() => {
 
 /** The wave checks a ground click answers, known before a run's first decision. */
 const WAVE_CHECKS = ['shadow wave hit', 'shadow wave skip', 'Shadow Crash hit'];
-const WAVE_HOLD = 'Wave: step into it, or run through.';
+const WAVE_HOLD = 'Step into the wave or run through it.';
 /** The learner's own walk to `to`, made from `from` and before the tell on `before`. */
 const walkedTo = (to: Tile, from: number, before: number) => ({ label: `to [${to}]`, to, from, before });
 const waveHits = (run: DisplacedRun) =>
@@ -41,15 +41,18 @@ const waveHits = (run: DisplacedRun) =>
 describe('a wave that reaches the learner before the lesson’s tell for it', () => {
   it('far down the waves’ path in the full lesson: held for each wave before it reaches them, and never hit', async () => {
     // Eleven tiles south of the middle tile before the first loop's close pair of waves: they reach the
-    // learner on ticks 107 and 113, six and seven ticks before the middle tile.
+    // learner on ticks 107 and 113, six and seven ticks before the middle tile. The dodge of the last
+    // Shadow Crash set before them, marked clear of the first, puts that one off by two ticks.
     const run = await playDisplaced(mageWaves, 0, null, walkedTo([30, 24], 88, 101), null, 131, WAVE_CHECKS);
     expect(run.moved).toBe(true);
     const own = run.tells.filter((tell) => tell.key.endsWith(':unmarked') && tell.words === WAVE_HOLD);
     expect(own.map((tell) => [tell.tick, tell.kind])).toEqual([
-      [105, 'held'],
+      [107, 'held'],
       [110, 'held'],
     ]);
     for (const tell of own) expect(tell.clicked, `tick ${tell.tick}`).toEqual(tell.marker);
+    // Never told they cannot make it while a dodge still to be asked gets them clear.
+    expect(run.tells.filter((tell) => tell.kind === 'said')).toEqual([]);
     // The lesson's own tells for the same waves, on the example's clock, then ask nothing more of them.
     expect(run.tells.filter((tell) => [111, 118].includes(tell.tick)).map((tell) => tell.kind)).toEqual([
       'quiet',

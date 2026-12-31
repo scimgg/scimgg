@@ -94,9 +94,9 @@ describe.skipIf(!WITH_ITEM_STATS)('the door-altar method, practiced until Graard
     expect(slips[0]).toMatchObject({
       sectionId: 'lap',
       cycle: 2,
-      name: 'second A tile',
-      tick: misclick + 2,
-      reason: 'You did not reach the second A tile in time.',
+      name: "Graardor's attack",
+      tick: misclick + 3,
+      reason: 'Graardor attacked you.',
     });
     // Out of step with him, the same clicks do not bring the clean lap back (the encounter's case A):
     // every later lap is still opened on his rhythm and judged, until he dies.
@@ -126,7 +126,7 @@ it.skipIf(!WITH_ITEM_STATS).each([doorAltar, shadow])(
     host.tickUntil(() => session.getSnapshot().phase === 'holding');
     expect(session.getSnapshot().guided?.hold).toMatchObject({
       prompt: MISSILES_PROMPT,
-      tip: 'It blocks Grimspike. The other two sergeants can still hurt you.',
+      tip: 'Protect from Missiles blocks Grimspike. The other two sergeants can still hurt you.',
     });
     session.exit();
   },

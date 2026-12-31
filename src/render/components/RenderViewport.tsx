@@ -220,7 +220,10 @@ export const RenderViewport: React.FC<RenderViewportProps> = ({
   useEffect(() => replayFrameStore?.registerRenderConsumer(), [replayFrameStore]);
   const containerRef = useRef<HTMLDivElement>(null);
   const lastTickTimeRef = useRef<number>(animationFrames.clock.now());
-  const restoredPresentation = useSimulationContext()?.restoredPresentation;
+  const simulationContext = useSimulationContext();
+  const restoredPresentation = simulationContext?.restoredPresentation;
+  const sceneSettledRef = useRef(false);
+  sceneSettledRef.current = simulationContext?.sceneSettled === true;
   const restoredPresentationRef = useRef(restoredPresentation);
   const restoredClockRef = useRef(new RestoredPresentationClock());
   const lastKnownTickRef = useRef<number>(simulationState.currentTick);
@@ -1006,11 +1009,16 @@ export const RenderViewport: React.FC<RenderViewportProps> = ({
           )
         : undefined;
       const paused = ordinaryPaused || restoredSample?.held === true;
+      const settled = !replayIsReplayingRef.current && sceneSettledRef.current;
+      const runningProgress = Math.min(elapsed / tickIntervalMs, 1.0);
       const tickProgress =
-        replayPresentation?.tickProgress ?? restoredSample?.tickProgress ?? Math.min(elapsed / tickIntervalMs, 1.0);
+        replayPresentation?.tickProgress ?? restoredSample?.tickProgress ?? (settled ? 1 : runningProgress);
       const interpolatedTick =
         replayPresentation?.interpolatedTick ?? restoredSample?.interpolatedTick ?? state.currentTick + tickProgress;
-      tickProgressStoreRef.current?.set(interpolatedTick);
+      tickProgressStoreRef.current?.set(
+        settled ? state.currentTick + runningProgress : interpolatedTick,
+        interpolatedTick,
+      );
 
       // Countdown positioning walks while the tick (and so tickProgress) stays put at 0.
       const preparation = replayPresentation ? null : (getStartPositionPreparationRef.current?.() ?? null);

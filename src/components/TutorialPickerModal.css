@@ -17,17 +17,19 @@
   box-sizing: border-box;
 }
 .tp-shell {
-  --tp-gutter: 24px;
-  --tp-row-inset: 14px;
+  --tp-pad: 18px;
+  --tp-row: 36px;
   position: relative;
   display: flex;
   flex-direction: column;
-  width: min(840px, 100%);
-  max-height: 100%;
+  width: min(800px, 100%);
+  height: min(560px, 100%);
   border: 1px solid var(--modal-card-border);
   border-top-color: var(--chrome-cap-edge);
   border-radius: var(--modal-radius);
   background: var(--color-bg-solid);
+  overflow-wrap: anywhere;
+  container-type: inline-size;
 }
 .tp-shell::before {
   content: "";
@@ -37,849 +39,697 @@
   box-shadow: var(--modal-card-shadow);
   pointer-events: none;
 }
-.tp-shell[data-page="course"]:has(.tp-columns[data-paired]) {
-  width: min(1120px, 100%);
-}
-/* Docked beside the live scene (TRAINING_PANEL_WIDTH_PX): the overlay is the panel's box, with no
-   scrim, and its columns stack. Layout only; the look is the centred page's. */
 .tp-overlay[data-presentation="panel"] {
   inset: 0 var(--tp-dock-right, 0px) 0 auto;
   width: 440px;
   padding: 0;
   background: none;
 }
-.tp-shell[data-presentation="panel"],
-.tp-shell[data-presentation="panel"][data-page="course"]:has(.tp-columns[data-paired]) {
+.tp-shell[data-presentation="panel"] {
   width: 100%;
   height: 100%;
+  border-radius: 0;
+}
+.tp-shell[data-presentation="centered"]:has(.tp-home):not(:has(.tp-tabs)) {
+  height: auto;
+  max-height: min(660px, 100%);
+}
+.tp-shell :is(h1, h2, h3, b, strong) {
+  margin: 0;
+  font:
+    16px / 20px "RuneScape Bold 12",
+    sans-serif;
+  color: var(--color-heading);
+}
+.tp-shell p {
+  margin: 0;
+}
+.tp-shell small {
+  font:
+    16px / 18px "RuneScape Plain 11",
+    sans-serif;
+  color: var(--color-secondary);
+}
+.tp-shell button:where(:not(.osrs-btn, .close-button, .ts-icon-btn, .ts-mark button)) {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tp-row);
+  min-width: 0;
+  padding: 3px 8px;
+  gap: 6px;
+  font: inherit;
+  text-align: left;
+  color: var(--color-secondary);
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.tp-shell button:where(:not(.osrs-btn, .close-button, .ts-icon-btn, .ts-mark button)):hover {
+  background: var(--color-surface-hover);
+  color: var(--color-heading);
+}
+.tp-shell button:where(:not(.osrs-btn, .close-button, .ts-icon-btn, .ts-mark button)):active {
+  background: var(--color-surface-inset);
 }
 .tp-head {
   display: flex;
   flex: none;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 18px 12px 18px var(--tp-gutter);
+  align-items: center;
+  gap: 6px;
+  padding: 6px 6px 6px var(--tp-pad);
   background: var(--chrome-cap-bg);
   border-bottom: 1px solid var(--color-border);
+}
+.tp-head h1 {
+  font:
+    32px / 36px "RuneScape Bold 12",
+    sans-serif;
+  margin-right: auto;
+  min-width: 0;
 }
 .tp-head .close-button {
   width: 44px;
   height: 44px;
-}
-.tp-head-actions {
-  display: flex;
   flex: none;
-  align-items: center;
-  align-self: flex-start;
-  gap: 8px;
+  margin-left: 0;
 }
-.tp-head-divider {
-  width: 1px;
-  height: 16px;
-  background: var(--color-border);
-}
-:root[data-mobile-ui] .tp-head-actions {
-  gap: 6px;
-}
-.tp-identity {
-  min-width: 0;
-  align-self: center;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 14px;
-}
-.tp-shell:not([data-page="home"]) .tp-identity {
-  /* Center the first 36px title line on the 44px actions, even when the title wraps. */
-  align-self: flex-start;
-  padding-top: 4px;
-  column-gap: 8px;
-}
-.tp-head h1 {
-  overflow-wrap: anywhere;
-  margin: 0;
-  color: var(--color-heading);
-  font:
-    32px / 36px "RuneScape Bold 12",
-    sans-serif;
-}
-.tp-subtitle {
-  color: var(--color-secondary);
-}
-/* The original quiet text link (`.tp-link` gives it its ink and face); the rule beside it keeps it
-   apart from Close, as the drawers' headers do for their search mark. */
-.tp-home-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+.tp-head .tp-link {
+  padding-inline: 4px;
   white-space: nowrap;
-}
-.tp-body {
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 0;
-  background: var(--color-bg-solid);
-}
-.tp-columns > section {
-  padding: 20px var(--tp-gutter);
-}
-.tp-columns[data-paired] {
-  display: grid;
-  grid-template-columns: minmax(0, 10fr) minmax(0, 11fr);
-}
-.tp-columns[data-paired] > section:first-child {
-  background: var(--chrome-cap-bg);
-  border-right: 1px solid var(--color-border);
-}
-.tp-body h2,
-.tp-body h3,
-.tp-choice b {
-  margin: 0;
-  color: var(--color-heading);
-  font:
-    16px / 20px "RuneScape Bold 12",
-    sans-serif;
-}
-.tp-body h3 {
-  color: var(--color-secondary);
-}
-.tp-body .tp-home h2 {
-  margin-bottom: 12px;
-}
-.tp-lesson-head {
-  display: flex;
-  min-height: 32px;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0 8px;
-}
-.tp-lesson-head:not(:first-child) {
-  margin-top: 16px;
-  padding-top: 12px;
-  border-top: 1px solid var(--color-border);
-}
-.tp-course-intro {
-  margin: 0 0 12px;
-  text-wrap: balance;
-}
-.tp-path,
-.tp-topic,
-.tp-destination {
-  margin-top: 14px;
-}
-/* Space separates lessons; a rule separates one group of them from the next. */
-.tp-topic + .tp-topic {
-  padding-top: 12px;
-  border-top: 1px solid var(--color-border);
-}
-.tp-topic-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 10px;
-  margin-bottom: 4px;
-  overflow-wrap: anywhere;
-}
-.tp-topic-head p {
-  margin: 0;
-}
-/* A mechanic is a lookup, not another numbered path. Its topic and title share one press area. */
-.tp-columns[data-compact] .tp-topic {
-  margin-top: 4px;
-}
-.tp-columns[data-compact] .tp-topic + .tp-topic {
-  padding-top: 3px;
-}
-/* A method's title, introduction and first step stay together when descriptions expand. */
-.tp-topic-head + .tp-path,
-.tp-columns[data-compact] .tp-path {
-  margin-top: 8px;
-}
-.tp-lesson-head + .tp-topic:has(.tp-path) {
-  margin-top: 8px;
-}
-.tp-columns[data-compact] .tp-topic + .tp-topic:has(.tp-topic-head),
-.tp-columns[data-compact] .tp-topic:has(.tp-topic-head) + .tp-topic {
-  margin-top: 12px;
-  padding-top: 12px;
-}
-.tp-columns[data-compact] .tp-topic[data-grouped] {
-  margin-top: 0;
-  padding-top: 0;
-  border: 0;
-}
-.tp-lesson-head:has(+ .tp-topic[data-grouped]) {
-  gap: 12px;
-  margin-top: 0;
-  padding-top: 0;
-  border-top: 0;
-}
-.tp-topic + .tp-lesson-head:has(+ .tp-topic[data-grouped]) {
-  margin-top: 8px;
-}
-.tp-lesson-head:has(+ .tp-topic[data-grouped]) h2 {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex: 1;
-  color: var(--color-secondary);
-}
-.tp-lesson-head:has(+ .tp-topic[data-grouped]) h2::after {
-  content: "";
-  height: 1px;
-  flex: 1;
-  background: var(--color-border);
-}
-.tp-topic-label {
-  flex: 0 0 30%;
-  max-width: 148px;
-  overflow-wrap: anywhere;
-  color: var(--color-secondary);
-}
-.tp-next {
-  color: var(--color-secondary);
-}
-.tp-open {
-  color: var(--color-heading);
-  font-family: "RuneScape Bold 12", sans-serif;
   flex: none;
-}
-.tp-choice {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  /* The text keeps the column's edge; the press area and its fill reach into the gutter. */
-  width: calc(100% + 2 * var(--tp-row-inset));
-  margin-inline: calc(-1 * var(--tp-row-inset));
-  padding: 8px calc(var(--tp-row-inset) - 1px);
-  border: 1px solid transparent;
-  border-radius: var(--modal-radius);
-  background: transparent;
-  color: var(--color-text-body);
-  cursor: pointer;
-  text-align: left;
-  touch-action: manipulation;
-  font: inherit;
-}
-.tp-choice + .tp-choice {
-  margin-top: 4px;
-}
-.tp-choice-text {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.tp-topic-label + .tp-choice-text,
-.tp-choice[data-node] .tp-choice-text {
-  flex: 1;
-}
-.tp-choice b {
-  color: var(--color-accent-text);
-}
-.tp-choice-text > span {
-  display: block;
-  margin-top: 2px;
-}
-/* Keep the suggested exercise out of the narrow column between a topic and View lesson. */
-.tp-choice:has(.tp-topic-label + .tp-choice-text > span) {
-  display: grid;
-  grid-template-columns: min(30%, 148px) minmax(0, 1fr) auto;
-  row-gap: 0;
-}
-.tp-choice:has(.tp-topic-label + .tp-choice-text > span) .tp-choice-text {
-  display: contents;
-}
-.tp-choice:has(.tp-topic-label) .tp-choice-text > :is(small, span) {
-  grid-column: 1 / -1;
-}
-.tp-choice:has(.tp-topic-label) .tp-open {
-  grid-area: 1 / 3;
-}
-.tp-choice small {
-  display: block;
-  color: var(--color-secondary);
-  font: inherit;
-}
-.tp-arrow {
-  display: inline-flex;
-  flex: none;
-  color: var(--color-secondary);
-}
-.tp-choice[data-primary] {
-  border-color: var(--color-secondary);
-  background-color: var(--primary-dim);
-}
-.tp-choice[data-primary] b,
-.tp-choice[data-primary] .tp-arrow {
-  color: var(--color-heading);
-}
-.tp-choice:hover {
-  background-color: var(--color-surface-hover);
-}
-/* The suggestion survives the pointer: it lightens like the primary button and keeps its frame. */
-.tp-choice[data-primary]:hover {
-  border-color: var(--color-secondary);
-  background-color: color-mix(in srgb, var(--color-secondary) 18%, var(--color-bg-elevated));
-}
-/* The learning path is drawn as one: numbered places joined by a line, ending at the fight they
-   build. Each row paints its own segment as a background image, down the middle of its number.
-   Nothing here is positioned: a positioned row inside the scrolling body loses its LCD text. */
-.tp-path + .tp-destination {
-  margin-top: 0;
-}
-.tp-path > .tp-choice + .tp-choice {
-  margin-top: 0;
-}
-.tp-choice[data-node] {
-  justify-content: flex-start;
-  padding-block: 8px;
-  background-image: linear-gradient(var(--color-border), var(--color-border));
-  /* Join across both transparent button borders, not just their inner padding boxes. */
-  background-origin: border-box;
-  background-repeat: no-repeat;
-  background-size: 2px 100%;
-  background-position: calc(var(--tp-row-inset) + 11px) 0;
-}
-.tp-path > .tp-choice[data-node]:first-child {
-  background-size: 2px 50%;
-  background-position: calc(var(--tp-row-inset) + 11px) 100%;
-}
-.tp-choice[data-node="end"],
-.tp-path:not(:has(+ .tp-destination)) > .tp-choice[data-node]:last-of-type {
-  background-size: 2px 50%;
-}
-/* A search can leave one numbered step with nothing to join it to. */
-.tp-path:not(:has(+ .tp-destination)) > .tp-choice[data-node]:only-of-type {
-  background-image: none;
-}
-.tp-node {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border: 1px solid var(--color-primary-structure);
-  border-radius: var(--modal-radius);
-  background: var(--color-surface-inset);
-  color: var(--color-secondary);
-  font:
-    16px / 16px "RuneScape Bold 12",
-    sans-serif;
-}
-/* Where to start: the one filled place on the path. */
-.tp-choice[data-primary] .tp-node {
-  border-color: var(--color-secondary);
-  background: var(--color-secondary);
-  color: var(--color-surface-inset);
-}
-/* The end of the path is the app's own mark: the crest's diamond. */
-.tp-choice[data-node="end"] .tp-node {
-  /* Clipped, not rotated: a transform would put the mark on its own layer inside the scroller
-     and cost the rows beside it their LCD text. */
-  width: 18px;
-  height: 18px;
-  margin: 0 3px;
-  border: 0;
-  border-radius: 0;
-  background: var(--color-primary);
-  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
-}
-.tp-shell[data-page="lesson"] {
-  width: min(600px, 100%);
-}
-.tp-shell[data-page="lesson"] h1 {
-  text-wrap: balance;
-}
-.tp-lesson {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow-wrap: anywhere;
-}
-.tp-reading,
-.tp-foot {
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 16px var(--tp-gutter);
-  background: var(--color-bg-solid);
-}
-.tp-reading {
-  padding-block: 20px;
-  text-wrap: pretty;
-}
-.tp-reading :is(h2, .tp-lead b),
-.tp-goal b {
-  margin: 0;
-  color: var(--color-heading);
-  font:
-    16px / 20px "RuneScape Bold 12",
-    sans-serif;
-}
-.tp-reading h2 {
-  color: var(--color-secondary);
-}
-.tp-reading p {
-  margin: 0;
-}
-.tp-reading .tp-why {
-  margin-top: 6px;
-}
-.tp-goal {
-  display: flex;
-  gap: 12px;
-  margin-bottom: 12px;
-  text-wrap: pretty;
-}
-.tp-goal b {
-  flex: none;
-}
-.tp-goal div {
-  display: grid;
-}
-.tp-goal span {
-  grid-area: 1 / 1;
-}
-.tp-goal span[aria-hidden] {
-  visibility: hidden;
-}
-.tp-foot {
-  flex: none;
-  background: var(--chrome-cap-bg);
-  border-top: 1px solid var(--color-border);
-}
-.tp-start {
-  position: relative;
-  display: grid;
-  grid-template-columns: min(32%, 148px) minmax(0, 1fr);
-  align-items: center;
-  gap: 12px;
-}
-.tp-start + .tp-start {
-  margin-top: 8px;
-}
-/* The explanation is part of the real button's target. */
-.tp-start .osrs-btn::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-}
-.tp-link {
-  min-height: 32px;
-  padding: 4px;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-  touch-action: manipulation;
-  color: var(--color-secondary);
-  font: inherit;
-}
-.tp-link:hover {
-  color: var(--color-accent-text);
-  background: var(--color-surface-hover);
-}
-.tp-link.tp-switch {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 6px 0 -8px -4px;
-}
-.tp-lesson-head .tp-link {
-  margin-right: -4px;
-  text-decoration: underline;
-  text-decoration-color: var(--color-primary-structure);
-  text-underline-offset: 3px;
-}
-@media (max-height: 620px) {
-  /* On very short screens, keep at least a line of the introduction above the starts. */
-  .tp-foot {
-    max-height: calc(100% - 60px);
-  }
-  .tp-shell {
-    --tp-gutter: 16px;
-    --tp-row-inset: 9px;
-  }
-  .tp-overlay {
-    padding: 6px;
-  }
-  .tp-head {
-    padding-block: 6px;
-  }
-  .tp-columns > section {
-    padding-block: 10px;
-  }
-  .tp-path,
-  .tp-topic,
-  .tp-destination {
-    margin-top: 8px;
-  }
-  .tp-choice {
-    padding-block: 5px;
-  }
-  .tp-choice[data-node] {
-    padding-block: 6px;
-  }
-  .tp-choice + .tp-choice {
-    margin-top: 2px;
-  }
-  .tp-topic + .tp-topic {
-    padding-top: 8px;
-  }
-}
-@media (max-width: 640px) {
-  .tp-columns[data-paired] {
-    display: block;
-  }
-  .tp-columns[data-paired] > section:first-child {
-    border-right: 0;
-    border-bottom: 1px solid var(--color-border);
-  }
-}
-/* On a short screen the modes stay beside the prose, not below the fold. */
-@media (min-width: 680px) and (max-height: 540px) {
-  .tp-shell[data-page="lesson"] {
-    width: min(844px, 100%);
-  }
-  .tp-shell[data-page="lesson"] .tp-lesson {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: minmax(0, 1fr);
-  }
-  .tp-shell[data-page="lesson"] .tp-foot {
-    max-height: none;
-    border-top: 0;
-    border-left: 1px solid var(--color-border);
-  }
-  .tp-lesson .tp-reading {
-    padding-block: 16px;
-  }
-  .tp-goal {
-    margin-bottom: 16px;
-    padding-bottom: 12px;
-    border-bottom: 1px solid var(--color-border);
-  }
-}
-/* Docked, the paired columns stack in the panel (after the base and narrow-window rules it overrides). */
-.tp-shell[data-presentation="panel"] .tp-columns[data-paired] {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.tp-shell[data-presentation="panel"] {
-  --tp-gutter: 20px;
-  border-width: 0 0 0 1px;
-  border-radius: 0;
-}
-.tp-shell[data-presentation="panel"]::before {
-  content: none;
-}
-.tp-shell[data-presentation="panel"] .tp-body {
-  flex: 1;
-}
-/* Even when filtering hides the open lesson, only its row gets a fill. */
-.tp-shell:has(.tp-choice[data-selected], .tp-lesson) .tp-choice[data-primary]:not([data-selected]) {
-  border-color: transparent;
-}
-.tp-shell:has(.tp-choice[data-selected], .tp-lesson) .tp-choice[data-primary]:not([data-selected], :hover, :active) {
-  background-color: transparent;
-}
-.tp-shell[data-presentation="panel"] .tp-columns[data-paired] > section:first-child {
-  border-right: 0;
-  border-bottom: 1px solid var(--color-border);
-}
-.tp-shell[data-presentation="panel"] .tp-choice {
-  padding-block: 6px;
-}
-.tp-shell[data-presentation="panel"] .tp-topic[data-grouped] .tp-choice {
-  padding-block: 5px;
-}
-.tp-columns[data-compact] .tp-topic[data-grouped] .tp-choice + .tp-choice {
-  margin-top: 0;
-}
-.tp-shell[data-presentation="panel"] .tp-head {
-  padding-block: 6px;
-}
-.tp-shell[data-presentation="panel"] .tp-columns > section {
-  padding-block: 8px;
-}
-/* The open lesson: the selection's brass well and accent edge. */
-.tp-choice[data-selected],
-.tp-choice[data-selected]:hover {
-  border-color: var(--color-primary);
-  background-color: var(--primary-dim);
-}
-.tp-choice[data-selected] b {
-  color: var(--color-heading);
-}
-/* Press just the ground, keeping the path connector and the selection edge. */
-.tp-shell .tp-choice:active,
-.tp-link:active {
-  background-color: var(--color-surface-inset);
-}
-.tp-notice {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 2px 8px;
-  margin: 2px 0 6px;
-  padding: 8px 12px;
-  border: 1px solid var(--color-border);
-  background: var(--color-bg-elevated);
-  color: var(--color-text-body);
-}
-.tp-notice [data-confirm-leave] {
-  padding: 4px 8px;
-  border: 1px solid var(--color-primary-structure);
-  color: var(--color-heading);
-  font-family: "RuneScape Bold 12", sans-serif;
-}
-.tp-notice-actions {
-  display: flex;
-  gap: 8px;
-}
-.tp-shell[data-presentation="panel"] .tp-lesson {
-  max-height: 65%;
-  border-top: 1px solid var(--color-border);
-}
-.tp-shell[data-presentation="panel"] .tp-reading {
-  padding-block: 6px 16px;
-  background: var(--color-bg-elevated);
-}
-.tp-shell[data-presentation="panel"] .tp-lesson-head:has(+ p) {
-  margin-bottom: 4px;
-}
-.tp-shell[data-presentation="panel"] .tp-foot {
-  padding-block: 12px;
-}
-.tp-foot .tp-notice {
-  justify-content: space-between;
-  margin: 0;
-}
-.tp-foot .tp-notice-actions {
-  margin-left: auto;
-}
-
-/* The larger directories keep their bearings still: only the list moves under its search field.
-   Both panes own their opaque scrolling surface, including when a tour's leave question wraps. */
-.tp-shell[data-library] {
-  width: min(920px, 100%);
-  height: min(620px, 100%);
-}
-.tp-shell[data-library][data-presentation="panel"] {
-  width: 100%;
-  height: 100%;
-}
-.tp-shell[data-library] .tp-body {
-  display: flex;
-  flex: 1;
-  padding: 0;
-}
-.tp-library {
-  flex: 1;
-  display: grid;
-  min-width: 0;
-  min-height: 0;
-  grid-template-columns: minmax(0, 1fr);
-}
-.tp-large-home {
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-}
-.tp-library[data-index] {
-  grid-template-columns: 204px minmax(0, 1fr);
-}
-.tp-simulator,
-.tp-library-rail {
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 16px var(--tp-gutter);
-  background: var(--chrome-cap-bg);
-  border-right: 1px solid var(--color-border);
-}
-.tp-simulator h2 {
-  margin-bottom: 12px;
-}
-.tp-library-rail {
-  padding-inline: 12px;
-}
-.tp-library-rail h2 {
-  margin: 16px 8px 6px;
-}
-.tp-library-rail button {
-  display: block;
-  width: 100%;
-  padding: 8px;
-  border: 1px solid transparent;
-  border-radius: var(--modal-radius);
-  background: transparent;
-  color: var(--color-text-body);
-  text-align: left;
-  overflow-wrap: anywhere;
-  font: inherit;
-  cursor: pointer;
-}
-.tp-library-rail button:hover {
-  background: var(--color-surface-hover);
-}
-.tp-library-rail button[aria-pressed="true"],
-.tp-library-rail button[aria-pressed="true"]:hover {
-  background: var(--primary-dim);
-  border-color: var(--color-primary-structure);
-  color: var(--color-heading);
-}
-.tp-library-main {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  min-width: 0;
-}
-.tp-library-tools {
-  flex: none;
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  padding: 10px var(--tp-gutter);
-  border-bottom: 1px solid var(--color-border);
 }
 .tp-search {
-  flex: 1;
-  min-width: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 8px;
-  border: 1px solid var(--color-border);
+  flex: 0 1 236px;
+  min-width: 100px;
   background: var(--color-surface-inset);
   color: var(--color-secondary);
+  border: 1px solid var(--color-border);
+}
+.tp-head .tp-search:not([data-open]) {
+  flex: none;
+  min-width: 0;
+  background: var(--chrome-cap-bg);
+  border: none;
+}
+.tp-head .tp-search-toggle,
+.tp-head .tp-search-toggle:hover {
+  justify-content: center;
+  padding: 0;
+  background: none;
+  color: var(--color-secondary);
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+}
+.tp-head .tp-search-toggle:hover,
+.tp-head .tp-search-toggle[aria-expanded="true"],
+.tp-head .tp-search-toggle[aria-expanded="true"]:hover {
+  color: var(--color-heading);
+}
+.tp-head .tp-search-toggle[aria-expanded="true"] {
+  flex-basis: 32px;
+  height: 36px;
 }
 .tp-search:has(input:focus) {
   border-color: var(--color-primary);
 }
 .tp-search input {
-  flex: 1;
   min-width: 0;
+  flex: 1;
   height: 36px;
-  padding: 0 2px;
+  background: transparent;
   border: 0;
-  background: var(--color-surface-inset);
-  color: var(--color-text-body);
-  font: inherit;
+  font:
+    16px / 20px "RuneScape Plain 12",
+    sans-serif;
+  color: var(--color-heading);
 }
 .tp-search input::placeholder {
   color: var(--color-text-muted);
 }
-.tp-compact-groups {
-  display: none;
-  min-height: 36px;
-  max-width: 44%;
-  border: 1px solid var(--color-border);
-  background: var(--color-surface-inset);
-  color: var(--color-heading);
-  font: inherit;
+.tp-search .close-button {
+  width: 32px;
+  height: 32px;
 }
-.tp-results {
+.tp-workspace {
   flex: 1;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.tp-body {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   background: var(--color-bg-solid);
 }
-.tp-empty,
-.tp-fight-results {
-  padding: 8px var(--tp-gutter);
+.tp-home > section,
+.tp-matches,
+.tp-tour {
+  padding: 14px 0;
 }
-.tp-results .tp-columns > section + section {
+.tp-home section:first-of-type,
+.tp-course {
+  background: var(--chrome-cap-bg);
+  border-bottom: 1px solid var(--color-border);
+}
+.tp-home h2,
+.tp-matches h2,
+.tp-course :is(h2, h3),
+.tp-course p {
+  padding: 4px var(--tp-pad);
+}
+.tp-shell .tp-choice {
+  display: flex;
+  margin: 0 6px;
+  padding: 10px calc(var(--tp-pad) - 7px);
+  width: calc(100% - 12px);
+  gap: 10px;
+  border-radius: 2px;
+}
+.tp-choice-text {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.tp-choice b {
+  color: var(--color-accent-text);
+}
+.tp-choice-text > span,
+.tp-method > span {
+  color: var(--color-text-body);
+}
+.tp-choice > :is(small, svg) {
+  flex: none;
+}
+.tp-shell .tp-choice:is([data-primary], [aria-current="true"]),
+.tp-shell .tp-choice:is([data-primary], [aria-current="true"]):hover,
+.tp-shell .tp-chip {
+  border-color: var(--color-primary-structure);
+  background: var(--primary-dim);
+}
+.tp-choice:is([data-primary], [aria-current="true"], [aria-pressed="true"]) b {
+  color: var(--color-heading);
+}
+.tp-pinned,
+.tp-tabs {
+  position: sticky;
+  top: 0;
+  padding-block: 4px;
+  z-index: 2;
+  background: var(--chrome-cap-bg);
+}
+.tp-tabs + section .tp-pinned {
+  top: calc(max(40px, var(--tp-row)) + 1px);
+}
+.tp-shell .tp-bookmark {
+  display: flex;
+  gap: 8px;
+  padding-inline: var(--tp-pad);
+  width: 100%;
+  flex: none;
+}
+.tp-tabs,
+.tp-filter-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 0;
+  background: var(--chrome-cap-bg);
+  border-bottom: 1px solid var(--color-border);
+}
+.tp-tabs button {
+  justify-content: center;
+  flex: 1 1 auto;
+  min-height: 40px;
+}
+.tp-shell :is(.tp-tabs, .tp-filter-options) button[aria-pressed="true"],
+.tp-shell :is(.tp-tabs, .tp-filter-options) button[aria-pressed="true"]:hover {
+  background: var(--primary-dim);
+  color: var(--color-heading);
+  box-shadow: inset 0 -2px var(--color-primary);
+  font-family: "RuneScape Bold 12", sans-serif;
+}
+.tp-shell .tp-filter {
+  float: right;
+  display: flex;
+  margin: 4px 10px 2px 8px;
+  gap: 4px;
+}
+.tp-filter-options {
+  padding-left: var(--tp-pad);
+  gap: 6px;
+}
+.tp-course {
+  padding-top: 4px;
+}
+.tp-course > section {
+  clear: both;
+  padding: 4px 0;
+}
+.tp-course > section + section,
+.tp-steps {
+  border-top: 1px solid var(--color-border);
+  margin-top: 4px;
+}
+.tp-course .tp-course-intro {
+  padding-block: 10px;
+  text-wrap: pretty;
+}
+.tp-shell :is(.tp-matches, .tp-filter) .tp-link:not(.tp-chip) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding-inline: 2px;
+}
+.tp-shell .tp-lesson,
+.tp-shell .tp-group-name,
+.tp-shell .tp-method {
+  padding-block: 3px;
+}
+.tp-method b {
+  margin-right: auto;
+}
+.tp-method small {
+  margin-left: 8px;
+  white-space: nowrap;
+}
+.tp-method > span {
+  text-align: right;
+}
+.tp-method canvas {
+  position: relative;
+  z-index: 1;
+}
+.tp-shell .tp-method[aria-pressed="true"],
+.tp-shell .tp-method[aria-pressed="true"]:hover {
+  background: var(--primary-dim);
+}
+.tp-shell .tp-steps {
+  background: var(--color-bg-solid);
+  padding-block: 4px;
+}
+.tp-steps p {
+  text-wrap: pretty;
+}
+.tp-node {
+  display: grid;
+  place-items: center;
+  flex: 0 0 24px;
+  height: 24px;
+  border: 1px solid var(--color-primary-structure);
+  background: var(--color-surface-inset);
+}
+.tp-choice[aria-current] .tp-node {
+  color: var(--color-surface-inset);
+  background: var(--color-secondary);
+  font-family: "RuneScape Bold 12", sans-serif;
+}
+.tp-exercises .tp-choice:not([aria-current]) b {
+  color: var(--color-text-body);
+  font-family: "RuneScape Plain 12", sans-serif;
+}
+/* Folded exercises: a row per group, ruled off from the one above, over the open one's exercises. */
+.tp-group + .tp-group::before {
+  content: "";
+  display: block;
+  margin-inline: var(--tp-pad);
   border-top: 1px solid var(--color-border);
 }
-.tp-shell[data-presentation="panel"] .tp-library {
-  grid-template-columns: minmax(0, 1fr);
+.tp-group-name > span {
+  flex: 1;
 }
-.tp-shell[data-presentation="panel"] .tp-library-rail {
-  display: none;
+.tp-group-name small {
+  margin-left: 8px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
 }
-.tp-shell[data-presentation="panel"] .tp-compact-groups {
+.tp-group-name[aria-expanded="true"] > span {
+  color: var(--color-heading);
+  font-family: "RuneScape Bold 12", sans-serif;
+}
+/* Its plus, and the minus when open: even sizes, so the bars land on whole pixels. */
+.tp-group-name::after {
+  content: "";
+  flex: none;
+  width: 10px;
+  height: 10px;
+  color: var(--color-heading);
+  background:
+    linear-gradient(currentColor, currentColor) center / 10px 2px no-repeat,
+    linear-gradient(currentColor, currentColor) center / 2px 10px no-repeat;
+}
+.tp-group-name[aria-expanded="true"]::after {
+  background-size:
+    10px 2px,
+    0 0;
+}
+.tp-group-rows {
+  padding-bottom: 8px;
+}
+/* The indent is the diamond's own room in the row, so a selected row still fills the whole width. */
+.tp-group-rows .tp-choice::before {
+  content: "";
+  flex: none;
+  width: 4px;
+  height: 4px;
+  margin-inline: 16px 1px;
+  background: var(--color-text-muted);
+  transform: rotate(45deg);
+}
+.tp-tour {
+  padding-inline: var(--tp-pad);
+}
+.tp-tour p {
+  margin-top: 6px;
+}
+.tp-matches > :is(p, .tp-link) {
+  margin: 6px var(--tp-pad);
   display: block;
 }
-@media (max-width: 640px) {
-  .tp-library[data-index] {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .tp-library-rail {
-    display: none;
-  }
-  .tp-compact-groups {
-    display: block;
-  }
-  .tp-large-home {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, auto) minmax(140px, 1fr);
-  }
-  .tp-simulator {
-    border-right: 0;
-    border-bottom: 1px solid var(--color-border);
+.tp-notice {
+  margin: 12px var(--tp-pad);
+  padding: 14px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+.tp-notice p {
+  margin: 8px 0;
+}
+.tp-shell .tp-action {
+  display: flex;
+  width: 100%;
+  justify-content: center;
+  padding: 8px;
+  margin-top: 8px;
+  color: var(--color-heading);
+  background: var(--chrome-cap-bg);
+  border-color: var(--color-primary-structure);
+  font-family: "RuneScape Bold 12", sans-serif;
+}
+.tp-notice .tp-action:last-child {
+  background: var(--primary-dim);
+}
+/* The same Watch surface and transport as the floating strip, in flow at the foot
+   of the directory. Keep the mode row independent of the scrolling lesson list. */
+.tp-shell .tp-study {
+  position: static;
+  container-type: normal;
+  width: 100%;
+  max-height: 53%;
+  border: 0;
+  border-top: 1px solid var(--color-border);
+  background: var(--chrome-cap-bg);
+  pointer-events: auto;
+  flex: none;
+}
+.tp-study .ts-watch-cue {
+  padding: 10px var(--tp-pad) 4px;
+  overflow-y: auto;
+  background: var(--chrome-cap-bg);
+}
+.tp-study .tp-goal {
+  flex: none;
+  margin: 0;
+  padding: 0 var(--tp-pad) 8px;
+  background: var(--chrome-cap-bg);
+}
+.tp-study .ts-watch-actions {
+  padding: 8px var(--tp-pad);
+}
+.tp-shell .tp-study[data-lap] {
+  max-height: 62%;
+}
+/* Stacked, a lap's opening key takes only its own height, so a two-step method shows both steps over it. */
+@container (max-width: 619px) {
+  .tp-workspace:has(.tp-study[data-key]) .tp-steps .tp-lesson:first-of-type:nth-last-child(2) {
+    scroll-margin-bottom: calc(var(--tp-row) + 4px);
   }
 }
-:root[data-mobile-ui] .tp-search input,
-:root[data-mobile-ui] .tp-compact-groups {
-  min-height: 42px;
+.tp-lap-watch,
+.ts-key-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px var(--tp-pad);
+  background: var(--chrome-cap-bg);
 }
-
-:root[data-mobile-ui] .tp-shell[data-msheet="card"] button {
-  min-height: 44px;
+.tp-lap-watch .ts-lap {
+  padding: 0;
+  background: var(--chrome-cap-bg);
 }
-:root[data-mobile-ui] .tp-lesson-head {
-  min-height: 44px;
+.tp-lap-watch .ts-lap__cue {
+  background: var(--chrome-cap-bg);
+  height: 60px;
 }
-
-@media (max-height: 540px), (max-width: 600px) {
-  :root[data-mobile-ui] .tp-shell[data-page="lesson"] {
-    --tp-gutter: 14px;
+.tp-study .ts-transport {
+  padding-inline: calc(var(--tp-pad) - 6px);
+}
+.tp-shell.ts-key-dialog {
+  width: min(440px, 100%);
+  height: auto;
+  max-height: 100%;
+}
+.ts-key-dialog .ts-key-body {
+  flex: auto;
+  background: var(--color-bg-solid);
+}
+.ts-key-dialog footer {
+  padding: 8px var(--tp-pad);
+  background: var(--chrome-cap-bg);
+  border-top: 1px solid var(--color-border);
+}
+.ts-key-dialog .osrs-btn {
+  width: 100%;
+}
+.ts-key {
+  line-height: 19px;
+}
+.ts-key p,
+.ts-key dl {
+  margin: 5px 0;
+}
+.ts-key .ts-key__sign b {
+  margin-right: 10px;
+  white-space: nowrap;
+}
+.ts-key dl {
+  display: grid;
+  grid-template-columns: max-content auto;
+  gap: 2px 10px;
+  padding-block: 5px;
+  border-block: 1px solid var(--color-border);
+}
+.ts-key dt {
+  font-family: "RuneScape Bold 12", sans-serif;
+  padding: 0 4px;
+  text-align: center;
+  align-self: start;
+  color: var(--color-secondary);
+  background: var(--color-bg-elevated);
+}
+.ts-key dt[data-start] {
+  color: var(--color-bg-solid);
+  background: var(--color-accent-text);
+}
+.ts-key dd {
+  margin: 0;
+}
+.ts-key small:not([hidden]) {
+  display: block;
+  color: var(--color-text-body);
+}
+@media (max-height: 540px) {
+  .ts-key-body {
+    padding-block: 4px;
   }
-  :root[data-mobile-ui] .tp-shell[data-page="lesson"] .tp-lesson {
-    flex: 1;
+  .ts-key,
+  .ts-key small {
+    line-height: 17px;
+  }
+  .ts-key p,
+  .ts-key dl {
+    margin-block: 3px;
+  }
+  .ts-key dl {
+    padding-block: 3px;
   }
 }
-@media (max-width: 600px) and (min-height: 541px) {
-  /* Keep the actions next to the introduction even on a tall phone. */
-  :root[data-mobile-ui] .tp-lesson .tp-reading {
-    flex: 0 1 auto;
-    padding-bottom: 20px;
+.tp-examples {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 0 10px;
+  overflow-y: auto;
+  flex: 0 0 auto;
+  max-height: 105px;
+  background: var(--color-bg-solid);
+}
+.tp-examples button {
+  text-align: left;
+}
+.tp-examples button[aria-expanded="true"] {
+  color: var(--color-heading);
+}
+/* Many examples: what they share on one line, then two columns with the one shown marked among them. */
+.tp-examples[data-many] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-height: min(50dvh, calc(var(--tp-row) * 5 + 12px));
+}
+.tp-shell .tp-examples[data-many] button[aria-expanded] {
+  grid-column: 1 / -1;
+  justify-content: space-between;
+}
+.tp-shell .tp-examples[data-many] button[aria-current] {
+  color: var(--color-heading);
+  border-color: var(--color-primary-structure);
+  background: var(--primary-dim);
+}
+@container (max-width: 550px) {
+  .tp-shell[data-page="course"] .tp-search[data-open] {
+    flex: 0 0 144px;
   }
-  :root[data-mobile-ui] .tp-lesson .tp-foot {
-    flex: 1 0 auto;
-    padding-block: 20px;
+  .tp-head:has(.tp-search[data-open]) h1 {
+    font-size: 16px;
+    line-height: 20px;
   }
-  :root[data-mobile-ui] .tp-shell[data-page="lesson"] .tp-head {
+  .tp-shell[data-page="course"] .tp-search[data-open]:has(input:not(:placeholder-shown)) {
+    flex-basis: 44%;
+  }
+}
+@container (min-width: 620px) {
+  .tp-workspace[data-study] {
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-    padding: 2px var(--tp-gutter) 14px;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
   }
-  :root[data-mobile-ui] .tp-shell[data-page="lesson"] .tp-head-actions {
-    grid-row: 1;
-    justify-content: space-between;
-    margin: 0 -10px 0 -4px;
+  .tp-shell .tp-study,
+  .tp-shell .tp-study[data-lap] {
+    max-height: none;
+    border-left: 1px solid var(--color-border);
+    border-top: none;
   }
-  .tp-shell[data-page="lesson"] .tp-head-divider {
-    display: none;
+  .tp-study .ts-watch-cue {
+    flex: 1;
+    padding-top: 18px;
   }
-  .tp-shell[data-page="lesson"] .tp-identity {
-    padding-top: 0;
-    text-wrap: balance;
+  .tp-home:not(:has(.tp-tabs)) {
+    display: grid;
+    grid-template-columns: 1.1fr 1fr;
   }
-  .tp-goal {
-    margin-bottom: 16px;
+  .tp-home:not(:has(.tp-tabs)) section:first-child {
+    border-right: 1px solid var(--color-border);
   }
 }
-
-@media (min-width: 641px) and (max-height: 540px) {
-  /* The two columns own the sheet down to its bottom edge, not just the height of their rows. */
-  :root[data-mobile-ui] .tp-body[data-msheet="body"]:has(> .tp-columns[data-paired]) {
-    padding-bottom: 0;
+@media (max-height: 800px) and (pointer: fine) {
+  .tp-shell {
+    --tp-row: 30px;
   }
-  :root[data-mobile-ui] .tp-body > .tp-columns[data-paired] {
-    min-height: 100%;
+  .tp-course > section,
+  .tp-course :is(h2, h3),
+  .tp-shell .tp-lesson,
+  .tp-shell .tp-group-name,
+  .tp-shell .tp-method {
+    padding-block: 2px;
   }
+  .tp-steps,
+  .tp-course > section + section {
+    margin-top: 0;
+  }
+}
+@media (max-height: 540px) {
+  .tp-shell {
+    --tp-row: 28px;
+    --tp-pad: 12px;
+  }
+  .tp-shell[data-presentation="panel"] h1 {
+    font-size: 16px;
+    line-height: 20px;
+  }
+  .tp-course .tp-course-intro {
+    line-height: 18px;
+    padding-block: 6px;
+  }
+  .tp-shell[data-presentation="panel"] .tp-steps {
+    margin-top: 0;
+    padding-top: 0;
+  }
+  .tp-shell[data-presentation="panel"] .tp-hands {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-inline: 6px;
+  }
+  .tp-shell[data-presentation="panel"] .tp-hands .tp-method {
+    display: grid;
+    grid-template-columns: 32px 1fr;
+    gap: 0 6px;
+    width: 100%;
+    margin: 0;
+    padding-block: 1px;
+  }
+  .tp-shell[data-presentation="panel"] .tp-hands canvas {
+    grid-row: span 2;
+  }
+  .tp-shell[data-presentation="panel"] .tp-hands .tp-method > span {
+    text-align: left;
+    font-family: "RuneScape Plain 11", sans-serif;
+  }
+  .tp-course > section,
+  .tp-course :is(h2, h3),
+  .tp-shell .tp-lesson,
+  .tp-shell .tp-group-name,
+  .tp-shell .tp-method {
+    padding-block: 2px;
+  }
+  .tp-shell .tp-steps {
+    margin-top: 2px;
+  }
+  .tp-node {
+    height: 22px;
+  }
+  .tp-study .ts-observation p {
+    line-height: 18px;
+  }
+  .tp-study .ts-observation .ts-practice-rule {
+    line-height: 16px;
+  }
+  .tp-study .ts-watch-cue {
+    padding-block: 6px;
+  }
+  .tp-lap-watch {
+    padding-block: 2px;
+  }
+  .tp-lap-watch .ts-lap__cue {
+    height: 36px;
+    line-height: 18px;
+  }
+  .tp-lap-watch .ts-sequence {
+    margin-block: 2px;
+  }
+  .tp-study .ts-watch-actions {
+    padding-block: 5px;
+  }
+  .tp-pinned {
+    position: static;
+  }
+  .tp-shell .tp-home :is(h2, .tp-choice) {
+    padding-block: 5px;
+  }
+  .tp-home > section {
+    padding-block: 6px;
+  }
+  .tp-shell .tp-study {
+    max-height: calc(100% - 92px);
+  }
+  .tp-shell[data-presentation="centered"] .tp-study {
+    max-height: 100%;
+  }
+}
+:root[data-mobile-ui] .tp-shell {
+  --tp-row: 44px;
 }

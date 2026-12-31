@@ -196,15 +196,15 @@ describe('copy in player terms', () => {
     );
     expect([...prompts].sort()).toEqual([
       'Attack Yama.',
-      'Back to your tile.',
+      'Diagonal fireballs: step northeast.',
+      'Diagonal fireballs: step southwest.',
       'Fire: Protect from Magic.',
-      'Fireballs diagonal: step north-east.',
-      'Fireballs diagonal: step south-west.',
       'Fireballs east–west: step north.',
       'Fireballs north–south: step east.',
       'Fireballs north–south: step west.',
+      'Return to your tile.',
       'Shadow: Protect from Missiles.',
-      'Wave: step into it.',
+      'Step into the wave.',
     ]);
     for (const prompt of prompts) expect(prompt.split(' ').length, prompt).toBeLessThanOrEqual(4);
     const phasePrompts = new Set(
@@ -214,7 +214,7 @@ describe('copy in player terms', () => {
         ),
       ),
     );
-    for (const prompt of ['Start: Mark of Darkness.', 'Flare: attack it.', 'Other flare: attack it.']) {
+    for (const prompt of ['Cast Mark of Darkness.', 'Attack either flare.', 'Attack the other flare.']) {
       expect(phasePrompts, prompt).toContain(prompt);
     }
     for (const prompt of phasePrompts) expect(prompt.split(' ').length, prompt).toBeLessThanOrEqual(4);
@@ -247,11 +247,11 @@ describe('Guided', () => {
       variation: { name: 'Yama opens with shadow', index: 0 },
       sample: tell(position),
     });
-    expect(firstStep.decision).toBe('Wave: step into it.');
+    expect(firstStep.decision).toBe('Step into the wave.');
     for (const position of [HOME, [31, 37] as const]) {
       expect(mageWaves.guidance?.applies?.(context(position))).toBeUndefined();
       expect(mageWaves.guidance?.groundClickAim?.(context(position))).toMatchObject({
-        instruction: 'Wave: step into it, or run through.',
+        instruction: 'Step into the wave or run through it.',
       });
     }
   });
@@ -297,7 +297,7 @@ describe('Guided prayer switches, against the attack Yama actually started', () 
   it('says an axe hit without the prayers tip, and an unprayed magic or ranged attack with it', () => {
     const hazard = opening.goal.avoid.find((each) => each.name === 'unprotected attack')!;
     expect(magePrayers.tips?.find((tip) => tip.checks.includes(hazard.name))?.text).toBe(
-      'Flames: Protect from Magic. Shadow: Protect from Missiles.',
+      'Fire: Protect from Magic. Shadow: Protect from Missiles.',
     );
     // In melee range for the beat on 11, back for the beat on 18, and no prayer switched at all.
     const { samples } = play(magePrayers, take);
@@ -308,7 +308,7 @@ describe('Guided prayer switches, against the attack Yama actually started', () 
     });
     expect(said.slice(0, 2)).toStrictEqual([
       {
-        reason: 'Yama hit you with his axe because you were in melee range. Keep at least one tile between you.',
+        reason: 'You were in reach of the axe. Leave at least one tile between you and Yama.',
         untipped: true,
       },
       "Yama's shadow attack hit you with no protection prayer on.",
@@ -319,7 +319,7 @@ describe('Guided prayer switches, against the attack Yama actually started', () 
     expect(switchFor(12).decision).toBe('Shadow: Protect from Missiles.');
     expect(applies(12)).toEqual({
       kind: 'not-applicable',
-      reason: 'Yama swung his axe because you are in melee range. Step out of it.',
+      reason: 'Step out of melee range to avoid the axe.',
     });
   });
 
@@ -402,8 +402,7 @@ describe('Guided prayer switches, against the attack Yama actually started', () 
     host.tick();
     // He swung where the example's fight had a cast.
     expect(view().outOfSync).toEqual({
-      reason:
-        "Yama swung his axe at you, so his magic and ranged attacks now come in the other order from the example's.",
+      reason: 'Yama swung his axe, so his Magic and Ranged attacks are now in the opposite order from the example.',
     });
     expect(session.getExampleTrack()).toMatchObject({ ghost: true, comparable: false });
     expect(said()).toBeNull();
@@ -432,8 +431,8 @@ describe('Guided prayer switches, against the attack Yama actually started', () 
     // One swing (on 12): every later cast is the other style, at any later start.
     const once = follow(take);
     expect(once.diverged.get(5)).toBeNull();
-    expect(once.diverged.get(12)).toMatch(/^Yama swung his axe at you/);
-    expect(once.diverged.get(19)).toMatch(/^Yama's magic and ranged attacks come in the other order/);
+    expect(once.diverged.get(12)).toMatch(/^Yama swung his axe/);
+    expect(once.diverged.get(19)).toMatch(/^Yama swung his axe/);
     expect(once.realigns.get(11)).toBe(true);
     expect(once.realigns.get(24)).toBe(false);
     expect(once.realigns.get(31)).toBe(false);
@@ -447,7 +446,7 @@ describe('Guided prayer switches, against the attack Yama actually started', () 
           : input,
       ),
     });
-    expect(twice.diverged.get(19)).toMatch(/^Yama swung his axe at you/);
+    expect(twice.diverged.get(19)).toMatch(/^Yama swung his axe/);
     expect(twice.diverged.get(33)).toBeNull();
     expect(twice.realigns.get(24)).toBe(false);
     expect(twice.realigns.get(31)).toBe(false);
@@ -578,8 +577,7 @@ describe('a loop Yama dies in', () => {
     // His shadow attack alone has landed: one style only.
     expect(evidence.observe(on(15, landed.slice(0, 1)), atDeadline)).toEqual({
       passed: false,
-      reason:
-        'Yama did not use both a magic and a ranged attack. In melee range he swings his axe instead: stay out of it.',
+      reason: 'Yama did not use both Magic and Ranged. Stay out of melee range so he can use both.',
     });
     // Both landed, the shadow one off its prayer.
     const unprayed = on(
@@ -588,7 +586,7 @@ describe('a loop Yama dies in', () => {
     );
     expect(evidence.observe(unprayed, atDeadline)).toEqual({
       passed: false,
-      reason: 'You did not pray against both a magic and a ranged attack.',
+      reason: 'Match your prayer to both attack styles, Magic and Ranged.',
     });
   });
 });

@@ -19,11 +19,11 @@ import {
   showsTrack,
   skipLine,
   stripMessage,
+  studyAxis,
   syncNote,
   trackLabel,
   transportReadout,
   variationLabel,
-  watchAgainLabel,
 } from '../stripModel';
 
 const REASON = 'Switch before the hit lands.';
@@ -142,18 +142,18 @@ describe('stripMessage', () => {
     });
   });
 
-  it('captions a demonstration with the beat now or next, then says it ended', () => {
+  it('keeps one overview through playback, never the prompts for the current or next beat', () => {
     const watch = { mode: 'watch', phase: 'watching', transport: TRANSPORT } as const;
     expect(stripMessage(fakeTrainingView({ ...watch, prompt: { text: 'Step.', offset: 2, now: true } }))).toMatchObject(
       {
-        lead: 'Now:',
-        text: 'Step.',
+        lead: null,
+        text: fakeTrainingView().title,
       },
     );
-    expect(stripMessage(fakeTrainingView({ ...watch, prompt: { text: 'Step.', offset: 9, now: false } })).lead).toBe(
-      'Next:',
-    );
-    expect(stripMessage(fakeTrainingView({ ...watch, transport: { ...TRANSPORT, ended: true } })).lead).toBe(
+    expect(
+      stripMessage(fakeTrainingView({ ...watch, prompt: { text: 'Step.', offset: 9, now: false } })).lead,
+    ).toBeNull();
+    expect(stripMessage(fakeTrainingView({ ...watch, transport: { ...TRANSPORT, ended: true } })).text).toBe(
       'Example finished.',
     );
   });
@@ -170,10 +170,26 @@ describe('stripMessage', () => {
 });
 
 describe('the track row', () => {
-  it('shows only while a drill or demonstration runs', () => {
+  it('maps frame zero onto the full reference for both a lead-in and a clipped start', () => {
+    const mark = { opponent: false, tag: '1', label: 'First', observation: 'Step.', emphasis: false, repeat: false };
+    const clip = {
+      lengthTicks: 12,
+      marks: [
+        { ...mark, offset: 1, frame: null },
+        { ...mark, offset: 5, frame: 2 },
+        { ...mark, offset: 13, frame: 10 },
+      ],
+      current: null,
+    };
+    expect(studyAxis(clip, { ...TRANSPORT, length: 11 })).toEqual({ span: 13, firstFrame: 3, origin: 0 });
+    const whole = { ...clip, marks: clip.marks.map((m) => ({ ...m, frame: m.offset + 4 })) };
+    expect(studyAxis(whole, { ...TRANSPORT, length: 18 })).toEqual({ span: 17, firstFrame: 0, origin: 4 });
+  });
+
+  it('does not duplicate the Watch or Review transport with a rhythm bar', () => {
     expect(showsTrack(fakeTrainingView())).toBe(false);
     expect(showsTrack(fakeTrainingView({ phase: 'live' }))).toBe(true);
-    expect(showsTrack(fakeTrainingView({ mode: 'watch', phase: 'paused' }))).toBe(true);
+    expect(showsTrack(fakeTrainingView({ mode: 'watch', phase: 'paused' }))).toBe(false);
     expect(showsTrack(fakeTrainingView({ mode: 'review', phase: 'reviewing' }))).toBe(false);
   });
 
@@ -261,12 +277,12 @@ describe('Guided and the ghost', () => {
   });
 
   it('tags only an assisted drill', () => {
-    expect(assistedTag(fakeTrainingView({ assisted: true }))?.text).toBe('Assisted · not counted');
+    expect(assistedTag(fakeTrainingView({ assisted: true }))).toBe('Assisted');
     expect(assistedTag(fakeTrainingView({ assisted: false }))).toBeNull();
     expect(assistedTag(fakeTrainingView({ mode: 'watch', assisted: true }))).toBeNull();
     const markers = fakeTrainingView({ assisted: true }).help;
-    expect(assistedTag(fakeTrainingView({ assisted: true, help: { ...markers, drillStepMarkers: true } }))?.text).toBe(
-      'Step markers on · not counted',
+    expect(assistedTag(fakeTrainingView({ assisted: true, help: { ...markers, drillStepMarkers: true } }))).toBe(
+      'Step markers on',
     );
   });
 
@@ -282,9 +298,10 @@ describe('Guided and the ghost', () => {
     } as const;
     const ghostOff = { ...ghostOn, ghost: false } as const;
     // Drill and Guided: only with the ghost on, and then it says the ghost is hidden.
-    expect(syncNote(fakeTrainingView({ outOfSync, help: ghostOn }))?.text).toBe(
-      'A different fight. The ghost is hidden until they match again.',
-    );
+    expect(syncNote(fakeTrainingView({ outOfSync, help: ghostOn }))).toEqual({
+      lead: "You're doing this differently from the example, so the ghost is hidden.",
+      text: 'A different fight.',
+    });
     expect(syncNote(fakeTrainingView({ outOfSync, help: ghostOff }))).toBeNull();
     expect(syncNote(fakeTrainingView({ mode: 'guided', outOfSync, help: ghostOff }))).toBeNull();
     expect(syncNote(fakeTrainingView({ mode: 'guided', outOfSync, help: ghostOn }))).not.toBeNull();
@@ -486,25 +503,26 @@ describe('a Tech with several fights', () => {
       ...change,
     });
 
-  it('names the fight Watch shows with which of how many, and the one Review replays by name alone', () => {
-    expect(variationLabel(watching())).toBe('Opens with fire · 2 of 2');
+  it('names only the world shown in Watch and Review, never the answer in practice', () => {
+    expect(variationLabel(watching())).toBe('Opens with fire');
     expect(variationLabel(watching({ mode: 'review', phase: 'reviewing' }))).toBe('Opens with fire');
     expect(variationLabel(watching({ variation: null }))).toBeNull();
+    for (const mode of ['guided', 'solo'] as const) {
+      expect(variationLabel(watching({ mode, phase: 'preparing' }))).toBeNull();
+      expect(variationLabel(watching({ mode, phase: 'live' }))).toBeNull();
+    }
   });
 
-  it('says at the end of a viewing that playing again shows the other fight', () => {
+  it('names the same variation at the end without offering to rotate examples', () => {
     const ended = watching({
       phase: 'paused',
       transport: { position: 8, captured: 9, length: 9, playing: false, ended: true },
     });
     expect(stripMessage(ended)).toMatchObject({
-      lead: 'Example finished.',
-      text: '',
+      lead: null,
+      text: 'Example finished.',
     });
-    expect(watchAgainLabel(ended)).toBe('Watch the other fight');
-    expect(watchAgainLabel(watching({ variation: { ...fire, count: 3 } }))).toBe('Watch the next fight');
-    expect(watchAgainLabel(watching({ variation: { ...fire, count: 1 } }))).toBeNull();
-    expect(watchAgainLabel(watching({ mode: 'review', phase: 'reviewing' }))).toBeNull();
+    expect(variationLabel(ended)).toBe(variationLabel(watching()));
   });
 });
 

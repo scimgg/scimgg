@@ -1135,6 +1135,10 @@ describe('createHarnessControls', () => {
 });
 
 describe('the training strip fixtures', () => {
+  afterEach(() => {
+    delete window.__trainingStripCalls;
+  });
+
   it.each([
     ['report-slips', [['hazard', 'Shadow Crash hit ×2']]],
     [
@@ -1190,9 +1194,9 @@ describe('the training strip fixtures', () => {
   });
 
   it.each([
-    ['report-slips', 'A step cancels your attack. Click Yama again after each step.'],
-    ['report-many', 'A step cancels your attack. Click Yama again after each step. ×3'],
-    ['report-reminders', 'A step cancels your attack. Click Yama again after each step. ×2'],
+    ['report-slips', 'Moving stops your attack. Click Yama again after each dodge.'],
+    ['report-many', 'Moving stops your attack. Click Yama again after each dodge. ×3'],
+    ['report-reminders', 'Moving stops your attack. Click Yama again after each dodge. ×2'],
   ] as const)('%s lists its reminder under its own heading, after the misses', (fixture, reminder) => {
     render(<TrainingStripPreview fixture={fixture} ticks={false} />);
     fireEvent.click(screen.getByRole('button', { name: /^Results/ }));
@@ -1204,8 +1208,8 @@ describe('the training strip fixtures', () => {
   });
 
   it.each([
-    ['guided-reminder', 'A step cancels your attack. Click Yama again after each step.'],
-    ['drill-reminder', 'A step cancels your attack. Click Yama again after each step.'],
+    ['guided-reminder', 'Moving stops your attack. Click Yama again after each dodge.'],
+    ['drill-reminder', 'Moving stops your attack. Click Yama again after each dodge.'],
     ['guided-miss', TRAINING_STRIP_FIXTURES['guided-miss'].note?.text ?? ''],
     ['guided-restarted', TRAINING_STRIP_FIXTURES['guided-restarted'].note?.text ?? ''],
   ] as const)('%s says its note in the line between decisions', (fixture, text) => {
@@ -1249,11 +1253,240 @@ describe('the training strip fixtures', () => {
   });
 
   it.each([
-    ['watch-variation', 'Yama opens with fire · 2 of 2'],
-    ['watch-variation-ended', 'Yama opens with shadow · 1 of 2'],
+    ['watch-variation', 'Yama opens with fire'],
+    ['watch-variation-ended', 'Yama opens with shadow'],
     ['report-review', 'Yama opens with fire'],
   ] as const)('%s names the fight it shows', (fixture, name) => {
     render(<TrainingStripPreview fixture={fixture} ticks={false} />);
     expect(screen.getByTestId('training-variation').textContent).toBe(name);
+  });
+
+  it.each([
+    ['guided-green', 'Protect from Missiles', 'Prayer'],
+    ['guided-sphere', 'Protect from Melee', 'Prayer'],
+    ['guided-yama', 'Protect from Missiles', 'Prayer'],
+    ['guided-style', 'Longrange', 'Combat'],
+    ['guided-style-back', 'Accurate', 'Combat'],
+  ] as const)('%s follows the panel without taking the action', async (fixture, control, tab) => {
+    render(
+      <>
+        <button type="button" data-tab={tab.toLowerCase()}>
+          {tab}
+        </button>
+        <TrainingStripPreview fixture={fixture} ticks={false} />
+      </>,
+    );
+    expect(screen.getByText(`Click the ${tab} tab.`)).toBeVisible();
+    expect(document.querySelector('.ts-practice-rule')).toBeNull();
+    screen.getByRole('button', { name: tab }).setAttribute('data-active', 'true');
+    await waitFor(() => expect(screen.getByText(`Click ${control}.`)).toBeVisible());
+    expect(window.__trainingStripCalls).toBeUndefined();
+  });
+
+  it.each([
+    ['result-review-watch', 'Back to example'],
+    ['result-review-guided', 'Back to Guided'],
+  ] as const)('%s names the mode underneath Review instead of a Drill attempt', (fixture, label) => {
+    render(<TrainingStripPreview fixture={fixture} ticks={false} />);
+    expect(screen.queryByRole('button', { name: /Back to attempt/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    expect(window.__trainingStripCalls).toEqual(['closeReview()']);
+  });
+
+  it.each([
+    'watch-shadow-playing',
+    'watch-shadow-east-paused',
+    'lap-west-guided',
+    'lap-east-flow',
+    'lap-west-drill',
+  ] as const)('reads the sign in %s without replacing or replaying the lesson', (fixture) => {
+    render(<TrainingStripPreview fixture={fixture} ticks={false} />);
+    const lap = TRAINING_STRIP_FIXTURES[fixture].lap!;
+    const line = screen.getByRole('region', { name: 'Cycle' });
+    const before = line.textContent;
+    const key = screen.getByRole('button', { name: 'Sign key' });
+    expect(key.tabIndex).toBe(-1);
+    fireEvent.click(key);
+    const dialog = screen.getByRole('dialog', { name: 'Sign key' });
+    expect(dialog).toHaveTextContent(lap.sign);
+    for (const part of lap.parts) expect(dialog).toHaveTextContent(part.meaning);
+    fireEvent.click(screen.getByRole('button', { name: 'Back to lesson' }));
+    expect(dialog).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Cycle' }).textContent).toBe(before);
+    expect(window.__trainingStripCalls ?? []).toEqual([]);
+  });
+
+  it('opens a kept miss from Results and returns to the running retry, not a new Drill', () => {
+    render(<TrainingStripPreview fixture="result-history" ticks={false} />);
+    const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+    click('Results, miss');
+    expect(screen.getByText('Attempt 2 running')).toBeVisible();
+    expect(screen.getByText('Last result: Attempt 1 missed.')).toBeVisible();
+    expect(screen.getByText(TRAINING_STRIP_FIXTURES['result-history'].review!.reason)).toBeVisible();
+    click('Review miss');
+    expect(screen.getByText('Review finished · Attempt 1')).toBeVisible();
+    click('Back to attempt 2');
+    expect(screen.getByText('Attempt 2 running')).toBeVisible();
+    expect(window.__trainingStripCalls).toEqual(['review(1)', 'closeReview()']);
+  });
+
+  it.each([
+    ['result-guided', 'Start Drill', 'startDrill()'],
+    ['result-assisted', 'Retry unaided', 'retryUnaided()'],
+    ['result-assisted', 'Retry with aids', 'restart()'],
+    ['result-miss', 'Retry', 'restart()'],
+    ['result-clean', `Next: ${TRAINING_STRIP_FIXTURES['result-clean'].next!.title}`, 'openLesson("olm-melee-setup")'],
+    [
+      'result-revisit',
+      `Revisit: ${TRAINING_STRIP_FIXTURES['result-revisit'].next!.title}`,
+      'openLesson("olm-melee-cycle")',
+    ],
+  ] as const)('%s identifies the lesson and dispatches %s', (fixture, name, call) => {
+    render(<TrainingStripPreview fixture={fixture} ticks={false} />);
+    const view = TRAINING_STRIP_FIXTURES[fixture];
+    expect(document.querySelector('.ts-identity')).toHaveTextContent(view.title);
+    expect(document.querySelector('.ts-identity')?.firstElementChild).toHaveTextContent(
+      view.latestJudged?.tip ?? view.title,
+    );
+    if (fixture !== 'result-guided') {
+      expect(document.querySelector('.ts-completion small')).toHaveTextContent(
+        fixture === 'result-miss' ? 'Miss' : 'Clean',
+      );
+      if (fixture === 'result-assisted')
+        expect(document.querySelector('.ts-completion')).toHaveTextContent("didn't count toward progress");
+    }
+    const action = screen.getByRole('button', { name });
+    expect(action.tabIndex).toBe(-1);
+    fireEvent.click(action);
+    expect(window.__trainingStripCalls).toEqual([call]);
+  });
+
+  it('leads a miss with its correction and offers Review and Retry, never Next, on both surfaces', () => {
+    render(<TrainingStripPreview fixture="result-miss" ticks={false} />);
+    const result = TRAINING_STRIP_FIXTURES['result-miss'].latestJudged!;
+    for (const area of ['.ts-completion', '.ts-reader']) {
+      expect(document.querySelector(area)?.firstElementChild).toHaveTextContent(result.tip!);
+      expect(document.querySelector(area)).toHaveTextContent(result.reason!);
+      expect([...document.querySelectorAll('.ts-result-actions button')].map((b) => b.textContent)).toEqual([
+        'Review miss',
+        'Retry',
+      ]);
+      if (area === '.ts-completion') fireEvent.click(screen.getByRole('button', { name: 'Results, miss' }));
+    }
+  });
+
+  it('keeps the first-practice notice out of replays even before an attempt is recorded', () => {
+    render(<TrainingStripPreview fixture="watch-four-first" ticks={false} />);
+    const rule = () => document.querySelector('.ts-practice-rule[aria-hidden=false]');
+    expect(rule()).toHaveTextContent('Guided pauses for your clicks. Drill runs without pauses.');
+    fireEvent.click(screen.getByRole('button', { name: 'Back one tick' }));
+    expect(rule()).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Forward one tick' }));
+    expect(screen.getByRole('button', { name: 'Replay' })).toBeVisible();
+    expect(rule()).toBeNull();
+  });
+
+  it('shows one mark per cast with a distinct repeat, without keeping a stale caption', () => {
+    render(<TrainingStripPreview fixture="watch-three-opening" ticks={false} />);
+    const read = () => document.querySelector('.ts-observation [aria-hidden=false]');
+    const button = (name: string) => screen.getByRole('button', { name });
+    const marks = TRAINING_STRIP_FIXTURES['watch-three-opening'].watch!.study!.marks;
+    const [cast, second, , repeat] = marks;
+    expect(document.querySelectorAll('.ts-mark')).toHaveLength(4);
+    expect(document.querySelector('.ts-mark[data-opponent]')).toBeNull();
+    expect(button(repeat.label).closest('[data-repeat]')).not.toBeNull();
+    fireEvent.click(button(second.label));
+    expect(read()).toHaveTextContent(second.observation);
+    expect(read()).not.toHaveTextContent(cast.observation);
+    fireEvent.click(button(cast.label));
+    expect(read()).toHaveTextContent(cast.observation);
+    expect(read()).not.toHaveTextContent(second.observation);
+    fireEvent.click(button('Forward one tick'));
+    expect(read()).not.toHaveTextContent(cast.observation);
+    fireEvent.click(button('Back one tick'));
+    expect(read()).toHaveTextContent(cast.observation);
+  });
+
+  it.each([
+    'watch-four-opening',
+    'watch-turn-opening',
+  ] as const)('names each swing in %s and shows its observation on selection', (fixture) => {
+    render(<TrainingStripPreview fixture={fixture} ticks={false} />);
+    const swings = TRAINING_STRIP_FIXTURES[fixture].watch!.study!.marks.filter(
+      (mark) => !mark.opponent && !mark.repeat,
+    );
+    expect(swings).toHaveLength(4);
+    for (const mark of swings) {
+      const button = screen.getByRole('button', { name: mark.label });
+      expect(button).toHaveTextContent(mark.tag || mark.label);
+      if (mark.frame === null) {
+        expect(button).toBeDisabled();
+        continue;
+      }
+      fireEvent.click(button);
+      expect(button).toHaveAttribute('aria-current', 'true');
+      const reading = document.querySelector('.ts-observation [aria-hidden=false]');
+      expect(reading?.querySelector('b')).toHaveTextContent(mark.label);
+      expect(reading).toHaveTextContent(mark.observation);
+      expect(screen.getByRole('slider')).toHaveAttribute('aria-valuenow', String(mark.frame + 1));
+    }
+  });
+
+  it('follows the current action without replacing the overview with fast captions', () => {
+    render(<TrainingStripPreview fixture="watch-four-playing" ticks={false} />);
+    const { study, teaching } = TRAINING_STRIP_FIXTURES['watch-four-playing'].watch!;
+    const mark = study!.marks[study!.current!];
+    const action = screen.getByRole('button', { name: mark.label });
+    expect(action).toHaveAttribute('aria-current', 'true');
+    expect(document.querySelector('.ts-observation [aria-hidden=false]')).toHaveTextContent(teaching.focus!);
+    expect(document.querySelectorAll('.ts-scrub__notch')).toHaveLength(study!.marks.length);
+    fireEvent.click(action);
+    expect(document.querySelector('.ts-observation [aria-hidden=false]')).toHaveTextContent(mark.observation);
+  });
+
+  it.each([
+    'watch-shadow-playing',
+    'watch-shadow-east-playing',
+  ] as const)('puts seek targets on the lap itself in %s, with a separately seekable repeat', (fixture) => {
+    render(<TrainingStripPreview fixture={fixture} ticks={false} />);
+    const lap = screen.getByRole('region', { name: 'Cycle' });
+    const marks = TRAINING_STRIP_FIXTURES[fixture].watch!.study!.marks;
+    const steps = within(lap).getAllByRole('button');
+    expect(steps.map((step) => step.textContent)).toEqual(marks.map((mark) => (mark.repeat ? 'Repeat' : mark.tag)));
+    expect(lap.querySelector('.ts-lap__part')).toBeNull();
+    fireEvent.click(steps[1]);
+    expect(lap).toHaveTextContent(marks[1].observation);
+    expect(steps[1]).toHaveAttribute('aria-current', 'true');
+    fireEvent.click(steps.at(-1)!);
+    expect(screen.getByRole('slider')).toHaveAttribute('aria-valuenow', String(marks.at(-1)!.frame! + 1));
+    expect(steps.at(-1)).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('keeps the whole cycle around the turn clip and separates context, emphasis and playback', () => {
+    render(<TrainingStripPreview fixture="watch-turn-opening" ticks={false} />);
+    const button = (name: string) => screen.getByRole('button', { name });
+    const [start, opponent, , move, last, repeat] = TRAINING_STRIP_FIXTURES['watch-turn-opening'].watch!.study!.marks;
+    for (const context of [start, repeat]) expect(button(context.label)).toBeDisabled();
+    expect(button(start.label).tabIndex).toBe(-1);
+    expect(button(opponent.label).closest('[data-opponent]')).not.toBeNull();
+    expect(document.querySelectorAll('.ts-mark[data-emphasis]')).toHaveLength(2);
+    fireEvent.click(button(move.label));
+    expect(screen.getByRole('slider')).toHaveAttribute('aria-valuenow', '7');
+    expect(button('Resume')).toBeVisible();
+    fireEvent.click(button(last.label));
+    expect(button('Replay')).toBeVisible();
+    expect(document.querySelector('.ts-observation [aria-hidden=false]')).toHaveTextContent(last.label);
+  });
+
+  it('a lesson without a study has a held opening and ending, a scrubber and no made-up marks', () => {
+    const lesson = TRAINING_STRIP_FIXTURES['watch-zulrah-ended'].watch!.teaching;
+    render(<TrainingStripPreview fixture="watch-zulrah-ended" ticks={false} />);
+    const read = () => document.querySelector('.ts-observation [aria-hidden=false]');
+    expect(read()).toHaveTextContent(lesson.ending ?? lesson.focus!);
+    expect(document.querySelector('.ts-mark')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Replay' }));
+    expect(screen.getByRole('slider')).toHaveAttribute('aria-valuenow', '1');
+    expect(read()).toHaveTextContent(lesson.focus!);
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeVisible();
   });
 });

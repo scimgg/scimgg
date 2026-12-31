@@ -18,6 +18,11 @@ built-in spell.
 - A powered staff with a built-in spell. Its max hit is `floor(Magic / 3)`, "at least 6, even when
   reduced to 0 magic" (`src/core/combat/poweredStaffData.ts`, which already had it). Magic damage
   bonuses and visible boosts apply through the ordinary powered-staff path.
+- **Range.** 7 tiles: the staff's attack range parameter (13) in the pinned game cache
+  (`PARAM_ATTACK_RANGE` in `src/types/equipmentStats.ts`). Longrange adds 2
+  (`getEffectiveCombatParams` in `src/core/combat/weaponCombatData.ts`), so it reaches 9. From the 3:0
+  mage hand method's first tile the hand is 9 away: an Accurate cast walks the player two tiles in, and
+  a Longrange cast does not (`src/training/content/great-olm/__tests__/mageCycle.test.ts`).
 - **Life leech.** "Successful hits with the spell have a 1/5 (20%) chance of dealing 8 additional
   damage and healing the user half the amount of hitpoints dealt to a target"
   (the constants in `src/core/combat/player/onHitPassives.ts`). The chance was raised from

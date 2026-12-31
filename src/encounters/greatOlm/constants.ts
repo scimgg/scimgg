@@ -199,7 +199,10 @@ export const OLM_PLAYER_START: Coordinate = [32, 31];
 /** In-room start for direct P2/P3/Head starts and `Start 4:1 (Mage Dead)`. */
 export const OLM_ARENA_PLAYER_START: Coordinate = [32, 38];
 
-/** One-tile wall alcoves, each walkable only with Olm on the opposite wall; no recorded solo Shadow raid visits one. */
+/**
+ * One-tile wall alcoves, each walkable only with Olm on the opposite wall. No solo method stands on one, and no
+ * recorded solo Shadow raid visits one.
+ */
 export const OLM_WEST_ALCOVE: Coordinate = [27, 40];
 export const OLM_EAST_ALCOVE: Coordinate = [38, 48];
 

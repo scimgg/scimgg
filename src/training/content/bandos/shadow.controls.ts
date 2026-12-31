@@ -45,7 +45,7 @@ export default controls(shadow, [
   {
     name: 'goes straight from tile 3 to tile 4',
     take: { ...own, ...take('lap', changed(without(own.lap, SOUTHWEST, TO_FOURTH), SOUTHEAST, floor(FOURTH))) },
-    failsOn: { sectionId: 'lap', evidence: 'detour', kind: 'outcome', cycle: 1, tick: lapAt(SOUTHWEST) },
+    failsOn: { sectionId: 'lap', evidence: "Graardor's attack", kind: 'hazard', cycle: 1, tick: lapAt(17) },
   },
   {
     name: 'goes straight back to tile 1 from tile 5',

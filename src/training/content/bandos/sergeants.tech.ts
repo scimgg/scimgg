@@ -6,6 +6,7 @@ import {
   CLEANUP_ORDER,
   cleanupApplies,
   cleanupComparability,
+  otherClick,
   protectAgainst,
   SERGEANTS,
   type Sergeant,
@@ -69,11 +70,17 @@ function part(sergeant: Sergeant, index: number): Section {
 
 export default tech({
   id: 'bandos-sergeants',
-  title: 'Kill the sergeants: Steelwill first',
+  title: 'Kill the sergeants after Graardor falls',
   goalVersion: 1,
   purpose: 'method',
   topic: 'Sergeants',
   about: 'Kill Steelwill, then Grimspike, then Strongstack. Switch prayers for each one.',
+  teaching: {
+    opening: 'Most setups are weakest against Magic, so kill Steelwill first.',
+    focus:
+      'Turn on Protect from Magic and attack Steelwill. Switch prayers as you move on to Grimspike, then Strongstack.',
+    ending: 'You blocked spells from Steelwill, axes from Grimspike and melee hits from Strongstack.',
+  },
   evidence: [
     'docs/encounters/bandos-facts-spec.md#killing-the-sergeants',
     'docs/encounters/bandos-facts-spec.md#sergeants',
@@ -90,7 +97,8 @@ export default tech({
     prefix: lapsThrough(GRAARDOR_DIES_ON - 1),
     throughTick: GRAARDOR_DIES_ON - 1,
   }),
-  guidance: { applies: cleanupApplies },
+  // The prayer and the attack of a kill are read as the tick resolves: either click can come first.
+  guidance: { applies: cleanupApplies, otherAnswer: (beat) => otherClick(beat, null, true), anyOrder: true },
   comparability: cleanupComparability(GRAARDOR_DIES_ON),
   sections: CLEANUP_ORDER.map(part),
 });

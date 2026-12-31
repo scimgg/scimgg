@@ -193,7 +193,7 @@ function offtickApplies(beat: BeatContext): BeatApplicability | undefined {
   return undefined;
 }
 
-const OFF_SCHEDULE = "Strongstack's swings have moved, so the example no longer matches.";
+const OFF_SCHEDULE = "Strongstack's attacking at a different time now. The example no longer matches.";
 
 /**
  * The example, wherever both clocks are where the world has them: Strongstack due the world's gap after
@@ -223,11 +223,18 @@ const variations: Variation[] = WORLDS.map((world, index) =>
 
 export default tech({
   id: 'bandos-offtick-prayers',
-  title: 'Switch prayers between the sergeants',
+  title: 'Switch prayers between the axe and the swing',
   goalVersion: 1,
   purpose: 'drill',
   topic: 'Sergeants',
-  about: "Have the right prayer up for each of Grimspike and Strongstack's attacks.",
+  aliases: ['off-tick', 'offtick prayers', 'Grimspike', 'Strongstack'],
+  about: "Switch prayers to block both Grimspike's axes and Strongstack's swings.",
+  teaching: {
+    opening: 'Grimspike and Strongstack attack at different times.',
+    focus:
+      'When Grimspike throws his axe, switch to Protect from Melee. After Strongstack swings, switch back to Protect from Missiles.',
+    ending: 'Switching after each attack let you block the next one.',
+  },
   evidence: [
     'docs/encounters/bandos-facts-spec.md#sergeants',
     'docs/encounters/bandos-facts-spec.md#packet-observed-p',

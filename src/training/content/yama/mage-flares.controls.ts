@@ -33,7 +33,7 @@ const exploded = { sectionId: 'opening', evidence: 'void flare exploded', kind: 
 // The first cast lands on its flare on 68 and leaves it alive.
 const twoCasts = {
   sectionId: 'opening',
-  evidence: 'a flare took two casts',
+  evidence: 'a flare survived a cast',
   kind: 'hazard',
   cycle: 1,
   tick: 68,

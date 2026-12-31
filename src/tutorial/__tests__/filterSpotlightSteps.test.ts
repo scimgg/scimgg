@@ -165,8 +165,8 @@ describe('filterSpotlightSteps — real tutorial fixtures', () => {
     // Every skipIfMissing step finds its target, so the touch filter is the only thing dropping any.
     expect(desktop.filteredSteps).toHaveLength(main.length);
     const desktopOnlyCount = main.filter((s: SpotlightStep) => s.desktopOnly).length;
-    // The Practice launcher (desktop chrome), the wrench tab, and Quick search (Ctrl + K).
-    expect(desktopOnlyCount).toBe(3);
+    // The Practice launcher is desktop chrome. Touch goes straight to the pane.
+    expect(desktopOnlyCount).toBe(1);
     expect(desktop.filteredSteps.length - touch.filteredSteps.length).toBe(desktopOnlyCount);
     expect(touch.filteredSteps.every((s: SpotlightStep) => !s.desktopOnly)).toBe(true);
   });
@@ -244,11 +244,7 @@ describe('filterSpotlightSteps — touch copy', () => {
   });
 });
 
-// Getting Started can start with the Plugins drawer already open (the picker leaves it). Its
-// Plugins step points at the button without asking for it to be opened; a step pointing only at
-// the button would read as missing while the drawer covers it and be dropped, so it points at the
-// open drawer instead.
-describe('Getting Started, started with the Plugins drawer open', () => {
+describe('Plugins tour, started with the Plugins drawer open', () => {
   beforeEach(() => {
     document.body.innerHTML =
       '<div class="top-chrome__item"><button data-tutorial="plugins-button">Plugins</button></div>' +
@@ -256,7 +252,7 @@ describe('Getting Started, started with the Plugins drawer open', () => {
   });
 
   it('keeps the Plugins step, pointed at the open drawer', () => {
-    const { filteredSteps } = filterSpotlightSteps(onboardingMainTutorial.steps as SpotlightStep[]);
+    const { filteredSteps } = filterSpotlightSteps(pluginsTutorial.steps as SpotlightStep[]);
     const plugins = filteredSteps.find((s) => s.popover.title === 'Plugins');
 
     expect(plugins).toBeDefined();

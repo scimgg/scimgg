@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, useContext, useSyncExternalStore } from 'react';
+import { createContext, type ReactNode, useContext, useEffect, useSyncExternalStore } from 'react';
 import type { GamePanelShowRequest, GamePanelTabStore } from '../core/gamePanelTabStore';
 import type { GamePanelTab } from '../hooks/keybindStore';
 
@@ -28,6 +28,19 @@ export function useGamePanelTab(): GamePanelTab | undefined {
     () => store?.getSnapshot(),
     () => undefined,
   );
+}
+
+/**
+ * Reports the tab whose body the calling panel shows (`GamePanelTabStore.setShownTab`), null while
+ * none is on screen; null again once the panel unmounts. Nothing outside a provider.
+ */
+export function useReportGamePanelShownTab(shown: GamePanelTab | null): void {
+  const store = useContext(GamePanelTabStoreContext);
+  useEffect(() => {
+    if (store === null) return;
+    store.setShownTab(shown);
+    return () => store.setShownTab(null);
+  }, [store, shown]);
 }
 
 /** The store's latest request to show a tab with its panel open (`GamePanelTabStore.show`), or null. */

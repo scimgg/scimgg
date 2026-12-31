@@ -492,6 +492,8 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
   const simulationContext = useSimulationContext();
   const restoredPresentation = simulationContext?.restoredPresentation;
   const restoredPresentationRef = useRef(restoredPresentation);
+  const sceneSettledRef = useRef(false);
+  sceneSettledRef.current = simulationContext?.sceneSettled === true;
   const fightStartCountdownRef = useRef(simulationContext?.fightStartCountdown);
   fightStartCountdownRef.current = simulationContext?.fightStartCountdown;
 
@@ -1901,8 +1903,10 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
           )
         : undefined;
       const paused = ordinaryPaused || restoredSample?.held === true;
+      const settled = !replayIsReplayingRef.current && sceneSettledRef.current;
+      const runningProgress = Math.min(elapsed / tickIntervalMs, 1.0);
       const tickProgress =
-        replayPresentation?.tickProgress ?? restoredSample?.tickProgress ?? Math.min(elapsed / tickIntervalMs, 1.0);
+        replayPresentation?.tickProgress ?? restoredSample?.tickProgress ?? (settled ? 1 : runningProgress);
       const interpolatedTick =
         replayPresentation?.interpolatedTick ??
         restoredSample?.interpolatedTick ??
@@ -1911,12 +1915,13 @@ export const RenderViewport3D: React.FC<RenderViewport3DProps> = ({
       // Publish for infobox timers. Only timer text subscribes, and it snapshots
       // the whole second, so this notification is a no-op on the frames where the
       // displayed value has not changed.
-      tickProgressStore?.set(interpolatedTick);
+      tickProgressStore?.set(settled ? currentState.currentTick + runningProgress : interpolatedTick, interpolatedTick);
 
       const motionClock: PlayerMotionClock = {
         currentTick: currentState.currentTick,
         timelineKey: replayTimelineKeyRef.current ?? 'live',
         paused,
+        settled,
         tickProgress,
         tickIntervalMs,
         deltaMs: actorDeltaMs,

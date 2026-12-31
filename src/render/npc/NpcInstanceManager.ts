@@ -746,8 +746,9 @@ export class NpcInstanceManager {
   /**
    * @param cycle Presentation clock in client cycles (`tick * 30`). Spawn clips are only
    *   started when it is supplied, since their phase is derived from it.
+   * @param settled The tick is shown finished (`SceneArrival`): an NPC that moved on it stands.
    */
-  syncInstances(npcs: NpcSnapshot[], interpFraction = 1, cycle?: number, currentTick?: number): void {
+  syncInstances(npcs: NpcSnapshot[], interpFraction = 1, cycle?: number, currentTick?: number, settled = false): void {
     const seenIds = new Set<string>();
 
     for (const npc of npcs) {
@@ -791,7 +792,7 @@ export class NpcInstanceManager {
       // A leap is a forced move: it slides over the tick under the idle base, never the walk.
       this.movementByActorId.set(
         npc.id,
-        npc.leapMovement
+        settled || npc.leapMovement
           ? false
           : held
             ? held.moving

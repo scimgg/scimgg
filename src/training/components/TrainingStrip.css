@@ -37,22 +37,12 @@
   margin-left: auto;
   margin-right: 4px;
 }
-.ts-session-nav .ts-about {
-  min-width: 28px;
-  margin-right: auto;
-  margin-left: 6px;
+.ts-session-nav .ts-back {
+  margin-inline: auto;
+  color: var(--color-accent-text);
 }
-.training-strip[data-layout="mobile"] .ts-about {
-  min-width: 44px;
-}
-@container (max-width: 275px) {
-  .ts-about span,
-  .ts-session-nav .ts-exit__context {
-    display: none;
-  }
-  .ts-session-nav .ts-about {
-    margin-left: 0;
-  }
+.ts-session-nav .ts-back ~ .ts-restart-key {
+  margin-left: 0;
 }
 .ts-lessons__title,
 .ts-lessons__arrow {
@@ -85,6 +75,7 @@
 }
 .ts-identity h2,
 .ts-result-head h3,
+.ts-receipt-summary,
 .ts-receipt-facts h4,
 .ts-rail b,
 .ts-page-head h3 {
@@ -215,8 +206,63 @@
 .ts-next {
   padding: 4px 8px;
 }
-.ts-next p {
-  margin: 4px 0;
+.ts-next .ts-forward + button {
+  margin-top: 4px;
+}
+/* Side by side on a short screen, so the correction above them keeps its room. */
+@media (max-height: 540px) {
+  .training-strip[data-mode="review"] .ts-next:has(.ts-forward) {
+    display: grid;
+    grid-template-columns: 1.1fr 1fr;
+    gap: 4px;
+    padding-block: 2px;
+  }
+  .training-strip[data-mode="review"] .ts-next .ts-forward + button {
+    margin-top: 0;
+  }
+}
+.ts-completion h2,
+.ts-completion .ts-tip,
+.ts-reader .ts-tip {
+  text-wrap: balance;
+}
+.ts-result-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 4px;
+  margin-top: 6px;
+}
+.ts-result-pair {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+}
+.ts-result-pair .ts-action-key {
+  flex: 1;
+}
+.training-strip .ts-forward {
+  width: 100%;
+  justify-content: space-between;
+  text-align: left;
+}
+.ts-action-key.ts-forward {
+  background: var(--color-surface-hover);
+  color: var(--color-heading);
+  min-height: 36px;
+  font-family: "RuneScape Bold 12", sans-serif;
+}
+.training-strip .ts-forward svg {
+  flex: none;
+}
+.training-strip .ts-forward small {
+  display: block;
+}
+.ts-receipt-summary + p {
+  margin-top: 2px;
+}
+.training-strip .ts-completion .ts-tip {
+  color: var(--color-text-body);
 }
 .ts-identity .ts-rearm {
   margin-top: 4px;
@@ -249,9 +295,6 @@
   flex-direction: column;
   align-items: start;
 }
-.ts-next .osrs-btn {
-  min-height: 32px;
-}
 .ts-identity > p {
   flex-basis: 100%;
 }
@@ -270,6 +313,30 @@
 }
 .ts-identity[data-held] > small:first-child {
   color: var(--color-accent-text);
+}
+.ts-identity[data-held]:has(.ts-target) {
+  padding: 10px 12px;
+}
+.ts-target {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-block: 6px;
+}
+.ts-target > span {
+  display: grid;
+  place-items: center;
+  flex: 0 0 26px;
+  height: 26px;
+  position: relative;
+  z-index: 1;
+}
+.ts-step:has(.ts-target) {
+  align-items: center;
+}
+.ts-content > .ts-practice-rule {
+  display: block;
+  padding: 4px 8px 8px;
 }
 @keyframes ts-hold-arrives {
   from {
@@ -521,9 +588,6 @@
     gap: 0 5px;
     align-items: center;
   }
-  .ts-verdict-keys:has(button) .ts-rearm-extra {
-    display: none;
-  }
   /* The selected receipt names the already-open Results page; keep the mode keys in reach. */
   .ts-result-head > h3:first-child {
     display: none;
@@ -630,8 +694,11 @@
   background: var(--color-bg-solid);
   flex: none;
 }
-.ts-scrub {
+.ts-timeline {
   flex: 1 0 65px;
+  position: relative;
+}
+.ts-scrub {
   position: relative;
   height: 25px;
   cursor: pointer;
@@ -644,45 +711,104 @@
   inset-inline: 0;
   background: var(--color-primary-structure);
 }
-.ts-scrub__captured {
+.ts-scrub__elapsed {
   display: block;
   height: 100%;
   background: var(--color-secondary);
 }
+.ts-scrub__notch {
+  position: absolute;
+  top: -2px;
+  width: 2px;
+  height: 7px;
+  margin-left: -1px;
+  background: var(--color-secondary);
+}
 .ts-scrub__thumb {
   position: absolute;
-  top: -3px;
-  width: 4px;
-  height: 9px;
+  top: -5px;
+  width: 8px;
+  height: 13px;
+  margin-left: -4px;
   background: var(--color-heading);
-  margin-left: -2px;
+  border: 1px solid var(--chrome-cap-bg);
+}
+.ts-scrub:hover .ts-scrub__thumb {
+  background: var(--color-primary-hover);
 }
 .ts-rhythm {
   padding: 3px 8px;
   background: var(--color-bg-solid);
 }
 .ts-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ts-bar__legend {
+  font:
+    16px / 20px "RuneScape Plain 12",
+    sans-serif;
+  color: var(--color-accent-text);
+}
+.ts-bar__track {
   position: relative;
-  height: 6px;
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
 }
 .ts-bar__cells {
-  display: flex;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 1px;
-  height: 100%;
+  padding-bottom: 4px;
 }
-.ts-bar[data-dense="true"] .ts-bar__cells {
+.ts-bar[data-dense] .ts-bar__cells {
   gap: 0;
 }
 .ts-bar__cell {
-  flex: 1;
+  min-height: 10px;
   background: var(--color-border);
 }
-.ts-bar__cell[data-beat] {
+.ts-bar:not([data-labeled]) .ts-bar__cell[data-beat] {
+  background: var(--color-accent-text);
+}
+.ts-bar:not([data-labeled]) .ts-bar__cell[data-state="past"] {
   background: var(--color-primary-structure);
 }
-.ts-bar__cell[data-beat="now"] {
+.ts-bar:not([data-labeled]) .ts-bar__cell[data-state="past"][data-beat] {
+  background: var(--color-secondary);
+}
+.ts-bar:not([data-labeled]) .ts-bar__cell[data-beat="now"] {
   background: var(--color-heading);
+}
+.ts-bar[data-labeled] .ts-bar__cell {
+  display: grid;
+  place-items: center;
+  min-height: 32px;
+  text-align: center;
+  text-wrap: balance;
+  font:
+    16px / 16px "RuneScape Bold 12",
+    sans-serif;
+  background: var(--color-bg-elevated);
+}
+.ts-bar[data-labeled] .ts-bar__cell[data-beat] {
+  color: var(--color-accent-text);
+}
+.ts-bar[data-labeled] .ts-bar__cell:last-child {
+  color: var(--color-info);
+}
+.ts-bar[data-labeled] .ts-bar__cell[data-state="current"] {
+  background: var(--color-heading);
+  color: var(--color-bg-solid);
+}
+.ts-bar[data-labeled] .ts-bar__cell[data-beat="now"] {
+  background: var(--color-accent-text);
+}
+.ts-bar[data-labeled] .ts-bar__cell:last-child[data-state="current"] {
+  background: var(--color-info);
 }
 .ts-bar__glide,
 .ts-bar__fill,
@@ -704,6 +830,10 @@
   bottom: 0;
   width: 2px;
   background: var(--color-heading);
+}
+.ts-bar[data-labeled] .ts-bar__glide {
+  top: auto;
+  height: 3px;
 }
 .ts-bar[data-verdict="miss"] .ts-bar__fill {
   background: var(--color-error);
@@ -734,4 +864,416 @@
 }
 .training-strip[data-layout="mobile"] .ts-scrub__rail {
   top: 20px;
+}
+
+/* Watch keeps one transport and one mode row, including on the two held frames. */
+.ts-session-nav .ts-tools {
+  display: flex;
+  margin-left: auto;
+  margin-right: 6px;
+  padding: 0;
+  min-height: 0;
+}
+.training-strip[data-mode="watch"] .ts-transport {
+  flex-wrap: nowrap;
+  gap: 4px;
+  padding-block: 1px;
+  background: var(--chrome-cap-bg);
+}
+.training-strip[data-mode="watch"] .ts-content {
+  pointer-events: auto;
+}
+/* The next action is always to the right. The active step reverses instantly, as
+   on the numbered count. Don't use widths here to represent elapsed time. */
+.ts-sequence {
+  display: flex;
+  gap: 2px;
+  margin-block: 6px;
+}
+.ts-lap__part {
+  flex: 1;
+}
+.ts-mark {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: min-content;
+}
+.ts-lap__part,
+.training-strip .ts-mark button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 34px;
+  padding: 2px;
+  color: var(--color-secondary);
+  background: var(--color-bg-elevated);
+  font:
+    16px / 16px "RuneScape Bold 12",
+    sans-serif;
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: normal;
+  border: 0;
+}
+.training-strip .ts-mark button {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.training-strip .ts-mark button:not(:disabled):hover {
+  color: var(--color-heading);
+  background: var(--color-surface-hover);
+}
+.training-strip .ts-mark[data-opponent] button {
+  color: var(--color-info);
+}
+.training-strip .ts-mark[data-emphasis] button {
+  color: var(--color-accent-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.training-strip .ts-mark[data-repeat] button {
+  background: transparent;
+  font-family: "RuneScape Plain 12", sans-serif;
+}
+.training-strip .ts-mark button:disabled {
+  cursor: default;
+  color: var(--color-text-dim);
+  background: var(--chrome-cap-bg);
+}
+.ts-lap__part[data-current],
+.training-strip .ts-mark[data-current] button,
+.training-strip .ts-mark[data-current] button:not(:disabled):hover {
+  color: var(--color-bg-solid);
+  background: var(--color-accent-text);
+}
+.training-strip .ts-mark[data-opponent][data-current] button,
+.training-strip .ts-mark[data-opponent][data-current] button:not(:disabled):hover {
+  background: var(--color-info);
+}
+@media (pointer: coarse) {
+  .training-strip .ts-mark button,
+  .training-strip .ts-scrub,
+  .training-strip .ts-transport .ts-icon-btn {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .training-strip .ts-scrub__rail {
+    top: 20px;
+  }
+}
+.ts-watch-cue {
+  container-type: inline-size;
+  padding: 8px 10px;
+}
+@container (max-width: 300px) {
+  .ts-sequence {
+    flex-wrap: wrap;
+  }
+  .ts-mark {
+    flex-basis: 28%;
+  }
+}
+/* Keep the navigation stationary while the lap advances. */
+.training-strip[data-lap][data-layout] .ts-session-nav {
+  display: grid;
+  grid-template-columns: auto auto 1fr auto;
+  align-items: center;
+  column-gap: 4px;
+}
+.training-strip[data-lap] .ts-exit {
+  grid-column: 4;
+}
+.training-strip[data-lap] .ts-session-nav :is(.ts-tools, .ts-restart-key) {
+  margin: 0;
+  justify-self: center;
+}
+.training-strip[data-lap] .ts-sign-key {
+  color: var(--color-accent-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+.training-strip[data-lap] .ts-session-nav .ts-aids-key svg,
+.training-strip[data-lap] .ts-session-nav .ts-result-key .ts-tool-label {
+  display: none;
+}
+.training-strip[data-lap] .ts-session-nav .ts-aids-key {
+  width: auto;
+}
+.training-strip[data-lap] .ts-session-nav .ts-aids-key .ts-tool-label {
+  display: inline;
+  white-space: nowrap;
+}
+.training-strip[data-lap][data-layout] :is(.ts-transport, .ts-lap-title) {
+  height: 48px;
+}
+.training-strip[data-lap][data-layout] :is(.ts-watch-actions, footer.ts-tools) {
+  height: 56px;
+  padding-block: 4px;
+}
+.training-strip[data-lap][data-layout="mobile"] :is(.ts-watch-actions, footer.ts-tools) {
+  height: 64px;
+}
+.ts-lap-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline: 8px;
+  background: var(--chrome-cap-bg);
+  border-bottom: 1px solid var(--color-border);
+}
+.ts-lap-title h2,
+.ts-lap b {
+  margin: 0;
+  font:
+    16px / 20px "RuneScape Bold 12",
+    sans-serif;
+  color: var(--color-heading);
+}
+.ts-lap {
+  padding: 4px 8px 6px;
+  background: var(--color-bg-solid);
+}
+.ts-lap__count,
+.ts-lap__casts {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.ts-lap__casts {
+  margin-left: 4px;
+  gap: 2px;
+}
+.ts-lap__casts i {
+  width: 14px;
+  height: 8px;
+  border: 1px solid var(--color-primary-structure);
+}
+.ts-lap__casts [data-done] {
+  background: var(--color-accent-text);
+  border-color: var(--color-accent-text);
+}
+.ts-lap[data-state="off-track"] .ts-lap__part {
+  color: var(--color-text-muted);
+  background: var(--chrome-cap-bg);
+}
+.ts-lap[data-state="off-track"] .ts-lap__readout b {
+  color: var(--color-error);
+}
+.ts-lap__readout {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 26px;
+}
+.ts-lap__cue {
+  height: 56px;
+  line-height: 20px;
+  text-wrap: pretty;
+  overflow-y: auto;
+  background: var(--color-bg-solid);
+}
+.ts-lap__cue p {
+  margin: 0;
+}
+.ts-lap__cue:has(.ts-practice-rule),
+.ts-lap__cue:has(.ts-practice-rule) small {
+  font:
+    16px / 18px "RuneScape Plain 11",
+    sans-serif;
+}
+.ts-lap__cue:has(.ts-target, small, .ts-steps, .ts-message),
+.training-strip[data-watch="ended"] .ts-lap__cue {
+  pointer-events: auto;
+  line-height: 18px;
+}
+.ts-lap__cue :is(small:not(.ts-practice-rule), .ts-target) {
+  display: flex;
+  margin: 0;
+  line-height: 15px;
+}
+.ts-lap__cue b + span {
+  display: block;
+}
+@container (max-width: 275px) {
+  .training-strip[data-lap] .ts-session-nav .ts-aids-key svg {
+    display: block;
+  }
+  .training-strip[data-lap] .ts-session-nav .ts-aids-key .ts-tool-label,
+  .training-strip[data-lap] .ts-exit__context {
+    display: none;
+  }
+  .ts-lap__casts {
+    display: none;
+  }
+}
+.ts-content > .ts-check {
+  margin: 2px 8px 6px;
+}
+/* One line: what he did, on a color, then what to do. Both keep their room, so nothing below moves. */
+.ts-check {
+  display: grid;
+  grid-template-columns: 148px 1fr;
+  align-items: center;
+  gap: 2px 10px;
+}
+.ts-watch-cue > .ts-check {
+  margin: 6px 0;
+}
+.ts-check b {
+  padding-block: 3px;
+  text-align: center;
+  font:
+    16px / 20px "RuneScape Bold 12",
+    sans-serif;
+  color: var(--color-secondary);
+  background: var(--color-bg-elevated);
+}
+.ts-check[data-state="good"] > b {
+  color: var(--color-bg-solid);
+  background: var(--color-success);
+}
+.ts-check[data-state="fix"] > b {
+  color: var(--color-bg-solid);
+  background: var(--color-warning);
+}
+.ts-check span {
+  color: var(--color-heading);
+  min-height: 20px;
+}
+@container (max-width: 399px) {
+  .ts-check {
+    grid-template-columns: 1fr;
+  }
+}
+.ts-watch-cue .ts-rhythm {
+  padding: 6px 0 2px;
+  background: transparent;
+}
+/* Match the practice bar's 8px inset inside the floating Watch cue. */
+.training-strip[data-layout] .ts-watch-cue .ts-rhythm {
+  margin-inline: -2px;
+}
+.ts-watch-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 8px;
+}
+.ts-observation {
+  display: grid;
+}
+.ts-observation p {
+  grid-area: 1 / 1;
+}
+.ts-observation [aria-hidden="true"] {
+  visibility: hidden;
+}
+.ts-observation .ts-practice-rule {
+  margin-top: 4px;
+}
+.ts-observation b {
+  display: block;
+  font:
+    16px / 20px "RuneScape Bold 12",
+    sans-serif;
+  color: var(--color-accent-text);
+}
+.ts-watch-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  flex: none;
+  gap: 4px;
+  margin: 0;
+  min-width: 0;
+  border: 0;
+  border-top: 1px solid var(--color-border);
+  background: var(--chrome-cap-bg);
+  padding: 6px;
+}
+.training-strip .ts-watch-actions .osrs-btn {
+  min-height: 46px;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px;
+}
+.training-strip .ts-watch-actions small {
+  font:
+    16px / 16px "RuneScape Plain 11",
+    sans-serif;
+  color: var(--color-text-body);
+  text-shadow: none;
+}
+.ts-watch-actions span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+/* Paint the canvas after the labels. Otherwise its layer can separate the entire
+   action row's text from its opaque ground and cost all three buttons LCD AA. */
+.ts-watch-actions canvas {
+  position: relative;
+  z-index: 1;
+}
+.training-strip[data-layout="mobile"] .ts-watch-actions .osrs-btn,
+:root[data-mobile-ui] .tp-study .ts-watch-actions .osrs-btn {
+  min-height: 44px;
+  padding-block: 1px;
+}
+.training-strip[data-layout="mobile"] .ts-watch-cue {
+  padding-block: 4px;
+}
+.training-strip[data-layout="mobile"] .ts-observation p {
+  line-height: 18px;
+}
+.training-strip[data-layout="mobile"] .ts-observation .ts-practice-rule {
+  line-height: 16px;
+}
+.training-strip[data-tight][data-layout="desktop"] .ts-watch-actions .osrs-btn {
+  min-height: 32px;
+}
+.training-strip[data-tight][data-layout="desktop"] .ts-watch-actions small {
+  display: none;
+}
+.training-strip[data-tight] .ts-watch-cue {
+  padding-block: 4px;
+}
+.training-strip[data-tight] .ts-observation p {
+  line-height: 16px;
+}
+@container (max-width: 260px) {
+  .ts-session-nav .ts-tools .ts-tool-label,
+  .ts-watch-actions small {
+    display: none;
+  }
+  .ts-watch-actions {
+    padding: 4px 2px;
+    gap: 2px;
+  }
+  .training-strip .ts-watch-actions .osrs-btn {
+    min-height: 32px;
+  }
+  .ts-watch-cue {
+    padding: 4px 6px;
+  }
+  .training-strip[data-layout] .ts-watch-cue .ts-rhythm {
+    margin-inline: 2px;
+  }
+  .ts-observation p {
+    line-height: 16px;
+  }
+}
+@container (max-width: 210px) {
+  .ts-watch-actions .ts-glyph {
+    display: none;
+  }
+  .training-strip[data-mode="watch"] .ts-transport {
+    gap: 2px;
+    padding-inline: 2px;
+  }
+  .training-strip[data-mode="watch"] .ts-transport .ts-icon-btn {
+    width: 20px;
+  }
 }

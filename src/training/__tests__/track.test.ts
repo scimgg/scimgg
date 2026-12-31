@@ -7,7 +7,7 @@ import { railNote, syncNote } from '../components/stripModel';
 import type { ExampleMatch, ExampleMatchContext, Tech } from '../model';
 import { loadTechProgress } from '../progress';
 import { readingTicks } from '../reading';
-import { NO_EXAMPLE_MOMENT, REARM_DELAY_MS } from '../session';
+import { NO_EXAMPLE_MOMENT } from '../session';
 import { REFERENCE_LEAD } from '../sessionView';
 import { beforeOffset, onTile, protect, walkTo } from '../tech';
 import {
@@ -44,6 +44,17 @@ afterEach(() => {
 });
 
 const AIMED = 'The beat was aimed at your own tile.';
+/** The latest results stored for the fixture lessons' outcomes. */
+const CLEAN = { outcome: 'clean' } as const;
+const WAVE_MISS = {
+  outcome: 'miss',
+  reason: 'A shadow wave hit you on the home tile. Run to the next marker when the wave is four tiles ahead.',
+} as const;
+const RANGED_MISS = {
+  outcome: 'miss',
+  reason:
+    "Yama's ranged attack landed without Protect from Missiles, 3 ticks after its tell. Switch as soon as you see the ranged tell.",
+} as const;
 
 /** Three beats; the example stops matching on tick 8 and only the third cycle's start brings it back. */
 function aimedBeats(observed: number[]): Tech {
@@ -594,7 +605,7 @@ describe('the ghost in a drill', () => {
 
     // Off again: the next attempt is the learner's own, and is stored.
     session.setHelp('ghost', false);
-    host.elapse(REARM_DELAY_MS);
+    host.elapse(view().verdictWaitMs!);
     await host.settle();
     expect(view()).toMatchObject({ phase: 'live', assisted: false });
     host.learnerScript.set(20, [protect('range')]);
@@ -603,7 +614,12 @@ describe('the ghost in a drill', () => {
       { id: 1, passed: true, assisted: true },
       { id: 2, passed: true },
     ]);
-    expect(loadTechProgress(prayerSwitch.id, 1)).toEqual({ goalVersion: 1, attempts: 1, successes: 1 });
+    expect(loadTechProgress(prayerSwitch.id, 1)).toEqual({
+      goalVersion: 1,
+      attempts: 1,
+      successes: 1,
+      lastResult: CLEAN,
+    });
   });
 
   it('marks only the open-ended cycles it was on in', async () => {
@@ -623,7 +639,12 @@ describe('the ghost in a drill', () => {
       { id: 1, passed: true, assisted: true },
       { id: 2, passed: false },
     ]);
-    expect(loadTechProgress(waveLane.id, 1)).toEqual({ goalVersion: 1, attempts: 1, successes: 0 });
+    expect(loadTechProgress(waveLane.id, 1)).toEqual({
+      goalVersion: 1,
+      attempts: 1,
+      successes: 0,
+      lastResult: WAVE_MISS,
+    });
   });
 });
 
@@ -645,7 +666,12 @@ describe('the ghost after a verdict', () => {
       } else {
         session.exit();
       }
-      expect(loadTechProgress(waveLane.id, 1)).toEqual({ goalVersion: 1, attempts: 1, successes: 0 });
+      expect(loadTechProgress(waveLane.id, 1)).toEqual({
+        goalVersion: 1,
+        attempts: 1,
+        successes: 0,
+        lastResult: WAVE_MISS,
+      });
     }
   });
 
@@ -658,7 +684,12 @@ describe('the ghost after a verdict', () => {
     host.tickUntil(() => view().phase === 'verdict');
     session.setHelp('ghost', false);
     expect(view().recent).toEqual([{ id: 1, passed: false }]);
-    expect(loadTechProgress(prayerSwitch.id, 1)).toEqual({ goalVersion: 1, attempts: 1, successes: 0 });
+    expect(loadTechProgress(prayerSwitch.id, 1)).toEqual({
+      goalVersion: 1,
+      attempts: 1,
+      successes: 0,
+      lastResult: RANGED_MISS,
+    });
   });
 
   it('leaves a one-shot attempt already passed for good unassisted, and stores the clean pass', async () => {
@@ -677,7 +708,12 @@ describe('the ghost after a verdict', () => {
       stats: { attempts: 1, cleanPasses: 1 },
     });
     expect(view().recent[0]).not.toHaveProperty('assisted');
-    expect(loadTechProgress(prayerSwitch.id, 1)).toEqual({ goalVersion: 1, attempts: 1, successes: 1 });
+    expect(loadTechProgress(prayerSwitch.id, 1)).toEqual({
+      goalVersion: 1,
+      attempts: 1,
+      successes: 1,
+      lastResult: CLEAN,
+    });
   });
 
   it('marks a one-shot attempt whose earlier section passed, when the ghost is on as a later one fails', async () => {

@@ -322,7 +322,12 @@ describe('encounter registration invariants', () => {
           { name: 'Gorzoid', github: 'Gorzoid' },
           { name: 'Mango', github: 'Mangodrink' },
         ],
-        thanks: [{ name: 'jerm' }, { name: 'Crecket', github: 'Crecket' }, { name: 'Ashey' }],
+        thanks: [
+          { name: 'jerm' },
+          { name: 'Crecket', github: 'Crecket' },
+          { name: 'Ashey' },
+          { name: 'Nickje6796', github: 'Nickje6796' },
+        ],
       },
       isWorkInProgress: true,
       loadsMapLocs: true,

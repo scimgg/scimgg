@@ -42,6 +42,8 @@ interface Side {
   readonly start: Tile;
   readonly startName: string;
   readonly about: string;
+  /** What the lesson teaches (`LessonTeaching.focus`). */
+  readonly focus: string;
   /** The tiles clicked a tick apart after tile 1, and the line that puts them on the count of her attack. */
   readonly burst: { readonly tiles: readonly string[]; readonly text: string };
   /** The reason for the first one missed. */
@@ -56,7 +58,7 @@ const WAIT_ONE = 'Click Verzik. Wait one tick.';
 const LAST_CLICK = 'Click Verzik to finish.';
 const TILE_ONE = 'Tile 1 instead, then Verzik.';
 /** Said as the first blast reaches the example: the pattern takes one from the edge of it. */
-const GLANCED = '7 from a crab is fine.';
+const GLANCED = 'A crab hitting 7 is fine.';
 const KEEP_GOING = "Don't wait for your Scythe.";
 /** The tiles are numbers too, so the count says "tick" throughout these lessons. */
 const WALK_COUNT = 'Her attack is 1. Click out on tick 3, Verzik on tick 4.';
@@ -66,7 +68,8 @@ const SIDES = {
   west: {
     start: [28, 29],
     startName: 'northwest',
-    about: "Leave a tick early after tile 1 and run the numbered tiles in time. Your swings don't count here.",
+    about: "After tile 1, step out a tick early. Follow the numbered tiles. You don't need to time your swings.",
+    focus: 'Count from her attack. Click tiles 2, 3 and 4 on ticks 2, 3 and 4, then Verzik again.',
     burst: { tiles: ['2', '3', '4'], text: 'Click tiles 2, 3 and 4 on ticks 2, 3 and 4' },
     missedBurst:
       'You missed tile 2. After clicking Verzik, wait one tick, then click tiles 2, 3 and 4 on consecutive ticks.',
@@ -120,7 +123,8 @@ const SIDES = {
   east: {
     start: [36, 23],
     startName: 'southeast',
-    about: "Keep your usual step-out timing and run the numbered tiles in time. Your swings don't count here.",
+    about: "Step out at the usual time and follow the numbered tiles. You don't need to time your swings.",
+    focus: 'Count from her attack. Click tiles 2 and 3 on ticks 3 and 4, then Verzik again.',
     burst: { tiles: ['2', '3'], text: 'Click tiles 2 and 3 on ticks 3 and 4' },
     missedBurst:
       'You missed tile 2. After clicking Verzik, wait two ticks, then click tiles 2 and 3 on consecutive ticks.',
@@ -245,7 +249,7 @@ const outOfPlace = (tile: Tile, her: Footprint): string | null =>
       : null;
 
 export function boak(side: keyof typeof SIDES): Omit<Tech, 'goalVersion'> {
-  const { start, startName, about, burst, missedBurst, lastCrab }: Side = SIDES[side];
+  const { start, startName, about, focus, burst, missedBurst, lastCrab }: Side = SIDES[side];
   const pack = getPresetById(`verzik_boak_p2_${side}`);
   if (!pack) throw new Error(`Missing the ${side} Boak pack`);
   const tileOf = (label: string): Tile => {
@@ -315,11 +319,12 @@ export function boak(side: keyof typeof SIDES): Omit<Tech, 'goalVersion'> {
 
   return {
     id: `verzik-p2-boak-${side}`,
-    title: `${side === 'west' ? 'West' : 'East'} Boak`,
+    title: `Run the ${side} Boak route`,
     purpose: 'method',
     topic: 'Boak',
     pauseAfterAttempt: true,
     about,
+    teaching: { focus },
     evidence: [
       'docs/encounters/verzik-facts-spec.md#phase-2-boak-lessons',
       'docs/encounters/verzik-facts-spec.md#lightning-and-nylocas',

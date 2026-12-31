@@ -1,7 +1,7 @@
 import { isYamaSnapshot } from '../../../core/encounters/snapshot';
 import type { ResolvedYamaEncounterConfig } from '../../../encounters/yamaP3/contractConfig';
 import { DEFAULT_WAVE_PERIOD, getWaveTiles, isWaveTile } from '../../../encounters/yamaP3/waves';
-import { MAX_RUN_DRAIN, type MoveFacts, projectNoInput, STILL } from '../../groundClick';
+import { MAX_RUN_DRAIN, type MoveFacts, type Onward, projectNoInput, STILL } from '../../groundClick';
 import type { GroundClickAim, ProjectedMove, Sample, Tile } from '../../model';
 import { answeredWithNoInput, plainClick, someTileAnswers, tilesWithinReach } from '../../stepMarks';
 import type { CrashAnswer } from './crashAnswers';
@@ -162,11 +162,30 @@ export function waveHits(pass: WavePass, move: WaveMove): boolean {
   return false;
 }
 
+/**
+ * Whether any wave catches a player who moves as `at` says after `tell`, while their last click is still
+ * the one made on it: through the hit that reads where they stand `ticks` later, when they are next asked
+ * to move. A hit on the tick after the tell, which no click avoids, is not counted. For another
+ * mechanic's marker. Null where the fight has no waves.
+ */
+export function waveCatches(tell: Sample, ticks: number): ((at: (tick: number) => Tile) => boolean) | null {
+  const config = waveConfigIn(tell);
+  if (config === null || tell.state.mechanicsConfig.waves !== true) return null;
+  const from = tell.tick;
+  return (at) => {
+    for (let tick = from + 2; tick <= from + ticks + 1; tick++) {
+      const [x, y] = at(tick - 1);
+      if (isWaveTile(x, y, tick, config)) return true;
+    }
+    return false;
+  };
+}
+
 /** The goal's checks a wave step answers, by name (`binding.ts`: the layered hazard, the waves lesson's outcome). */
 export const WAVE_CHECKS = ['shadow wave hit', 'shadow wave skip'] as const;
 
 /** Held while the fight is frozen: what any clearing answer does. */
-export const WAVE_INSTRUCTION = 'Wave: step into it, or run through.';
+export const WAVE_INSTRUCTION = 'Step into the wave or run through it.';
 
 /** Any click no wave hits: a step onto the wave's tile as it passes, or a run through it. */
 export function waveAnswer(pass: WavePass, move: WaveMove): CrashAnswer {
@@ -279,9 +298,15 @@ export function ownWaveAim(
     return somePlainClick(then, aimOf({ ...pass, tell: tick }));
   };
   const later: number[] = [];
-  for (let tick = hit.tick - 2; tick > tell.tick; tick--) if (asks(tick)) later.push(tick);
-  // The last tell that can ask at all: held if a click passes the wave, said, once, if none does.
-  if (later.length === 0) return aim;
+  let dodgesFirst = false;
+  for (let tick = hit.tick - 2; tick > tell.tick; tick--) {
+    if (asks(tick)) later.push(tick);
+    else dodgesFirst = true;
+  }
+  // The last tell that can ask at all: held if a click passes the wave, said, once, if none does. Not said
+  // where another mechanic's tell comes first: its marked click keeps clear of the wave where one can
+  // (`waveCatches`), and says so where none does.
+  if (later.length === 0) return dodgesFirst && !somePlainClick(facts, aim) ? null : aim;
   // A later tell still has a click that passes it: this one waits for the last such. The latest is
   // tried first (it is the one that usually has one), and the rest only if a click passes now, since
   // with none now there is nothing to ask before the last tell either way.
@@ -291,29 +316,40 @@ export function ownWaveAim(
 }
 
 /** Held while the fight is frozen, on the step back after a wave that another follows closely. */
-export const RETURN_INSTRUCTION = 'Back to your tile: another wave follows.';
+export const RETURN_INSTRUCTION = 'Return to your tile before the next wave.';
 /** The same, for a learner who is off that tile with a wave close, whatever took them off it. */
-export const RETURN_BEFORE_WAVE_INSTRUCTION = 'Back to your tile: a wave is coming.';
+export const RETURN_BEFORE_WAVE_INSTRUCTION = 'Return to your tile before the wave.';
+
+/** How the next wave can be answered from where a step back leaves the learner. */
+type Answerable = 'plainly' | 'with Ctrl' | 'no';
+/** Said of a step back to where only a click with Ctrl held clears the next wave: Guided marks none for it. */
+export const ONLY_WITH_CTRL_NEXT = 'From there, only a click with Ctrl held gets you past the next wave.';
 
 /**
  * The step back after a wave, where another wave follows in the same loop: on its tell, a click
- * answers it when it leaves the learner, by the tick before the next wave step's tell (`next.tell`),
- * stopped on a tile from which that wave can be answered, with no wave catching them on the way.
- * "Can be answered" is the next wave step's own hold, asked as Guided will ask it then
- * (`waveAim` for the wave reaching `next.start`, the example's tile): standing there is already clear
- * of it, or some click within reach is (`answeredWithNoInput`, `someTileAnswers`). Everything it reads is
- * known on this tell: the fight's wave config, the arena, and run energy at its lowest by then (the
- * most running could drain); the run setting is not assumed, as both modifiers are tried. Only a
- * perfect dodge still to come could spare the learner more, so the rule errs toward refusing.
+ * answers it when no wave catches the learner on the way and, as the next wave step's tell comes
+ * (`next.tell`), that wave can still be answered from where the click has them: by standing there, by
+ * carrying on along a walk still under way, or by some click within reach (`answeredWithNoInput`,
+ * `someTileAnswers`), said to cost them where only a click with Ctrl held does. That is the next wave step's own hold, asked as Guided will ask it then
+ * (`waveStepAim` for the wave reaching `next.start`, the example's tile). A learner for whom all that
+ * holds with no click at all is not asked. Everything it reads is known on this tell: the fight's wave
+ * config, the arena, and run energy at its lowest by then (the most running could drain); the run
+ * setting is not assumed, as both modifiers are tried. Only a perfect dodge still to come could spare
+ * the learner more.
  *
- * The tile the example returns to always answers in the lesson's own fight; another tile that answers
- * as well is taken, so the learner is never sent to one tile where several work.
+ * The tile the example returns to always answers in the lesson's own fight; another that answers as
+ * well is taken, so the learner is never sent to one tile where several work.
  */
 export function returnAim(
   tell: Sample,
   facts: MoveFacts,
   next: { readonly tell: number; readonly start: Tile },
   instruction: string = RETURN_INSTRUCTION,
+  /**
+   * The aim the next wave step is asked with, where the lesson's is stricter than `waveStepAim`; `stoodOn`
+   * is where the click judged here has the learner on each tick before that step's tell.
+   */
+  aimOf: (pass: WavePass, stoodOn: (tick: number) => Tile) => GroundClickAim = waveStepAim,
 ): GroundClickAim | null {
   const config = waveConfigIn(tell);
   if (config === null) return null;
@@ -321,20 +357,24 @@ export function returnAim(
   // A wave step's tell is two ticks before its wave reaches the example's tile: with no wave then,
   // the step this one prepares for does not arise in this fight.
   if (pass === null || pass.arrives !== next.tell + 2) return null;
-  const settled = next.tell - 1;
   const energy = Math.max(0, facts.energy - MAX_RUN_DRAIN * (next.tell - facts.tick));
-  const workable = new Map<string, boolean>();
-  const answerable = (tile: Tile): boolean => {
-    const key = `${tile[0]},${tile[1]}`;
+  const workable = new Map<string, Answerable>();
+  /** The next wave can be answered on its tell by a learner on `from` then, still walking on as `onward` says. */
+  const answerable = (move: ProjectedMove, onward: Onward): Answerable => {
+    const from = move.at(next.tell);
+    // A stricter aim also reads where the learner stood on the tick before (`WAVE_NEAR` of the arrival).
+    const key = `${move.at(next.tell - 1)} ${from} ${onward.kind === 'walking' ? `${onward.to} ${onward.running}` : ''}`;
     let known = workable.get(key);
     if (known === undefined) {
-      // Reached on the tick after the next tell, from the tile the tell shows: no click lands in time.
-      const reachedAtOnce = isWaveTile(tile[0], tile[1], next.tell + 1, config);
-      // Standing there on the next tell: the step back has ended by then.
-      const there: MoveFacts = { ...facts, tick: next.tell, from: tile, energy, walkHeld: false, onward: STILL };
-      // The next wave step's own aim, as Guided will ask it of a learner standing there.
-      const nextAim = waveStepAim(pass);
-      known = !reachedAtOnce && (answeredWithNoInput(there, nextAim) || someTileAnswers(there, nextAim));
+      // The next wave step's own aim, as Guided will ask it.
+      const nextAim = aimOf(pass, move.at);
+      const there: MoveFacts = { ...facts, tick: next.tell, from, energy, walkHeld: false, onward };
+      known =
+        answeredWithNoInput(there, nextAim) || somePlainClick(there, nextAim)
+          ? 'plainly'
+          : someTileAnswers(there, nextAim)
+            ? 'with Ctrl'
+            : 'no';
       workable.set(key, known);
     }
     return known;
@@ -342,7 +382,8 @@ export function returnAim(
   const spared = tell.events.some((event) => event.type === 'yama_perfect_dodge') ? tell.tick + 1 : null;
   return {
     instruction,
-    readsThrough: settled,
+    readsThrough: next.tell,
+    marksAt: next.tell - 1,
     // A wave on the way back is this click's to avoid; the next wave is the next step's.
     checks: WAVE_CHECKS,
     // The tile the next wave is answered from in the lesson: where the text sends the learner.
@@ -354,14 +395,18 @@ export function returnAim(
         if (isWaveTile(x, y, tick, config))
           return { accepted: false, reason: 'A wave would catch you on the way there.' };
       }
-      const stopped = move.ticks.length === 0 || move.ticks[move.ticks.length - 1].tick < settled;
-      const landed = move.at(settled);
-      if (!stopped && (landed[0] !== move.to[0] || landed[1] !== move.to[1])) {
-        return { accepted: false, reason: 'You would still be walking when the next wave comes.' };
+      const from = move.at(next.tell);
+      const last = move.ticks.at(-1);
+      const walking = from[0] !== move.to[0] || from[1] !== move.to[1] ? last?.tick === next.tell : false;
+      const onward: Onward = walking ? { kind: 'walking', to: move.to, running: (last?.steps.length ?? 0) > 1 } : STILL;
+      switch (answerable(move, onward)) {
+        case 'plainly':
+          return { accepted: true };
+        case 'with Ctrl':
+          return { accepted: true, costs: ONLY_WITH_CTRL_NEXT };
+        case 'no':
+          return { accepted: false, reason: 'From there the next wave reaches you before you can step into it.' };
       }
-      return answerable(landed)
-        ? { accepted: true }
-        : { accepted: false, reason: 'From there the next wave reaches you before you can step into it.' };
     },
   };
 }

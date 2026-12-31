@@ -449,6 +449,8 @@ export class SceneCompositor {
 
   protected speedMultiplier = 1;
   private npcInterpFraction = 0;
+  /** The displayed tick is shown finished, so nothing on it is still moving (`SceneArrival`). */
+  private sceneSettled = false;
   private lastPlayerVisualCenter: [number, number] | null = null;
   private lastProcessedEventId = -1;
   private lastPlayedAudioEventId = -1;
@@ -1481,6 +1483,7 @@ export class SceneCompositor {
       this.npcInterpFraction,
       this.primaryCycle,
       simulationState?.currentTick,
+      this.sceneSettled,
     );
     if (!simulationState) return;
 
@@ -2417,6 +2420,7 @@ export class SceneCompositor {
 
     frameProfiler.beginPhase('syncNpcs');
     this.npcInterpFraction = Math.max(0, Math.min(1, (interpolatedTick ?? currentTick) - currentTick));
+    this.sceneSettled = ctx.motionClock?.settled === true;
     this.syncNpcInstances(simulationState.npcs, is2D, simulationState, paused);
     frameProfiler.endPhase('syncNpcs');
 

@@ -58,4 +58,27 @@ export class GamePanelTabStore {
       this.listeners.delete(listener);
     };
   };
+
+  // What is on screen, kept apart from the selected tab: Mobile and Modern keep their last tab
+  // selected while the panel is closed, and listeners of the tab (replay recording) must not hear
+  // a panel open or close.
+  private shown: GamePanelTab | null = null;
+  private readonly shownListeners = new Set<() => void>();
+
+  /** The tab whose body the panel shows now; null while the panel is closed, hidden or unmounted. */
+  getShownTab = (): GamePanelTab | null => this.shown;
+
+  /** Set by the panel itself only (`GamePanel`); no-ops when unchanged. */
+  setShownTab = (tab: GamePanelTab | null): void => {
+    if (tab === this.shown) return;
+    this.shown = tab;
+    for (const listener of this.shownListeners) listener();
+  };
+
+  subscribeShown = (listener: () => void): (() => void) => {
+    this.shownListeners.add(listener);
+    return () => {
+      this.shownListeners.delete(listener);
+    };
+  };
 }

@@ -1,4 +1,5 @@
 import { findInventoryItem } from '../data/inventoryItemCatalog';
+import { type AttackStyleOption, getWeaponCategory } from '../types/attackStyles';
 import { canonicalJson } from './canonicalJson';
 import { resolveInput, type UnclickableTarget, unclickableTarget } from './driver';
 import {
@@ -8,6 +9,7 @@ import {
   moveFactsOf,
   neutralBeforeGroundClick,
   projectGroundClick,
+  type UnknownMove,
 } from './groundClick';
 import type { LearnerIntent } from './host';
 import type { CycleSpawns } from './judge';
@@ -25,7 +27,7 @@ import type {
   Tip,
   WorldContext,
 } from './model';
-import { answeredWithNoInput, type ExampleStep, someTileAnswers, stepMark } from './stepMarks';
+import { type ExampleStep, noInputAnswer, plainClick, someTileAnswers, stepMark } from './stepMarks';
 
 /** A beat's input in the learner's fight: `input` resolved from what the example has (`authored`). */
 export interface BeatInput {
@@ -50,7 +52,8 @@ export interface BeatInput {
     readonly aimed: GroundClickAim;
     /**
      * The tile the hold marks: one whose plain click `answer` takes from the tell (`stepMark`). The
-     * hold exists because there is one, and the view draws this one: never searched for again. Null
+     * hold exists because there is one, and the view draws this one, never searched for again, unless the
+     * aim is for an area (`GroundClickAim.area`), which is held for alike and drawn without. Null
      * only on an input that is not held for (skipped, or answered by staying put).
      */
     readonly mark: ExampleStep | null;
@@ -72,6 +75,17 @@ export interface BeatInput {
    * {@link resolveTell} for the hold's marker and its words; absent on any other input.
    */
   readonly pile?: { readonly tile: Tile; readonly itemId: number };
+  /**
+   * The attack style an attack-style click chooses on the weapon worn on the tell, resolved by
+   * {@link resolveTell} for the hold's target; absent on any other input.
+   */
+  readonly style?: AttackStyleOption;
+  /** What a learner calls the NPC or object it clicks (`Guidance.targetName`), when the binding says. */
+  readonly target?: string;
+  /** It can be answered after another input its beat asks for (`Guidance.anyOrder`). */
+  readonly anyOrder?: true;
+  /** What another input than this one would do for the decision (`Guidance.otherAnswer`), resolved on the tell. */
+  readonly other?: (input: TakeInput) => GroundClickAnswer | undefined;
 }
 
 /**
@@ -87,10 +101,12 @@ export type ExampleTiles = (
 type WalkInput = Extract<TakeInput, { readonly kind: 'walk' }>;
 
 /**
- * The aim's answer, or `declined`: no click can be judged on this hold any more (the arena changed
+ * The aim's answer; `unknown`: where the click goes cannot be projected (run energy could run out on the
+ * way), so nothing says it fails: Guided takes it and the fight decides, but never marks or tips it; or
+ * `declined`: no click can be judged on this hold any more (the arena changed
  * under it, or the binding failed), so Guided lets go of it rather than leave it unanswerable.
  */
-export type AimAnswer = GroundClickAnswer | { readonly declined: string };
+export type AimAnswer = GroundClickAnswer | UnknownMove | { readonly declined: string };
 
 /** What Guided asks of the learner for one input: its aim's instruction, else the example's prompt. */
 export function promptOf(input: BeatInput): string {
@@ -222,7 +238,10 @@ export function applicableBeat(
   const skipped: SkippedInput[] = [];
   const clear: BeatInput[] = [];
   const later: BeatInput[] = [];
-  for (const input of beat.required) {
+  for (const marked of beat.required) {
+    // A waiting input is asked afresh on each tell.
+    const { other: _other, ...unasked } = marked;
+    let input: BeatInput = unasked;
     const context = {
       sectionId: beat.sectionId,
       cycle: beat.cycle,
@@ -246,6 +265,8 @@ export function applicableBeat(
       skipped.push({ input, applicability });
       continue;
     }
+    const other = guidance?.otherAnswer?.(context);
+    if (other !== undefined) input = { ...input, other };
     const aimed = aimsGroundClick(beat) ? guidance?.groundClickAim?.(context) : undefined;
     if (aimed === undefined) required.push(input);
     else {
@@ -261,7 +282,7 @@ export function applicableBeat(
 /**
  * One ground click's aim, asked of the learner on its tell from where they stand: `clear` when
  * making no input already answers it (standing, or carrying on along the walk they are on:
- * `answeredWithNoInput`, never judged as a click on their own tile); held when a plain click on some tile answers it, with
+ * `noInputAnswer`, never judged as a click on their own tile); held when a plain click on some tile answers it, with
  * that tile as its marker (`stepMark`: the hold and its marker are one decision, so the marked tile
  * is always one the hold takes); and otherwise skipped with the line that says why. A click that
  * answers only with Ctrl held, the example's own included, is not held for: the marker says "click
@@ -287,9 +308,10 @@ function askAim(
     if (arenaChangedSince(facts)) return { declined: 'the arena was reloaded under the hold' };
     try {
       const move = projectGroundClick(facts, click, before, aimed.readsThrough);
-      if ('unknown' in move)
-        return { accepted: false, reason: `Guided cannot tell where that click takes you: ${move.unknown}` };
-      return aimed.answeredBy(move);
+      if ('unknown' in move) return move;
+      const judged = aimed.answeredBy(move);
+      const runsInto = judged.accepted && judged.costs === undefined ? aimed.runsInto?.(move) : undefined;
+      return runsInto === undefined ? judged : { accepted: true, costs: runsInto };
     } catch (error) {
       // A binding fault must not leave the hold unanswerable: it is declined, and says why.
       return { declined: error instanceof Error ? error.message : String(error) };
@@ -303,8 +325,16 @@ function askAim(
     ...input,
     aim: { instruction: aimed.instruction, answer, facts, aimed, mark, markAfter, tip: null },
   });
-  if (answeredWithNoInput(facts, aimed)) return { kind: 'clear', input: asked(null) };
+  const idle = noInputAnswer(facts, aimed);
+  if (idle?.costs === 0) return { kind: 'clear', input: asked(null) };
   const mark = markAfter([]);
+  // Doing nothing answers, but at a cost: held only where the marked click is better.
+  if (idle !== null && (mark === null || (plainClick(facts, aimed, mark.step)?.costs ?? idle.costs) >= idle.costs)) {
+    // One a roll decides is said: nothing better can be asked, and it may still go wrong.
+    return idle.costs === 2 && idle.says !== undefined
+      ? skip(asked(null), idle.says)
+      : { kind: 'clear', input: asked(null) };
+  }
   if (mark !== null) return { kind: 'held', input: asked(mark) };
   const withCtrl = someTileAnswers(facts, aimed) || exampleAnswers(input.input, answer);
   return skip(asked(null), withCtrl ? ONLY_WITH_CTRL : NOTHING_ANSWERS);
@@ -497,7 +527,9 @@ export function resolveTell(ask: {
       ? null
       : {
           ...asked.held,
-          required: asked.held.required.map((input) => withPile(withTip(input, ask.tips ?? [], sample), sample)),
+          required: asked.held.required.map((input) =>
+            withTarget(withStyle(withPile(withTip(input, ask.tips ?? [], sample), sample), sample), guidance),
+          ),
         };
   return { ...rest, held, prompt: held === null ? null : beatPrompt(held), unclickable: null };
 }
@@ -507,12 +539,6 @@ export function beatPrompt(beat: Beat): string {
   return beat.required.map(promptOf).join(' ');
 }
 
-/**
- * An aimed ground click with its decision's tip decided for this tell: shown only where it is true of
- * where the learner stands. The tip's own rule says so (`Tip.follow` on the tell's sample: a click
- * the hold takes), so an aim restates it only where its wording asks for more than that
- * (`GroundClickAim.untipped`). Any other input is returned as it is: its tip is its decision's.
- */
 /** A Take with its pile as it lies on the tell ({@link BeatInput.pile}); any other input as it is. */
 function withPile(input: BeatInput, sample: Sample): BeatInput {
   const { input: take } = input;
@@ -523,6 +549,30 @@ function withPile(input: BeatInput, sample: Sample): BeatInput {
   return { ...input, pile: { tile: [pile.position[0], pile.position[1]], itemId: pile.itemId } };
 }
 
+/** An attack-style click with the style it chooses on the weapon worn ({@link BeatInput.style}); any other input as it is. */
+function withStyle(input: BeatInput, sample: Sample): BeatInput {
+  const { input: take } = input;
+  if (take.kind !== 'action' || take.action.type !== 'attackStyleChange') return input;
+  const style = getWeaponCategory(sample.state.playerEquipment.weapon).styles[take.action.index];
+  return style === undefined ? input : { ...input, style };
+}
+
+/** An input with what the binding says of how it is answered: its target's name, and whether in any order. */
+function withTarget(input: BeatInput, guidance: Guidance | undefined): BeatInput {
+  const target = guidance?.targetName?.(input.input);
+  return {
+    ...input,
+    ...(target === undefined ? {} : { target }),
+    ...(guidance?.anyOrder === undefined ? {} : { anyOrder: guidance.anyOrder }),
+  };
+}
+
+/**
+ * An aimed ground click with its decision's tip decided for this tell: shown only where it is true of
+ * where the learner stands. The tip's own rule says so (`Tip.follow` on the tell's sample: a click
+ * the hold takes), so an aim restates it only where its wording asks for more than that
+ * (`GroundClickAim.untipped`). Any other input is returned as it is: its tip is its decision's.
+ */
 function withTip(input: BeatInput, tips: readonly Tip[], sample: Sample): BeatInput {
   const { aim } = input;
   if (aim === undefined) return input;
@@ -612,8 +662,11 @@ export interface BeatAnswer {
 }
 
 export type BeatResponse =
-  /** Stage it; `complete` once every required input is staged. */
-  | { readonly kind: 'stage'; readonly complete: boolean }
+  /**
+   * Stage it; `complete` once every required input is staged. `costs`: what this ground click leaves the
+   * learner late for (`GroundClickAnswer.costs`), to be said as it is taken.
+   */
+  | { readonly kind: 'stage'; readonly complete: boolean; readonly costs?: string }
   /** A repeat of an input already staged that the beat does not ask for again: ignored, with no explanation. */
   | { readonly kind: 'duplicate' }
   /** Not the answer: dropped, with a short explanation. Never a miss. */
@@ -643,15 +696,25 @@ export function respond(answer: BeatAnswer, intent: LearnerIntent, order?: Cycle
   const asked = promptOf(expected);
   if (intent.kind !== 'other') {
     const input = takeInputOf(intent);
-    if (expected.aim !== undefined && input.kind === 'walk') {
-      // Any ground click, the example's own included, is judged by where it takes the player, with
-      // the modifier the learner used: the projection moves them as that click would.
-      const judged = expected.aim.answer(input, answer.staged);
+    // Any ground click, the example's own included, is judged by where it takes the player, with the
+    // modifier the learner used: the projection moves them as that click would. Another input is judged
+    // by what the binding says it does, if it says.
+    const judged =
+      expected.aim !== undefined && input.kind === 'walk'
+        ? expected.aim.answer(input, answer.staged)
+        : sameInput(expected.input, input)
+          ? undefined
+          : expected.other?.(input);
+    if (judged !== undefined) {
       if ('declined' in judged) return { kind: 'decline', reason: judged.declined };
-      if (!judged.accepted) return { kind: 'wrong', explanation: judged.reason };
+      if ('accepted' in judged && !judged.accepted) return { kind: 'wrong', explanation: judged.reason };
       answer.staged.push(input);
       answer.next += 1;
-      return { kind: 'stage', complete: answer.next === required.length };
+      return {
+        kind: 'stage',
+        complete: answer.next === required.length,
+        ...('costs' in judged && judged.costs !== undefined ? { costs: judged.costs } : {}),
+      };
     }
     if (expected.aim === undefined && sameClick(expected.input, input)) {
       if (!sameInput(expected.input, input)) {
@@ -692,16 +755,21 @@ export function respond(answer: BeatAnswer, intent: LearnerIntent, order?: Cycle
 
 /**
  * When `input` is a later required click on a cycle-produced NPC that the next one could stand in for
- * (same spawn kind, action and modifier), the two swap places, so the learner's choice is the next step.
+ * (same spawn kind, action and modifier), or any later one where the binding leaves their order free
+ * (`Guidance.anyOrder`), the two swap places, so the learner's choice is the next step.
  */
 function takeInterchangeable(answer: BeatAnswer, input: TakeInput): void {
   const { required } = answer.beat;
   const expected = required[answer.next];
   if (expected === undefined || sameInput(expected.input, input)) return;
   const set = spawnedSet(expected);
-  if (set === null) return;
+  if (set === null && expected.anyOrder !== true) return;
   const later = required.findIndex(
-    (candidate, index) => index > answer.next && spawnedSet(candidate) === set && sameInput(candidate.input, input),
+    (candidate, index) =>
+      index > answer.next &&
+      (expected.anyOrder === true
+        ? sameInput(candidate.input, input) || candidate.other?.(input)?.accepted === true
+        : spawnedSet(candidate) === set && sameInput(candidate.input, input)),
   );
   if (later < 0) return;
   const order = [...required];
@@ -819,6 +887,7 @@ const SAME_FAMILY_EXPLANATION: Readonly<Record<string, string>> = {
   target: 'Not that target.',
   object: 'You clicked a different object.',
   groundItem: 'You clicked a different item on the ground.',
+  attackStyleChange: 'Not that attack style.',
 };
 
 function wrongExplanation(expected: BeatInput, intent: LearnerIntent): string {
@@ -829,6 +898,7 @@ function wrongExplanation(expected: BeatInput, intent: LearnerIntent): string {
   // Walking onto a pile does not take it: the Take is what keeps the player going to it.
   if (kind === 'walk' && asked === 'groundItem') return `You clicked the ground, not ${pileName(expected.pile)}.`;
   if (kind !== asked || kind === 'other') return NOT_ASKED;
+  if (kind === 'target' && expected.target !== undefined) return `That's not ${expected.target}.`;
   return SAME_FAMILY_EXPLANATION[kind] ?? 'Not that.';
 }
 

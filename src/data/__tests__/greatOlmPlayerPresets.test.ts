@@ -301,12 +301,10 @@ describe('Great Olm tile packs', () => {
         if (walkableOn < sides.length) oneSided.push(`${pack.id} ${key}`);
       }
     }
-    expect(oneSided).toEqual([
-      'great_olm_runelite_5_tick_mage 27,40',
-      'great_olm_runelite_5_tick_mage 38,48',
-      'great_olm_shadow 27,40',
-      'great_olm_shadow 38,48',
-    ]);
+    // The order signs of the 5-tick packs.
+    expect(oneSided).toEqual(
+      ['great_olm_runelite_5_tick_mage', 'great_olm_shadow'].flatMap((id) => [`${id} 27,40`, `${id} 38,48`]),
+    );
   });
 
   it('names the Shadow cycle on the first numbered tile and keeps the step orders in the alcoves', () => {

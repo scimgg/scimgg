@@ -23,7 +23,7 @@ export const ATTACK = attackOn(VERZIK_PHASE_THREE_ID);
 export const CLICK_VERZIK = 'Click Verzik.';
 export const CLICK_UNDER = 'Click under Verzik.';
 /** Said over the example as it steps under her, and as it clicks her from there. */
-export const NO_MELEE_UNDER = "Under her, she can't choose melee.";
+export const NO_MELEE_UNDER = "She can't melee you under her.";
 export const KEEPS_HER_STILL = 'This click keeps her still.';
 /** She steps after anyone she cannot reach, a tile diagonally off her corner included, and out from over anyone. */
 export const holdsHer = (tile: Tile, her: Footprint): boolean => footprintDistance(her, [...tile]) === 1;
@@ -59,6 +59,9 @@ export function phaseThree(setup: {
   };
 }
 
+/** A lesson world with its own situation and example. */
+type OpenerWorld = Pick<Variation, 'name'> & Required<Pick<Variation, 'situation' | 'example'>>;
+
 /** One world of a tanking lesson: its seed, and the style of each shot she lands in it ('r' ranged, 'm' magic). */
 interface Opener {
   readonly seed: number;
@@ -77,9 +80,9 @@ export function openers(lesson: {
   readonly situation: (seed: number) => Situation;
   readonly range: Opener;
   readonly magic: Opener;
-}): [Required<Variation>, Required<Variation>] {
+}): [OpenerWorld, OpenerWorld] {
   const { sectionId, route, attacks, switchesAfter = 2, situation } = lesson;
-  const world = (name: string, { seed, shots }: Opener): Required<Variation> => {
+  const world = (name: string, { seed, shots }: Opener): OpenerWorld => {
     const prayers = [...shots].flatMap((shot, index) =>
       shot === shots[index - 1]
         ? []

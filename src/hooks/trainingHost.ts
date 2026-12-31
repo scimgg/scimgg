@@ -1,10 +1,18 @@
 import type { ReplayFrame } from '../core/ReplayRecorder';
 import type { SimulationEngine } from '../core/SimulationEngine';
 import { type SeekBoundary, sampleOf, TrainingDriver, type TrainingEngine } from '../training/driver';
-import type { ClockPace, HostEvent, LearnerInputPolicy, LearnerIntent, TrainingHost } from '../training/host';
+import type {
+  ClockPace,
+  HostEvent,
+  LearnerInputPolicy,
+  LearnerIntent,
+  Reconstruction,
+  TrainingHost,
+} from '../training/host';
 import type { TakeInput, Tech } from '../training/model';
 import { type Performance, PerformanceCache } from '../training/performance';
 import { tickBus } from '../tutorial/runtime/tickBus';
+import type { SimulationState } from '../types/simulation';
 
 /**
  * What the live wiring (`useSimulationWiring`) lends training: the mounted engine's run, quietly
@@ -32,11 +40,14 @@ export interface TrainingRunSeam {
   /** Runs a quiet pre-roll on the claimed engine: nothing is published, recorded or played. */
   preRoll<T>(run: (engine: TrainingEngine) => T): T;
   /**
-   * Replaces the run quietly through `apply` (the driver's situation routine): pending inputs,
-   * previews and playing sounds dropped, the seek's walk continued, a training display history
-   * started at the boundary, and the live tick restarted from it. No attempt counter, no countdown.
+   * Replaces the run quietly through `apply` (the driver's situation routine, and any quiet replay
+   * after it): pending inputs, previews and playing sounds dropped, the seek's walk continued, a
+   * training display history started at the boundary, and the live tick restarted from it. No
+   * attempt counter, no countdown. `apply` may take `frame`, the display frame of the tick the engine
+   * is on, as a display history kept apart from the live one would record it: nothing of it is shown,
+   * heard, published or chatted.
    */
-  prepare(apply: (engine: TrainingEngine) => SeekBoundary): SeekBoundary;
+  prepare(apply: (engine: TrainingEngine, frame: () => ReplayFrame) => SeekBoundary): SeekBoundary;
   /**
    * The training hold on the fight clock (the wiring's tutorial hold). Released at `self` pace, the
    * clock runs by itself whatever the player's auto-advance; at `player` pace it advances as their
@@ -92,13 +103,19 @@ export type DispatchInput = (apply: () => void) => void;
 export type LearnerIntentAdmission = (intent: () => LearnerIntent, timing?: 'immediate') => DispatchInput | null;
 
 /**
- * How an intent Guided's gate accepted is dispatched: applied at once, never lag-buffered. The fight
- * is held while the gate accepts, so it lands before the next advance, in acceptance order.
+ * How an intent Guided's gate accepted is dispatched: applied at once, never lag-buffered, so it lands
+ * before the next advance, in acceptance order, whether the fight is held for it or runs on.
  */
 export const applyAcceptedIntent: DispatchInput = (apply) => apply();
 
 /** What the session shows instead of the live fight while Watch or Review scrubs. */
 export type TrainingFramePresenter = (frame: ReplayFrame | null) => void;
+
+/**
+ * A world's opening as a lesson set it up for the learner, a new object each time: what the camera aims
+ * by (`Grid`'s `lessonOpening`). Its tick is the end of a quiet seek, not the fight's first.
+ */
+export type LessonOpening = Pick<SimulationState, 'encounter' | 'mechanicsConfig'>;
 
 /** One cache per app: a performance is scoped to its frozen Tech, and refuses a failing example. */
 const PERFORMANCES = new PerformanceCache();
@@ -125,6 +142,8 @@ export class AppTrainingHost implements TrainingHost<ReplayFrame> {
     private readonly seam: TrainingRunSeam,
     private readonly present: TrainingFramePresenter,
     private readonly onLeave: () => void,
+    /** Told of each {@link LessonOpening} with the state it published. A `reconstruct` is never one. */
+    private readonly onOpening: (opening: LessonOpening) => void = () => {},
   ) {
     this.covered = seam.covered();
     this.unsubscribeCovered = seam.subscribeCovered((covered) => this.setCovered(covered));
@@ -140,7 +159,17 @@ export class AppTrainingHost implements TrainingHost<ReplayFrame> {
   prepare(tech: Tech): Promise<SeekBoundary> {
     return this.uncovered().then(() => {
       this.assertLive();
-      return this.seam.prepare((engine) => new TrainingDriver(engine).applySituation(tech));
+      const boundary = this.seam.prepare((engine) => new TrainingDriver(engine).applySituation(tech));
+      const { encounter, mechanicsConfig } = this.seam.currentEngine().getState();
+      this.onOpening({ encounter, mechanicsConfig });
+      return boundary;
+    });
+  }
+
+  reconstruct(tech: Tech, play: Reconstruction<ReplayFrame>): Promise<SeekBoundary> {
+    return this.uncovered().then(() => {
+      this.assertLive();
+      return this.seam.prepare((engine, frame) => new TrainingDriver(engine).reconstruct(tech, play, frame));
     });
   }
 

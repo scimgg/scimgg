@@ -1,8 +1,11 @@
+import { isInAttackRange } from '../../../core/combat/distance';
+import { getPlayerEffectiveCombatParams } from '../../../core/combat/weaponCombatData';
 import type { BandosSnapshot } from '../../../core/encounters/snapshot';
 import { isCoreEvent } from '../../../core/events/types';
+import { playerMoveToApproachTiles } from '../../../core/movement';
 import { EQUIPMENT_PRESETS } from '../../../data/playerPresets';
 import { GRAARDOR_ACTOR_ID, sergeantActorId } from '../../../encounters/bandos/BandosEncounter';
-import { BANDOS_KIND, BANDOS_PLAYER_START } from '../../../encounters/bandos/constants';
+import { BANDOS_KIND, BANDOS_LOC_INTERACTIONS, BANDOS_PLAYER_START } from '../../../encounters/bandos/constants';
 import {
   BANDOS_APPEARANCE_KEY,
   BANDOS_BOSS_ATTACKS_KEY,
@@ -12,13 +15,15 @@ import { SERGEANT_ATTACK_SPEED, type SergeantName } from '../../../npcs/bandos/c
 import { getWeaponCategoryKey } from '../../../types/attackStyles';
 import { cloneCombatSupplies, createEmptyCombatSupplies } from '../../../types/encounterLoadout';
 import { createDefaultStats } from '../../../types/playerState';
-import { type MechanicsConfig, PrayerType } from '../../../types/simulation';
+import { type Coordinate, type MechanicsConfig, PrayerType } from '../../../types/simulation';
 import type {
   Baseline,
   BeatApplicability,
   BeatContext,
   Comparability,
   CycleContext,
+  GroundClickAim,
+  GroundClickAnswer,
   Hazard,
   Opportunity,
   Outcome,
@@ -182,6 +187,66 @@ export function protectAgainst(sergeant: Sergeant): TakeInput {
   return protect(PROTECT_STYLE[SERGEANTS[sergeant].style]);
 }
 
+/** The player's weapon reaches `id` from where they stand, by the engine's own range: an attack on it takes no step. */
+function inReach(sample: Sample, id: string): boolean {
+  const { state } = sample;
+  const npc = state.npcs.find((each) => each.id === id && each.alive);
+  if (npc === undefined) return false;
+  const { attackRange, meleeReach } = getPlayerEffectiveCombatParams({
+    equipmentStats: state.equipmentStats,
+    equipment: state.playerEquipment,
+    selectedAttackStyleIndex: state.selectedAttackStyleIndex,
+    combatSupplies: state.playerCombatSupplies,
+  });
+  const from: Coordinate = [state.playerPosition[0], state.playerPosition[1]];
+  const at: Coordinate = [npc.position[0], npc.position[1]];
+  return isInAttackRange(from, at, npc.size, attackRange, true, meleeReach);
+}
+
+/** Graardor is there and the player's weapon does not reach him. */
+export function outOfRange(sample: Sample): boolean {
+  return graardorAlive(sample) && !inReach(sample, GRAARDOR);
+}
+
+/**
+ * What a click other than the one a decision asks for does for it (`Guidance.otherAnswer`):
+ * - the attack asked for, clicked with Ctrl held: the same attack, where it takes no step to make, or
+ *   where when it is made is not judged (`anyTime`);
+ * - an object clicked where the floor is asked, judged by `aim` on the route the engine runs to it: the
+ *   altar from an A tile runs the row the floor click does.
+ */
+export function otherClick(
+  { sample, resolved }: BeatContext,
+  aim: GroundClickAim | null,
+  anyTime = false,
+): ((input: TakeInput) => GroundClickAnswer | undefined) | undefined {
+  if (resolved.kind === 'action' && resolved.action.type === 'attackTarget') {
+    const { targetId } = resolved.action;
+    if (targetId === null || !(anyTime || inReach(sample, targetId))) return undefined;
+    return (input) =>
+      input.kind === 'action' && input.action.type === 'attackTarget' && input.action.targetId === targetId
+        ? { accepted: true }
+        : undefined;
+  }
+  if (aim === null) return undefined;
+  const [x, y] = sample.state.playerPosition;
+  const from: Tile = [x, y];
+  const { tick } = sample;
+  const running = sample.state.isRunEnabled && sample.state.runEnergy.energy > 0;
+  return (input) => {
+    if (input.kind !== 'action' || input.action.type !== 'locInteraction') return undefined;
+    const { key } = input.action;
+    const object = BANDOS_LOC_INTERACTIONS.find((each) => each.key === key);
+    if (object === undefined) return undefined;
+    const at = (on: number): Tile => {
+      let tile: Coordinate = [from[0], from[1]];
+      for (let t = tick; t < on; t++) tile = playerMoveToApproachTiles(tile, object.approachTiles, running).position;
+      return [tile[0], tile[1]];
+    };
+    return aim.answeredBy({ tellTick: tick, from, to: at((aim.readsThrough ?? tick) + 1), ticks: [], at });
+  };
+}
+
 /** The cycles Graardor has already attacked in, keyed by the cycle's own start sample: the next is "again". */
 const attackedIn = new WeakSet<Sample>();
 
@@ -196,7 +261,7 @@ const graardorAttack: Hazard = {
     if (bandosState(sample)?.lastBossAttack?.launchTick !== sample.tick) return null;
     if (attackedIn.has(cycle.start)) return 'Graardor attacked again.';
     attackedIn.add(cycle.start);
-    return 'Graardor got an attack in.';
+    return 'Graardor attacked you.';
   },
 };
 
@@ -285,8 +350,16 @@ const protectedFrom: Outcome = {
 };
 
 export const bandos = {
+  /**
+   * The course's reading copy. Every claim is a fact the lessons prove: the laps' rhythm, the hold
+   * and no attack from Graardor on his usual spawn tile (`doorAltarLap.test.ts`,
+   * `fiveZeroProof.test.ts`), and the weapons and clean-up order the facts spec cites. The door-altar
+   * has no `pattern`: players do not name it by a count.
+   */
   trainingMenu: {
-    summary: 'Practice the door-altar and Shadow 5:0 methods and learn to kill the three sergeants.',
+    summary: 'Run under Graardor and switch prayers for his sergeants.',
+    intro:
+      'Click the altar or door with a bow, or a dropped item with a staff. That keeps Graardor still while you run under him.',
     topics: {
       'Door-altar': {
         payoff: 'Keep shooting without letting Graardor attack.',
@@ -302,6 +375,30 @@ export const bandos = {
         payoff: 'Clear the sergeants after Graardor dies.',
         intro:
           "Focus one at a time, usually Steelwill first, and pray against the one you're killing. Or switch prayers between hits to block two at once.",
+      },
+    },
+    aliases: ['bandos', 'graardor', 'gwd', 'god wars dungeon'],
+    methods: {
+      'Door-altar': {
+        target: 'Graardor',
+        weapon: 'Bow of Faerdhinen',
+        weaponItemId: GEAR.bow.preset.equipment.weapon,
+        speedTicks: 4,
+        aliases: ['altar-door', 'altar door', 'door altar', 'bowfa'],
+        fullCycleTechId: 'bandos-door-altar-lap',
+      },
+      'Shadow 5:0': {
+        target: 'Graardor',
+        weapon: "Tumeken's shadow",
+        weaponItemId: GEAR.shadow.preset.equipment.weapon,
+        speedTicks: 5,
+        aliases: ['5:0', '5:0 kiting', 'shadow', "tumeken's shadow"],
+        pattern: { player: 5, opponent: 0 },
+        fullCycleTechId: 'bandos-shadow-lap',
+      },
+      Sergeants: {
+        target: 'Steelwill, then Grimspike, then Strongstack',
+        aliases: ['minions'],
       },
     },
   },

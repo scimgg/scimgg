@@ -1,3 +1,5 @@
+import { isInAttackRange } from '../../../core/combat/distance';
+import { getPlayerEffectiveCombatParams } from '../../../core/combat/weaponCombatData';
 import type { ZulrahSnapshot } from '../../../core/encounters/snapshot';
 import { isEncounterVisualEvent } from '../../../core/events/encounterVisual';
 import { isCoreEvent } from '../../../core/events/types';
@@ -51,8 +53,8 @@ import {
 } from '../../../npcs/zulrah/zulrah';
 import { cloneCombatSupplies, createEmptyCombatSupplies } from '../../../types/encounterLoadout';
 import { createDefaultStats } from '../../../types/playerState';
-import { type MechanicsConfig, type NpcState, PrayerType } from '../../../types/simulation';
-import { moveFactsOf } from '../../groundClick';
+import { type Coordinate, type MechanicsConfig, type NpcState, PrayerType } from '../../../types/simulation';
+import { MAX_RUN_DRAIN, type MoveFacts, moveFactsOf, projectGroundClick, STILL } from '../../groundClick';
 import type {
   Baseline,
   BeatApplicability,
@@ -75,8 +77,9 @@ import type {
   TickInput,
   Tile,
   Tip,
+  TrainingMenu,
 } from '../../model';
-import { plainClick, tileDistance } from '../../stepMarks';
+import { plainClick, someTileAnswers, tileDistance } from '../../stepMarks';
 import { beforeOffset, decision, protect, walkTo } from '../../tech';
 
 /**
@@ -338,10 +341,11 @@ function underACloud(clouds: readonly ZulrahCloud[], tile: Tile): boolean {
 }
 
 /**
- * A start for the opening: on the north-east tip, clear of the opening's clouds, with a clear tile two
- * away to dodge red Zulrah's first stare onto, from which the tile it came from is two away again for
+ * A tile to meet red Zulrah's stares on: on the north-east tip, clear of the opening's clouds, with a
+ * clear tile two away to dodge the first onto, from which the tile it came from is two away again for
  * the second. Of the tip's tiles, (32, 70), (32, 69) and (34, 69) are; (33, 69) has only clouded tiles
- * or water two away (`start-and-tail.controls.ts`).
+ * or water two away (`start-and-tail.controls.ts`). The clouds miss it all the same, and the north-west
+ * tip: a run there is a good opening, and only then has to move on (`openingAim`).
  */
 function goodOpeningStart(clouds: readonly ZulrahCloud[], tile: Tile): boolean {
   return (
@@ -349,10 +353,7 @@ function goodOpeningStart(clouds: readonly ZulrahCloud[], tile: Tile): boolean {
   );
 }
 
-const TAIL_INSTRUCTIONS = [
-  'Red Zulrah is staring. Move two tiles away.',
-  'Another stare. Move two tiles again.',
-] as const;
+const TAIL_INSTRUCTIONS = ['Red is staring. Move two tiles.', 'Another stare. Move two tiles.'] as const;
 const TAIL_PROMPTS = TAIL_INSTRUCTIONS;
 
 /**
@@ -549,7 +550,7 @@ function jadPrayerApplies(beat: BeatContext, jad: JadPhase | null): BeatApplicab
   const shot = jadShotOf(beat.input);
   const made = jadAttacksMade(sample, jad);
   if (made >= jad.attacks) return { kind: 'not-applicable', reason: 'Zulrah has made all its attacks.' };
-  if (made > shot) return { kind: 'not-applicable', reason: 'Zulrah has already made the attack this was for.' };
+  if (made > shot) return { kind: 'not-applicable', reason: 'Zulrah already fired that attack.' };
   if (made < shot || (shot > 0 && zulrahAttackedOn(sample))) return { kind: 'later' };
   const next = zulrahJadStyle(jad.opening, made);
   const wanted = PROTECTION[next];
@@ -599,7 +600,8 @@ const dodgeCloudHit: Hazard = {
 
 const tailHit: Hazard = {
   name: TAIL_HIT,
-  observe: (sample) => (damagedBy(sample, TAIL_SOURCE) ? 'The tail caught you. Move when Zulrah stares.' : null),
+  observe: (sample) =>
+    damagedBy(sample, TAIL_SOURCE) ? 'The tail hit you. Move two tiles as soon as Zulrah stares.' : null,
 };
 
 /**
@@ -685,7 +687,7 @@ const BLUE_UNPRAYED = 'blue attack without Protect from Magic';
  */
 function everyAttack(within: number): Outcome {
   return {
-    name: 'every attack',
+    name: 'staying in sight for the full attack sequence',
     observe: (sample, cycle) => {
       const start = snapshotOf(cycle.start);
       const attacks = start === null ? 0 : phaseOf(start).attacks;
@@ -712,7 +714,7 @@ function everyAttack(within: number): Outcome {
  */
 const attackedSnakeling: Hazard = {
   name: 'attacked a snakeling',
-  reminder: { advice: 'Leave the little snakes alone. Your recoil ring handles them.' },
+  reminder: { advice: 'Let your ring of recoil handle the snakelings.' },
   observe: (sample) => {
     const target = sample.state.attackTarget;
     if (target === null) return null;
@@ -730,8 +732,8 @@ type NotApplicable = Extract<BeatApplicability, { readonly kind: 'not-applicable
 const ATTACK_ZULRAH: TakeInput = { kind: 'action', action: { type: 'attackTarget', targetId: ZULRAH } };
 const RUN_PROMPT = 'Run to the northeast tip.';
 const ATTACK_PROMPT = 'Click Zulrah to attack.';
-const ATTACK_AGAIN_PROMPT = 'Click Zulrah to attack again.';
-const CROSS_PROMPT = 'Blue middle, then green west. Run west now.';
+const ATTACK_AGAIN_PROMPT = 'Attack Zulrah again.';
+const CROSS_PROMPT = 'Green surfaced in the west. Run west now.';
 const GREEN_PROMPT = 'Green: Protect from Missiles.';
 const BLUE_PROMPT = 'Blue: Protect from Magic.';
 
@@ -756,6 +758,10 @@ function cloudRunAim(
     readonly elsewhere: string;
     readonly marks: readonly Tile[];
     readonly marksAt?: number;
+    /** Ticks after the last cloud lands on which the learner's place is read and a cloud still judged: 0, as it lands. */
+    readonly after?: number;
+    /** What a click that `arrives` takes costs the learner next (`GroundClickAnswer.costs`). */
+    readonly costs?: (move: ProjectedMove, reads: number) => string | undefined;
   },
 ): GroundClickAim | NotApplicable {
   const snapshot = snapshotOf(sample);
@@ -767,7 +773,8 @@ function cloudRunAim(
   }
   const clouds = cloudsAhead(sample);
   const lastLands = Math.max(...planned.map((cloud) => cloud.landTick));
-  const reads = lastLands - 1;
+  const judged = lastLands + (options.after ?? 0);
+  const reads = options.after === undefined ? lastLands - 1 : judged;
   return {
     instruction: options.instruction,
     readsThrough: reads,
@@ -775,24 +782,113 @@ function cloudRunAim(
     checks: [options.check],
     marks: options.marks,
     answeredBy: (move) => {
-      const hit = firstCloudHit(clouds, move, sample.tick + 1, lastLands);
+      const hit = firstCloudHit(clouds, move, sample.tick + 1, judged);
       if (hit !== null) {
         return {
           accepted: false,
           reason: sameTile(move.at(hit - 1), move.to)
-            ? 'The clouds will land where that takes you.'
-            : 'The clouds would catch you on the way there.',
+            ? 'Clouds will land on that tile.'
+            : 'You would run through the clouds.',
         };
       }
-      return options.arrives(move.at(reads)) ? { accepted: true } : { accepted: false, reason: options.elsewhere };
+      if (!options.arrives(move.at(reads))) return { accepted: false, reason: options.elsewhere };
+      const costs = options.costs?.(move, reads);
+      return costs === undefined ? { accepted: true } : { accepted: true, costs };
     },
   };
+}
+
+/** Said of a run the opening's clouds miss, to a tile the tail cannot be dodged from, while there is time to move on. */
+export const MOVE_ON = "The clouds miss you there, but the tail won't. Run to the northeast tip straight away.";
+/** The same, where the clouds will have closed the way round by the time the learner gets there. */
+export const TRAPPED = "The clouds won't hit you there, but you'll have no room to dodge the tail.";
+export const MOVE_ON_INSTRUCTION = "You can't dodge the tail from here. Run to the northeast tip.";
+
+/** The opening's clouds and the tick the first lands on; null outside the opening. */
+function openingClouds(
+  sample: Sample,
+): { readonly planned: readonly ZulrahCloud[]; readonly firstLands: number } | null {
+  const snapshot = snapshotOf(sample);
+  const surfaced = zulrahIn(sample)?.spawnTick;
+  if (snapshot === null || snapshot.state.phaseIndex !== 0 || surfaced === undefined) return null;
+  const planned = plannedClouds(positionOf(snapshot), surfaced);
+  if (planned === null || planned.length === 0) return null;
+  return { planned, firstLands: Math.min(...planned.map((cloud) => cloud.landTick)) };
+}
+
+/**
+ * The opening's run: any click whose walk none of its clouds catches, wherever that leaves the learner,
+ * and marked on the north-east tip. Where that is no tile to meet the stares on (`goodOpeningStart`) the
+ * click is taken and says so, and the move on from it is asked once they stand there (`moveOnAim`).
+ */
+function openingAim(sample: Sample): GroundClickAim | NotApplicable {
+  const opening = openingClouds(sample);
+  const facts = moveFactsOf(sample);
+  return cloudRunAim(sample, {
+    instruction: RUN_PROMPT,
+    check: OPENING_CLOUD_HIT,
+    arrives: () => true,
+    elsewhere: '',
+    marks: [NE_TIP],
+    // Shown until the first cloud lands: by then the learner is there.
+    ...(opening === null ? {} : { marksAt: opening.firstLands - 1 }),
+    costs: (move, reads) => {
+      const lands = move.at(reads);
+      if (opening === null || goodOpeningStart(opening.planned, lands)) return undefined;
+      // Clicked on the tell they arrive on, with the least energy the run there could leave them.
+      const arrives = move.ticks.at(-1)?.tick ?? sample.tick;
+      const there: MoveFacts = {
+        ...facts,
+        tick: arrives,
+        from: lands,
+        energy: Math.max(0, facts.energy - MAX_RUN_DRAIN * (arrives - facts.tick)),
+        onward: STILL,
+      };
+      const back = projectGroundClick(there, { to: NE_TIP }, [], reads);
+      const clear = !('unknown' in back) && firstCloudHit(opening.planned, back, arrives + 1, reads + 1) === null;
+      return clear && goodOpeningStart(opening.planned, back.at(reads)) ? MOVE_ON : TRAPPED;
+    },
+  });
+}
+
+/**
+ * The move on from a tile the opening's clouds miss but the tail cannot be dodged from, before the
+ * clouds close the way: asked on every tell some click still makes it, and once, as the learner
+ * arrives, where none does. Null where nothing is to be asked.
+ */
+function moveOnAim(sample: Sample): GroundClickAim | null {
+  const opening = openingClouds(sample);
+  const [x, y] = sample.state.playerPosition;
+  if (opening === null || sample.walkHeld || !walkEnded(sample) || goodOpeningStart(opening.planned, [x, y]))
+    return null;
+  // The opening's own first tell asks for the run.
+  if (surfacedOn(sample)) return null;
+  const aim = cloudRunAim(sample, {
+    instruction: MOVE_ON_INSTRUCTION,
+    check: OPENING_CLOUD_HIT,
+    arrives: (tile) => goodOpeningStart(opening.planned, tile),
+    elsewhere: 'Click the northeast tip, at the top of the east side.',
+    marks: [NE_TIP],
+  });
+  if ('kind' in aim) return null;
+  const facts = moveFactsOf(sample);
+  const answers = plainClick(facts, aim, NE_TIP) !== null || someTileAnswers(facts, aim);
+  return answers || sample.state.playerIsMoving ? aim : null;
+}
+
+/** No click carries the learner on after this sample: they stand, though their last step may have been this tick's. */
+function walkEnded(sample: Sample): boolean {
+  const { walkTarget } = sample;
+  const [x, y] = sample.state.playerPosition;
+  return walkTarget === null || sameTile(walkTarget, [x, y]);
 }
 
 /* ------------------------------------------------------------------------------------------------
  * The binding.
  * --------------------------------------------------------------------------------------------- */
 
+/** The opening section's id, for what only it asks. */
+const OPENING = 'opening';
 /** Ticks a start waits for Zulrah's next turn of the kind it names: well over any gap between them. */
 const START_WAIT = 10;
 
@@ -801,17 +897,41 @@ const FIRST_STARE_TICKS = ZULRAH_TAIL.stareTicks.tailLeft + ZULRAH_TAIL.recovery
 const SECOND_STARE_TICKS = ZULRAH_TAIL.stareTicks.tailLeft;
 /** The opening runs from Zulrah's rise to red Zulrah's first stare, thirty ticks later, which it hands over. */
 const OPENING_TICKS = 30;
+/**
+ * Whether the attack after the crossing, which has to come before the clouds have landed, can stop the
+ * learner's run where they are: across already, clear of the clouds, and with Zulrah in reach, so the
+ * click walks them nowhere. The opening's attack has no such hurry: it waits for the run to end.
+ */
+function canStopToAttack(beat: BeatContext): boolean {
+  if (beat.input.decision !== ATTACK_AGAIN_PROMPT) return false;
+  const { sample } = beat;
+  const { state } = sample;
+  const target = zulrahIn(sample);
+  if (target === undefined) return false;
+  const [x, y] = state.playerPosition;
+  const { attackRange, meleeReach } = getPlayerEffectiveCombatParams({
+    equipmentStats: state.equipmentStats,
+    equipment: state.playerEquipment,
+    selectedAttackStyleIndex: state.selectedAttackStyleIndex,
+    combatSupplies: state.playerCombatSupplies,
+  });
+  const at: Coordinate = [target.position[0], target.position[1]];
+  if (!isInAttackRange([x, y], at, target.size, attackRange, true, meleeReach)) return false;
+  return onWestSide([x, y]) && !underACloud(cloudsAhead(sample), [x, y]);
+}
 export const zulrah = {
   trainingMenu: {
-    summary: "Watch Zulrah's color, move away from danger, and choose your prayer.",
-    intro:
-      "Zulrah has four rotations, but you don't need to memorize them. Its color and where it comes up tell you when to move and which prayer to use.",
-    topics: {
-      'Venom clouds': {
-        payoff: 'Change sides before venom clouds block your path.',
-      },
+    summary: 'Dodge the tail, switch prayers and avoid venom.',
+    intro: "Watch where Zulrah surfaces and what color it is. That's your cue to move or pray.",
+    topics: { 'Venom clouds': { payoff: 'Change sides before venom clouds block your path.' } },
+    aliases: ['Zul-Andra', 'snake boss'],
+    // The app's beginner recommendation: the first lesson starts at the fight's first tick and asks
+    // only for clicks on the island and on Zulrah.
+    startHere: {
+      techId: 'zulrah-start-and-tail',
+      terms: ['beginner', 'basics', 'tutorial', 'new', 'start', 'first', 'learn', 'how to play'],
     },
-  },
+  } satisfies TrainingMenu,
 
   attackZulrah: ATTACK_ZULRAH,
   prompts: {
@@ -923,7 +1043,7 @@ export const zulrah = {
     /** The run to the north-east tip and the first attack, from Zulrah's rise to red Zulrah's first stare. */
     opening(): Section {
       return {
-        id: 'opening',
+        id: OPENING,
         name: 'Opening',
         start: zulrah.surfaces('Zulrah', (snapshot) => snapshot.state.phaseIndex === 0),
         example: [
@@ -1221,17 +1341,16 @@ export const zulrah = {
 
   /**
    * What Guided and a drill ask of the learner:
-   * - the run to the north-east tip takes any click whose walk no opening cloud catches and that ends
-   *   on a tile of the tip with a clear tile two away to dodge the tail onto (`goodOpeningStart`),
-   *   marked on the tip;
-   * - the attack waits while the learner is still on their way, and is not asked of one already
-   *   attacking Zulrah;
+   * - the opening's run takes any click whose walk no opening cloud catches, marked on the north-east
+   *   tip; a learner it leaves where the tail cannot be dodged is told, and asked to move on
+   *   (`openingAim`, `moveOnAim`);
+   * - the attack waits for the learner's run to end, and is not asked of one already attacking Zulrah;
    * - a tail dodge takes any click clear of the slam and the clouds, marked on the clear tiles two
    *   away; a learner the last slam stunned is asked once they can move, or not at all if they cannot
    *   before it lands;
    * - the run to the west side takes any click whose walk the clouds do not catch and that ends on
    *   the west side, marked on the lesson's tile;
-   * - the click on Zulrah after the crossing, like the first, waits until the learner stands;
+   * - the click on Zulrah after the crossing waits only until stopping does no harm (`canStopToAttack`);
    * - a prayer is the one for the color Zulrah came up in; a Jad decision, the one for its next
    *   attack, asked once it has made the attack before, and never once the phase is over
    *   (`jadPrayerApplies`).
@@ -1260,10 +1379,11 @@ export const zulrah = {
             : { kind: 'instead', input: protect('magic'), prompt: BLUE_PROMPT };
         }
         if (resolved.kind === 'action' && resolved.action.type === 'attackTarget') {
-          if (sample.state.attackTarget === ZULRAH)
+          // A target kept after gear called the attack off is not an attack.
+          if (sample.attacking && sample.state.attackTarget === ZULRAH)
             return { kind: 'satisfied', reason: 'You are already attacking Zulrah.' };
-          // A click on Zulrah stops the run: asked once the learner stands.
-          return sample.state.playerIsMoving ? { kind: 'later' } : undefined;
+          // A click on Zulrah stops the run: asked once it has ended, or where stopping it does no harm.
+          return walkEnded(sample) || canStopToAttack(beat) ? undefined : { kind: 'later' };
         }
         if (tailIndex(beat) >= 0 && sample.walkHeld) {
           const stare = stareOf(beat);
@@ -1283,23 +1403,7 @@ export const zulrah = {
           if (stare === null) return { kind: 'not-applicable', reason: 'No stare is coming at you here.' };
           return tailAim(beat.sample, stare, TAIL_INSTRUCTIONS[index] ?? TAIL_INSTRUCTIONS[0]);
         }
-        if (beat.input.decision === RUN_PROMPT) {
-          const planned = (() => {
-            const snapshot = snapshotOf(beat.sample);
-            const surfaced = zulrahIn(beat.sample)?.spawnTick;
-            return snapshot === null || surfaced === undefined ? null : plannedClouds(positionOf(snapshot), surfaced);
-          })();
-          const firstLands = planned === null ? undefined : Math.min(...planned.map((cloud) => cloud.landTick));
-          return cloudRunAim(beat.sample, {
-            instruction: RUN_PROMPT,
-            check: OPENING_CLOUD_HIT,
-            arrives: (tile) => planned !== null && goodOpeningStart(planned, tile),
-            elsewhere: 'Click the northeast tip, at the top of the east side.',
-            marks: [NE_TIP],
-            // Shown until the first cloud lands: by then the learner is there.
-            ...(firstLands === undefined ? {} : { marksAt: firstLands - 1 }),
-          });
-        }
+        if (beat.input.decision === RUN_PROMPT) return openingAim(beat.sample);
         if (beat.input.decision === CROSS_PROMPT) {
           return cloudRunAim(beat.sample, {
             instruction: CROSS_PROMPT,
@@ -1307,9 +1411,15 @@ export const zulrah = {
             arrives: onWestSide,
             elsewhere: 'Click a tile on the west side.',
             marks: [WEST_SIDE],
+            // Read as the goal reads it (`crossingGoal`): on its window's last sample, the tick after the last cloud lands.
+            after: 1,
           });
         }
         return undefined;
+      },
+      unmarkedGroundClick: ({ sectionId, sample }) => {
+        const aim = sectionId === OPENING ? moveOnAim(sample) : null;
+        return aim === null ? undefined : { prompt: RUN_PROMPT, aim };
       },
     };
   },
@@ -1327,7 +1437,7 @@ export const zulrah = {
         const expected = stares[sample.tick];
         return expected !== undefined && sameTile(expected, stare.target)
           ? null
-          : "Zulrah's tail aims at where you stand, so this stare is not the example's.";
+          : 'Zulrah aimed at a different tile because you stood somewhere else.';
       },
       // A one-off lesson: once the stares differ, the rest of it differs too.
       realigns: () => false,
@@ -1351,7 +1461,7 @@ export const zulrah = {
         const due = zulrah.attackOffsets(positionOf(snapshot)).includes(sample.tick - surfaced);
         return due === zulrahAttackedOn(sample)
           ? null
-          : "Zulrah waited until it could see you, so its attacks no longer come when the example's did.";
+          : 'Zulrah waited to see you. Its attacks now come later than in the example.';
       },
       // Once an attack is late, so is every turn after it and the next form: the rest of the lesson differs.
       realigns: () => false,
@@ -1387,7 +1497,7 @@ export const zulrah = {
   tips: {
     /** The opening: on Zulrah's rise, off for the north-east tip unless already on it. */
     clouds: {
-      text: 'The first clouds leave room here to dodge the tail.',
+      text: 'Run northeast. The first clouds leave room to dodge there.',
       checks: [OPENING_CLOUD_HIT],
       decisions: [RUN_PROMPT],
       follow: (sample) => {
@@ -1455,7 +1565,7 @@ export const zulrah = {
       follow: (sample) => prayerFor(sample, 'serpentine', PrayerType.ProtectRange, 'range'),
     } satisfies Tip,
     blue: {
-      text: 'Keep Protect from Magic on. Blue uses Ranged sometimes, without warning.',
+      text: 'Keep Protect from Magic on. Blue sometimes uses Ranged without warning.',
       checks: [BLUE_UNPRAYED],
       decisions: [BLUE_PROMPT],
       follow: (sample) => prayerFor(sample, 'tanzanite', PrayerType.ProtectMagic, 'magic'),

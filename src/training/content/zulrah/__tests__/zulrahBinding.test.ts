@@ -17,7 +17,7 @@ import { PrayerType } from '../../../../types/simulation';
 import { type FakeFrame, FakeHost } from '../../../__tests__/fakeHost';
 import { memoryStorage } from '../../../__tests__/memoryStorage';
 import { engineFor, saveArena } from '../../../__tests__/testEngine';
-import { TECHS } from '../../../catalog';
+import { missingTeaching, TECHS } from '../../../catalog';
 import { guidedAnswerOf } from '../../../controls';
 import { exampleTake, runAttempt, scriptedPerformer, TrainingDriver } from '../../../driver';
 import { NOTHING_ANSWERS } from '../../../guided';
@@ -30,12 +30,15 @@ import { listTechs } from '../../../sessionView';
 import { beforeOffset, protect, tech, variationName, variationsOf, walkTo } from '../../../tech';
 import {
   JAD_TILE,
+  MOVE_ON,
+  MOVE_ON_INSTRUCTION,
   NE_TIP,
   plannedClouds,
   type Stare,
   stareOn,
   stareSince,
   TAIL_DODGE,
+  TRAPPED,
   WEST_SIDE,
   zulrah,
 } from '../binding';
@@ -65,6 +68,64 @@ const NW_TIP: Tile = [24, 70];
 
 /** Every Zulrah lesson in the catalog, so a new one is covered without being listed. */
 const ZULRAH_LESSONS = TECHS.filter((lesson) => lesson.situation.encounter === 'zulrah');
+
+describe("the Zulrah course's teaching", () => {
+  it.each(
+    ZULRAH_LESSONS.map((lesson) => [lesson.id, lesson] as const),
+  )('is complete in every world of %s', (_id, lesson) => {
+    expect(missingTeaching(lesson)).toEqual([]);
+  });
+
+  /**
+   * Guided and Drill draw a world at random and show the Tech's own teaching before the tell, so it
+   * names nothing that tells its worlds apart: a word of {@link WORLD_WORDS} some world's teaching
+   * names and another's does not. It names no protection prayer at all.
+   */
+  const WORLD_WORDS = [
+    'red',
+    'green',
+    'blue',
+    'Protect from Missiles',
+    'Protect from Magic',
+    'Protect from Melee',
+    'Ranged',
+    'Magic',
+    'Melee',
+    'north',
+    'south',
+    'east',
+    'west',
+    'middle',
+  ];
+  const names = (text: string, word: string) => new RegExp(`\\b${word}\\b`, 'i').test(text);
+  const textOf = (teaching: object | undefined) => Object.values(teaching ?? {}).join(' ');
+  const multiWorld = ZULRAH_LESSONS.filter((lesson) => (lesson.variations?.length ?? 0) > 1);
+
+  it('has lessons with several worlds', () => {
+    expect(multiWorld.length).toBeGreaterThan(0);
+  });
+
+  it.each(
+    multiWorld.map((lesson) => [lesson.id, lesson] as const),
+  )("names nothing in %s's own teaching that only some of its worlds have", (_id, lesson) => {
+    const worlds = (lesson.variations ?? []).map((variation) => textOf(variation.teaching));
+    const telling = WORLD_WORDS.filter(
+      (word) => worlds.some((text) => names(text, word)) && !worlds.every((text) => names(text, word)),
+    );
+    // The worlds' own teaching does tell them apart, so the check below is not vacuous.
+    expect(telling.length).toBeGreaterThan(0);
+    const own = textOf(lesson.teaching);
+    expect(telling.filter((word) => names(own, word))).toEqual([]);
+    expect(own).not.toMatch(/Protect from/);
+  });
+
+  it("recommends the lesson that starts on the fight's first tick to a beginner", () => {
+    const first = ZULRAH_LESSONS.filter((lesson) => lesson.purpose === 'learn' && lesson.buildsOn === undefined);
+    expect(first.map((lesson) => lesson.id)).toEqual([startAndTail.id]);
+    expect(zulrah.trainingMenu.startHere.techId).toBe(startAndTail.id);
+    expect(startAndTail.situation.throughTick).toBe(0);
+  });
+});
 
 /** Every sample of `take` played on `world`, retained, with the verdict. */
 function play(world: Tech, take: Take = exampleTake(world)) {
@@ -242,7 +303,7 @@ describe("red Zulrah's tail", () => {
 });
 
 describe('the attack after the run', () => {
-  it('waits while the learner is still on their way to the tip, and is asked once they stand there', () => {
+  it('waits while the learner is still on their way to the tip, and is asked on the tick they get there', () => {
     const guidance = zulrah.guidance();
     const attack = startAndTail.sections[0].example[1];
     const asked: { tick: number; kind: string; moving: boolean; tile: readonly number[] }[] = [];
@@ -266,10 +327,45 @@ describe('the attack after the run', () => {
         tile: [x, y],
       });
     });
-    const arrived = asked.find((each) => !each.moving);
-    expect(arrived).toMatchObject({ kind: 'applies', tile: NE_TIP });
+    // On the tip as their last step lands: moving that tick is no reason to wait another.
+    const arrived = asked.find((each) => each.tile[0] === NE_TIP[0] && each.tile[1] === NE_TIP[1]);
+    expect(arrived).toMatchObject({ kind: 'applies', moving: true });
     expect(asked.filter((each) => each.tick < arrived!.tick).every((each) => each.kind === 'later')).toBe(true);
     expect(arrived!.tick).toBeGreaterThan(8);
+  });
+});
+
+describe('a target kept with no attack on it', () => {
+  /** Guided's say on the attack, on the tick after `inputs` are all made on the tip. */
+  function askedAfter(inputs: readonly TakeInput[]) {
+    const driver = new TrainingDriver(engineFor(startAndTail));
+    let sample = driver.applySituation(startAndTail).sample;
+    while (sample.tick < 8) {
+      if (sample.tick === 1) driver.apply(walkTo(NE_TIP));
+      sample = driver.advance()!;
+    }
+    for (const input of inputs) driver.apply(input);
+    sample = driver.advance()!;
+    const answer = zulrah.guidance().applies?.({
+      sectionId: 'opening',
+      cycle: 1,
+      offset: sample.tick,
+      sample,
+      input: startAndTail.sections[0].example[1],
+      resolved: zulrah.attackZulrah,
+      variation: null,
+    });
+    return { target: sample.state.attackTarget, asked: answer?.kind ?? 'applies' };
+  }
+
+  it('is asked for again: gear worn after the click called the attack off', () => {
+    const TWISTED_BOW = 20997;
+    const wear: TakeInput = {
+      kind: 'action',
+      action: { type: 'equipFromInventory', inventoryIndex: 0, itemId: TWISTED_BOW, slot: 'weapon' },
+    };
+    expect(askedAfter([zulrah.attackZulrah])).toEqual({ target: 'zulrah', asked: 'satisfied' });
+    expect(askedAfter([zulrah.attackZulrah, wear])).toEqual({ target: 'zulrah', asked: 'applies' });
   });
 });
 
@@ -329,7 +425,9 @@ describe("the prayer for Zulrah's color", () => {
 
   it('says how to handle the snakelings in the line the chooser shows for the lesson', () => {
     const listing = listTechs(TECHS, 'zulrah').find((each) => each.id === protectionPrayer.id);
-    expect(listing?.about).toContain('A ring of recoil kills little snakes when they hurt you.');
+    expect(listing?.teaching?.opening).toBe(
+      'Your ring of recoil kills snakelings when they hurt you. Focus on Zulrah.',
+    );
   });
 
   it("says it in Watch with green, and with blue to keep Magic on, while Guided's prompt stays the short one", () => {
@@ -338,7 +436,7 @@ describe("the prayer for Zulrah's color", () => {
     );
     expect(decisions.map(({ decision, say }) => [decision, say])).toEqual(
       expect.arrayContaining([
-        [zulrah.prompts.green, 'Green: Protect from Missiles. Let your ring handle the little snakes.'],
+        [zulrah.prompts.green, 'Green: Protect from Missiles. Ignore snakelings.'],
         [zulrah.prompts.blue, 'Blue: Protect from Magic, even when it uses Ranged.'],
       ]),
     );
@@ -693,6 +791,11 @@ describe('a learner who only does what Guided asks', () => {
     session.start();
     const view = () => session.getSnapshot();
     const held: string[] = [];
+    const notes = new Set<string>();
+    session.subscribe(() => {
+      const { note } = view();
+      if (note !== null) notes.add(note.text);
+    });
     for (let guard = 0; guard < 400 && !(judge as TechJudge | null)?.done; guard++) {
       host.tickUntil(() => view().phase === 'holding' || ((judge as TechJudge | null)?.done ?? false), 400);
       if (view().phase !== 'holding') continue;
@@ -709,7 +812,7 @@ describe('a learner who only does what Guided asks', () => {
       }
       expect(view().phase, `the hold "${held.at(-1)}" was not answered`).not.toBe('holding');
     }
-    return { held, verdict: (judge as TechJudge | null)?.result().verdict };
+    return { held, notes: [...notes], verdict: (judge as TechJudge | null)?.result().verdict };
   }
 
   const worlds = ZULRAH_LESSONS.flatMap((lesson) =>
@@ -733,23 +836,28 @@ describe('a learner who only does what Guided asks', () => {
   });
 
   /**
-   * Of the tip's top rows, the tiles the opening's clouds leave clear with a clear tile two away to
-   * dodge onto: the tip, the tile below it and the east tile. Between the last two, every tile two
-   * away is clouded or water. (The east tile's run, played through, is in `zulrahArena.test.ts`: its
-   * attack is in range on the game's item stats only.)
+   * The clouds miss the tile beside the tip and the north-west tip too, but the tail cannot be dodged from
+   * either: Guided takes the run, says so as it is taken, and asks the learner to move on once they stand
+   * there. Every tile is tried in `zulrahAnswers.test.ts`.
    */
   it.each([
-    [NE_TIP, 'accepted'],
-    [[32, 69] as Tile, 'accepted'],
-    [TAIL_DODGE, 'accepted'],
-    [[33, 69] as Tile, 'refused'],
-  ] as const)('takes the run to %j only where a dodge is left: %s', (tile, kind) => {
-    const answer = guidedAnswerOf(engineFor(startAndTail), startAndTail, {
-      sectionId: 'opening',
-      offset: 1,
-      click: walkTo(tile),
-      expect: 'accepted',
-    });
-    expect(answer.kind).toBe(kind);
+    [[33, 69] as Tile],
+    [NW_TIP],
+  ] as const)('takes a run to %j, says the tail has to be met elsewhere, and has the learner move on in time', async (tile) => {
+    const { held, notes, verdict } = await guided(startAndTail, 0, (prompt) =>
+      prompt === zulrah.prompts.run ? walkTo(tile) : undefined,
+    );
+    expect(notes).toContain(MOVE_ON);
+    expect(held).toEqual(expect.arrayContaining([MOVE_ON_INSTRUCTION, ...zulrah.prompts.tail]));
+    expect(verdict).toMatchObject({ passed: true });
+  });
+
+  it('says a learner who walks to the north-west tip is trapped there', async () => {
+    const { held, notes, verdict } = await guided(startAndTail, 0, (prompt) =>
+      prompt === zulrah.prompts.run ? { kind: 'walk', to: NW_TIP, ctrl: true } : undefined,
+    );
+    expect(notes).toContain(TRAPPED);
+    expect(held).not.toContain(MOVE_ON_INSTRUCTION);
+    expect(verdict).toMatchObject({ passed: false, evidence: 'tail slam' });
   });
 });

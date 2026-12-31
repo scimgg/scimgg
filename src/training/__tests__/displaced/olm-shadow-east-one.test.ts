@@ -3,4 +3,4 @@
 import { TECHS } from '../../catalog';
 import { displacedContract } from '../displacedContract';
 
-displacedContract(TECHS.filter((lesson) => lesson.id === 'bandos-shadow-crossing'));
+displacedContract(TECHS.filter((lesson) => lesson.id === 'olm-shadow-east-one'));

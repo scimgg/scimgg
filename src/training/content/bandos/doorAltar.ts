@@ -7,6 +7,7 @@ import {
 import { PrayerType } from '../../../types/simulation';
 import { protectionAlreadyActive } from '../../guided';
 import type {
+  BeatContext,
   Comparability,
   ExampleMatch,
   Goal,
@@ -22,7 +23,18 @@ import type {
   Tip,
 } from '../../model';
 import { beforeOffset, clickObject, decision, protect, walkTo } from '../../tech';
-import { attackingNow, bandos, bandosState, GRAARDOR, graardorAlive, SHOOT, shotAtGraardor, standsOn } from './binding';
+import {
+  attackingNow,
+  bandos,
+  bandosState,
+  GRAARDOR,
+  graardorAlive,
+  otherClick,
+  outOfRange,
+  SHOOT,
+  shotAtGraardor,
+} from './binding';
+import { type AheadInput, lapGoesOn, RUN_ON, runAim } from './fightAhead';
 
 /**
  * The door-altar lap on the middle row, as the Wiki's markers lay it out (facts spec, The altar-door
@@ -48,49 +60,40 @@ const LAP_ORDER = [0, 2, 4, 5, 3, 1] as const;
 /** The six marked tiles, the method's places. */
 export const ROW_TILES: readonly Tile[] = BANDOS_MIDDLE_ROW.map((marker): Tile => [marker.tile[0], marker.tile[1]]);
 
+/** What a learner sees in place of each label of the Wiki's altar-door pack: what the player does there. */
+const TILE_NAMES = {
+  'Shoot-Altar': 'Click altar',
+  A: 'To door',
+  'Shoot-Door': 'Click door',
+  D: 'To altar',
+} as const satisfies Record<(typeof BANDOS_MIDDLE_ROW)[number]['label'], string>;
+
 /**
- * The labels of `tiles`, each a tile of the middle row, as the Wiki's altar-door pack labels it
- * (Shoot-Altar, D, A, D, A, Shoot-Door): a lesson's `placeLabels` for those places. Throws for a tile
- * off the row, so a lesson's places and their labels cannot drift apart.
+ * The names of `tiles`, each a tile of the middle row: a lesson's `placeLabels` for those places. Throws
+ * for a tile off the row, so a lesson's places and their labels cannot drift apart.
  */
 export function rowLabels(tiles: readonly Tile[]): readonly string[] {
   return tiles.map(([x, y]) => {
     const marker = BANDOS_MIDDLE_ROW.find(({ tile }) => tile[0] === x && tile[1] === y);
     if (marker === undefined) throw new Error(`[${x}, ${y}] is not a tile of the altar-door middle row`);
-    return marker.label;
+    return TILE_NAMES[marker.label];
   });
 }
-const ROW_X = BANDOS_MIDDLE_ROW[0].tile[0];
 
 interface Stop {
   readonly tile: Tile;
-  /** The tile in a sentence: "the first A tile". */
-  readonly place: string;
-  /** The shot's check. */
+  /** The shot's check, by its place in the lap: never by a tile. */
   readonly shot: string;
-  /** Reaching it: its check, for a stop reached by a move of the lap. */
-  readonly arrival: string;
-  /** Going back down the row, where leaving the row is the mistake to name. */
-  readonly southbound: boolean;
 }
 
-const STOP_WORDS = [
-  { place: 'Shoot-Altar', shot: 'opening shot', arrival: 'return to Shoot-Altar' },
-  { place: 'the first A tile', shot: 'shot from the first A tile', arrival: 'first A tile' },
-  { place: 'the second A tile', shot: 'shot from the second A tile', arrival: 'second A tile' },
-  { place: 'Shoot-Door', shot: 'Shoot-Door shot', arrival: 'Shoot-Door tile' },
-  { place: 'the first D tile', shot: 'shot from the first D tile', arrival: 'first D tile' },
-  { place: 'the second D tile', shot: 'shot from the second D tile', arrival: 'second D tile' },
-] as const;
+const SHOT_NAMES = ['opening shot', 'second shot', 'third shot', 'fourth shot', 'fifth shot', 'sixth shot'] as const;
 
 export const STOPS: readonly Stop[] = LAP_ORDER.map((row, index) => ({
   tile: ROW_TILES[row],
-  ...STOP_WORDS[index],
-  // From the first D tile to Shoot-Altar: the way back.
-  southbound: index >= 4 || index === 0,
+  shot: SHOT_NAMES[index],
 }));
 
-/** The opening shot of the next lap, from Shoot-Altar again. */
+/** The opening shot of the next lap. */
 export const NEXT_LAP_SHOT = "next lap's first shot";
 
 type Move =
@@ -120,14 +123,14 @@ const MOVES: readonly Move[] = [
 /** He is held from the tick of the click to the tick before his next step, which is when the next shot is fired. */
 export const HOLD_TICKS = SHOT_TICKS;
 
-/** What the click after stop `index`'s shot is on, in a prompt: "the altar", "the next A tile". */
-const CLICK_ON = [
-  'the altar',
-  'the next A tile',
-  'the Shoot-Door tile',
-  'the door',
-  'the next D tile',
-  'the Shoot-Altar tile',
+/** What to do after stop `index`'s shot, as its prompt and the figure's line say it. */
+const THEN = [
+  'click the altar',
+  'run toward the door to the next marked tile',
+  `run to the ${TILE_NAMES['Shoot-Door']} tile`,
+  'click the door',
+  'run toward the altar to the next marked tile',
+  `run back to the ${TILE_NAMES['Shoot-Altar']} tile`,
 ];
 
 /** One step of the lap: stop `index`'s shot, then the move to the next stop. Offsets from Graardor's appearance. */
@@ -154,7 +157,7 @@ export const LAP: readonly LapStep[] = STOPS.map((stop, index) => {
     move,
     to,
     input: move.kind === 'object' ? clickObject(move.key) : walkTo(to.tile),
-    prompt: `Click ${CLICK_ON[index]}.`,
+    prompt: `${THEN[index][0].toUpperCase()}${THEN[index].slice(1)}.`,
   };
 });
 
@@ -183,7 +186,9 @@ function closingShot(part: LapPart): { readonly stop: Stop; readonly offset: num
 export function lapExample(part: LapPart & { readonly firstLine?: string }): OffsetInput[] {
   const inputs = part.steps.flatMap((index, order) => {
     const step = LAP[index];
-    const line = (order === 0 ? part.firstLine : undefined) ?? `Shoot, then click ${CLICK_ON[index]}.`;
+    const line =
+      (order === 0 ? part.firstLine : undefined) ??
+      (step.move.kind === 'object' ? `Shoot, then ${THEN[index]}.` : 'Shoot, then run.');
     return [
       decision(SHOOT_PROMPT, beforeOffset(step.shotOffset, SHOOT), line),
       decision(step.prompt, beforeOffset(step.moveOffset, step.input), null),
@@ -210,7 +215,7 @@ export const MISSILES_LINE = 'Protect from Missiles blocks Grimspike, not the ot
 export const MISSILES_PROMPT = 'Turn on Protect from Missiles.';
 /** The same for a learner who goes straight to Guided, which does not show the figure's lines. */
 export const MISSILES_TIP: Tip = {
-  text: 'It blocks Grimspike. The other two sergeants can still hurt you.',
+  text: 'Protect from Missiles blocks Grimspike. The other two sergeants can still hurt you.',
   checks: [],
   decisions: [MISSILES_PROMPT],
   follow: ({ state }) => (state.activePrayer === PrayerType.ProtectRange ? [] : [MISSILES]),
@@ -231,53 +236,30 @@ export function lapsThrough(throughTick: number): TickInput[] {
 }
 
 /**
- * The shot from `stop`'s tile on the tick it is due: the engine's own `attack_started` from the player at
- * Graardor, on a sample that stands them on the tile. A zero hit is still the shot. `nextLap`: the
- * opening shot of the lap after the one the cycle plays.
+ * A shot on the tick it is due, wherever it is made from: the engine's own `attack_started` from the
+ * player at Graardor. A zero hit is still the shot. `nextLap`: the opening shot of the lap after the one
+ * the cycle plays.
  */
-function shotFrom(stop: Stop, offset: number, name: string, nextLap = false): Outcome {
+function shotOn(offset: number, name: string, nextLap = false): Outcome {
   return {
     name,
     observe: (sample, cycle) => {
       if (cycle.offset !== offset) return null;
-      if (shotAtGraardor(sample) && standsOn(sample, stop.tile)) return { passed: true };
+      if (shotAtGraardor(sample)) return { passed: true };
       const appeared = bandosState(cycle.start)?.bossSpawnTick === cycle.start.tick;
-      // Shoot-Altar is on the way back except for the very first shot of the fight.
-      const wayBack = stop.southbound && (stop !== STOPS[0] || nextLap || !appeared);
-      if (wayBack && sample.state.playerPosition[0] !== ROW_X) {
-        return { passed: false, reason: 'You left the row on the way back.', untipped: true };
-      }
-      if (shotAtGraardor(sample)) {
-        return { passed: false, reason: `You were not on ${stop.place} when you shot.`, untipped: true };
-      }
-      if (nextLap && standsOn(sample, stop.tile)) {
-        return { passed: false, reason: 'You got back to the start but missed the next shot.' };
-      }
-      if (stop === STOPS[0] && !nextLap && appeared) {
+      if (offset === LAP[0].shotOffset && appeared) {
         return { passed: false, reason: 'You did not shoot as Graardor appeared.' };
       }
-      return { passed: false, reason: `You did not shoot from ${stop.place} on time.` };
-    },
-  };
-}
-
-/** Standing on `stop` by the tick before its shot, reached by the move after the shot before it. */
-function arrivalOn(step: LapStep): Outcome {
-  const { to } = step;
-  const last = step.shotOffset + SHOT_TICKS - 1;
-  return {
-    name: to.arrival,
-    observe: (sample, cycle) => {
-      if (cycle.offset < step.moveOffset || cycle.offset > last) return null;
-      if (standsOn(sample, to.tile)) return { passed: true };
-      if (cycle.offset < last) return null;
-      if (to.southbound && sample.state.playerPosition[0] !== ROW_X) {
-        return { passed: false, reason: 'You left the row on the way back.' };
+      if (attackingNow(sample, GRAARDOR) && outOfRange(sample)) {
+        return {
+          passed: false,
+          reason: 'You were too far away to shoot on time. Stay closer to Graardor.',
+          untipped: true,
+        };
       }
       return {
         passed: false,
-        reason:
-          to === STOPS[0] ? 'You did not get back to Shoot-Altar in time.' : `You did not reach ${to.place} in time.`,
+        reason: nextLap ? 'You finished the lap but missed the next shot.' : "You didn't shoot on time.",
       };
     },
   };
@@ -306,9 +288,10 @@ function crossing(step: LapStep): Outcome {
         if (pending !== null) return { passed: false, reason: `You clicked the ${other}, not the ${move.object}.` };
         return {
           passed: false,
-          reason: standsOn(sample, step.stop.tile)
-            ? `You did not click the ${move.object}.`
-            : `You moved without targeting the ${move.object}.`,
+          reason:
+            sample.walkTarget === null
+              ? `You did not click the ${move.object}.`
+              : `You clicked the floor, not the ${move.object}, so Graardor was free to move.`,
         };
       }
       if (cycle.offset !== step.moveOffset + 1 || !held.has(cycle.start)) return null;
@@ -317,6 +300,35 @@ function crossing(step: LapStep): Outcome {
         : { passed: false, reason: `The ${move.object} click was canceled before you got past Graardor.` };
     },
   };
+}
+
+/** What a whole lap leaves behind: it can be run again. Read on the next lap's first shot, by looking ahead at the lap as taught. */
+const lapRepeats: Outcome = {
+  name: 'ready for another lap',
+  observe: (sample, cycle) => {
+    if (cycle.offset !== LAP_TICKS + 1) return null;
+    return lapGoesOn(sample, { inputs: clicksAfter(sample.tick, 1, LAP_TICKS), through: sample.tick + LAP_TICKS })
+      ? { passed: true }
+      : {
+          passed: false,
+          reason:
+            "You finished the lap, but the next one wouldn't work from there. Finish closer to where you started.",
+          untipped: true,
+        };
+  },
+};
+
+/** The lap's clicks on the `ticks` ticks after tick `tick`, which is offset `offset` of a lap: lap after lap, as the example makes them. */
+function clicksAfter(tick: number, offset: number, ticks: number): AheadInput[] {
+  const lapStart = tick - offset;
+  return [0, 1, 2]
+    .flatMap((lap) =>
+      lapExample({ steps: WHOLE_LAP, thenShot: false }).map((input) => ({
+        tick: lapStart + LAP_TICKS * lap + input.beforeOffset,
+        input: input.input as TakeInput,
+      })),
+    )
+    .filter((input) => input.tick > tick && input.tick <= tick + ticks);
 }
 
 /**
@@ -328,31 +340,26 @@ export interface LapPractice {
   readonly route?: string;
 }
 
-/** The checks of `part`: each step's shot, its crossing or the arrival its move makes, then the closing shot. */
+/** The checks of `part`: each step's shot and its crossing, then the closing shot, and for a whole lap that it can go round again. */
 export function lapChecks(part: LapPart & { readonly practice?: LapPractice }): Outcome[] {
   const offer = (id: string | undefined) => (id === undefined ? {} : { practicedIn: id });
   const opening = offer(part.practice?.opening ?? part.practice?.route);
   const route = offer(part.practice?.route);
   const checks = part.steps.flatMap((index) => {
     const step = LAP[index];
-    const practice = index === 0 ? opening : route;
     return [
-      { ...shotFrom(step.stop, step.shotOffset, step.stop.shot), ...(index <= 1 ? opening : route) },
-      ...(step.move.kind === 'object' ? [{ ...crossing(step), ...practice }] : []),
-      { ...arrivalOn(step), ...practice },
+      { ...shotOn(step.shotOffset, step.stop.shot), ...(index <= 1 ? opening : route) },
+      ...(step.move.kind === 'object' ? [{ ...crossing(step), ...(index === 0 ? opening : route) }] : []),
     ];
   });
   const closing = closingShot(part);
-  const next =
-    closing === null
-      ? []
-      : [
-          {
-            ...shotFrom(closing.stop, closing.offset, closing.name, closing.name === NEXT_LAP_SHOT),
-            ...(closing.stop === STOPS[1] ? opening : route),
-          },
-        ];
-  return [...checks, ...next];
+  if (closing === null) return checks;
+  const wraps = closing.name === NEXT_LAP_SHOT;
+  return [
+    ...checks,
+    { ...shotOn(closing.offset, closing.name, wraps), ...(closing.stop === STOPS[1] ? opening : route) },
+    ...(wraps ? [{ ...lapRepeats, ...route }] : []),
+  ];
 }
 
 /**
@@ -389,33 +396,41 @@ export const RHYTHM_TIP: Tip = {
 };
 
 /**
- * The floor click after stop `index`'s shot, judged by where it takes the learner: on the next marked
- * tile by the tick before its shot. The lesson teaches that one tile, so it is the marker.
+ * The floor click of `step`, on its tell, judged by what it does for the lap (`runAim`): any tile he does
+ * not reach them on, that the next shot leaves from on time. The example's stop is the one marked.
  */
-function floorAim(step: LapStep, tellTick: number): GroundClickAim {
-  const { to } = step;
-  // The tell is the tick before the click lands; the next shot is due three ticks after it lands.
-  const readsThrough = tellTick + (step.shotOffset + SHOT_TICKS - 1) - (step.moveOffset - 1);
-  return {
-    instruction: step.prompt,
-    readsThrough,
-    checks: [to.arrival],
-    marks: [to.tile],
-    answeredBy: (move) => {
-      const [x, y] = move.at(readsThrough);
-      return x === to.tile[0] && y === to.tile[1]
-        ? { accepted: true }
-        : { accepted: false, reason: `That click won't put you on ${to.place} in time for the next shot.` };
+function floorAim(step: LapStep, sample: Sample, engaged = false): GroundClickAim | null {
+  const { tick } = sample;
+  const next = LAP[(step.index + 1) % LAP.length];
+  const ahead = LAP_TICKS - step.shotOffset + LAP_TICKS;
+  return runAim(
+    sample,
+    {
+      // Through the lap after this one: what it takes to go round again.
+      inputs: clicksAfter(tick, step.shotOffset, ahead).filter((each) => each.tick > tick + 1),
+      attack: tick + SHOT_TICKS,
+      through: tick + ahead,
     },
-  };
+    {
+      instruction: RUN_ON,
+      checks: [next === LAP[0] ? NEXT_LAP_SHOT : next.stop.shot, bandos.graardorAttack.name],
+      marks: [step.to.tile],
+      engaged,
+    },
+  );
 }
 
 /**
  * Guided's say on the lap: a shot is not asked of a learner already attacking Graardor or once he is
- * dead; Protect from Missiles not once it is on; a floor click is judged by its aim; an object click is
- * exact, because the floor beside it does not hold him.
+ * dead; Protect from Missiles not once it is on; a floor click is judged by its aim, and so is a click on
+ * the altar made instead of one (`otherClick`); an object click is exact, because the floor beside it does
+ * not hold him.
  */
 export function lapGuidance(lapSection: string): Guidance {
+  const stepOf = (beat: BeatContext) =>
+    beat.sectionId === lapSection
+      ? LAP.find((candidate) => candidate.moveOffset === beat.offset && candidate.move.kind === 'floor')
+      : undefined;
   return {
     applies: (beat) => {
       const { resolved, sample } = beat;
@@ -433,11 +448,13 @@ export function lapGuidance(lapSection: string): Guidance {
       return undefined;
     },
     groundClickAim: (beat) => {
-      if (beat.sectionId !== lapSection) return undefined;
-      const step = LAP.find((candidate) => candidate.moveOffset === beat.offset && candidate.move.kind === 'floor');
+      const step = stepOf(beat);
       if (step === undefined) return undefined;
-      if (!graardorAlive(beat.sample)) return { kind: 'not-applicable', reason: 'Graardor is dead.' };
-      return floorAim(step, beat.sample.tick);
+      return floorAim(step, beat.sample) ?? { kind: 'not-applicable', reason: 'Graardor is dead.' };
+    },
+    otherAnswer: (beat) => {
+      const step = stepOf(beat);
+      return otherClick(beat, step === undefined ? null : floorAim(step, beat.sample, true));
     },
   };
 }

@@ -389,7 +389,7 @@ describe('Colosseum presentation lifecycle', () => {
     scene['npcInterpFraction'] = 0.5;
     scene['primaryCycle'] = 3000;
     scene['syncNpcInstances'](state.npcs, false, { ...state, currentTick: 11 });
-    expect(sync).toHaveBeenCalledWith(expect.any(Array), 0.5, 3000, 11);
+    expect(sync).toHaveBeenCalledWith(expect.any(Array), 0.5, 3000, 11, false);
   });
 
   it.each(['live', 'replay'])('follows the rendered Sol center, terrain and facing in %s', (mode) => {

@@ -30,12 +30,18 @@ const STEPS = [0, 1, 2, 3, 4, 5];
 
 export default tech({
   id: 'bandos-door-altar',
-  title: 'Door-altar with the sergeants',
-  goalVersion: 1,
+  title: 'Keep shooting while the sergeants attack',
+  goalVersion: 2,
   purpose: 'method',
   topic: 'Door-altar',
-  about: 'Keep Protect from Missiles on and repeat the lap until Graardor dies.',
+  aliases: ['Protect from Missiles', 'kill Graardor'],
   buildsOn: 'bandos-door-altar-lap',
+  about: 'Keep Protect from Missiles on and repeat the lap until Graardor dies.',
+  teaching: {
+    opening: 'Grimspike throws axes while you run.',
+    focus: 'Turn on Protect from Missiles before Graardor appears. Keep it on as you repeat the lap.',
+    ending: "Protect from Missiles blocked Grimspike's axes. The other sergeants could still hurt you.",
+  },
   evidence: [
     ...DOOR_ALTAR_EVIDENCE,
     'docs/encounters/bandos-facts-spec.md#sergeants',

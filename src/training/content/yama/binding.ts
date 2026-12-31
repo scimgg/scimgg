@@ -48,6 +48,7 @@ import type {
   TickInput,
   Tile,
   Tip,
+  TrainingMenu,
   WorldContext,
 } from '../../model';
 import { GROUND_CLICK_REACH, plainClick, tileDistance } from '../../stepMarks';
@@ -65,8 +66,10 @@ import {
 import {
   ownWaveAim,
   RETURN_BEFORE_WAVE_INSTRUCTION,
+  RETURN_INSTRUCTION,
   returnAim,
   type WavePass,
+  waveCatches,
   waveConfigIn,
   waveLife,
   wavePassIn,
@@ -176,8 +179,8 @@ function damagedBy(sample: Sample, source: string): boolean {
 const ACROSS_LINE: Record<string, { readonly line: string; readonly across: string }> = {
   vertical: { line: 'runs north–south', across: CRASH_LINES.vertical.across },
   horizontal: { line: 'runs east–west', across: CRASH_LINES.horizontal.across },
-  diagonal: { line: 'runs north-west to south-east', across: CRASH_LINES.diagonal.across },
-  'diagonal-alt': { line: 'runs north-east to south-west', across: CRASH_LINES['diagonal-alt'].across },
+  diagonal: { line: 'runs northwest to southeast', across: CRASH_LINES.diagonal.across },
+  'diagonal-alt': { line: 'runs northeast to southwest', across: CRASH_LINES['diagonal-alt'].across },
 };
 
 /** The Shadow Crash set whose impact or explosion resolved on this sample (the fight's own offsets for each). */
@@ -269,7 +272,7 @@ const unprotectedAttack: Hazard = {
       if (event.attackKind === MELEE_KIND) {
         // Not a prayer switch missed: the prayers tip does not answer it.
         return {
-          reason: 'Yama hit you with his axe because you were in melee range. Keep at least one tile between you.',
+          reason: 'You were in reach of the axe. Leave at least one tile between you and Yama.',
           untipped: true,
         };
       }
@@ -317,7 +320,7 @@ function lastOnFlare(sample: Sample): boolean {
 
 const stoppedAttacking: Hazard = {
   name: 'stopped attacking',
-  reminder: { advice: 'A step cancels your attack. Click Yama again after each step.' },
+  reminder: { advice: 'Moving stops your attack. Click Yama again after each dodge.' },
   // Not when the last thing attacked was a flare: no step was the cause (`stoppedAfterFlares`).
   observe: (sample) =>
     attackIdle(sample) && !lastOnFlare(sample)
@@ -350,7 +353,7 @@ const crashHit: Hazard = {
       return 'A Shadow Crash hit you.';
     }
     return crash.exploded
-      ? 'A Shadow Crash explosion caught you: it spreads along the line of fireballs.'
+      ? 'The explosion caught you. Step across the line of fireballs, not along it.'
       : 'A Shadow Crash fireball landed on you.';
   },
 };
@@ -371,7 +374,7 @@ const perfectDodges: Outcome[] = FIREBALL_SET_OFFSETS.map((after, set) => {
       if (sample.events.some((event) => event.type === 'yama_perfect_dodge')) return { passed: true };
       return {
         passed: false,
-        reason: `No perfect dodge on the ${ordinal(set)} Shadow Crash. Only the tile exactly one step to the side of the center fireball counts. Two steps away does not.`,
+        reason: `You missed the ${ordinal(set)} perfect dodge. Step exactly one tile to the side of the center fireball. Two tiles is too far.`,
       };
     },
   };
@@ -429,8 +432,8 @@ function castsPrayedAgainst(within: number): Outcome {
         passed: false,
         reason:
           landed.has('magic') && landed.has('range')
-            ? 'You did not pray against both a magic and a ranged attack.'
-            : 'Yama did not use both a magic and a ranged attack. In melee range he swings his axe instead: stay out of it.',
+            ? 'Match your prayer to both attack styles, Magic and Ranged.'
+            : 'Yama did not use both Magic and Ranged. Stay out of melee range so he can use both.',
       };
     },
   };
@@ -442,7 +445,7 @@ function castsPrayedAgainst(within: number): Outcome {
  */
 function meleeAttackOnYama(within: number): Outcome {
   return {
-    name: 'melee hit on Yama',
+    name: 'melee attack on Yama',
     observe: (sample, cycle) => {
       const hit = sample.events.some(
         (event) =>
@@ -455,8 +458,7 @@ function meleeAttackOnYama(within: number): Outcome {
       return cycle.offset >= within
         ? {
             passed: false,
-            reason:
-              'You did not land a melee hit on Yama. Step out of melee range before he attacks, then click him to step back in and hit.',
+            reason: "You didn't attack Yama in melee. After stepping out, click him again to step back in and attack.",
           }
         : null;
     },
@@ -470,7 +472,7 @@ const meleeSwing: Hazard = {
     if (!isYamaSnapshot(snapshot)) return null;
     const { lastAttackKind, lastAttackTick } = snapshot.state;
     return lastAttackKind === MELEE_KIND && lastAttackTick === sample.tick
-      ? 'Yama hit you with his axe: you were in melee range when he picked his attack.'
+      ? 'Yama chose his axe while you were in reach. Step out earlier.'
       : null;
   },
 };
@@ -480,13 +482,13 @@ const meleeSwing: Hazard = {
  * stood where one step works (the tile both arms land their lower row on: the middle mage tile, and
  * every second tile on its column) within the last three ticks, so the timing was what went wrong.
  */
-const WAVE_HIT_REASON: MissReason = { reason: 'A shadow wave hit you. At two tiles away it is too late.' };
+const WAVE_HIT_REASON: MissReason = { reason: 'A shadow wave hit you. Move sooner. Two tiles away is too late.' };
 /**
  * Said instead when they stood nowhere that one step works: where they stood was what went wrong. The
  * waves tip is the timing from a tile where one step works, so it is not shown with this.
  */
 const WAVE_HIT_OFF_CROSSING: MissReason = {
-  reason: 'A shadow wave hit you. Stand on the middle tile, where its two arms cross: one step works there.',
+  reason: 'A shadow wave hit you. Stand where its two arms cross so you can skip it in one step.',
   untipped: true,
 };
 
@@ -663,7 +665,7 @@ const isFlare = (sample: Sample) => (id: string) => flaresIn(sample).some((flare
  * cast goes out (the roll reads it then, `firstPartyPlayerAttack.ts`).
  */
 const flareSurvivedCast: Hazard = {
-  name: 'a flare took two casts',
+  name: 'a flare survived a cast',
   practicedIn: PRACTICE.flares,
   observe: (sample) => {
     const survived = sample.events.some(
@@ -671,7 +673,7 @@ const flareSurvivedCast: Hazard = {
         isCoreEvent(event, 'hit_applied') &&
         flaresIn(sample).some((flare) => flare.id === event.targetId && flare.alive && flare.hp > 0),
     );
-    return survived ? 'A void flare survived your cast. One cast only kills it with Mark of Darkness active.' : null;
+    return survived ? 'A void flare survived your cast. With this gear, cast Mark of Darkness first.' : null;
   },
 };
 
@@ -681,7 +683,7 @@ const flareSurvivedCast: Hazard = {
  */
 const flareSurvivedCastReminder: Hazard = {
   ...flareSurvivedCast,
-  reminder: { advice: 'With Mark of Darkness active, one cast kills a flare.' },
+  reminder: { advice: 'With this gear, use Mark of Darkness to kill each flare in one cast.' },
 };
 
 /**
@@ -762,7 +764,7 @@ const flareExploded: Hazard = {
   practicedIn: PRACTICE.flares,
   observe: (sample) =>
     sample.events.some((event) => event.type === 'voidflare_exploded')
-      ? 'A void flare exploded: that hits you and heals Yama. Attack each flare as soon as you can click it.'
+      ? 'A flare exploded. That hurts you and heals Yama. Attack the flares as soon as you can click them.'
       : null,
 };
 
@@ -778,7 +780,7 @@ function flareClickWaits(targetId: string | null, sample: Sample): boolean {
   const flares = flaresIn(sample);
   if (targetId === null || !flares.some((flare) => flare.id === targetId)) return false;
   const current = sample.state.attackTarget;
-  if (current === null || current === targetId) return false;
+  if (current === null || current === targetId || !attackingNow(sample, current)) return false;
   if (!flares.some((flare) => flare.id === current && flare.alive)) return false;
   return !playerAttackOn(sample, (id) => id === current);
 }
@@ -795,6 +797,9 @@ function backClickWaits(sample: Sample): boolean {
   const current = sample.state.attackTarget;
   return !(alive.length === 1 && alive[0].id === current && playerAttackOn(sample, (id) => id === current));
 }
+
+/** The player is attacking `targetId`: a target kept after gear called the attack off is not an attack (`Sample.attacking`). */
+const attackingNow = (sample: Sample, targetId: string) => sample.attacking && sample.state.attackTarget === targetId;
 
 /** The routes each `phase3.guidance` was built from, by world (`phase3.routeOf`). */
 const ROUTES = new WeakMap<Guidance, readonly (readonly RouteStep[])[]>();
@@ -836,32 +841,36 @@ const COMPASS: Record<string, string> = {
   '-1,0': 'west',
   '0,1': 'north',
   '0,-1': 'south',
-  '1,1': 'north-east',
-  '-1,-1': 'south-west',
-  '1,-1': 'south-east',
-  '-1,1': 'north-west',
+  '1,1': 'northeast',
+  '-1,-1': 'southwest',
+  '1,-1': 'southeast',
+  '-1,1': 'northwest',
 };
 
 /**
  * What the ghost says over its head for a step: about two ticks on screen, so the tell and the move
  * in the fewest words. The hazard reasons carry the full explanation.
  */
-const WAVE_STEP_PROMPT = 'Wave: step into it.';
-/** The waves tip, and what the figure says at the first wave of a section: when to click. */
+const WAVE_STEP_PROMPT = 'Step into the wave.';
+/** What the figure says at the first wave of a section: when to click. */
 const WAVE_TIMING_LINE = 'Four tiles away: click toward it.';
 /** Said at a wave that arrives as a Shadow Crash is aimed: the two are answered in that order. */
 const WAVE_THEN_CRASH_LINE = 'Wave first, then dodge.';
-const RETURN_PROMPT = 'Back to your tile.';
+const RETURN_PROMPT = 'Return to your tile.';
 /**
  * How many ticks before a wave step's tell a learner off the tile the waves are met from is asked
  * back to it: time to walk the four tiles a hold looks within, and after the burst before it has landed.
  */
 const WAVE_RETURN_LEAD = 6;
-const STEP_OUT_PROMPT = 'Before swing: step out.';
+/** Ticks from one Shadow Crash set being aimed to the next of its burst: until its tell, a dodge is the learner's last click. */
+const NEXT_SET_TICKS = FIREBALL_SET_OFFSETS[1] - FIREBALL_SET_OFFSETS[0];
+/** Said of a dodge that clears the fireballs and leaves the learner in a wave still crossing the arena. */
+const DODGE_INTO_WAVE = 'That clears the fireballs, but a shadow wave will hit you there.';
+const STEP_OUT_PROMPT = 'Step out now.';
 /** Held while the fight is frozen: any tile out of his reach answers. */
-const STEP_OUT_INSTRUCTION = 'Before he swings: step out of melee range.';
+const STEP_OUT_INSTRUCTION = 'Step out of melee range now.';
 /** The click that walks back into his reach and attacks: the first one, and each one after a step out. */
-const STEP_IN_PROMPT = 'Step in: attack Yama.';
+const STEP_IN_PROMPT = 'Click Yama to step in.';
 /** What the example's figure says for a step out and the step back in after it, on the lesson's count (`beatCount`). */
 const STEP_PAIR_LINE = 'Out on tick 6, Yama on tick 7.';
 
@@ -872,8 +881,8 @@ const BACK_TO_YAMA_PROMPT = 'Attack Yama again.';
 const LINE_LABEL: Record<string, string> = {
   vertical: 'Fireballs north–south',
   horizontal: 'Fireballs east–west',
-  diagonal: 'Fireballs diagonal',
-  'diagonal-alt': 'Fireballs diagonal',
+  diagonal: 'Diagonal fireballs',
+  'diagonal-alt': 'Diagonal fireballs',
 };
 
 /** What the ghost says stepping to `to`, across the line through `center`. */
@@ -909,14 +918,14 @@ function prayerApplies(style: Style, sample: Sample): BeatApplicability | undefi
   if (yamaSwung(sample)) {
     return {
       kind: 'not-applicable',
-      reason: 'Yama swung his axe because you are in melee range. Step out of it.',
+      reason: 'Step out of melee range to avoid the axe.',
     };
   }
   const started = sample.events.find(
     (event) => isCoreEvent(event, 'attack_started') && event.sourceId === YAMA && AUTO_KINDS.has(event.attackKind),
   );
   if (started === undefined || !isCoreEvent(started, 'attack_started')) {
-    return { kind: 'not-applicable', reason: 'Yama did not attack here, so there is nothing to switch.' };
+    return { kind: 'not-applicable', reason: 'Yama did not attack. Keep your prayer on.' };
   }
   const actual: Style = started.attackKind === getAttackKindForStyle('magic') ? 'magic' : 'range';
   if (sample.state.activePrayer === PROTECTION_PRAYER[actual]) {
@@ -932,7 +941,7 @@ function switchPrompt(style: Style): string {
 }
 
 /**
- * The waves tip as a step ("Four tiles away: click toward it."): on a tile with both arms' lower row
+ * The waves tip as a step ("From the middle, step toward the wave when it is four tiles away."): on a tile with both arms' lower row
  * drawn four tiles in front as this tick comes on screen, one step toward the wave; else none. What
  * the tip's `follow` plays, and what a wave hold asks itself before showing the tip.
  */
@@ -945,7 +954,7 @@ function waveTipStep(sample: Sample): Tile | null {
 }
 
 /**
- * The melee tip as a step ("His attack is 1. Click out on 6, Yama on 7."), its click out: counted
+ * The melee tip as a step ('Count his attack as 1. Click out on 6, Yama on 7.'), its click out: counted
  * from the phase's first beat and nothing else, on the tick before every seventh, the nearest tile
  * out of his melee range for a learner standing in it. He picks his attack on the beat, from
  * where the learner stands once that tick has moved them, and the swing is first seen the tick
@@ -1007,7 +1016,8 @@ function sameTile(a: readonly number[], b: readonly number[]): boolean {
 export const phase3 = {
   trainingMenu: {
     subtitle: 'Phase 3',
-    summary: 'Prayers, Shadow Crash, shadow waves and void flares.',
+    summary: 'Switch prayers, dodge Shadow Crash and skip waves.',
+    intro: 'Switch prayers as Yama attacks. Moving cancels your attack, so click Yama again after each dodge.',
     topics: {
       'Shadow Crash': { payoff: 'Dodge the line of fireballs he drops on your tile.' },
       'Shadow waves': { payoff: 'Skip the waves that sweep the arena.' },
@@ -1021,7 +1031,17 @@ export const phase3 = {
           "Step out of melee range between swings. If you're beside him when he picks his attack, he can use his axe, and it hits through prayer.",
       },
     },
-  },
+    aliases: ['Yama P3'],
+    methods: {
+      Melee: {
+        target: 'Yama',
+        // The melee set's weapon (`EQUIPMENT_PRESETS.yama_p3.melee`).
+        weapon: 'Emberlight',
+        weaponItemId: 29589,
+        aliases: ['melee Yama', 'step out'],
+      },
+    },
+  } satisfies TrainingMenu,
   /** One loop of Yama's song in ticks, and how long the opening is before the first full loop. */
   loopTicks: LOOP_TICKS,
   openingTicks: OPENING_TICKS,
@@ -1378,8 +1398,8 @@ export const phase3 = {
   flareClicks(spawned: number, options: { readonly askBack?: boolean } = {}): OffsetInput[] {
     const back = beforeOffset(spawned + FLARE_CLICKS.back, ATTACK_YAMA);
     return [
-      decision('Flare: attack it.', beforeOffset(spawned + FLARE_CLICKS.first, clickSpawned('voidflare', 0))),
-      decision('Other flare: attack it.', beforeOffset(spawned + FLARE_CLICKS.second, clickSpawned('voidflare', 1))),
+      decision('Attack either flare.', beforeOffset(spawned + FLARE_CLICKS.first, clickSpawned('voidflare', 0))),
+      decision('Attack the other flare.', beforeOffset(spawned + FLARE_CLICKS.second, clickSpawned('voidflare', 1))),
       options.askBack === true ? decision(BACK_TO_YAMA_PROMPT, back) : back,
     ];
   },
@@ -1408,7 +1428,7 @@ export const phase3 = {
       avoid: [flareExploded, flareSurvivedCast],
       checkpoints: [],
       within: VOID_FLARE_CHARGE_TICKS + 1,
-      timeout: 'You were not attacking Yama again by the time the flares would have exploded.',
+      timeout: "You didn't get back to attacking Yama before the flares would have exploded.",
       measures: [flareCasts, castWaited, yamaWithFlareUp],
     };
   },
@@ -1459,7 +1479,7 @@ export const phase3 = {
       ],
       checkpoints: [],
       within,
-      timeout: 'The cycle did not finish.',
+      timeout: 'The attack pattern did not finish.',
     };
   },
 
@@ -1645,7 +1665,7 @@ export const phase3 = {
       avoid: [meleeSwing, unprotectedAttack, stoppedAttacking],
       checkpoints: [],
       within,
-      timeout: 'The cycle did not finish.',
+      timeout: 'The attack pattern did not finish.',
     };
   },
 
@@ -1762,10 +1782,11 @@ export const phase3 = {
     /**
      * A wave step's aim on the tell `sample` (an input made on it lands before `offset` of the
      * cycle): no wave hits the click (`waveStepAim`), and in the waves lesson (`skip`), for the
-     * group's last wave, the wave goes by the learner where the click leaves them.
+     * group's last wave, the wave goes by the learner where the click leaves them. `stoodOn`: where the
+     * learner will have stood on the ticks between the tell and the step's own, for a step still ahead.
      */
     const waveAimOn =
-      (sample: Sample, offset: number) =>
+      (sample: Sample, offset: number, stoodOn?: (tick: number) => Tile) =>
       (pass: WavePass): GroundClickAim => {
         const aim = waveStepAim(pass);
         const { skip } = options;
@@ -1787,12 +1808,15 @@ export const phase3 = {
           answeredBy: (move) => {
             const answer = aim.answeredBy(move);
             if (!answer.accepted) return answer;
-            const stoodOn = (tick: number) => (tick < move.tellTick ? before.get(tick) : move.at(tick));
-            return waveWentBy(stoodOn, through, config, skip.at, last)
+            const stood = (tick: number) => {
+              if (tick >= move.tellTick) return move.at(tick);
+              return tick < sample.tick ? before.get(tick) : stoodOn?.(tick);
+            };
+            return waveWentBy(stood, through, config, skip.at, last)
               ? answer
               : {
                   accepted: false,
-                  reason: "That takes you out of the wave's path. Stay in it and step into the wave.",
+                  reason: "Stay in the wave's path so you can practice stepping through it.",
                 };
           },
         };
@@ -1838,9 +1862,11 @@ export const phase3 = {
         options.perfect === true ? 'perfect' : 'ordinary',
       );
       if ('reason' in hold) return { kind: 'not-applicable', reason: hold.reason };
+      const waves = waveCatches(tell, NEXT_SET_TICKS);
       const aim: GroundClickAim = {
         instruction: hold.instruction,
-        readsThrough: lastRead(set),
+        readsThrough: Math.max(lastRead(set), tell.tick + NEXT_SET_TICKS),
+        marksAt: lastRead(set),
         // The perfect dodge's own outcomes are this click's only when the hold asks for one.
         checks: hold.perfect ? [crashHit.name, ...perfectDodges.map((outcome) => outcome.name)] : [crashHit.name],
         // One tile to the side of the center fireball; with his axe live, never a side inside his
@@ -1848,11 +1874,14 @@ export const phase3 = {
         // perfect dodge, which only those two tiles give.
         marks: hold.perfect ? hold.sides : hold.sides.filter((side) => !inAxeRange(side, tell)),
         answeredBy: (move) => hold.answer(move.at),
+        ...(waves === null ? {} : { runsInto: (move) => (waves(move.at) ? DODGE_INTO_WAVE : undefined) }),
       };
       // The tip is one step to the side of the line: true here only if that step, from where the
       // learner stands (a tile away, not a run back to the line they have left), is taken.
       const side = home === undefined ? null : crashTipStep(tell, home);
-      const tipHolds = side !== null && tileDistance(facts.from, side) === 1 && plainClick(facts, aim, side) !== null;
+      // One that a wave would then catch them on is not a step to teach either.
+      const tipHolds =
+        side !== null && tileDistance(facts.from, side) === 1 && plainClick(facts, aim, side)?.costs === 0;
       return tipHolds ? aim : { ...aim, untipped: true };
     };
     /** Where the lesson stands: the tile its first step is made from. */
@@ -1878,7 +1907,7 @@ export const phase3 = {
         if (resolved.kind === 'action' && resolved.action.type === 'attackTarget') {
           const { targetId } = resolved.action;
           // Already on that flare (clicked before it was asked for): nothing to click.
-          if (targetId !== YAMA && targetId !== null && sample.state.attackTarget === targetId) {
+          if (targetId !== YAMA && targetId !== null && attackingNow(sample, targetId)) {
             return { kind: 'satisfied', reason: 'You are already attacking that flare.' };
           }
           const waits = flareClickWaits(targetId, sample);
@@ -1886,8 +1915,7 @@ export const phase3 = {
         }
         // A marked click on Yama (the melee method's step in): nothing to click when he is already the target.
         if (sameInput(resolved, ATTACK_YAMA)) {
-          if (sample.state.attackTarget === YAMA)
-            return { kind: 'satisfied', reason: 'You are already attacking Yama.' };
+          if (attackingNow(sample, YAMA)) return { kind: 'satisfied', reason: 'You are already attacking Yama.' };
           // The click back after the flares: not while it would leave one of the pair standing.
           if (beat.input.decision === BACK_TO_YAMA_PROMPT && backClickWaits(sample)) return { kind: 'later' };
           return undefined;
@@ -1911,7 +1939,9 @@ export const phase3 = {
         if (step?.back !== undefined) {
           const next = { tell: beat.sample.tick + step.back.nextOffset - step.offset, start: step.back.start };
           // Read from the tell now: the sample is the framework's only for this call.
-          const aim = returnAim(beat.sample, moveFactsOf(beat.sample), next);
+          const aim = returnAim(beat.sample, moveFactsOf(beat.sample), next, RETURN_INSTRUCTION, (pass, stoodOn) =>
+            waveAimOn(beat.sample, beat.offset, stoodOn)(pass),
+          );
           return aim ?? { kind: 'not-applicable', reason: 'No shadow wave follows here.' };
         }
         if (step?.reach === true) {
@@ -1920,7 +1950,7 @@ export const phase3 = {
           const beatTick = beat.sample.tick + 1;
           const yama = beat.sample.state.npcs.find((npc) => npc.id === YAMA && npc.alive);
           if (yama === undefined || beatAt(beat.sample, beatTick) === null) {
-            return { kind: 'not-applicable', reason: 'No attack of his is coming here.' };
+            return { kind: 'not-applicable', reason: 'Yama is not about to attack.' };
           }
           const stands: readonly [number, number] = [yama.position[0], yama.position[1]];
           // The tip is the count: the framework shows it where the step it counts to, from where they
@@ -1934,8 +1964,7 @@ export const phase3 = {
               return isTileInYamaMeleeRange([x, y], stands)
                 ? {
                     accepted: false,
-                    reason:
-                      'You would still be in melee range when he picks his attack. Step at least one tile away from him.',
+                    reason: 'That leaves you in melee range. Leave a tile between you and Yama.',
                   }
                 : { accepted: true };
             },
@@ -2001,6 +2030,7 @@ export const phase3 = {
             moveFactsOf(tell.sample),
             { tell: arrives - 2, start: home },
             RETURN_BEFORE_WAVE_INSTRUCTION,
+            (pass, stoodOn) => waveAimOn(tell.sample, tell.offset, stoodOn)(pass),
           );
           return aim === null ? undefined : { prompt: RETURN_PROMPT, aim };
         }
@@ -2038,7 +2068,7 @@ export const phase3 = {
   tips: {
     /** `__tests__/waveRule.test.ts`: on a tile both arms land their lower row on, with the wave drawn four tiles ahead. */
     waves: {
-      text: WAVE_TIMING_LINE,
+      text: 'From the middle, step toward the wave when it is four tiles away.',
       checks: ['shadow wave hit', 'shadow wave skip'],
       decisions: [WAVE_STEP_PROMPT],
       follow: (sample) => {
@@ -2047,7 +2077,7 @@ export const phase3 = {
       },
     } satisfies Tip,
     prayers: {
-      text: 'Flames: Protect from Magic. Shadow: Protect from Missiles.',
+      text: 'Fire: Protect from Magic. Shadow: Protect from Missiles.',
       checks: ['unprotected attack'],
       decisions: STYLES.map(switchPrompt),
       follow: (sample) => {
@@ -2076,7 +2106,7 @@ export const phase3 = {
     },
     /** `yama.ts` `postTick`: in melee range he swings on every beat, and a beat is every seventh tick of the phase. */
     melee: {
-      text: 'His attack is 1. Click out on 6, Yama on 7.',
+      text: 'Count his attack as 1. Click out on 6, Yama on 7.',
       checks: [meleeSwing.name],
       decisions: [STEP_OUT_PROMPT],
       follow: (sample) => {
@@ -2085,9 +2115,9 @@ export const phase3 = {
       },
     } satisfies Tip,
     flares: {
-      text: 'Mark of Darkness before your first cast.',
-      checks: ['a flare took two casts'],
-      decisions: ['Flares: Mark of Darkness.', 'Start: Mark of Darkness.'],
+      text: 'Cast Mark of Darkness before attacking the flares.',
+      checks: ['a flare survived a cast'],
+      decisions: ['Cast Mark of Darkness now.', 'Cast Mark of Darkness.'],
       follow: (sample) =>
         sample.events.some((event) => event.type === 'voidflare_spawned') && !sample.state.markOfDarknessActive
           ? [MARK_OF_DARKNESS]
@@ -2116,7 +2146,7 @@ export const phase3 = {
         if (yamaSwung(sample)) {
           return onThisTick === undefined
             ? null
-            : "Yama swung his axe at you, so his magic and ranged attacks now come in the other order from the example's.";
+            : 'Yama swung his axe, so his Magic and Ranged attacks are now in the opposite order from the example.';
         }
         const started = sample.events.find(
           (event) =>
@@ -2126,7 +2156,7 @@ export const phase3 = {
         const actual: Style = started.attackKind === getAttackKindForStyle('magic') ? 'magic' : 'range';
         return actual === onThisTick
           ? null
-          : "Yama's magic and ranged attacks come in the other order from the example's, because he swung his axe at you.";
+          : 'Yama swung his axe, so his Magic and Ranged attacks are now in the opposite order from the example.';
       },
       realigns: ({ sample, ...world }) => {
         const history = sample.state.damageHistory;
@@ -2170,7 +2200,7 @@ export const phase3 = {
         if (aimed === null) return null;
         return sameAim(aimed, aimAt[worldIndex(world)]?.(sample.tick))
           ? null
-          : "Shadow Crash lands on your own tile and its direction is picked each time, so this one is not the example's.";
+          : 'This Shadow Crash is different from the example. Check where the fireballs are falling and dodge to the side.';
       },
       realigns: ({ sectionId, sample }) => sectionId !== 'opening' && sameTile(sample.state.playerPosition, home),
     };

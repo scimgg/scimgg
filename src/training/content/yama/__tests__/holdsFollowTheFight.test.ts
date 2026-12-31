@@ -54,10 +54,10 @@ const chebyshev = (a: readonly number[], b: readonly number[]) =>
  */
 describe('a tip beside a hold is true of where the learner stands', () => {
   it('the waves tip: on a tile where one step works, never off it', async () => {
-    const WAVES = 'Four tiles away: click toward it.';
+    const WAVES = 'From the middle, step toward the wave when it is four tiles away.';
     const steps = (await displacedRuns(shadowWaves, 0, null))
       .flatMap((run) => run.tells)
-      .filter((tell) => tell.kind === 'held' && /^Wave:/.test(tell.words ?? ''));
+      .filter((tell) => tell.kind === 'held' && tell.words === 'Step into the wave or run through it.');
     const on = steps.filter((tell) => tell.away === 'same tile');
     const off = steps.filter((tell) => tell.away !== 'same tile');
     expect(on.length).toBeGreaterThan(0);
@@ -126,8 +126,8 @@ describe('the step out before he attacks, held while it still works', () => {
     expect(holds.filter((hold) => hold.marker !== null)).toEqual(
       [10, 17, 24].map((tick) => ({
         tick,
-        prompt: 'Before he swings: step out of melee range.',
-        tip: 'His attack is 1. Click out on 6, Yama on 7.',
+        prompt: 'Step out of melee range now.',
+        tip: 'Count his attack as 1. Click out on 6, Yama on 7.',
         marker: OUTSIDE,
       })),
     );
@@ -174,7 +174,9 @@ describe('a click on Yama that comes due on the tell of a Shadow Crash step', ()
       expect(view().phase, `the hold of tick ${hold.tick} is answered`).toBe('live');
     }
     const at = holds.findIndex((hold) => hold.tick === 147);
-    expect(holds[at].asks).toEqual([expect.stringMatching(/^Fireballs .*: step to either side\.$/)]);
+    expect(holds[at].asks).toEqual([
+      expect.stringMatching(/^(?:Fireballs .*|Diagonal fireballs): step to either side\.$/),
+    ]);
     // Asked again on each tell after it: the flare still stands on 148 (the binding has it wait), and is dead on 149.
     expect(holds[at + 1]).toEqual({ tick: 149, asks: ['Attack Yama again.'] });
     expect(host.stagedLog).toContainEqual({ beforeTick: 150, input: phase3.attackYama });
@@ -197,7 +199,7 @@ describe('a hold does not ask for what is already done', () => {
     expect(view().guided?.hold?.steps.map((step) => step.text)).toEqual(['Attack Yama.']);
     expect(view().guided?.skipped).toMatchObject({
       kind: 'satisfied',
-      prompt: 'Start: Mark of Darkness.',
+      prompt: 'Cast Mark of Darkness.',
       reason: 'Mark of Darkness is already active.',
     });
     session.exit();
@@ -214,7 +216,7 @@ describe('a hold does not ask for what is already done', () => {
       if (skipped && !skips.includes(skipped.reason)) skips.push(skipped.reason);
     });
     host.tickUntil(() => view().guided?.state !== 'between', 30);
-    expect(view().guided?.hold?.prompt).toBe('Flare: attack it.');
+    expect(view().guided?.hold?.prompt).toBe('Attack either flare.');
     expect(skips).toEqual(['Mark of Darkness is already active.']);
     session.exit();
   });
@@ -225,8 +227,8 @@ describe('a hold does not ask for what is already done', () => {
     session.start();
     host.tickUntil(() => view().guided?.state !== 'between', 30);
     expect(view().guided?.hold).toMatchObject({
-      prompt: 'Flares: Mark of Darkness.',
-      tip: 'Mark of Darkness before your first cast.',
+      prompt: 'Cast Mark of Darkness now.',
+      tip: 'Cast Mark of Darkness before attacking the flares.',
     });
     session.exit();
   });
@@ -244,21 +246,24 @@ describe('a hold does not ask for what is already done', () => {
         sample.tick >= 64,
     )!;
     const [first, second] = tell.state.npcs.filter((npc) => npc.archetypeId === 'voidflare').map((npc) => npc.id);
-    const asked = exampleTake(world).pair.find((input) => input.decision === 'Other flare: attack it.')!;
+    const asked = exampleTake(world).pair.find((input) => input.decision === 'Attack the other flare.')!;
     const click = (targetId: string): TakeInput => ({ kind: 'action', action: { type: 'attackTarget', targetId } });
-    const applies = (attackTarget: string | null) =>
+    const applies = (attackTarget: string | null, attacking = true) =>
       world.guidance?.applies?.({
         sectionId: 'pair',
         cycle: 1,
         offset: asked.beforeOffset,
         input: asked,
         resolved: click(second),
-        sample: { ...tell, state: { ...tell.state, attackTarget } } as Sample,
+        sample: { ...tell, attacking, state: { ...tell.state, attackTarget } } as Sample,
         variation: null,
       });
     expect(applies(second)).toEqual({ kind: 'satisfied', reason: 'You are already attacking that flare.' });
     // On Yama, it is asked for; on the other flare with no cast left yet, it waits for that cast.
     expect(applies('yama')).toBeUndefined();
     expect(applies(first)).toEqual({ kind: 'later' });
+    // A target kept after gear called the attack off is no attack: nothing is on its way to wait for.
+    expect(applies(second, false)).toBeUndefined();
+    expect(applies(first, false)).toBeUndefined();
   });
 });

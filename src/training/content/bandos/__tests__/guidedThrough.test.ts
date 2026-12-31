@@ -17,6 +17,7 @@ import type { TrainingSessionView } from '../../../sessionView';
 import { sectionCycles, variationName, variationsOf, walkTo } from '../../../tech';
 import { GRAARDOR, SHOOT } from '../binding';
 import { APPEARS_ON, lapGuidance } from '../doorAltar';
+import { RUN_ON } from '../fightAhead';
 
 /**
  * Every Graardor lesson in Guided, each world, played as a learner who answers each hold with what it
@@ -110,7 +111,6 @@ describe('Guided, answering only what each hold asks', () => {
         'bandos-run-under',
         'bandos-sergeants',
         'bandos-shadow',
-        'bandos-shadow-crossing',
         'bandos-shadow-lap',
       ]),
     );
@@ -160,15 +160,21 @@ describe('Guided, answering only what each hold asks', () => {
 });
 
 describe('the Shadow 5:0 lessons start on tile 1', () => {
-  const SHADOW_LESSONS = ['bandos-shadow-crossing', 'bandos-shadow-lap', 'bandos-shadow'];
+  const SHADOW_LESSONS = ['bandos-shadow-lap', 'bandos-shadow'];
   const TILE_1 = [56, 54];
   const TILE_5 = [59, 48];
 
-  it('marks the five attack tiles, numbered from the start, and no other tile', () => {
+  it('marks the five attack tiles by what the player does there, and no other tile', () => {
     for (const id of SHADOW_LESSONS) {
       const lesson = LESSONS.find((each) => each.id === id)!;
       expect(lesson.places, id).toEqual([TILE_1, [49, 51], [54, 44], [51, 40], TILE_5]);
-      expect(lesson.placeLabels, id).toEqual(['1 · Start', '2', '3', '4', '5']);
+      expect(lesson.placeLabels, id).toEqual([
+        'Start',
+        'Second attack',
+        'Third attack',
+        'Fourth attack',
+        'Fifth attack',
+      ]);
     }
   });
 
@@ -207,23 +213,25 @@ describe('the Shadow 5:0 lessons start on tile 1', () => {
   }
 
   it.skipIf(!WITH_ITEM_STATS)(
-    'bandos-shadow-crossing: Guided holds each decision of both sections once, the attack from tile 4 included',
+    'bandos-shadow-lap: Guided holds each decision of the lap once, the run under him included',
     async () => {
-      const lesson = LESSONS.find((each) => each.id === 'bandos-shadow-crossing')!;
+      const lesson = LESSONS.find((each) => each.id === 'bandos-shadow-lap')!;
       const { views, prompts } = await playGuided(lesson);
       expect(prompts).toEqual([
         '10 Attack Graardor. [56,54]',
-        '11 Click tile 2. [56,54]',
+        `11 ${RUN_ON} [56,54]`,
         '15 Attack Graardor. [49,51]',
-        '16 Click tile 3. [49,51]',
+        `16 ${RUN_ON} [49,51]`,
         '20 Attack Graardor. [54,44]',
-        '21 Step southeast. [54,44]',
-        '22 Step southwest. [56,42]',
-        '23 Click tile 4. [55,41]',
-        // The run under him opens on the sample the opening closes on: one attack from tile 4.
+        '21 Step southeast to draw Graardor over. [54,44]',
+        '22 Now step southwest, and keep drawing him over. [56,42]',
+        `23 ${RUN_ON} [55,41]`,
         '25 Attack Graardor. [51,40]',
-        '26 Take the anglerfish. [51,40]',
+        '26 Click the anglerfish. [51,40]',
         '30 Attack Graardor. [59,48]',
+        `31 ${RUN_ON} [59,48]`,
+        `34 ${RUN_ON} [57,53]`,
+        '35 Attack Graardor. [56,54]',
       ]);
       const notes = views.flatMap((shown) => (shown.note === null ? [] : [shown.note]));
       expect(notes.filter((note) => note.kind !== 'reminder')).toEqual([]);
@@ -239,16 +247,16 @@ describe('Guided on the Shadow 5:0 detour', () => {
       const lesson = LESSONS.find((each) => each.id === 'bandos-shadow-lap')!;
       // Graardor appears on 10: the step southeast is held on 21, the step southwest would be on 22.
       const { views, prompts } = await playGuided(lesson, 0, {
-        answer: (step) => (step.text === 'Step southeast.' ? walkTo([55, 41]) : undefined),
+        answer: (step) => (step.text === 'Step southeast to draw Graardor over.' ? walkTo([55, 41]) : undefined),
       });
-      expect(prompts).toContain('21 Step southeast. [54,44]');
-      expect(prompts.some((prompt) => prompt.includes('Step southwest.'))).toBe(false);
+      expect(prompts).toContain('21 Step southeast to draw Graardor over. [54,44]');
+      expect(prompts.some((prompt) => prompt.includes('step southwest'))).toBe(false);
       // On the detour tile two ticks after the attack, then the fourth tile, its attack, the Take, the fifth.
       expect(prompts).toEqual(
         expect.arrayContaining([
-          '23 Click tile 4. [55,41]',
+          `23 ${RUN_ON} [55,41]`,
           '25 Attack Graardor. [51,40]',
-          '26 Take the anglerfish. [51,40]',
+          '26 Click the anglerfish. [51,40]',
           '30 Attack Graardor. [59,48]',
         ]),
       );

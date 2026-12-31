@@ -1,11 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { trainingDestinations } from '../../components/trainingCourses';
 import { TECHS } from '../../training/catalog';
 import { type TrainingControls, TrainingStrip } from '../../training/components/TrainingStrip';
 import type { HelpToggle } from '../../training/help';
 import { deepFreeze, practiceOffers, type TrainingSessionView } from '../../training/sessionView';
 import { OSRS_TICK_MS } from '../../types/simulation';
-import { AUTHORED_TAKES, TRAINING_STRIP_FIXTURES, type TrainingStripFixture } from './trainingStripFixtures';
+import {
+  AUTHORED_TAKES,
+  TRAINING_STRIP_FIXTURES,
+  type TrainingStripFixture,
+  watchAt,
+  wayBackIn,
+} from './trainingStripFixtures';
 
 declare global {
   interface Window {
@@ -14,8 +20,22 @@ declare global {
   }
 }
 
+// The preview is a sibling of App, outside its tab provider. Follow the real tab
+// buttons so a press on either layout changes the cue without driving the game.
+function observeTab(notify: () => void) {
+  const observer = new MutationObserver(notify);
+  observer.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-active'] });
+  return () => observer.disconnect();
+}
+
+/** The open tab of those a hold can point into. */
+function openTargetTab() {
+  return (['prayer', 'combat'] as const).find((tab) => document.querySelector(`[data-tab="${tab}"][data-active]`));
+}
+
 /** The fixture one tick on, as a session would publish it: the cycle advances and wraps, the beat prompt follows. */
 function advance(view: TrainingSessionView): TrainingSessionView {
+  if (view.watch && view.transport?.playing) return watchAt(view, view.transport.position + 1, 'playing');
   const cycle = view.cycle;
   if (cycle === null) return view;
   const wraps = cycle.offset + 1 >= cycle.length;
@@ -25,6 +45,14 @@ function advance(view: TrainingSessionView): TrainingSessionView {
   return deepFreeze({
     ...view,
     slip: wraps ? null : view.slip,
+    ...(view.count &&
+      view.tick !== null && {
+        tick: view.tick + 1,
+        count:
+          view.tick + 1 < view.count.startTick + view.count.length
+            ? view.count
+            : { ...view.count, startTick: view.tick + 1 },
+      }),
     cycle: {
       ...cycle,
       offset,
@@ -47,16 +75,20 @@ function advance(view: TrainingSessionView): TrainingSessionView {
 /**
  * Dev-only preview of the training strip (`?trainingStrip=<state>`, `&trainingStripTicks=1` to run
  * the clock). Like `StranglePreview`, it mounts the real component over a view of its own: a drill
- * only reaches these states deep in a fight, which the harness must not drive. Help toggles apply,
+ * only reaches these states deep in a fight, which the harness must not drive. Help toggles and
+ * the Watch specimens' transport apply,
  * and where the fixture can record (`authoring-*`), so do recording, stopping (a short check, then a
  * usable take) and discarding; every other control is recorded in `window.__trainingStripCalls` and
  * logged.
  */
 export function TrainingStripPreview({ fixture, ticks }: { fixture: TrainingStripFixture; ticks: boolean }) {
   const [view, setView] = useState<TrainingSessionView>(TRAINING_STRIP_FIXTURES[fixture]);
+  const [signKeyOpen, setSignKeyOpen] = useState(false);
+  const openTab = useSyncExternalStore(observeTab, openTargetTab);
 
+  const back = wayBackIn(fixture);
   const running = view.phase === 'live' || (view.phase === 'watching' && view.transport?.playing !== false);
-  const clockRuns = ticks && running && view.cycle !== null;
+  const clockRuns = ticks && !signKeyOpen && running && (view.cycle !== null || !!view.watch);
   useEffect(() => {
     if (!clockRuns) return;
     const timer = window.setInterval(() => setView((current) => advance(current)), OSRS_TICK_MS);
@@ -130,15 +162,37 @@ export function TrainingStripPreview({ fixture, ticks }: { fixture: TrainingStri
       startGuided: record('startGuided'),
       canReview: (id) => TRAINING_STRIP_FIXTURES[fixture].reviewableReceipt === id,
       restart: record('restart'),
+      retryUnaided: record('retryUnaided'),
       keepFighting: record('keepFighting'),
       solo: record('solo'),
       guided: record('guided'),
-      watch: record('watch'),
-      review: record('review'),
+      openExample: record('openExample'),
+      watch: () => {
+        record('watch')();
+        setView((v) => watchAt(v, v.transport?.ended ? 0 : (v.transport?.position ?? 0), 'playing'));
+      },
+      review: (...args) => {
+        record('review')(...args);
+        if (fixture === 'result-history') setView(TRAINING_STRIP_FIXTURES['result-review']);
+      },
+      closeReview: () => {
+        record('closeReview')();
+        if (fixture === 'result-review' || fixture === 'result-history')
+          setView(TRAINING_STRIP_FIXTURES['result-history']);
+      },
       play: record('play'),
-      pause: record('pause'),
-      step: record('step'),
-      seek: record('seek'),
+      pause: () => {
+        record('pause')();
+        setView((v) => watchAt(v, v.transport?.position ?? 0, 'paused'));
+      },
+      step: (delta) => {
+        record('step')(delta);
+        setView((v) => watchAt(v, (v.transport?.position ?? 0) + delta, 'paused'));
+      },
+      seek: (position) => {
+        record('seek')(position);
+        setView((v) => watchAt(v, position, 'paused'));
+      },
       replay: record('replay'),
       exit: () => record('exit')(),
       setHelp: (toggle: HelpToggle, on: boolean) => {
@@ -158,6 +212,13 @@ export function TrainingStripPreview({ fixture, ticks }: { fixture: TrainingStri
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const page = new URLSearchParams(window.location.search).get('trainingStripPage');
+    if (page === 'watch' || page === 'practice' || page === 'results' || page === 'sign') {
+      // Expose the strip on a fresh Mobile profile for a single-load text differential.
+      document
+        .querySelector<HTMLButtonElement>('.mobile-entry-actions .mobile-entry-stone:not(.mobile-entry-stone--primary)')
+        ?.click();
+    }
+    if (page === 'sign') host.current?.querySelector<HTMLButtonElement>('.ts-sign-key')?.click();
     const opener =
       page === 'report' || page === 'reasons' || page === 'results'
         ? '.ts-result-key'
@@ -180,6 +241,7 @@ export function TrainingStripPreview({ fixture, ticks }: { fixture: TrainingStri
     <div ref={host} style={{ display: 'contents' }}>
       <TrainingStrip
         view={view}
+        openTab={openTab}
         controls={controls}
         onSaveReplay={
           view.attemptEnd
@@ -195,8 +257,20 @@ export function TrainingStripPreview({ fixture, ticks }: { fixture: TrainingStri
         onOpenLesson={(id) => {
           window.__trainingStripCalls = [...(window.__trainingStripCalls ?? []), `openLesson(${JSON.stringify(id)})`];
         }}
+        onPractice={({ techId }) => {
+          window.__trainingStripCalls = [...(window.__trainingStripCalls ?? []), `practice(${JSON.stringify(techId)})`];
+        }}
+        wayBack={
+          back && {
+            ...back,
+            open: () => {
+              window.__trainingStripCalls = [...(window.__trainingStripCalls ?? []), 'back()'];
+            },
+          }
+        }
         authorTools={new URLSearchParams(window.location.search).get('trainingAuthoring') === '1'}
         onLessons={() => window.uiHarness?.open('training')}
+        onSignKeyChange={setSignKeyOpen}
       />
     </div>
   );

@@ -9,6 +9,7 @@ import { DraggablePanel } from '../components/DraggablePanel';
 import type { GridLobbyExplore, GridProps } from '../components/Grid';
 import type { TopChromeProps } from '../components/launcher/TopChrome';
 import { PanelSnapRegistryProvider } from '../components/snap/PanelSnapRegistry';
+import { trainingCourseForEncounterKind } from '../components/trainingCourses';
 import { ReplayPresentationProvider } from '../contexts/ReplayPresentationContext';
 import type { useSettingsContext } from '../contexts/SettingsContext';
 import type { useSimulationContext } from '../contexts/SimulationContext';
@@ -21,6 +22,7 @@ import { getPresetsForEncounter } from '../data/tilePackPresets';
 import type { DevHarnessSource } from '../harness/devHarnessTypes';
 import { PANEL_FILTER_STORAGE_KEY } from '../hooks/panelFilterState';
 import { TILE_MARKER_DEFAULTS, TILE_MARKER_STORAGE_KEY } from '../hooks/tileMarkerState';
+import type { LessonOpening } from '../hooks/trainingHost';
 import { AUTO_SETTLE_MS } from '../hooks/useAutoOverlayScale';
 import type { UIPosition } from '../hooks/usePersistedSettings';
 import { lessonPlaceMarkers } from '../hooks/useTraining';
@@ -28,8 +30,10 @@ import type { RenderStatus } from '../render/core/renderer';
 import type { StepMarksInput } from '../render/ghost/stepMarksInput';
 import { ReplayPresentationStateSchema } from '../replay/format/presentationFormat';
 import * as replayCapture from '../replay/replayCapture';
+import { itemStatsAvailable, loadItemStats } from '../training/__tests__/testEngine';
 import { TECHS } from '../training/catalog';
 import { TRAINING_HELP_KEY } from '../training/help';
+import { loadPracticePath, recordPracticeStart, recordSoloVerdict, resetAllTechProgress } from '../training/progress';
 import { TUTORIAL_PROGRESS_KEY } from '../tutorial/persistence';
 import { createEmptyCombatSupplies } from '../types/encounterLoadout';
 import type { ReplayPracticeControls } from '../types/replayPractice';
@@ -41,6 +45,7 @@ import { deleteSetting, loadSetting, saveSetting } from '../util/storage';
 
 const cacheBootstrapTestState = vi.hoisted(() => ({
   isFullyLoaded: false,
+  objTypeLoader: null as Awaited<ReturnType<typeof loadItemStats>> | null,
   /** The cache's NPC names, which seeding the default outlines waits for; none unless a test brings them. */
   npcTypeLoader: null as { load: (id: number) => { name: string } } | null,
 }));
@@ -135,7 +140,7 @@ vi.mock('../hooks/useCacheBootstrap', () => ({
       modelLoader: null,
       npcModelLoader: null,
       npcTypeLoader: cacheBootstrapTestState.npcTypeLoader,
-      objTypeLoader: null,
+      objTypeLoader: cacheBootstrapTestState.objTypeLoader,
       overlayLoader: null,
       playerModelLoader: null,
       spotAnimLoader: null,
@@ -182,6 +187,7 @@ const arenaProps = vi.hoisted(() => ({
     tickCounterNumber?: { readonly value: number | null; readonly max: number };
     engine?: SimulationEngine | null;
     loadout?: TopChromeProps['loadout'];
+    lessonOpening?: LessonOpening | null;
     /** Everything App hands Grid, and the contexts GridProviders builds beside it. */
     grid?: Partial<GridProps>;
     simulation?: ReturnType<typeof useSimulationContext>;
@@ -908,13 +914,13 @@ function pickerButton(name: string | RegExp): HTMLElement {
 }
 
 /** The open Lessons chooser. */
-function lessonsChooser(): HTMLElement {
-  return document.querySelector<HTMLElement>('[data-training-menu]') ?? expect.fail('No Lessons chooser is open');
+function lessonsMenu(): HTMLElement {
+  return document.querySelector<HTMLElement>('[data-training-menu]') ?? expect.fail('Expected the Lessons chooser');
 }
 
-/** A button of the open Lessons chooser, looked for inside it as `pickerButton` does. */
+/** A button of the open Lessons chooser. By role: a mode's hidden second line is no part of its name. */
 function lessonsButton(name: string | RegExp): HTMLElement {
-  return getByLabel('button', name, lessonsChooser());
+  return within(lessonsMenu()).getByRole('button', { name });
 }
 
 /** Any Exit of a lesson or its setup on screen: the menu's, or a lesson strip's. */
@@ -934,11 +940,20 @@ function techRow(id: string): HTMLElement | null {
   return document.querySelector<HTMLElement>(`[data-tech-id="${id}"]`);
 }
 
-/** The centred chooser lets a learner read, then start Drill directly. */
+/** A course on the chooser's home, by the start of its name. */
+function openCourse(name: RegExp): void {
+  fireEvent.click(lessonsButton(name));
+}
+
+/**
+ * Selects lesson `id` on the chooser's course page and starts its Drill directly, without Watch,
+ * agreeing to leave whatever runs if the chooser asks.
+ */
 async function startDrillFromPicker(id: string): Promise<void> {
   fireEvent.click(techRow(id) ?? expect.fail(`No lesson row for '${id}'`));
+  // Selecting is never a launch: the chooser stays.
   fireEvent.click(lessonsButton('Drill'));
-  const confirm = document.querySelector<HTMLElement>('[data-confirm-leave]');
+  const confirm = document.querySelector<HTMLButtonElement>('[data-confirm-leave]');
   if (confirm) fireEvent.click(confirm);
   expect(document.querySelector('[data-training-menu]')).toBeNull();
   await waitFor(() => expect(document.querySelector('.training-strip')).toHaveAttribute('data-mode', 'solo'));
@@ -1050,10 +1065,10 @@ describe('App Tick Counter plugin in a lesson with its own count', () => {
     act(() => harness().ui.openTutorialPicker());
     fireEvent.click(techRow(counted) ?? expect.fail('No lesson row'));
     expect(lessonCount()).toBeUndefined();
-    fireEvent.click(lessonsButton('Watch'));
-    fireEvent.click(screen.getByRole('button', { name: 'Play example' }));
-    await waitFor(() => expect(document.querySelector('[data-preview-tech-id]')).not.toBeNull());
-    expect(lessonCount()).toBe(length);
+    fireEvent.click(lessonsButton('Play'));
+    const leave = document.querySelector<HTMLElement>('[data-confirm-leave]');
+    if (leave) fireEvent.click(leave);
+    await waitFor(() => expect(lessonCount()).toBe(length));
 
     fireEvent.click(screen.getByRole('button', { name: /^Drill/ }));
     await waitFor(() => expect(document.querySelector('.training-strip')).toHaveAttribute('data-mode', 'solo'));
@@ -1098,21 +1113,39 @@ describe('App from a drill into a lesson', () => {
       await waitFor(() => expect(harness().sceneKind).toBe('encounter'));
       const fight = harness().engine;
       const lessonGear = EQUIPMENT_PRESETS.yama_p3['learner-mage'].equipment;
+      const lessonStrip = () => screen.queryByRole('region', { name: /^Lesson:/ });
 
-      act(() => harness().ui.openTutorialPicker());
-      expect(document.querySelector('[data-training-menu]')).toHaveAttribute('data-presentation', 'panel');
+      // The menu's Lessons opens the home, whatever fight is loaded.
+      fireEvent.click(menuButton(/^Lessons/) ?? expect.fail("Missing the menu's Lessons"));
+      expect(lessonsMenu()).toHaveAttribute('data-presentation', 'panel');
+      expect(lessonsMenu()).toHaveAttribute('data-page', 'home');
+      openCourse(/^Yama/);
+      // Selecting over the player's fight changes nothing in the engine.
       fireEvent.click(techRow('yama-mage-prayers') ?? expect.fail('No lesson row'));
-      expect(document.querySelector('[data-leave-fight]')).toBeNull();
-      fireEvent.click(lessonsButton('Watch'));
-      // Nothing is torn down before the player agrees.
-      expect(screen.getByText('This leaves your current fight.', { exact: false })).toBeDefined();
+      fireEvent.click(techRow('yama-crash-read') ?? expect.fail('No lesson row'));
       expect(harness().engine).toBe(fight);
       expect(harness().engine.playerEquipment).toEqual(melee.equipment);
-      fireEvent.click(screen.getByRole('button', { name: 'Play example' }));
+      expect(document.querySelector('[data-leave-fight]')).toBeNull();
+
+      // Play asks first, naming the fight; Cancel changes nothing.
+      fireEvent.click(within(lessonsMenu()).getByRole('button', { name: 'Play' }));
+      expect(within(lessonsMenu()).getByRole('heading', { name: /^Leave your Yama/ })).toBeDefined();
+      fireEvent.click(within(lessonsMenu()).getByRole('button', { name: 'Cancel' }));
+      expect(document.querySelector('[data-leave-fight]')).toBeNull();
+      expect(harness().engine).toBe(fight);
+      expect(harness().engine.playerEquipment).toEqual(melee.equipment);
+      // A confirmation asked for one lesson starts nothing once another is selected.
+      fireEvent.click(within(lessonsMenu()).getByRole('button', { name: 'Play' }));
+      fireEvent.click(techRow('yama-mage-prayers') ?? expect.fail('No lesson row'));
+      expect(document.querySelector('[data-confirm-leave]')).toBeNull();
+      expect(harness().engine.playerEquipment).toEqual(melee.equipment);
+
+      // Confirmed, exactly that example plays in the scene with the panel still open, and no cue strip.
+      fireEvent.click(within(lessonsMenu()).getByRole('button', { name: 'Play' }));
+      fireEvent.click(document.querySelector('[data-confirm-leave]') ?? expect.fail('Expected the leave confirmation'));
       await waitFor(() => expect(harness().engine.playerEquipment).toEqual(lessonGear));
-      // The example plays in the scene with the panel still open, and no cue strip over it.
       expect(document.querySelector('[data-preview-tech-id="yama-mage-prayers"]')).not.toBeNull();
-      expect(document.querySelector('.training-strip')).toBeNull();
+      expect(lessonStrip()).toBeNull();
 
       fireEvent.click(lessonsButton('Close lessons'));
       await waitFor(() => expect(harness().engine.playerEquipment).toEqual(melee.equipment));
@@ -1122,39 +1155,43 @@ describe('App from a drill into a lesson', () => {
       // The menu's Exit ends the example and closes the chooser it plays beside.
       act(() => harness().ui.openTutorialPicker());
       fireEvent.click(techRow('yama-mage-prayers') ?? expect.fail('No lesson row'));
-      fireEvent.click(lessonsButton('Watch'));
-      fireEvent.click(screen.getByRole('button', { name: 'Play example' }));
+      fireEvent.click(lessonsButton('Open paused example'));
+      fireEvent.click(document.querySelector('[data-confirm-leave]') ?? expect.fail('Expected the leave confirmation'));
       await waitFor(() => expect(harness().engine.playerEquipment).toEqual(lessonGear));
       fireEvent.click(menuButton('Exit lesson') ?? expect.fail("Missing the menu's Exit lesson"));
       await waitFor(() => expect(harness().engine.playerEquipment).toEqual(melee.equipment));
       expect(document.querySelector('[data-training-menu]')).toBeNull();
       expect(anyLessonExit()).toBe(false);
 
-      // Reopened over a preview, a start replaces it and stays once the panel closes.
+      // The example played and was left: its paused example is offered over the fight, through the
+      // same confirmation, and restored paused on its frame, never played.
+      // (The harness opens the loaded encounter's course.)
       act(() => harness().ui.openTutorialPicker());
+      expect(lessonsMenu()).toHaveAttribute('data-page', 'course');
       fireEvent.click(techRow('yama-mage-prayers') ?? expect.fail('No lesson row'));
-      fireEvent.click(lessonsButton('Watch'));
-      fireEvent.click(screen.getByRole('button', { name: 'Play example' }));
-      await waitFor(() => expect(document.querySelector('[data-preview-tech-id]')).not.toBeNull());
-      fireEvent.click(getByLabel('button', /^Drill/));
-      expect(document.querySelector('[data-training-menu]')).toBeNull();
-      await waitFor(() => expect(document.querySelector('.training-strip')).not.toBeNull());
+      fireEvent.click(within(lessonsMenu()).getByRole('button', { name: 'Open paused example' }));
+      expect(within(lessonsMenu()).getByRole('heading', { name: /^Leave your Yama/ })).toBeDefined();
+      expect(harness().engine.playerEquipment).toEqual(melee.equipment);
+      fireEvent.click(document.querySelector('[data-confirm-leave]') ?? expect.fail('Expected the leave confirmation'));
+      await waitFor(() => expect(within(lessonsMenu()).getByRole('button', { name: /^Resume/ })).toBeDefined());
       expect(harness().engine.playerEquipment).toEqual(lessonGear);
-      const strip = stripRegion();
-      const run = harness().engine;
-      fireEvent.click(within(strip).getByRole('button', { name: 'About this lesson' }));
-      expect(document.querySelector('[data-lesson-id="yama-mage-prayers"]')).not.toBeNull();
-      expect(document.querySelector('[data-leave-fight]')).toBeNull();
-      fireEvent.click(lessonsButton('Close lessons'));
-      expect(stripRegion()).toBe(strip);
-      expect(strip).toHaveAttribute('data-mode', 'solo');
-      expect(harness().engine).toBe(run);
+      const restoredTick = harness().engine.currentTick;
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 1300));
+      });
+      expect(harness().engine.currentTick).toBe(restoredTick);
+      expect(document.querySelector('[data-preview-tech-id="yama-mage-prayers"]')).not.toBeNull();
+      // Over the chooser's own example, a direct Drill asks nothing, and stays once the panel closes.
+      fireEvent.click(within(lessonsMenu()).getByRole('button', { name: 'Drill' }));
+      expect(document.querySelector('[data-training-menu]')).toBeNull();
+      await waitFor(() => expect(lessonStrip()).not.toBeNull());
+      expect(harness().engine.playerEquipment).toEqual(lessonGear);
+      // The strip's Lessons opens on the running lesson's course, the lesson selected.
       fireEvent.click(within(stripRegion()).getByRole('button', { name: 'Lessons' }));
-      expect(document.querySelector('[data-lesson-id]')).toBeNull();
-      expect(techRow('yama-mage-prayers')).toHaveTextContent('In progress');
+      expect(techRow('yama-mage-prayers')).toHaveAttribute('aria-current');
       fireEvent.click(lessonsButton('Close lessons'));
       fireEvent.click(within(stripRegion()).getByRole('button', { name: 'Exit lesson' }));
-      await waitFor(() => expect(document.querySelector('.training-strip')).toBeNull());
+      await waitFor(() => expect(lessonStrip()).toBeNull());
       expect(harness().engine.playerEquipment).toEqual(melee.equipment);
     } finally {
       restoreWindowSize();
@@ -1177,13 +1214,13 @@ describe('App from a drill into a lesson', () => {
   /** Watches a lesson from the open chooser, agreeing to leave a fight if asked. */
   async function watchDocked(id: string) {
     fireEvent.click(techRow(id) ?? expect.fail(`No lesson row for '${id}'`));
-    fireEvent.click(lessonsButton('Watch'));
+    fireEvent.click(lessonsButton('Play'));
     const confirm = document.querySelector<HTMLElement>('[data-confirm-leave]');
     if (confirm) fireEvent.click(confirm);
     await waitFor(() => expect(document.querySelector(`[data-preview-tech-id="${id}"]`)).not.toBeNull());
   }
 
-  it('keeps an open page of the strip through a cancelled About, and none through a relaunch of the same lesson', async () => {
+  it('keeps an open page of the strip through a look at Lessons, and none through a relaunch of the same lesson', async () => {
     try {
       const harness = await renderDocked('/yama', 'encounter');
       act(() => harness().ui.openTutorialPicker());
@@ -1193,12 +1230,12 @@ describe('App from a drill into a lesson', () => {
         fireEvent.click(within(stripRegion()).getByRole('button', { name: 'Visual aids' }));
         expect(aids()).not.toBeNull();
         const page = aids();
-        fireEvent.click(within(stripRegion()).getByRole('button', { name: 'About this lesson' }));
+        fireEvent.click(within(stripRegion()).getByRole('button', { name: 'Lessons' }));
         fireEvent.click(lessonsButton('Close lessons'));
         expect(aids()).toBe(page);
 
         const run = harness().engine;
-        fireEvent.click(within(stripRegion()).getByRole('button', { name: 'About this lesson' }));
+        fireEvent.click(within(stripRegion()).getByRole('button', { name: 'Lessons' }));
         fireEvent.click(lessonsButton(mode));
         expect(aids()).toBe(page);
         fireEvent.click(document.querySelector<HTMLElement>('[data-confirm-leave]') ?? expect.fail('Not asked'));
@@ -1241,7 +1278,7 @@ describe('App from a drill into a lesson', () => {
       const fight = harness().engine;
       openYama();
       fireEvent.click(techRow('yama-mage-prayers') ?? expect.fail('No lesson row'));
-      fireEvent.click(lessonsButton('Watch'));
+      fireEvent.click(lessonsButton('Open paused example'));
       expect(leaveQuestion()).not.toBeNull();
       expect(harness().engine).toBe(fight);
       fireEvent.click(document.querySelector<HTMLElement>('[data-confirm-leave]')!);
@@ -1277,9 +1314,8 @@ describe('App from a drill into a lesson', () => {
       await watchDocked('yama-mage-prayers');
       await learn();
       expect(chooserOpen()).toBe(true);
-      expect(document.querySelector('[data-lesson-id]')).toBeNull();
       fireEvent.click(techRow('yama-mage-prayers') ?? expect.fail('No lesson row'));
-      fireEvent.click(lessonsButton('Watch'));
+      fireEvent.click(lessonsButton('Open paused example'));
       expect(leaveQuestion()).not.toBeNull();
     } finally {
       restoreWindowSize();
@@ -1316,7 +1352,7 @@ describe('App from a drill into a lesson', () => {
     await waitFor(() => expect(pinned()).toBe(false));
   }, 30000);
 
-  it('starts Getting started directly from home and suspends that tour, without ending it, while browsing', async () => {
+  it('starts a tour directly from home and suspends that tour, without ending it, while browsing', async () => {
     cacheBootstrapTestState.isFullyLoaded = true;
     window.history.replaceState(null, '', '/');
     const source: { ref: { readonly current: DevHarnessSource | null } | null } = { ref: null };
@@ -1327,29 +1363,41 @@ describe('App from a drill into a lesson', () => {
     // The tour starts a beat late: stepped past below, on a clock that otherwise follows real time.
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true, advanceTimeDelta: 5 });
     act(() => harness().ui.openTutorialPicker());
-    fireEvent.click(getByLabel('button', /^Getting started/));
+    fireEvent.click(lessonsButton(/^Getting Started/));
     act(() => vi.advanceTimersByTime(700));
     expect(document.querySelector('[data-training-menu]')).toBeNull();
     await waitFor(() => expect(arenaProps.current?.topChrome?.menu.pinned).toBe(true));
     const step = document.querySelector('.driver-popover-title')?.textContent;
+    const lobby = harness().engine;
     act(() => harness().ui.openTutorialPicker('panel'));
-    fireEvent.click(getByLabel('button', /^Yama/));
-    expect(document.querySelector('[data-training-menu]')).toHaveAttribute('aria-modal', 'true');
+    openCourse(/^Yama/);
+    expect(lessonsMenu()).toHaveAttribute('aria-modal', 'true');
+    // Selecting during a tour changes nothing; a launch asks first, and Cancel keeps the tour.
     fireEvent.click(techRow('yama-mage-prayers') ?? expect.fail('Missing lesson'));
-    expect(document.querySelector('[data-leave-fight]')).toBeNull();
-    fireEvent.click(lessonsButton('Watch'));
-    expect(screen.getByText('This ends your current tour.')).toBeVisible();
     await waitFor(() => expect(document.body).toHaveClass('tutorial-suspended'));
+    expect(harness().engine).toBe(lobby);
+    fireEvent.click(within(lessonsMenu()).getByRole('button', { name: 'Drill' }));
+    expect(document.querySelector('[data-leave-fight]')).not.toBeNull();
+    fireEvent.click(within(lessonsMenu()).getByRole('button', { name: 'Cancel' }));
+    expect(harness().engine).toBe(lobby);
     fireEvent.click(lessonsButton('Close lessons'));
     await waitFor(() => expect(document.body).not.toHaveClass('tutorial-suspended'));
     expect(document.querySelector('.driver-popover-title')?.textContent).toBe(step);
     expect(arenaProps.current?.topChrome?.menu.pinned).toBe(true);
     const popover = document.querySelector('.driver-popover') ?? expect.fail('Missing tour');
     act(() => harness().ui.openTutorialPicker());
-    fireEvent.click(getByLabel('button', /^Getting started\s*Resume tour/));
+    fireEvent.click(lessonsButton(/^Getting Started.*Resume tour/));
     expect(document.querySelector('[data-training-menu]')).toBeNull();
     await waitFor(() => expect(document.body).not.toHaveClass('tutorial-suspended'));
     expect(document.querySelector('.driver-popover')).toBe(popover);
+
+    // Another tour ends this one only once confirmed.
+    act(() => harness().ui.openTutorialPicker());
+    fireEvent.click(within(lessonsMenu()).getByRole('button', { name: /^Advanced tools/ }));
+    expect(document.querySelector('[data-leave-fight]')).not.toBeNull();
+    expect(document.querySelector('.driver-popover')).toBe(popover);
+    fireEvent.click(document.querySelector('[data-confirm-leave]') ?? expect.fail('Expected the leave confirmation'));
+    expect(document.querySelector('[data-training-menu]')).toBeNull();
   }, 30000);
 
   it('lets no delayed tutorial start from before a drill end that drill', async () => {
@@ -1365,7 +1413,7 @@ describe('App from a drill into a lesson', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true, advanceTimeDelta: 5 });
     act(() => harness().ui.startTutorial('main'));
     act(() => harness().ui.openTutorialPicker('centred'));
-    fireEvent.click(getByLabel('button', /Yama/));
+    openCourse(/^Yama/);
     await startDrillFromPicker('yama-crash-read');
     await waitFor(() => expect(harness().engine.currentTick).toBe(50));
     act(() => vi.advanceTimersByTime(700));
@@ -2503,25 +2551,542 @@ describe('App modal hold: lobby vs fight', () => {
       fireEvent.click(lessonsButton('Close lessons'));
       runFor(1200);
       expect(tick()).toBeGreaterThan(heldTick);
-      // Selecting an example is a deliberate release of the browse hold.
+      // Selecting over the fight changes nothing; Play, once leaving is agreed, releases the browse hold.
       act(() => harness().ui.openTutorialPicker('panel'));
       fireEvent.click(techRow('yama-mage-prayers') ?? expect.fail('Missing lesson'));
+      expect(harness().engine).toBe(originalFight);
       const readingTick = tick();
       runFor(1200);
       expect(tick()).toBe(readingTick);
-      fireEvent.click(lessonsButton('Watch'));
-      fireEvent.click(screen.getByRole('button', { name: 'Play example' }));
+      fireEvent.click(lessonsButton('Play'));
+      fireEvent.click(document.querySelector('[data-confirm-leave]') ?? expect.fail('Expected the leave confirmation'));
       await waitFor(() => {
         runFor(100);
         expect(harness().engine.playerEquipment).toEqual(EQUIPMENT_PRESETS.yama_p3['learner-mage'].equipment);
       });
+      const example = harness().engine;
       const previewTick = tick();
       runFor(1800);
       expect(tick()).toBeGreaterThan(previewTick);
-      expect(document.querySelector('[data-training-menu]')).toHaveAttribute('data-presentation', 'panel');
+      expect(lessonsMenu()).toHaveAttribute('data-presentation', 'panel');
+
+      // Docked to centred and back: the same example plays on, uncovered, never set up again.
+      act(() => harness().ui.openTutorialPicker('centred'));
+      expect(lessonsMenu()).toHaveAttribute('data-presentation', 'centered');
+      const centredTick = tick();
+      runFor(1800);
+      expect(harness().engine).toBe(example);
+      expect(tick()).toBeGreaterThan(centredTick);
+      act(() => harness().ui.openTutorialPicker('panel'));
+      expect(lessonsMenu()).toHaveAttribute('data-presentation', 'panel');
+      const dockedTick = tick();
+      runFor(1800);
+      expect(harness().engine).toBe(example);
+      expect(tick()).toBeGreaterThan(dockedTick);
     } finally {
       restoreWindowSize();
     }
+  }, 30000);
+});
+
+describe('App Lessons chooser over the lobby', () => {
+  let nowMs: number;
+  let frames: FrameRequestCallback[];
+
+  beforeEach(() => {
+    // Earlier suites' drills store a practice path; each case here starts from none.
+    resetAllTechProgress();
+    cacheBootstrapTestState.isFullyLoaded = true;
+    window.history.replaceState(null, '', '/');
+    nowMs = 1000;
+    frames = [];
+    vi.spyOn(performance, 'now').mockImplementation(() => nowMs);
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => frames.push(callback));
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    cleanup();
+    resetAllTechProgress();
+    cacheBootstrapTestState.objTypeLoader = null;
+    cacheBootstrapTestState.isFullyLoaded = false;
+    window.history.replaceState(null, '', '/');
+    setArenaConfig({ bounds: null, walkableTiles: null, collisionMap: null }, true);
+    vi.restoreAllMocks();
+  });
+
+  /** Run animation frames every 100 ms for `durationMs`. */
+  function runFor(durationMs: number): void {
+    for (const end = nowMs + durationMs; nowMs < end; ) {
+      nowMs += 100;
+      const queued = frames;
+      frames = [];
+      act(() => {
+        for (const callback of queued) callback(nowMs);
+      });
+    }
+  }
+
+  it.skipIf(!itemStatsAvailable()).each(['Play', 'Guided', 'Drill'] as const)(
+    'holds the same lap under Sign key and restores %s without changing its pause',
+    async (start) => {
+      // The example needs the real Shadow's range to pass its own opening cast.
+      cacheBootstrapTestState.objTypeLoader = await loadItemStats();
+      const source: { ref: { readonly current: DevHarnessSource | null } | null } = { ref: null };
+      render(<HarnessApp devHarness={{ onReady: (ref) => (source.ref = ref) }} />);
+      const harness = () => source.ref?.current ?? expect.fail('Expected the harness source');
+      const tick = () => harness().engine.getState().currentTick;
+      act(() => harness().ui.openTutorialPicker('centred'));
+      openCourse(/^Great Olm/);
+      fireEvent.click(lessonsButton(/^Shadow · West wall/));
+      fireEvent.click(techRow('olm-shadow-west-lap')!);
+      await act(async () => runFor(100));
+      expect(harness().engine.getState().encounter.kind).toBe('great_olm');
+      fireEvent.click(lessonsButton(start));
+      const mode = start === 'Play' ? 'watch' : start === 'Drill' ? 'solo' : 'guided';
+      await act(async () => runFor(100));
+      if (stripRegion().dataset.phase === 'error') {
+        fireEvent.click(within(stripRegion()).getByRole('button', { name: 'Details' }));
+        expect.fail(stripRegion().textContent!);
+      }
+      expect(stripRegion()).toHaveAttribute('data-mode', mode);
+      expect(stripRegion()).toHaveAttribute('data-phase', mode === 'watch' ? 'watching' : 'live');
+      const readKey = () => {
+        const engine = harness().engine;
+        const heldTick = tick();
+        const phase = stripRegion().dataset.phase;
+        fireEvent.click(within(stripRegion()).getByRole('button', { name: 'Sign key' }));
+        const dialog = screen.getByRole('dialog', { name: 'Sign key' });
+        expect(dialog).toHaveTextContent('LR - 2 - PULL - 3 - 1');
+        expect(dialog).toHaveTextContent('Keep your mage thrall out.');
+        runFor(3000);
+        expect(tick()).toBe(heldTick);
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Back to lesson' }));
+        expect(harness().engine).toBe(engine);
+        expect(tick()).toBe(heldTick);
+        expect(stripRegion()).toHaveAttribute('data-mode', mode);
+        expect(stripRegion()).toHaveAttribute('data-phase', phase);
+        return heldTick;
+      };
+      const running = readKey();
+      runFor(1000);
+      expect(tick()).toBeGreaterThan(running);
+      if (start === 'Drill') return;
+      if (start === 'Play') fireEvent.click(within(stripRegion()).getByRole('button', { name: 'Pause' }));
+      else runFor(2000);
+      expect(stripRegion()).toHaveAttribute('data-phase', start === 'Play' ? 'paused' : 'holding');
+      const paused = readKey();
+      runFor(1800);
+      expect(tick()).toBe(paused);
+    },
+    30000,
+  );
+
+  it('returns to the lobby when the chooser opened there closes, whatever example it opened', async () => {
+    const source: { ref: { readonly current: DevHarnessSource | null } | null } = { ref: null };
+    render(<HarnessApp devHarness={{ onReady: (ref) => (source.ref = ref) }} />);
+    const harness = () => source.ref?.current ?? expect.fail('Expected the harness source');
+    const lessonGear = EQUIPMENT_PRESETS.yama_p3['learner-mage'].equipment;
+    const backInLobby = async () =>
+      await waitFor(() => {
+        runFor(100);
+        expect({ scene: harness().sceneKind, exit: anyLessonExit() }).toEqual({ scene: 'lobby', exit: false });
+      });
+    expect(harness().sceneKind).toBe('lobby');
+
+    // Selecting opens an example in Yama; closing the chooser goes back to the lobby.
+    act(() => harness().ui.openTutorialPicker('centred'));
+    openCourse(/^Yama/);
+    fireEvent.click(techRow('yama-mage-prayers') ?? expect.fail('Missing lesson'));
+    await waitFor(() => {
+      runFor(100);
+      expect(harness().engine.playerEquipment).toEqual(lessonGear);
+    });
+    expect(harness().sceneKind).toBe('encounter');
+    fireEvent.click(lessonsButton('Close lessons'));
+    await backInLobby();
+
+    // So does exiting that example from the menu, which closes the chooser too.
+    act(() => harness().ui.openTutorialPicker('centred'));
+    openCourse(/^Yama/);
+    fireEvent.click(techRow('yama-mage-prayers') ?? expect.fail('Missing lesson'));
+    await waitFor(() => {
+      runFor(100);
+      expect(harness().engine.playerEquipment).toEqual(lessonGear);
+    });
+    fireEvent.click(menuButton('Exit lesson') ?? expect.fail("Missing the menu's Exit lesson"));
+    await backInLobby();
+    expect(document.querySelector('[data-training-menu]')).toBeNull();
+  }, 30000);
+
+  /** The docked chooser over the lobby, on a wide window; `run` with it, then the window restored. */
+  async function dockedOverLobby(run: (harness: () => DevHarnessSource) => Promise<void>): Promise<void> {
+    setWindowSize(1600, 900);
+    try {
+      const source: { ref: { readonly current: DevHarnessSource | null } | null } = { ref: null };
+      render(<HarnessApp devHarness={{ onReady: (ref) => (source.ref = ref) }} />);
+      const harness = () => source.ref?.current ?? expect.fail('Expected the harness source');
+      expect(harness().sceneKind).toBe('lobby');
+      act(() => harness().ui.openTutorialPicker('panel'));
+      expect(lessonsMenu()).toHaveAttribute('data-presentation', 'panel');
+      await run(harness);
+    } finally {
+      restoreWindowSize();
+    }
+  }
+
+  /** Waits, running frames, for the chooser's example to rest in `state` (its first action's label). */
+  async function exampleRests(label: RegExp): Promise<void> {
+    await waitFor(() => {
+      runFor(100);
+      expect(within(lessonsMenu()).getByRole('button', { name: label })).toBeDefined();
+    });
+  }
+
+  it('restores a paused example from its row, and opens it from its start from Continue, its bookmark kept', async () => {
+    recordPracticeStart({ courseId: 'yama_p3', rootTechId: 'yama-mage-prayers' });
+    await dockedOverLobby(async (harness) => {
+      const tick = () => harness().engine.getState().currentTick;
+      openCourse(/^Yama/);
+      fireEvent.click(techRow('yama-mage-prayers') ?? expect.fail('Missing lesson'));
+      await exampleRests(/^Play/);
+      fireEvent.click(within(lessonsMenu()).getByRole('button', { name: /^Play/ }));
+      runFor(1800);
+      fireEvent.click(within(lessonsMenu()).getByRole('button', { name: /^Pause/ }));
+      const pausedTick = tick();
+      expect(pausedTick).toBeGreaterThan(0);
+
+      // Home: the example is left, kept as the lesson's paused example beside Continue.
+      fireEvent.click(within(lessonsMenu()).getByRole('button', { name: /Lessons$/ }));
+      expect(within(lessonsMenu()).getByRole('button', { name: /^Paused example/ })).toHaveTextContent(
+        'Match your prayer to each attack',
+      );
+      // Continue opens the lesson from its start, and leaves the paused example alone.
+      fireEvent.click(within(lessonsMenu()).getByRole('button', { name: /Continue$/ }));
+      await exampleRests(/^Play/);
+      expect(tick()).toBeLessThan(pausedTick);
+      fireEvent.click(within(lessonsMenu()).getByRole('button', { name: /Lessons$/ }));
+      expect(within(lessonsMenu()).getByRole('button', { name: /^Paused example/ })).toBeDefined();
+
+      // Its row restores it: paused, on its frame.
+      openCourse(/^Yama/);
+      fireEvent.click(techRow('yama-mage-crash') ?? expect.fail('Missing lesson'));
+      fireEvent.click(techRow('yama-mage-prayers') ?? expect.fail('Missing lesson'));
+      await exampleRests(/^Resume/);
+      expect(tick()).toBe(pausedTick);
+      runFor(1800);
+      expect(tick()).toBe(pausedTick);
+    });
+  }, 30000);
+
+  it('returns to the lobby after a docked Play, once the chooser closes', async () => {
+    setWindowSize(1600, 900);
+    try {
+      const source: { ref: { readonly current: DevHarnessSource | null } | null } = { ref: null };
+      render(<HarnessApp devHarness={{ onReady: (ref) => (source.ref = ref) }} />);
+      const harness = () => source.ref?.current ?? expect.fail('Expected the harness source');
+      const tick = () => harness().engine.getState().currentTick;
+      expect(harness().sceneKind).toBe('lobby');
+      act(() => harness().ui.openTutorialPicker('panel'));
+      expect(lessonsMenu()).toHaveAttribute('data-presentation', 'panel');
+      openCourse(/^Yama/);
+      fireEvent.click(techRow('yama-mage-prayers') ?? expect.fail('Missing lesson'));
+      await waitFor(() => {
+        runFor(100);
+        expect(harness().engine.playerEquipment).toEqual(EQUIPMENT_PRESETS.yama_p3['learner-mage'].equipment);
+      });
+      // Docked, Play plays the example beside the chooser: still browsing.
+      fireEvent.click(within(lessonsMenu()).getByRole('button', { name: 'Play' }));
+      expect(lessonsMenu()).toHaveAttribute('data-presentation', 'panel');
+      const playing = tick();
+      runFor(1800);
+      expect(tick()).toBeGreaterThan(playing);
+      fireEvent.click(lessonsButton('Close lessons'));
+      await waitFor(() => {
+        runFor(100);
+        expect({ scene: harness().sceneKind, exit: anyLessonExit() }).toEqual({ scene: 'lobby', exit: false });
+      });
+    } finally {
+      restoreWindowSize();
+    }
+  }, 30000);
+
+  /** Runs frames until the player's own fight of `kind` is up, then for a while longer; still there after. */
+  async function staysInOwnFight(harness: () => DevHarnessSource, kind: string): Promise<void> {
+    const own = { sceneKind: 'encounter', encounterKind: kind };
+    await waitFor(() => {
+      runFor(100);
+      expect(harness()).toMatchObject(own);
+    });
+    runFor(1000);
+    if (document.querySelector('[data-training-menu]')) fireEvent.click(lessonsButton('Close lessons'));
+    runFor(1000);
+    expect(harness()).toMatchObject(own);
+    expect(anyLessonExit()).toBe(false);
+  }
+
+  it('gives way to Explore, and leaves the player in the fight they start from it', async () => {
+    await dockedOverLobby(async (harness) => {
+      act(() => (arenaProps.current?.topChrome?.explore ?? expect.fail('Missing Explore')).onOpen());
+      expect(screen.getByRole('dialog', { name: 'Explore encounters' })).toBeDefined();
+      expect(document.querySelector('[data-training-menu]')).toBeNull();
+      act(() => arenaProps.current?.lobbyExplore?.onEnter('zulrah'));
+      await staysInOwnFight(harness, 'zulrah');
+    });
+  }, 30000);
+
+  it("leaves the player in the fight they start from a statue's setup beside the docked chooser", async () => {
+    await dockedOverLobby(async (harness) => {
+      act(() => harness().ui.configureEncounter('zulrah', 'Zulrah', ''));
+      expect(lessonsMenu()).toHaveAttribute('data-presentation', 'panel');
+      fireEvent.click(screen.getByRole('button', { name: 'Start Encounter' }));
+      await staysInOwnFight(harness, 'zulrah');
+    });
+  }, 30000);
+
+  it('leaves the player in the fight they pick over an example opened from the lobby', async () => {
+    await dockedOverLobby(async (harness) => {
+      openCourse(/^Yama/);
+      fireEvent.click(techRow('yama-mage-prayers') ?? expect.fail('Missing lesson'));
+      await exampleRests(/^Play/);
+      act(() => harness().enterEncounter('zulrah'));
+      await staysInOwnFight(harness, 'zulrah');
+    });
+  }, 30000);
+
+  it('offers nothing to continue and no last miss without a practice path, even after a course page', () => {
+    const source: { ref: { readonly current: DevHarnessSource | null } | null } = { ref: null };
+    render(<HarnessApp devHarness={{ onReady: (ref) => (source.ref = ref) }} />);
+    const harness = () => source.ref?.current ?? expect.fail('Expected the harness source');
+    expect(harness().sceneKind).toBe('lobby');
+    expect(loadPracticePath()).toBeNull();
+    act(() => harness().ui.openTutorialPicker('centred'));
+    expect(lessonsMenu()).toHaveAttribute('data-page', 'home');
+    const offers = () => ({
+      continue: within(lessonsMenu()).queryByRole('button', { name: /Continue$/ }),
+      lastMiss: within(lessonsMenu()).queryByRole('button', { name: /^Last miss: / }),
+    });
+    expect(offers()).toEqual({ continue: null, lastMiss: null });
+    // Back from a course's own page: still nothing to continue.
+    openCourse(/^Yama/);
+    fireEvent.click(within(lessonsMenu()).getByRole('button', { name: /Lessons$/ }));
+    expect(lessonsMenu()).toHaveAttribute('data-page', 'home');
+    expect(offers()).toEqual({ continue: null, lastMiss: null });
+  });
+
+  it.skipIf(!itemStatsAvailable())(
+    'starts practice on the wall of the example the chooser shows, not on the one last watched',
+    async () => {
+      cacheBootstrapTestState.objTypeLoader = await loadItemStats();
+      const id = 'olm-melee-cycle';
+      const source: { ref: { readonly current: DevHarnessSource | null } | null } = { ref: null };
+      render(<HarnessApp devHarness={{ onReady: (ref) => (source.ref = ref) }} />);
+      const harness = () => source.ref?.current ?? expect.fail('Expected the harness source');
+      const inMenu = (name: RegExp | string) => fireEvent.click(within(lessonsMenu()).getByRole('button', { name }));
+      const side = () => (arenaProps.current?.lessonOpening?.encounter.state as { side?: string } | undefined)?.side;
+      const mode = () => document.querySelector('.training-strip')?.getAttribute('data-mode');
+
+      // Guided on West, by the filter, and West's example watched from it.
+      act(() => harness().ui.openTutorialPicker('centred'));
+      openCourse(/^Great Olm/);
+      inMenu('Wall');
+      inMenu('West');
+      inMenu(/\bmelee hand\b/i);
+      fireEvent.click(techRow(id) ?? expect.fail('Missing lesson'));
+      inMenu('Guided');
+      await waitFor(() => {
+        runFor(100);
+        expect(side()).toBe('west');
+        expect(mode()).toBe('guided');
+      });
+      fireEvent.click(within(stripRegion()).getByRole('button', { name: /^(Watch|Example)/ }));
+      await waitFor(() => expect(mode()).toBe('watch'));
+      const watched = arenaProps.current?.lessonOpening;
+      expect(side()).toBe('west');
+
+      // The chooser over that running lesson sets nothing up: it shows the usual example's text, East's.
+      act(() => harness().ui.openTutorialPicker('centred'));
+      if (lessonsMenu().dataset.page === 'home') openCourse(/^Great Olm/);
+      expect(within(lessonsMenu()).queryByRole('button', { name: 'Remove West filter' })).toBeNull();
+      expect(arenaProps.current?.lessonOpening).toBe(watched);
+      inMenu(/\bmelee hand\b/i);
+      await startDrillFromPicker(id);
+      await waitFor(() => {
+        runFor(100);
+        expect(mode()).toBe('solo');
+        expect(arenaProps.current?.lessonOpening).not.toBe(watched);
+      });
+      expect(side()).toBe('east');
+    },
+    30000,
+  );
+
+  it.skipIf(!itemStatsAvailable())(
+    'names the wall and mode the way back goes to, and plays them',
+    async () => {
+      cacheBootstrapTestState.objTypeLoader = await loadItemStats();
+      const lap = TECHS.find((tech) => tech.id === 'olm-melee-cycle') ?? expect.fail('Missing the melee lap');
+      const source: { ref: { readonly current: DevHarnessSource | null } | null } = { ref: null };
+      render(<HarnessApp devHarness={{ onReady: (ref) => (source.ref = ref) }} />);
+      const side = () => (arenaProps.current?.lessonOpening?.encounter.state as { side?: string } | undefined)?.side;
+      const inStrip = (name: string | RegExp) => within(stripRegion()).queryByRole('button', { name });
+      const live = () =>
+        waitFor(() => {
+          runFor(100);
+          expect(document.querySelector('.training-strip')).toHaveAttribute('data-phase', 'live');
+        });
+      const confirm = () =>
+        fireEvent.click(document.querySelector('[data-confirm-leave]') ?? expect.fail('Expected the leave question'));
+
+      // West, which is not the lap's usual wall.
+      act(() => (source.ref?.current ?? expect.fail('Expected the harness source')).ui.openTutorialPicker('centred'));
+      openCourse(/^Great Olm/);
+      fireEvent.click(lessonsButton('Wall'));
+      fireEvent.click(lessonsButton('West'));
+      fireEvent.click(lessonsButton(/\bmelee hand\b/i));
+      fireEvent.click(techRow(lap.id) ?? expect.fail('Missing lesson'));
+      fireEvent.click(lessonsButton('Drill'));
+      await live();
+      expect(side()).toBe('west');
+      for (let waited = 0; !inStrip(/^Practice: /) && waited < 300; waited++) runFor(100);
+      // Separate practice, on no list: the offer opens its example itself, on the same wall.
+      fireEvent.click(inStrip(/^Practice: /) ?? expect.fail('Expected one practice offer'));
+      await waitFor(() => {
+        runFor(100);
+        expect(stripRegion()).not.toHaveAccessibleName(`Lesson: ${lap.title}`);
+        expect(stripRegion()).toHaveAttribute('data-mode', 'watch');
+      });
+      expect(side()).toBe('west');
+      fireEvent.click(inStrip('Drill') ?? expect.fail('Expected Drill'));
+      await live();
+      expect(side()).toBe('west');
+
+      const back = inStrip('Back to lesson') ?? expect.fail('Expected the way back');
+      fireEvent.pointerEnter(back);
+      expect(screen.getByText(`${lap.title} · West wall · Drill`)).toBeInTheDocument();
+      fireEvent.click(back);
+      expect(document.querySelector('[data-leave-fight]')).toHaveTextContent(`${lap.title} · West wall`);
+      confirm();
+      await waitFor(() => {
+        runFor(100);
+        expect(stripRegion()).toHaveAccessibleName(`Lesson: ${lap.title}`);
+      });
+      await live();
+      expect(side()).toBe('west');
+    },
+    30000,
+  );
+
+  it('goes from a miss to the lesson that practices it and back, asking before each', async () => {
+    const [from, to] = ['yama-melee-step-out', 'yama-mage-prayers'].map(
+      (id) => TECHS.find((tech) => tech.id === id) ?? expect.fail(`Missing ${id}`),
+    );
+    const source: { ref: { readonly current: DevHarnessSource | null } | null } = { ref: null };
+    render(<HarnessApp devHarness={{ onReady: (ref) => (source.ref = ref) }} />);
+    const harness = () => source.ref?.current ?? expect.fail('Expected the harness source');
+    const running = (title: string) =>
+      waitFor(() => {
+        runFor(100);
+        expect(stripRegion()).toHaveAccessibleName(`Lesson: ${title}`);
+        expect(document.querySelector('.training-strip')).toHaveAttribute('data-phase', 'live');
+      });
+    const inStrip = (name: string) => within(stripRegion()).queryByRole('button', { name });
+    const question = () => document.querySelector<HTMLElement>('[data-leave-fight]');
+    const confirm = () =>
+      fireEvent.click(document.querySelector('[data-confirm-leave]') ?? expect.fail('Expected the leave confirmation'));
+    const offer = `Practice: ${to.title}`;
+
+    act(() => harness().ui.openTutorialPicker('centred'));
+    if (lessonsMenu().dataset.page === 'home') openCourse(/^Yama/);
+    fireEvent.click(techRow(from.id) ?? expect.fail('Missing lesson'));
+    fireEvent.click(lessonsButton('Drill'));
+    await running(from.title);
+    // Standing still, unprotected.
+    for (let waited = 0; !inStrip(offer) && waited < 300; waited++) runFor(100);
+
+    // Looking at it starts nothing, and closing the chooser goes back to the same result.
+    const missed = harness().engine;
+    for (const leave of [true, false]) {
+      fireEvent.click(inStrip(offer) ?? expect.fail('Expected the practice offer'));
+      expect(techRow(to.id)).toHaveAttribute('aria-current');
+      expect(harness().engine).toBe(missed);
+      if (leave) fireEvent.click(lessonsButton('Close lessons'));
+    }
+    fireEvent.click(lessonsButton('Drill'));
+    expect(question()).not.toBeNull();
+    confirm();
+    await running(to.title);
+
+    fireEvent.click(inStrip('Back to lesson') ?? expect.fail('Expected the way back'));
+    expect(question()).toHaveTextContent(from.title);
+    expect(question()).toHaveTextContent('Drill');
+    fireEvent.click(lessonsButton('Cancel'));
+    fireEvent.click(lessonsButton('Close lessons'));
+    fireEvent.click(inStrip('Back to lesson') ?? expect.fail('Cancelled, the way back stays'));
+    confirm();
+    await running(from.title);
+    expect(inStrip('Back to lesson')).toBeNull();
+    expect(document.querySelector('.training-strip')).toHaveAttribute('data-mode', 'solo');
+  }, 30000);
+
+  it('holds a selected example, plays it in the open scene from the centred chooser, and follows only the practice path', async () => {
+    const olm = TECHS.find((tech) => tech.id === 'olm-mage-drag') ?? expect.fail('Missing the Olm path root');
+    const olmCourse = trainingCourseForEncounterKind(olm.situation.encounter) ?? expect.fail('Missing the Olm course');
+    const source: { ref: { readonly current: DevHarnessSource | null } | null } = { ref: null };
+    render(<HarnessApp devHarness={{ onReady: (ref) => (source.ref = ref) }} />);
+    const harness = () => source.ref?.current ?? expect.fail('Expected the harness source');
+    const tick = () => harness().engine.getState().currentTick;
+    const lessonStrip = () => screen.queryByRole('region', { name: /^Lesson:/ });
+    const continueChoice = () => within(lessonsMenu()).getByRole('button', { name: /Continue$/ });
+    const lastMissChoice = () => within(lessonsMenu()).queryByRole('button', { name: /^Last miss: / });
+    expect(harness().sceneKind).toBe('lobby');
+
+    // The practice path is another course's, with a miss: no preview of Yama replaces either.
+    recordPracticeStart({ courseId: olmCourse.id, rootTechId: olm.id });
+    recordSoloVerdict({ techId: olm.id, goalVersion: olm.goalVersion, passed: false, reason: 'Wrong side.' });
+    const path = loadPracticePath();
+
+    // The menu's Lessons, centred on the default window.
+    fireEvent.click(menuButton(/^Lessons/) ?? expect.fail("Missing the menu's Lessons"));
+    expect(lessonsMenu()).toHaveAttribute('data-presentation', 'centered');
+    expect(lessonsMenu()).toHaveAttribute('data-page', 'home');
+    expect(continueChoice()).toHaveTextContent(olmCourse.title);
+    expect(lastMissChoice()).toHaveTextContent(olm.title);
+    openCourse(/^Yama/);
+    fireEvent.click(techRow('yama-mage-prayers') ?? expect.fail('Missing lesson'));
+
+    // With nothing live, a selection sets up the held opening, and never plays it.
+    await waitFor(() => {
+      runFor(100);
+      expect(harness().engine.playerEquipment).toEqual(EQUIPMENT_PRESETS.yama_p3['learner-mage'].equipment);
+    });
+    const held = harness().engine;
+    const heldTick = tick();
+    // The camera is told of the opening (`Grid`'s `lessonOpening`).
+    expect(arenaProps.current?.lessonOpening?.encounter.kind).toBe(held.getState().encounter.kind);
+    runFor(1800);
+    expect(tick()).toBe(heldTick);
+    // The encounter the opening loaded moves the chooser nowhere.
+    expect(lessonsMenu()).toHaveAttribute('data-page', 'course');
+    expect(techRow('yama-mage-prayers')).toHaveAttribute('aria-current');
+
+    // Play closes only the centred chooser: the example plays on under the floating strip.
+    fireEvent.click(within(lessonsMenu()).getByRole('button', { name: 'Play' }));
+    expect(document.querySelector('[data-training-menu]')).toBeNull();
+    expect(lessonStrip()).toBeVisible();
+    runFor(1800);
+    expect(harness().engine).toBe(held);
+    expect(tick()).toBeGreaterThan(heldTick);
+    expect(lessonStrip()).toBeVisible();
+
+    // The Lessons home, opened over that example, still continues the practice path.
+    fireEvent.click(menuButton(/^Lessons/) ?? expect.fail("Missing the menu's Lessons"));
+    expect(lessonsMenu()).toHaveAttribute('data-page', 'home');
+    expect(continueChoice()).toHaveTextContent(olmCourse.title);
+    expect(lastMissChoice()).toHaveTextContent(olm.title);
+    expect(loadPracticePath()).toEqual(path);
   }, 30000);
 });
 

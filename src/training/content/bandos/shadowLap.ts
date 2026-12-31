@@ -1,9 +1,9 @@
 import { isCoreEvent } from '../../../core/events/types';
 import { EQUIPMENT_PRESETS } from '../../../data/playerPresets';
 import { BANDOS_DEFAULT_LEAD_IN_TICKS } from '../../../encounters/bandos/constants';
-import { moveFactsOf, projectGroundClick } from '../../groundClick';
 import { protectionAlreadyActive } from '../../guided';
 import type {
+  BeatContext,
   Comparability,
   ExampleMatch,
   Goal,
@@ -13,7 +13,6 @@ import type {
   OffsetInput,
   Opportunity,
   Outcome,
-  ProjectedMove,
   Sample,
   Situation,
   TakeInput,
@@ -22,7 +21,18 @@ import type {
   Tip,
 } from '../../model';
 import { beforeOffset, beforeTick, decision, walkTo } from '../../tech';
-import { attackingNow, bandos, bandosState, GRAARDOR, graardorAlive, SHOOT, standsOn } from './binding';
+import {
+  attackingNow,
+  bandos,
+  bandosState,
+  GRAARDOR,
+  graardorAlive,
+  otherClick,
+  outOfRange,
+  SHOOT,
+  standsOn,
+} from './binding';
+import { type AheadInput, lapGoesOn, RUN_ON, runAim } from './fightAhead';
 
 /**
  * GeChallengeM's no-tickloss 5:0 with Tumeken's shadow (facts spec, Shadow 5:0): five attacks a lap,
@@ -54,8 +64,8 @@ export const ANGLERFISH = 13441;
 export const PILE = 'gi-1';
 
 /**
- * The five attack tiles, in lap order (facts spec, Shadow 5:0: the uploader's tile markers), which the
- * lessons call tile 1 (the start) to tile 5.
+ * The five attack tiles, in lap order (facts spec, Shadow 5:0: the uploader's tile markers): tile 1 (the
+ * start) to tile 5 in this code. A learner knows them by `ATTACK_TILE_LABELS`.
  */
 const START: Tile = [56, 54];
 const SECOND: Tile = [49, 51];
@@ -63,63 +73,57 @@ const THIRD: Tile = [54, 44];
 const FOURTH: Tile = [51, 40];
 const FIFTH: Tile = [59, 48];
 export const ATTACK_TILES: readonly Tile[] = [START, SECOND, THIRD, FOURTH, FIFTH];
-/** The attack tiles' marker labels, as the lessons name them: a lesson's `placeLabels` for `ATTACK_TILES`. */
-export const ATTACK_TILE_LABELS: readonly string[] = ['1 · Start', '2', '3', '4', '5'];
+/**
+ * What a learner sees on each of them: what the player does there. The fish lies on the fifth, and is
+ * clicked from the fourth. A lesson's `placeLabels` for `ATTACK_TILES`.
+ */
+export const ATTACK_TILE_LABELS = ['Start', 'Second attack', 'Third attack', 'Fourth attack', 'Fifth attack'] as const;
 
 /** After the third attack: one step southeast, then onto the column the video marks (facts spec). */
 const SOUTHEAST: Tile = [56, 42];
 const DETOUR: Tile = [55, 41];
-/** The column the detour must be on two ticks after the third attack: any of its three tiles, the taught one first. */
+/** The column every proven lap has the learner on two ticks after the third attack, which is where the ghost expects them. */
 const DETOUR_COLUMN: readonly Tile[] = [DETOUR, [55, 40], [55, 42]];
+/** The tick the detour must be on its column: two after the third attack. */
+const DETOUR_ON = 13;
 /** On the way back: the marked tile beside tile 1, which the video says is optional. */
 const NEAR_START: Tile = [57, 53];
 
 interface Stop {
   readonly tile: Tile;
-  /** The tile in a sentence. */
+  /** The tile in a sentence, by its name on the floor, for the example's prompts. */
   readonly place: string;
   /** The attack's check. */
   readonly attack: string;
-  /** Reaching it: its check. */
-  readonly arrival: string;
 }
 
-export const STOPS: readonly Stop[] = [
-  { tile: START, place: 'tile 1', attack: 'attack from tile 1', arrival: 'return to tile 1' },
-  { tile: SECOND, place: 'tile 2', attack: 'attack from tile 2', arrival: 'reach tile 2' },
-  { tile: THIRD, place: 'tile 3', attack: 'attack from tile 3', arrival: 'reach tile 3' },
-  { tile: FOURTH, place: 'tile 4', attack: 'attack from tile 4', arrival: 'reach tile 4' },
-  { tile: FIFTH, place: 'tile 5', attack: 'attack from tile 5', arrival: 'reach tile 5' },
-];
+const ATTACK_NAMES = ['first attack', 'second attack', 'third attack', 'fourth attack', 'fifth attack'] as const;
+export const STOPS: readonly Stop[] = ATTACK_TILES.map((tile, index) => ({
+  tile,
+  place: `the ${ATTACK_TILE_LABELS[index]} tile`,
+  attack: ATTACK_NAMES[index],
+}));
 
-/** The next lap's first attack, from tile 1 again. */
+/** The next lap's first attack. */
 const NEXT_LAP_ATTACK = "next lap's first attack";
-const DETOUR_CHECK = 'detour';
 const CROSSING_CHECK = 'run under Graardor';
 const FISH_CHECK = 'keep the anglerfish on the floor';
 
 const ATTACK_PROMPT = 'Attack Graardor.';
-const TAKE_PROMPT = 'Take the anglerfish.';
+/** Said as the click it is: picking the fish up is the miss. The game's option on it is Take. */
+const TAKE_PROMPT = 'Click the anglerfish.';
 const DETOUR_PROMPTS = ['Step southeast.', 'Step southwest.'] as const;
 /** Take on the anglerfish: the click that runs the player under him. */
 export const TAKE: TakeInput = { kind: 'action', action: { type: 'pickupGroundItem', groundItemId: PILE } };
 
-/** A floor click of the route, the tick it lands on, and the tiles that answer it there. */
+/** A floor click of the route. */
 interface Walk {
   readonly kind: 'walk';
   readonly t: number;
   readonly to: Tile;
-  readonly landsOn: number;
   readonly prompt: string;
-  /** The check it answers: the arrival it makes, or the detour. */
-  readonly check: string;
-  /** Where the click may put the player on `landsOn`, all proven: the taught tile first. */
-  readonly answers: readonly Tile[];
-  /**
-   * A click that lands elsewhere on `landsOn` still answers if it carries the player on, with no
-   * further click, onto one of `tiles` on tick `t`: proven too.
-   */
-  readonly orOnBy?: { readonly t: number; readonly tiles: readonly Tile[] };
+  /** What Guided asks for it: what the click is for, wherever it goes. */
+  readonly ask: string;
   /** The attack's line before it already names it: the example's figure says nothing for it. */
   readonly silent: boolean;
 }
@@ -139,59 +143,33 @@ type RouteStep = Attack | Walk | { readonly kind: 'take'; readonly t: number; re
  * the ticks the simulator puts the player on each tile (facts spec, Shadow 5:0).
  */
 export const ROUTE: readonly RouteStep[] = [
-  { kind: 'attack', t: 1, stop: 0, say: 'Attack, then run to tile 2.' },
-  walk(2, SECOND, 5, 'Click tile 2.', STOPS[1].arrival, { silent: true }),
-  { kind: 'attack', t: 6, stop: 1, say: 'Attack, then run to tile 3.' },
-  walk(7, THIRD, 10, 'Click tile 3.', STOPS[2].arrival, { silent: true }),
-  { kind: 'attack', t: 11, stop: 2, say: 'Attack, then step southeast and southwest.' },
-  // Or a click that carries the player onto the column by T13 by itself: straight to (55,41) lands
-  // (54,42) on T12 and (55,41) on T13 (fiveZeroProof.test.ts).
-  walk(12, SOUTHEAST, 12, DETOUR_PROMPTS[0], DETOUR_CHECK, {
-    silent: true,
-    orOnBy: { t: 13, tiles: DETOUR_COLUMN },
-  }),
-  walk(13, DETOUR, 13, DETOUR_PROMPTS[1], DETOUR_CHECK, { silent: true, answers: DETOUR_COLUMN }),
-  walk(14, FOURTH, 15, 'Click tile 4.', STOPS[3].arrival),
-  { kind: 'attack', t: 16, stop: 3, say: 'Attack, then take the anglerfish.' },
+  { kind: 'attack', t: 1, stop: 0, say: 'Cast, then run.' },
+  walk(2, SECOND, `Run to ${STOPS[1].place}.`, { silent: true }),
+  { kind: 'attack', t: 6, stop: 1, say: 'Cast, then run.' },
+  walk(7, THIRD, `Run to ${STOPS[2].place}.`, { silent: true }),
+  { kind: 'attack', t: 11, stop: 2, say: 'Cast, then step southeast and southwest.' },
+  walk(12, SOUTHEAST, DETOUR_PROMPTS[0], { silent: true, ask: 'Step southeast to draw Graardor over.' }),
+  walk(13, DETOUR, DETOUR_PROMPTS[1], { silent: true, ask: 'Now step southwest, and keep drawing him over.' }),
+  walk(14, FOURTH, `Run to ${STOPS[3].place}.`),
+  { kind: 'attack', t: 16, stop: 3, say: 'Cast, then click the anglerfish.' },
   { kind: 'take', t: 17, silent: true },
-  { kind: 'attack', t: 21, stop: 4, say: 'Attack, then click the marked tile.' },
-  // Straight to tile 1, two ticks early, is as good (fiveZeroProof.test.ts); the video goes by it.
-  walk(22, NEAR_START, 24, 'Click the marked tile next to tile 1.', STOPS[0].arrival, {
-    silent: true,
-    answers: [NEAR_START, START],
-  }),
-  walk(25, START, 25, 'Return to tile 1.', STOPS[0].arrival),
+  { kind: 'attack', t: 21, stop: 4, say: 'Cast, then head back.' },
+  // Straight to tile 1 is as good (fiveZeroProof.test.ts); the video goes by the tile next to it.
+  walk(22, NEAR_START, 'Click the tile next to the start.', { silent: true }),
+  walk(25, START, 'Run back to the start.'),
 ];
 
 function walk(
   t: number,
   to: Tile,
-  landsOn: number,
   prompt: string,
-  check: string,
-  options: {
-    readonly silent?: boolean;
-    readonly answers?: readonly Tile[];
-    readonly orOnBy?: Walk['orOnBy'];
-  } = {},
+  options: { readonly silent?: boolean; readonly ask?: string } = {},
 ): Walk {
-  return {
-    kind: 'walk',
-    t,
-    to,
-    landsOn,
-    prompt,
-    check,
-    answers: options.answers ?? [to],
-    ...(options.orOnBy === undefined ? {} : { orOnBy: options.orOnBy }),
-    silent: options.silent === true,
-  };
+  return { kind: 'walk', t, to, prompt, ask: options.ask ?? RUN_ON, silent: options.silent === true };
 }
 
 const WALKS = ROUTE.filter((step): step is Walk => step.kind === 'walk');
 const ATTACKS = ROUTE.flatMap((step) => (step.kind === 'attack' ? [step] : []));
-/** The tick the detour must be on its column: two after the third attack. */
-const DETOUR_ON = 13;
 /**
  * Graardor's south-west tile, by tick of the lap, on the two ticks before the Take in every proven lap:
  * the video's route and each proven detour, alone and with the sergeants on every arrival offset, lap
@@ -240,7 +218,7 @@ export function routeExample(part: {
       const names = steps[index + 1]?.t === step.t + 1 && step.say !== undefined;
       return names ? decision(ATTACK_PROMPT, at, step.say) : decision(ATTACK_PROMPT, at);
     }
-    return step.silent ? decision(promptOf(step), at, null) : decision(promptOf(step), at);
+    return decision(promptOf(step), at, step.silent ? null : step.kind === 'walk' ? 'Run now.' : TAKE_PROMPT);
   });
   if (part.thenAttack !== true) return inputs;
   return [...inputs, decision(ATTACK_PROMPT, beforeOffset(LAP_TICKS + 1 - part.startsOn, SHOOT))];
@@ -311,54 +289,28 @@ const onAny = (sample: Sample, tiles: readonly Tile[]) => tiles.some((tile) => s
 /** The tick of the lap that offset `offset` of the section's cycle is on. */
 type At = (offset: number) => number;
 
-function attackFrom(stop: number, t: number, at: At, next = false): Outcome {
-  const { tile, place, attack } = STOPS[stop];
+/** An attack with the staff on the tick it is due, wherever it is made from. */
+function attackOn(stop: number, t: number, at: At, next = false): Outcome {
   return {
-    name: next ? NEXT_LAP_ATTACK : attack,
+    name: next ? NEXT_LAP_ATTACK : STOPS[stop].attack,
     observe: (sample, cycle) => {
       if (at(cycle.offset) !== t) return null;
       const attacked = shadowAttack(sample);
-      if (attacked === 'shadow' && standsOn(sample, tile)) return { passed: true };
+      if (attacked === 'shadow') return { passed: true };
       if (attacked === 'other') return { passed: false, reason: "That was not an attack with Tumeken's shadow." };
-      if (attacked === 'shadow')
-        return { passed: false, reason: `You were not on ${place} when you attacked.`, untipped: true };
-      if (next && standsOn(sample, tile)) {
-        return { passed: false, reason: 'You got back to tile 1 but missed the next attack.' };
-      }
       const appeared = bandosState(sample)?.bossSpawnTick === sample.tick - 1;
       if (stop === 0 && appeared) return { passed: false, reason: 'You did not attack as Graardor appeared.' };
-      return { passed: false, reason: `You did not attack from ${place} on time.` };
-    },
-  };
-}
-
-/** Standing on `stop` by the tick before its attack, from the tick the click toward it lands. */
-function arrivalOn(stop: number, from: number, by: number, at: At): Outcome {
-  const { tile, place, arrival } = STOPS[stop];
-  return {
-    name: arrival,
-    observe: (sample, cycle) => {
-      const t = at(cycle.offset);
-      if (t < from || t > by) return null;
-      if (standsOn(sample, tile)) return { passed: true };
-      if (t < by) return null;
+      if (attackingNow(sample, GRAARDOR) && outOfRange(sample)) {
+        return {
+          passed: false,
+          reason: 'You were too far away to attack on time. Stay closer to Graardor.',
+          untipped: true,
+        };
+      }
       return {
         passed: false,
-        reason: stop === 0 ? 'You did not get back to tile 1 in time.' : `You did not reach ${place} in time.`,
+        reason: next ? 'You finished the lap but missed the next attack.' : "You didn't cast on time.",
       };
-    },
-  };
-}
-
-/** Two ticks after the third attack, on the detour's column (the video: "required"; facts spec). */
-function detour(at: At): Outcome {
-  return {
-    name: DETOUR_CHECK,
-    observe: (sample, cycle) => {
-      if (at(cycle.offset) !== DETOUR_ON) return null;
-      return onAny(sample, DETOUR_COLUMN)
-        ? { passed: true }
-        : { passed: false, reason: 'You missed the detour tile two ticks after the third attack.' };
     },
   };
 }
@@ -381,8 +333,8 @@ function crossing(at: At): Outcome {
           passed: false,
           reason:
             t === TAKE_ON
-              ? 'The Take on the anglerfish was not active.'
-              : 'The Take on the anglerfish stopped before you got past Graardor.',
+              ? 'Click the anglerfish itself to run under Graardor.'
+              : 'You stopped going for the fish too early. Wait until you pass Graardor before clicking again.',
         };
       }
       return t === last ? { passed: true } : null;
@@ -403,56 +355,58 @@ function fishKept(at: At): Outcome {
   };
 }
 
-/**
- * The lessons that practice part of the lap alone, where the lesson is not it: `crossing` for the run
- * under him (the fourth attack to the fifth), `route` for the rest.
- */
-export interface ShadowPractice {
-  readonly crossing?: string;
-  readonly route?: string;
+/** What a whole lap leaves behind: it can be run again. Read on the next lap's first attack, by looking ahead at the lap as taught. */
+function lapRepeats(at: At): Outcome {
+  return {
+    name: 'ready for another lap',
+    observe: (sample, cycle) => {
+      if (at(cycle.offset) !== LAP_TICKS + 1) return null;
+      return lapGoesOn(sample, {
+        inputs: clicksAfter(sample.tick, 1, LAP_TICKS),
+        through: sample.tick + LAP_TICKS,
+        pile: FIFTH,
+      })
+        ? { passed: true }
+        : {
+            passed: false,
+            reason:
+              "You finished the lap, but the next one wouldn't work from there. Finish closer to where you started.",
+            untipped: true,
+          };
+    },
+  };
+}
+
+/** The lap's clicks on the `ticks` ticks after tick `tick`, which is tick `t` of a lap: lap after lap, as the example makes them. */
+function clicksAfter(tick: number, t: number, ticks: number): AheadInput[] {
+  const lapStart = tick - t;
+  return [0, 1, 2]
+    .flatMap((lap) => ROUTE.map((step) => ({ tick: lapStart + LAP_TICKS * lap + step.t, input: inputOf(step) })))
+    .filter((input) => input.tick > tick && input.tick <= tick + ticks);
 }
 
 /**
- * The checks of the route from tick `from` to tick `to` of a lap, judged on a section starting on
- * tick `startsOn` of it, then the next lap's first attack if `thenAttack`. Each in the order they
- * fall: attacks, arrivals, the detour, the run under him and the fish.
+ * The checks of the route from tick `from` to tick `to` of a lap, judged on a section starting on tick
+ * `startsOn` of it, then with `thenAttack` the next lap's first attack and that the lap can go round
+ * again. Each in the order they fall: attacks, the run under him and the fish. Nothing asks where the
+ * learner stood. `practice`: the lesson that practices the route alone, where the lesson is not it.
  */
 export function routeChecks(part: {
   readonly from: number;
   readonly to: number;
   readonly startsOn: number;
   readonly thenAttack?: boolean;
-  readonly practice?: ShadowPractice;
+  readonly practice?: string;
 }): Outcome[] {
   const at: At = (offset) => offset + part.startsOn;
-  const offer = (id: string | undefined) => (id === undefined ? {} : { practicedIn: id });
-  const route = offer(part.practice?.route);
-  const crossingPart = offer(part.practice?.crossing ?? part.practice?.route);
-  const inPart = (t: number) => t >= part.from && t <= part.to;
-  const checks: Outcome[] = [];
-  for (const step of ROUTE) {
-    if (!inPart(step.t)) continue;
-    const isCrossing = step.t >= 16 && step.t <= FIFTH_ATTACK;
-    const practice = isCrossing ? crossingPart : route;
-    if (step.kind === 'attack') {
-      // A late fifth attack lets the Take pick the fish up on that tick: that is the miss to name.
-      if (step.t === FIFTH_ATTACK) checks.push({ ...fishKept(at), ...practice });
-      checks.push({ ...attackFrom(step.stop, step.t, at), ...practice });
-    } else if (step.kind === 'take') {
-      checks.push({ ...crossing(at), ...practice });
-      checks.push({ ...arrivalOn(4, TAKE_ON, FIFTH_ATTACK - 1, at), ...practice });
-    } else if (step.check === DETOUR_CHECK) {
-      if (step.t === DETOUR_ON) checks.push({ ...detour(at), ...practice });
-    } else if (step.t !== 22) {
-      // The arrival a floor click makes: by the tick before the next attack.
-      const stop = STOPS.findIndex((each) => each.tile === step.to);
-      const by = (ATTACKS.find((attack) => attack.t > step.t)?.t ?? LAP_TICKS + 1) - 1;
-      const first = WALKS.find((each) => each.check === step.check)!.t;
-      checks.push({ ...arrivalOn(stop, first, by, at), ...practice });
-    }
-  }
-  if (part.thenAttack === true) checks.push({ ...attackFrom(0, LAP_TICKS + 1, at, true), ...route });
-  return checks;
+  const checks = ROUTE.filter((step) => step.t >= part.from && step.t <= part.to).flatMap((step): Outcome[] => {
+    if (step.kind === 'walk') return [];
+    if (step.kind === 'take') return [crossing(at)];
+    // A late fifth attack lets the Take pick the fish up on that tick: that is the miss to name.
+    return [...(step.t === FIFTH_ATTACK ? [fishKept(at)] : []), attackOn(step.stop, step.t, at)];
+  });
+  if (part.thenAttack === true) checks.push(attackOn(0, LAP_TICKS + 1, at, true), lapRepeats(at));
+  return part.practice === undefined ? checks : checks.map((check) => ({ ...check, practicedIn: part.practice }));
 }
 
 /**
@@ -499,12 +453,12 @@ export const SHADOW_RHYTHM_TIP: Tip = {
 };
 
 /**
- * The way round to tile 4 as a rule: the two steps on the two ticks after the third attack. Straight
+ * The way round to the fourth attack's tile as a rule: the two steps on the two ticks after the third attack. Straight
  * there, he attacks in six of the seven worlds `fiveZeroProof.test.ts` plays (facts spec, Shadow 5:0).
  */
 export const SHADOW_DETOUR_TIP: Tip = {
-  text: 'Straight to tile 4 usually gives him an attack. Step southeast, then southwest.',
-  checks: [DETOUR_CHECK],
+  text: 'After your third cast, step southeast, then southwest. Going straight risks an attack.',
+  checks: [],
   decisions: DETOUR_PROMPTS,
   follow: (sample) => {
     const phase = shadowPhase(sample);
@@ -518,42 +472,34 @@ export const SHADOW_DETOUR_TIP: Tip = {
 const sameTile = (a: Tile, b: Tile) => a[0] === b[0] && a[1] === b[1];
 
 /**
- * The floor click of `step`, judged by where it puts the learner: on one of the tiles proven for the
- * tick it lands (`Walk.answers`), or carried on by itself onto one proven for a later tick
- * (`Walk.orOnBy`), read that far. The lesson teaches the video's tile, so it is the marker, shown on
- * the tick it lands. None reachable in time from where the learner stands: not held.
+ * The floor click `beat` asks for, judged by what it does for the lap (`runAim`): any tile he does not
+ * reach them on, that the next attack leaves from on time, with the route's other clicks still to come or
+ * without them. The route's tile is the one marked. Undefined where the section asks for none.
  */
-function floorAim(
-  step: Walk,
-  tellTick: number,
-  sample: Sample,
-): GroundClickAim | { kind: 'not-applicable'; reason: string } {
-  const tickOf = (t: number) => tellTick + 1 + (t - step.t);
-  const landsOn = tickOf(step.landsOn);
-  const later = step.orOnBy === undefined ? null : { tick: tickOf(step.orOnBy.t), tiles: step.orOnBy.tiles };
-  const readsThrough = later === null ? landsOn : Math.max(landsOn, later.tick);
-  const onTime = (move: ProjectedMove) => {
-    if (step.answers.some((tile) => sameTile(move.at(landsOn), tile))) return true;
-    return later?.tiles.some((tile) => sameTile(move.at(later.tick), tile)) === true;
-  };
-  const answeredBy = (move: ProjectedMove) =>
-    onTime(move)
-      ? ({ accepted: true } as const)
-      : ({ accepted: false, reason: "That click won't put you on the marked tile in time." } as const);
-  const facts = moveFactsOf(sample);
-  const reachable = [...step.answers, ...(later?.tiles ?? [])].some((to) => {
-    const move = projectGroundClick(facts, { to }, [], readsThrough);
-    return !('unknown' in move) && answeredBy(move).accepted;
-  });
-  if (!reachable) return { kind: 'not-applicable', reason: "You can't reach the marked tile in time from here." };
-  return {
-    instruction: step.prompt,
-    readsThrough,
-    ...(readsThrough === landsOn ? {} : { marksAt: landsOn }),
-    checks: [step.check],
-    marks: [step.answers[0]],
-    answeredBy,
-  };
+function walkAim(beat: BeatContext, engaged = false): GroundClickAim | null | undefined {
+  if (beat.sectionId !== 'lap') return undefined;
+  const step = WALKS.find((candidate) => candidate.t === beat.offset);
+  if (step === undefined) return undefined;
+  const { tick } = beat.sample;
+  const next = ATTACKS.find((attack) => attack.t > step.t);
+  const attack = tick + 1 + (next?.t ?? LAP_TICKS + 1) - step.t;
+  // Through the lap after this one: what it takes to go round again.
+  const ahead = 2 * LAP_TICKS - step.t;
+  return runAim(
+    beat.sample,
+    {
+      inputs: clicksAfter(tick + 1, step.t, ahead),
+      attack,
+      through: tick + 1 + ahead,
+      pile: FIFTH,
+    },
+    {
+      instruction: step.ask,
+      checks: [next === undefined ? NEXT_LAP_ATTACK : STOPS[next.stop].attack, bandos.graardorAttack.name],
+      marks: [step.to],
+      engaged,
+    },
+  );
 }
 
 /**
@@ -575,17 +521,15 @@ export const SHADOW_GUIDANCE: Guidance = {
     if (action.type === 'pickupGroundItem' && action.groundItemId === PILE) {
       if (!graardorAlive(sample)) return { kind: 'not-applicable', reason: 'Graardor is dead.' };
       if (sample.pendingItemPickup === PILE)
-        return { kind: 'satisfied', reason: 'You are already taking the anglerfish.' };
+        return { kind: 'satisfied', reason: 'You have already clicked the anglerfish.' };
     }
     return undefined;
   },
   groundClickAim: (beat) => {
-    if (beat.sectionId !== 'lap') return undefined;
-    const step = WALKS.find((candidate) => candidate.t === beat.offset);
-    if (step === undefined) return undefined;
-    if (!graardorAlive(beat.sample)) return { kind: 'not-applicable', reason: 'Graardor is dead.' };
-    return floorAim(step, beat.sample.tick, beat.sample);
+    const aim = walkAim(beat);
+    return aim === null ? { kind: 'not-applicable', reason: 'Graardor is dead.' } : aim;
   },
+  otherAnswer: (beat) => otherClick(beat, walkAim(beat, true) ?? null),
 };
 
 /** The ticks a run covers: two tiles a tick. */
@@ -593,7 +537,7 @@ const runReach = (ticks: number) => 2 * Math.max(0, ticks);
 
 /** Why the ghost shows the clean lap only as a reference: no way back into the lap is proven. */
 export const FISH_GONE = 'The anglerfish is gone. Restart to practice the crossing.';
-export const ATTACKED = 'Graardor got an attack in. Restart to try the lap again.';
+export const ATTACKED = 'Graardor attacked you. Restart to try the lap again.';
 
 /**
  * What the ghost shows of the example's lap beside the learner's fight on this sample, read afresh on
@@ -622,7 +566,7 @@ export function shadowMatch(
   }
   const { t } = phase;
   if (t === DETOUR_ON && !onAny(sample, DETOUR_COLUMN))
-    return { kind: 'hidden', reason: "You're not on the detour tile." };
+    return { kind: 'hidden', reason: 'You took a different route after the third cast.' };
   // Before the Take the run under him needs him where every proven lap has him.
   const anchor = CROSSING_ANCHORS.get(t);
   if (anchor !== undefined) {
@@ -632,7 +576,7 @@ export function shadowMatch(
     }
   }
   if (CROSSING_TICKS.includes(t) && sample.pendingItemPickup !== PILE) {
-    return { kind: 'hidden', reason: "You aren't taking the anglerfish." };
+    return { kind: 'hidden', reason: "You aren't targeting the anglerfish." };
   }
   // The next attack at or after this tick, and its tile; past the fifth, the next lap's first.
   const next = ATTACKS.find((attack) => attack.t >= t) ?? { t: LAP_TICKS + 1, stop: 0 };

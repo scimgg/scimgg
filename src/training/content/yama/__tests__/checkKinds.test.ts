@@ -72,7 +72,7 @@ describe("Yama's shared checks, and the lesson that practices each alone", () =>
     'Shadow Crash hit': 'yama-crash-read',
     'shadow wave hit': 'yama-shadow-waves',
     'void flare exploded': 'yama-flare-pair',
-    'a flare took two casts': 'yama-flare-pair',
+    'a flare survived a cast': 'yama-flare-pair',
   };
 
   it('points each shared mechanic at one lesson, wherever a lesson checks it', () => {
@@ -97,7 +97,7 @@ describe("Yama's shared checks, and the lesson that practices each alone", () =>
       'Shadow Crash hit': 'fireballs',
       'shadow wave hit': 'waves',
       'void flare exploded': 'voidFlares',
-      'a flare took two casts': 'voidFlares',
+      'a flare survived a cast': 'voidFlares',
     } as const;
     expect(Object.keys(MECHANIC).sort()).toEqual(Object.keys(PRACTICED_IN).sort());
     const offered = yamaChecks.filter(({ check }) => check.practicedIn !== undefined);

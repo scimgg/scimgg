@@ -21,6 +21,7 @@ import {
 import type { LearnerInputGate } from '../host';
 import type {
   GroundClickAim,
+  GroundClickAnswer,
   Guidance,
   OffsetInput,
   Outcome,
@@ -32,6 +33,7 @@ import type {
 } from '../model';
 import { loadTechProgress } from '../progress';
 import { NOTE_TICKS, REARM_DELAY_MS } from '../session';
+import { guidedTarget } from '../sessionView';
 import { beforeOffset, clickObject, clickSpawned, decision, onTile, protect, tech, walkTo } from '../tech';
 import columnDodge, { COLUMN_INSTRUCTION, ON_THE_COLUMN } from './fixtures/lobby/column-dodge.tech';
 import lineDodge from './fixtures/lobby/line-dodge.tech';
@@ -253,6 +255,92 @@ describe('Guided answers', () => {
       { beforeTick: 4, input: walkTo(AWAY) },
     ]);
     expect(host.engine.getState().isRunEnabled).toBe(!running);
+  });
+});
+
+describe('Guided while the fight runs on (`OffsetInput.flow`)', () => {
+  /** `subject` with every decision asked for while the fight runs, and `canWait` on its ground clicks. */
+  function flowing(subject: Tech, canWait?: () => boolean): Tech {
+    const { guidance } = subject;
+    return tech({
+      ...subject,
+      sections: subject.sections.map((section) => ({
+        ...section,
+        example: section.example.map((input) => (input.decision === undefined ? input : { ...input, flow: true })),
+      })),
+      ...(canWait === undefined
+        ? {}
+        : {
+            guidance: {
+              ...guidance,
+              groundClickAim: (beat) => {
+                const aim = guidance?.groundClickAim?.(beat);
+                return aim === undefined || 'kind' in aim ? aim : { ...aim, canWait };
+              },
+            },
+          }),
+    });
+  }
+
+  it('asks with the clock running, takes the answer and never holds', async () => {
+    const { host, session, view, views } = await guidedOn(flowing(lineDodge));
+    host.tick();
+    expect(view()).toMatchObject({
+      phase: 'live',
+      tick: 3,
+      prompt: { now: true },
+      guided: { state: 'between', hold: null, flow: { now: true, wrong: null } },
+    });
+    // The same marker as a hold's, on the tile the click is asked for.
+    expect(view().stepMarks).toHaveLength(1);
+    expect(host.clock).toBe('running');
+    // A wrong click is refused and explained, with the clock still running.
+    host.learner(walkTo([31, 28]));
+    expect(view().guided?.flow?.wrong).toMatch(/on the line/);
+    host.learner(walkTo([32, 25]));
+    expect(session.getHeldInputs()).toBeNull();
+    const releases = host.releases;
+    expect(host.tick()).toBe(true);
+    expect(host.stagedLog).toEqual([{ beforeTick: 4, input: walkTo([32, 25]) }]);
+    expect(host.releases).toBe(releases);
+    expect(views.some((shown) => shown.phase === 'holding')).toBe(false);
+    expect(host.audio).toEqual([]);
+  });
+
+  it('holds just before the tick an unanswered click must land on, and lands it on that tick', async () => {
+    const { host, view } = await guidedOn(flowing(lineDodge));
+    host.tick();
+    host.learner(walkTo([31, 28]));
+    expect(host.tick()).toBe(false);
+    expect(host.engine.currentTick).toBe(3);
+    // The refusal is still up on the hold it became.
+    expect(view()).toMatchObject({
+      phase: 'holding',
+      tick: 3,
+      guided: { state: 'holding', flow: null, hold: { tick: 3, wrong: expect.stringMatching(/on the line/) } },
+    });
+    expect(host).toMatchObject({ clock: 'held', audio: [true] });
+    host.learner(walkTo([32, 25]));
+    expect(host).toMatchObject({ clock: 'running', audio: [true, false] });
+    host.tick();
+    expect(host.stagedLog).toEqual([{ beforeTick: 4, input: walkTo([32, 25]) }]);
+  });
+
+  it('lets a click that can still be made a tick later wait, and asks it again', async () => {
+    let waits = 1;
+    const { host, view } = await guidedOn(flowing(lineDodge, () => waits-- > 0));
+    host.tick();
+    expect(host.tick()).toBe(true);
+    expect(view()).toMatchObject({ phase: 'live', tick: 4, guided: { flow: { now: true } } });
+    // Now it cannot wait any longer.
+    expect(host.tick()).toBe(false);
+    expect(view()).toMatchObject({ phase: 'holding', tick: 4 });
+  });
+
+  it('is a decision of its own: `tech()` refuses it on an input that asks nothing', () => {
+    const [section, ...rest] = lineDodge.sections;
+    const example = [...section.example, { ...beforeOffset(1, runToggle), flow: true as const }];
+    expect(() => tech({ ...lineDodge, sections: [{ ...section, example }, ...rest] })).toThrow(/let the fight run on/);
   });
 });
 
@@ -610,6 +698,105 @@ describe('Guided with no guidance from the binding', () => {
       outOfSync: { reason: 'The beat was aimed at your own tile.' },
       guided: { hold: { sectionId: 'back', prompt: 'Step back.' }, skipped: null },
     });
+  });
+});
+
+describe('Guided target', () => {
+  const prayer = (type: PrayerType) => ({ kind: 'prayer', prayer: type });
+
+  it('points at the held prayer, through a wrong answer, and at nothing once answered', async () => {
+    const { host, view } = await guidedOn();
+    expect(view().guided).toMatchObject({ hold: null });
+    host.tick();
+    expect(view().guided!.hold!.target).toEqual(prayer(PrayerType.ProtectRange));
+    host.learner(protect('magic'));
+    expect(view().guided!.hold).toMatchObject({ wrong: 'Not that prayer.', target: prayer(PrayerType.ProtectRange) });
+    host.learner(protect('range'));
+    expect(view().guided).toMatchObject({ state: 'between', hold: null });
+  });
+
+  it('follows the next unanswered step of a beat of several, and names no control for a walk', async () => {
+    const rangeStepMagic = tech({
+      ...runAndStep,
+      id: 'range-step-magic',
+      sections: [
+        {
+          ...runAndStep.sections[0],
+          example: [
+            decision('Range.', beforeOffset(1, protect('range'))),
+            decision('Step.', beforeOffset(1, walkTo(AWAY))),
+            decision('Magic.', beforeOffset(1, protect('magic'))),
+          ],
+        },
+      ],
+    });
+    const { host, view } = await guidedOn(rangeStepMagic);
+    host.tickUntil(() => view().phase === 'holding');
+    expect(view().guided!.hold!.target).toEqual(prayer(PrayerType.ProtectRange));
+    host.learner(protect('range'));
+    expect(view().guided!.hold).toMatchObject({
+      steps: [{ done: true }, { done: false }, { done: false }],
+      target: null,
+    });
+    host.learner(walkTo(AWAY));
+    expect(view().guided!.hold!.target).toEqual(prayer(PrayerType.ProtectMagic));
+    host.learner(protect('magic'));
+    expect(host.clock).toBe('running');
+  });
+
+  it("points at the prayer the binding asks for instead, not the example's", async () => {
+    const instead = tech({
+      ...prayerSwitch,
+      id: 'magic-instead',
+      guidance: { applies: () => ({ kind: 'instead', input: protect('magic'), prompt: 'Magic instead.' }) },
+    });
+    const { host, view } = await guidedOn(instead);
+    host.tickUntil(() => view().phase === 'holding');
+    expect(view().guided!.hold).toMatchObject({ prompt: 'Magic instead.', target: prayer(PrayerType.ProtectMagic) });
+  });
+
+  it("points at an attack style by its name on the weapon worn, and says when another one's is clicked", async () => {
+    const style = (index: number): TakeInput => ({ kind: 'action', action: { type: 'attackStyleChange', index } });
+    const { situation } = runAndStep;
+    const switchStyle = tech({
+      ...runAndStep,
+      id: 'switch-style',
+      situation: {
+        ...situation,
+        // Tumeken's shadow: a powered staff, so Accurate is 0 and Longrange 1.
+        baseline: { ...situation.baseline, equipment: { weapon: 27275 }, attackStylePerCategory: {} },
+      },
+      sections: [
+        {
+          ...runAndStep.sections[0],
+          example: [decision('Switch to Longrange.', beforeOffset(1, style(1)))],
+          goal: { ...runAndStep.sections[0].goal, checkpoints: [onTile(SPOT, [1, 4], 'You left the spot.')] },
+        },
+      ],
+    });
+    const { host, view } = await guidedOn(switchStyle);
+    host.tickUntil(() => view().phase === 'holding');
+    const target = { kind: 'attack-style', name: 'Longrange', icon: 'powered_staff_longrange.png' };
+    expect(view().guided!.hold!.target).toEqual(target);
+    host.learner(style(0));
+    expect(view().guided!.hold).toMatchObject({ wrong: 'Not that attack style.', target });
+    host.learner(style(1));
+    expect(view().guided!.hold).toBeNull();
+  });
+
+  it('reads the input itself: prayers by their own id, nothing for turning prayers off or other controls', () => {
+    expect(guidedTarget(protect('range'))).toEqual(prayer(PrayerType.ProtectRange));
+    expect(guidedTarget({ kind: 'action', action: { type: 'offensivePrayer', prayer: PrayerType.Rigour } })).toEqual(
+      prayer(PrayerType.Rigour),
+    );
+    expect(
+      guidedTarget({ kind: 'action', action: { type: 'independentPrayer', prayer: PrayerType.Preserve } }),
+    ).toEqual(prayer(PrayerType.Preserve));
+    expect(guidedTarget(protect(null))).toBeNull();
+    // An attack style is a button of the weapon worn: by itself its index names none.
+    expect(guidedTarget({ kind: 'action', action: { type: 'attackStyleChange', index: 1 } })).toBeNull();
+    expect(guidedTarget(runToggle)).toBeNull();
+    expect(guidedTarget(walkTo(AWAY))).toBeNull();
   });
 });
 
@@ -1342,6 +1529,58 @@ describe('Guided on a ground click judged by its aim', () => {
       expect(leftAlone(opened)).toEqual({ column: x + 2, missed: false });
     });
 
+    it('takes a click that answers at a cost and says the cost once, but marks one without', async () => {
+      const lesson = columnLesson('either-column', (column) => column + 2, [x + 2, y]);
+      const aimOf = lesson.guidance!.groundClickAim!;
+      const COST = 'That works, but your next cast leaves late.';
+      const costly = lobbyTech({
+        id: 'either-column-at-a-cost',
+        sections: lesson.sections,
+        guidance: {
+          groundClickAim: (beat) => {
+            const aim = aimOf(beat) as GroundClickAim;
+            // One column west answers too, at a cost.
+            const west = beat.sample.state.playerPosition[0] - 1;
+            return {
+              ...aim,
+              answeredBy: (move) =>
+                move.at(beat.sample.tick + 2)[0] === west ? { accepted: true, costs: COST } : aim.answeredBy(move),
+            };
+          },
+        },
+      });
+      const { host, view, views } = await guidedOn(costly);
+      host.tickUntil(() => view().phase === 'holding');
+      expect(view().stepMarks).toEqual([expect.objectContaining({ step: [x + 2, y] })]);
+      host.learner(walkTo([x - 1, y]));
+      expect(view()).toMatchObject({ phase: 'live', note: { kind: 'reminder', text: COST } });
+      expect(views.some((shown) => shown.guided?.hold?.wrong)).toBe(false);
+    });
+
+    it('says it when a roll decides whether doing nothing answers and no click is surer, and is silent for a cost', async () => {
+      const lesson = columnLesson('stay-on-the-column', (column) => column, SPOT);
+      const aimOf = lesson.guidance!.groundClickAim!;
+      const SAID = 'That may not work.';
+      const skippedBy = async (id: string, answer: GroundClickAnswer) => {
+        const at = lobbyTech({
+          id,
+          sections: lesson.sections,
+          guidance: {
+            groundClickAim: (beat) => ({
+              ...(aimOf(beat) as GroundClickAim),
+              answeredBy: () => answer,
+            }),
+          },
+        });
+        const { host, view, views } = await guidedOn(at);
+        host.tickUntil(() => host.engine.currentTick === 5);
+        expect(view().phase).toBe('live');
+        return views.map((shown) => shown.guided?.skipped?.reason).find((reason) => reason !== undefined);
+      };
+      expect(await skippedBy('a-roll-decides', { accepted: true, costs: SAID, unsure: true })).toBe(SAID);
+      expect(await skippedBy('at-a-cost', { accepted: true, costs: SAID })).toBeUndefined();
+    });
+
     it('is silent when the walk under way answers, though a click where they stand would not', async () => {
       // The column four east of the tell's: the run under way gets there, standing still does not.
       const opened = await walkingInto(
@@ -1438,7 +1677,7 @@ describe('Guided on a ground click judged by its aim', () => {
       guided: { state: 'between', hold: null },
       note: {
         kind: 'unguided',
-        text: 'Guided cannot judge this step any more (the arena was reloaded under the hold), so your click stands as you made it.',
+        text: "Guided can't check this step (the arena was reloaded under the hold). Your click still goes through.",
       },
     });
     expect(host).toMatchObject({ clock: 'running', input: 'allowed' });
@@ -1492,7 +1731,12 @@ describe('Guided on a ground click judged by its aim', () => {
     drill.host.learnerScript.set(10, [walkTo([29, 25])]);
     drill.host.tickUntil(() => drill.view().phase === 'verdict');
     expect(drill.view()).toMatchObject({ lastVerdict: { passed: true }, assisted: false });
-    expect(loadTechProgress(lineDodge.id, 1)).toEqual({ goalVersion: 1, attempts: 1, successes: 1 });
+    expect(loadTechProgress(lineDodge.id, 1)).toEqual({
+      goalVersion: 1,
+      attempts: 1,
+      successes: 1,
+      lastResult: { outcome: 'clean' },
+    });
   });
 });
 
@@ -1793,7 +2037,7 @@ describe('Guided on NPCs the cycle produced', () => {
       guided: { state: 'between', hold: null },
       note: {
         kind: 'unguided',
-        text: `The example clicks marker 2 of this cycle here, but ${why}, so Guided does not hold it.`,
+        text: `Guided skipped this step because ${why}.`,
       },
     });
     expect(host.clock).toBe('running');
@@ -1844,20 +2088,18 @@ describe('Guided on NPCs the cycle produced', () => {
       guided: { state: 'between', hold: null },
       note: {
         kind: 'unguided',
-        text: 'The example clicks marker 1 of this cycle here, but your fight has produced 0, so Guided does not hold it.',
+        text: "The next marker hasn't appeared, so Guided is skipping this step.",
       },
     });
     expect(view().phase).not.toBe('error');
 
-    // A section with a name for the learner is called by it.
+    // A section name does not change the reason for skipping this step.
     const named = tech({ ...shy, id: 'shy-named', sections: [{ ...shy.sections[0], name: 'Loop' }] });
     const again = await guidedOn(named);
     expect(again.view().sectionNames).toEqual({ click: { name: 'Loop', repeats: true } });
     again.host.learnerScript.set(3, [walkTo(AWAY)]);
     again.host.tickUntil(() => again.view().note !== null);
-    expect(again.view().note?.text).toBe(
-      'The example clicks marker 1 in Loop 1 here, but your fight has produced 0, so Guided does not hold it.',
-    );
+    expect(again.view().note?.text).toBe("The next marker hasn't appeared, so Guided is skipping this step.");
   });
 });
 

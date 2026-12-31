@@ -2,9 +2,15 @@ import { learnerTech } from './learnerPath';
 
 export default learnerTech({
   id: 'yama-mage-flares',
-  title: 'Add void flares',
+  title: 'Switch from Yama to the flares',
   goalVersion: 3,
-  about: 'Kill each void flare in one cast, on top of everything so far.',
+  about: 'Kill each void flare in one cast while switching prayers, dodging fireballs and skipping waves.',
+  teaching: {
+    opening: 'Cast Mark of Darkness before you attack Yama.',
+    focus: 'Watch for void flares while you dodge. Cast once at each flare, then click Yama again.',
+    ending: 'You killed both flares before they could explode and heal Yama.',
+  },
+  aliases: ['Spellbook'],
   buildsOn: 'yama-mage-waves',
   layers: { fireballs: true, waves: true, voidFlares: true },
   oneCastPerFlare: true,

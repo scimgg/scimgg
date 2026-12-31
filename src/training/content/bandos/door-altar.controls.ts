@@ -2,6 +2,7 @@ import { controls } from '../../controls';
 import { exampleTake } from '../../driver';
 import { beforeOffset, protect } from '../../tech';
 import doorAltar from './door-altar.tech';
+import { STOPS } from './doorAltar';
 import { ALTAR, added, changed, moveOf, shotOf, take } from './lapControls';
 
 /**
@@ -40,7 +41,7 @@ export default controls(doorAltar, [
   {
     name: 'does not shoot from Shoot-Door',
     take: { ...own, ...take('lap', changed(own.lap, shotOf(3), null, 'shot')) },
-    failsOn: { sectionId: 'lap', evidence: 'Shoot-Door shot', kind: 'outcome', cycle: 1, tick: lapAt(shotOf(3)) },
+    failsOn: { sectionId: 'lap', evidence: STOPS[3].shot, kind: 'outcome', cycle: 1, tick: lapAt(shotOf(3)) },
   },
   {
     name: 'clicks the altar all the way up',

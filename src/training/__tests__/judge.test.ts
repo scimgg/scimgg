@@ -214,6 +214,21 @@ describe('TechJudge', () => {
     expect(result.verdict).toMatchObject({ passed: false, tick: 4, kind: 'timeout', cycle: 1 });
   });
 
+  it('opens on the first sample alone, whichever tick that is, for a start at the takeover', () => {
+    const start: Opportunity = { name: 'your turn', within: 1, atTakeover: true, matches: () => true };
+    const lesson = drill([{ id: 'turn', start, example: [], goal: goal({ expect: [marked], within: 6 }) }]);
+    for (const seek of [4, 40]) {
+      const judge = new TechJudge(lesson, seek);
+      judge.observe(sample(seek + 1));
+      expect(judge.position).toMatchObject({ cycle: 1, startTick: seek + 1 });
+      judge.observe(sample(seek + 2));
+      expect(judge.position).toMatchObject({ cycle: 1, startTick: seek + 1 });
+      judge.observe(sample(seek + 3, [event(seek + 3, 'mark', { good: true })]));
+      for (let tick = seek + 4; !judge.done; tick++) judge.observe(sample(tick));
+      expect(judge.result().verdict).toMatchObject({ passed: true });
+    }
+  });
+
   it('observes nothing before the first sample after the seek', () => {
     const subject = drill([{ id: 'once', start: beat, example: [], goal: goal({ expect: [marked] }) }]);
     const judged = new TechJudge(subject, 5);
@@ -912,9 +927,40 @@ describe('TechJudge in practice', () => {
       expect(bounded.result().verdict).toMatchObject({ passed: false, kind: 'fight-ended', tick: 9, cycle: 2 });
     });
 
-    it('is refused anywhere but a repeating last section', () => {
+    describe('in a one-shot attempt', () => {
+      const once = drill([loop({ count: 1 })]);
+
+      it('is neither a pass nor a miss when it comes before the verdict', () => {
+        const { judged, updates } = practice(once, 60, { 1: ['beat'], 4: ['kill'] });
+        expect(updates.at(-1)).toMatchObject({ tick: 4, done: true, decided: null, closed: [{ verdict: null }] });
+        expect(judged.result()).toMatchObject({ interrupted: true, ending: 'Dead.' });
+        // Before its one start too.
+        expect(practice(once, 60, { 3: ['kill'] }).judged.result()).toMatchObject({ interrupted: true });
+      });
+
+      it('keeps a miss made before it or on its sample, and a pass decided on it', () => {
+        const fights: Record<number, readonly string[]>[] = [
+          { 1: ['beat'], 2: ['burn'], 4: ['kill'] },
+          { 1: ['beat'], 4: ['burn', 'kill'] },
+        ];
+        for (const byTick of fights) {
+          const result = practice(once, 60, byTick).judged.result();
+          expect(result).toMatchObject({ verdict: { passed: false, evidence: 'burn' }, ending: 'Dead.' });
+          expect(result.interrupted).toBeUndefined();
+        }
+        const passed = practice(once, 60, { 1: ['beat'], 6: ['kill'] }).judged.result();
+        expect(passed).toMatchObject({ verdict: { passed: true, tick: 6 }, ending: 'Dead.' });
+        expect(passed.interrupted).toBeUndefined();
+      });
+
+      it('is the fight ending when bounded, so an example has to reach its own end', () => {
+        const result = judge(once, 60, { 1: ['beat'], 4: ['kill'] }).result();
+        expect(result.verdict).toMatchObject({ passed: false, kind: 'fight-ended', tick: 4 });
+      });
+    });
+
+    it('is refused anywhere but the last section', () => {
       const ends = { signal: killed };
-      expect(() => drill([loop({ count: 1 })])).toThrow(/expected endsWhen only on the last section/);
       expect(() => drill([rhythm({ endsWhen: ends }), rhythm({ id: 'last' })])).toThrow(/endsWhen only on the last/);
       expect(() => drill([loop({ endsWhen: { signal: killed, ending: 'two\nlines' } })])).toThrow(/one line/);
     });

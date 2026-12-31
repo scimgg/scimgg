@@ -48,20 +48,33 @@ order. Each step links to its detail below.
    hurt the learner is required; what is merely worth doing is a reminder.
 4. **Write or record one example.** `beforeOffset(1, ...)` lands before the next tick advances.
    [Record it](#recording-a-take) in the development app with `?trainingAuthoring=1`, or
-   [write it by hand](#writing-a-take-by-hand). Give the plainest case first: Watch opens on it.
+   [write it by hand](#writing-a-take-by-hand). Give the plainest case first: Watch opens on it, unless
+   another world is marked `watchFirst` ([variations](#variations)).
 5. **Mark the decisions.** Wrap each input the learner decides on in `decision('Prompt.', ...)`.
    The prompt is Guided's hold text, the pointer's label and the line over the demonstrator's
-   head from the tell until the input lands, so keep it to a few words. Unmarked inputs are
+   head from the tell until the input lands, so keep it to a few words. In a long lesson, mark the
+   steps between the ones it teaches `flow: true`: Guided asks for them while the fight runs on, and
+   holds only when the click is about to come too late. Unmarked inputs are
    supporting: never held for. For a ground click, give the binding an aim so Guided takes any
    click that achieves it ([guidance](#guidance-and-comparability)).
 6. **Add a failing control, and where it matters a passing alternative.** In
    `<name>.controls.ts`: idle fails; a late or wrong input fails on the check you expect; another
    valid way (two tiles instead of one, the other target first) passes. A required check is
    proved by a `failsOn`, a reminder by a `passes` with `reminds` ([controls](#controls)).
-7. **Certify.** `npx vitest run src/training`. The catalog test checks the file, its evidence
-   and its bounds; the contract tests play the example and every control on the real engine
+7. **Write the teaching and the search words.** Give `teaching` its `focus`: the one thing to
+   notice and what to do about it. Add an `opening` or an `ending` only where the starting state or
+   the outcome changes what the learner understands. Give `aliases` for the words a learner would
+   search it by. With variations, override a world's `teaching` only where its start or result reads
+   differently, and give a world `aliases` when a learner would name it. Nothing at Tech level may
+   reveal which world the fight deals. If the binding's `trainingMenu` declares a `filter`, give
+   every variation its `setup`. Add a `study` only with offsets an engine test has verified. Where
+   the lesson is a method or a course's first lesson, check the menu's `methods` and
+   `startHere` ([teaching and the course menu](#teaching-search-words-and-the-course-menu)).
+8. **Certify.** `npx vitest run src/training`. The catalog test checks the file, its evidence,
+   its bounds, its menu names and setups, and that every world has its `focus`; the contract
+   tests play the example and every control on the real engine
    ([errors](#contract-tests-and-their-errors)).
-8. **If the take relies on gear numbers** (a kill, a flare that must die to one cast), declare
+9. **If the take relies on gear numbers** (a kill, a flare that must die to one cast), declare
    `reliesOnItemStats: true` and verify it locally after `npm run setup`. Such a Tech is
    certified only on the pinned cache, and public CI runs without it: there its checks are
    skipped, so your local run is the only evidence. Say in the pull request that you ran it.
@@ -179,6 +192,11 @@ fight in their hands instead of setting it up again, and withdraws the `ending` 
 ends too; without it, the ending is followed by a fresh setup, so never promise in the `ending`
 that the fight continues. A whole fight (`purpose: 'fight'`) cannot go on: `tech()` refuses it.
 
+A last section that plays once can declare it too, where a fight can end before the lesson does (the
+mage hand dying before the last cast of a Shadow lap): the attempt is then neither passed nor missed,
+not counted, and set up again. The example's own fight must still reach its end. An outcome due on
+the very sample of the fact should return null there, not fail.
+
 Without `endsWhen`, training owns completion, so the boss's death does not end the fight: the
 judge waits out the cycle and then a start that cannot come. Do not paper over that by making
 outcomes pass once the boss is dead. "Nothing more is required" means the cycle is
@@ -191,7 +209,9 @@ Four optional fields place a Tech in the picker, by what the player wants to do 
 they are. None of them locks, gates or completes anything.
 
 How the chooser lists and suggests lessons from them is in
-[Finding a lesson](../../../docs/architecture/training.md#finding-a-lesson).
+[Finding a lesson](../../../docs/architecture/training.md#finding-a-lesson). The words it shows
+and searches come from the Tech's `teaching` and `aliases` and the binding's `trainingMenu`
+([below](#teaching-search-words-and-the-course-menu)).
 
 - **`purpose`**: the Tech's section. The sections come in this order:
   - `'learn'`, the learning path: the encounter's one introductory path, building the real fight
@@ -215,15 +235,20 @@ How the chooser lists and suggests lessons from them is in
 - **`topic`**: one short label for the mechanic or style the Tech is about ("Shadow Crash",
   "Void flares", "Melee"), shown as a tag on a drill. Not blank, no newline. On a method it is
   required: it is the method's name and heading, and the binding must give it a `payoff`.
-- **`about`**: one line saying what this exercise has the learner do, shown when the player turns on
-  the picker's descriptions. Every catalog Tech has one. Not blank, no newline. It is the
-  lesson's goal, so it claims nothing the lesson does not judge: a reminder is not part of it. What
-  the method gets the player belongs in the topic's `payoff`, and how to do it in the example.
+- **`about`**: one line saying what this exercise has the learner do. The lesson page shows it as the
+  goal, and search reads it. Every catalog Tech has one. Not blank, no newline. It claims nothing the
+  lesson does not judge: a reminder is not part of it. What the method gets the player belongs in the
+  topic's `payoff`, and how to do it in the example.
 - **`buildsOn`**: the id of another Tech of the same encounter that this one adds to. Within a
   section a path stays together, each Tech right after the one it builds on; the steps of the
   learning path and of each method are numbered. It may point into another section (a drill can build on a step of the
   learning path), where it orders nothing. The catalog test refuses an unknown id, another
   encounter's Tech and a cycle.
+- **`practiceFor`**: the id of the lesson this one is separate practice for. It is then on no list and no
+  step of a method: it opens only from a miss whose check is `practicedIn` it, and leads back to that
+  lesson. Use it for part of a lap, instead of another numbered step.
+- **`replaces`**: the ids of lessons you took out of the catalog because this one now teaches them. Saved
+  practice paths that began on one go on from this lesson. Never reuse a retired id.
 
 ```ts
 purpose: 'drill',
@@ -311,6 +336,81 @@ second first step, none, or a fork, an alternative that builds on another, `alte
 exactly the method's lessons, and two lessons of a kind
 whose bindings describe a topic differently, naming the Tech ids and the fix.
 
+## Teaching, search words and the course menu
+
+Every shipped lesson has `teaching`, said around its example, one line a field. From
+[`shadow-waves.tech.ts`](../../../src/training/content/yama/shadow-waves.tech.ts):
+
+```ts
+teaching: {
+  opening: "You stand where the wave's two arms cross.",
+  focus: 'Watch for the wave to reach the southeast and southwest marks. Click the tile just south.',
+  ending: 'The player stepped into each wave to skip it.',
+},
+```
+
+- `focus` is the one required field: one thing to notice, and what to do about it. It shows in the
+  chooser and on the Watch cue. `catalog.test.ts` runs `missingTeaching` and fails for any world of any
+  shipped lesson without one, naming the lesson and the world.
+- `opening`, said before it, is the state the example starts in. Give one only when that changes what
+  the learner understands (a cast is already in flight, the fight is half way through a cycle).
+- `ending`, said once the example ends, is what it showed. Give one only when watching it does not
+  make that plain.
+
+**Before you hand lesson text over**, check it against this list. The reasons are in the guidelines'
+[Words](../../../docs/design/training-guidelines.md#words) and
+[Coaching and judging](../../../docs/design/training-guidelines.md#coaching-and-judging).
+
+- [ ] The title says what the learner will do. The method's community name is in `aliases`, not the title.
+- [ ] `focus` has one thing to notice, what to do about it and, where it isn't plain, why it works.
+- [ ] Nothing describes what the pointer, an arrow or the example is about to show.
+- [ ] Every number changes what the learner does, and is counted from a cue they can see.
+- [ ] Each target and each term is identified or explained where it first appears.
+- [ ] Each action is named by what the learner does, and each word means one thing.
+- [ ] Each floor label says what its tile is for, and every line that names the tile matches it.
+- [ ] Each miss says only what its check saw, and it or its tip says what to do next.
+- [ ] Watch opens on the case the lesson is named for.
+- [ ] Every shortened line is still true of the example, in every world.
+
+**Override only what differs.** A variation's `teaching` is merged over the Tech's field by field.
+Give it only where that world starts or ends differently; shadow waves overrides each world's
+`ending` alone. Do not copy the Tech's other fields into it.
+
+**Nothing at Tech level reveals the outcome.** Guided and Drill say only the Tech's own teaching,
+before the fight has shown which world it deals. So the Tech's `teaching`, `title`, `about` and
+`aliases` must hold for every world. Words that name one world's outcome ("the hit lands on you")
+go in that variation's `teaching`, which only Watch says, since Watch names its world anyway.
+
+**`aliases`** are other words a learner searches by: the method's ratio, a common name, a weapon.
+Give them on the Tech, and on a variation when a learner would name the world ("east hit"). Each is
+one line. Search also reads the title, teaching, variation names and the course menu, so do not
+repeat those.
+
+**`study`** (`CycleStudy`) marks one whole repeating cycle for Watch: its length and each mark's
+offset after the cycle's start, tag, label and observation, with `emphasis` on the marks this lesson
+is about. Give a moment one mark: where the opponent acts on the tick of the learner's action, the
+learner's observation says both. Name the action in the label, and set `repeat: true` on the next
+cycle's first action, so it reads as the pattern starting over. Add one only with offsets an engine test verifies: Watch seeks to a mark's frame, and
+nothing in `tech()` checks that the action it names happens there. The Great Olm's
+[`watchStudy.test.ts`](../../../src/training/content/great-olm/__tests__/watchStudy.test.ts) is the
+pattern: it replays each world's Watch and checks that every seekable mark lands on its action.
+
+**The course menu.** The binding's `trainingMenu` is the course's shared reading copy. When your
+lesson adds to it, check:
+
+- `topics`: a line for the lesson's topic (required for a method).
+- `methods`: for a method, its `MethodDetails` keyed by its topic: target, weapon (with
+  `weaponItemId`), attack speed, why in one line, its count per cycle (`pattern`), aliases, and
+  `fullCycleTechId` when one step demonstrates the whole cycle.
+- `startHere`: the lesson a beginner starts with and the words meaning "where do I start".
+- `filter`: the one setup choice the course is filtered by; then every variation of every lesson
+  of that encounter that has the dimension names its `setup`. `everyLabel` names all of them mixed
+  ("Both walls").
+
+The catalog test checks that each name is real for the exact encounter kind (a method key is a
+topic of its `method` Techs, `fullCycleTechId` one of its steps, `startHere` one of its lessons) and
+that every `setup` is one of the filter's choices.
+
 ## Variations
 
 A lesson can have several worlds: the fight deals one of a few openings, and the learner must
@@ -343,15 +443,40 @@ export const twoWays = lobbyTech({
 });
 ```
 
-A Tech with variations has at least two, each with a unique one-line name, the lesson's
+A Tech with variations has at least two (or one that names its `setup`, for a lesson on one choice of
+the course's filter), each with a unique one-line name, the lesson's
 encounter and its constructor `options` (the app plays every world on the one engine it built
 for the lesson; seeds, mechanics and opening commands may differ), a valid seek, and examples
 only for the lesson's spans that fit their windows.
 `tech()` checks all of it and names the variation. A Tech without `variations` needs nothing.
 
+A variation may also give:
+
+- `teaching`: only the fields whose words differ for that world, usually the `opening` (where the
+  world starts differently) or the `ending` (what that world showed). The rest comes from the Tech.
+  Watch says the shown world's merged teaching; Guided and Drill only ever say the Tech's own, so
+  an override may name the world's outcome and the Tech's own may not.
+- `aliases`: words a learner would name that world by ("east hit").
+- `arrangement`: which of the lesson's own arrangements it is (which hand to attack), when it has more than
+  one the learner picks by example. Practice keeps to it, whatever the filter. Never an outcome.
+- `setup`: its choice of the course's setup filter, when the binding's `trainingMenu` declares one
+  (the Great Olm's wall). Every variation names one, or none does, and each must be one of the
+  filter's choices. A setup is the arrangement the learner chose, never the outcome they must read.
+  Guided and Drill play the setup the example showed unless the learner asks for them mixed.
+- `markers`: its own `places`, `placeLabels` and `cuePlaces`, all three as one set, for a world that
+  stands somewhere else (another wall). Worlds of one setup must mark the same tiles, or a marker
+  would give the outcome away; `tech()` refuses any other.
+
+- `watchFirst: true`: Watch opens on this world instead of the first, where the case the lesson adds is
+  not the first (the Great Olm's missed cast). At most one for each `setup`. Never reorder `variations`
+  for it: paused examples and tests know a world by its index. Guided and Drill still deal every world
+  of that setup.
+
 How each mode picks and shows a world is in
-[Variations](../../../docs/architecture/training.md#variations). In tests, `TrainingSession`'s
-`pickVariation` option replaces the pick.
+[Variations](../../../docs/architecture/training.md#variations), and how a filter restricts them
+in [Setup filter](../../../docs/architecture/training.md#setup-filter). In tests,
+`TrainingSession`'s `pickVariation` option replaces the pick among the worlds dealt; `inWorld` in
+`sessionFixtures.ts` gives the options that play one exact world.
 
 `techVariation(tech, index)` returns one world as a Tech (with `variation` set to its index),
 and `variationsOf(tech)` all of them; both give the same objects each time, so each world's
@@ -579,7 +704,8 @@ Judge by the name of the lesson.
   `practicedIn: '<tech id>'` on the hazard or outcome, where the binding defines it. A miss on it
   in any other lesson then carries that lesson as an offer in its result
   (`ResultReceipt.practice`); nothing is required or gated by it. The catalog test checks the id
-  names a Tech of the same encounter. A lesson's own checks need none.
+  names a Tech of the same encounter. A lesson's own checks need none. If that lesson has
+  arrangements (`Variation.arrangement`), add `practicedOn` with the one that practices the check.
 - **A goal establishes that the named skill happened**, not only that nothing went wrong.
   Hazards alone pass a learner who avoided the problem some other way: a prayer lesson passed
   standing beside the boss on Protect from Melee, and a melee lesson by casting from range. Add
@@ -663,6 +789,9 @@ Both are optional, both are binding code, and neither changes what the goal judg
   when it is already active. A hold never asks for what the tell shows done: the contract test
   fails on one. Read it there rather than from a copy here.
 
+  A hold on a prayer or an attack style shows its real control by itself (the tab, then the icon): mark the
+  input as a decision and give its prompt the reason, not the way to the button.
+
   A beat Guided declines wholly (every marked input satisfied or not applicable) shows no "Now:"
   prompt, and the reason you give is the only word for that tell, so write it in the learner's
   terms. A beat declined in part holds for the rest, and its prompt is theirs.
@@ -721,11 +850,28 @@ any click that does. It states the purpose; it never lists tiles.
   `checks`, the names of the goal's checks the click answers (the hazard it avoids, the outcome it
   earns). The contract test plays the marked tile from many places and requires that none of
   those checks then goes against the learner, so name them; an aim that names none fails it.
+- **A click that works but costs the next step** is accepted with `costs`, a line saying what it
+  leaves them late for (`{ accepted: true, costs: 'Olm will turn, but ...' }`). Never refuse it: the
+  two are separate results. Where a roll decides whether it works at all, add `unsure: true` and let
+  `costs` say so: it is marked last of all.
+- **A marker never leads into another hazard.** Where a second mechanic can hit a learner who takes the
+  marked click, give the aim `runsInto`: the marker goes to a click free of it when one answers, and the
+  line is said when none does. It refuses nothing.
+- **An input of another kind that does the job** (an attack where a run is asked, the attack asked for
+  with Ctrl held) is judged by `guidance.otherAnswer`: resolved on the tell like the aim, it returns the
+  answer for each input the learner makes instead, or undefined to refuse it as not asked for.
+- **Ask the encounter, don't restate it.** Where the encounter decides what works, have it export the
+  rule as a pure function, use that function in the encounter, and call it from the aim (Olm's
+  `decideOlmHead`). If the result rests on a roll the learner can't see yet, try every way it could
+  have gone and refuse only a click that fails in all of them.
 - **The marker is the learner's**: the framework chooses it from where the learner stands
   ([The step marker](../../../docs/architecture/training.md#the-step-marker-reference)). If the
   lesson teaches particular tiles against the mechanic (one tile to the side of this line, the
   tile the waves are met from), return them as `marks`, read from the tell's sample like the rest
-  of the aim. Never put the example's own tiles there.
+  of the aim. Never put the example's own tiles there. Where the next click cuts the run short, add
+  `cutShort: true`, so the marker is on the tile the prompt names and not where the run got to. Where
+  anywhere in an area does ("run to the mage side"), return `area: true` and no `marks`: the hold then
+  points at no tile, so its instruction must say where.
 - **The tip is shown only where it is true**: the framework decides that from the tip's own rule
   ([Tips](../../../docs/architecture/training.md#tips)), and you write nothing for it. Return
   `untipped: true` only where the tip's wording asks for more than its rule checks (Yama's "one
@@ -739,7 +885,7 @@ any click that does. It states the purpose; it never lists tiles.
   player before its own tick's movement (an impact on tick I) reads `at(I - 1)`.
 - **The contract**: this ground click, left to take effect with no further corrective click,
   answers the mechanic visible on this tell. The projection never adds the example's supporting
-  clicks, and where it cannot be known Guided says so rather than guess
+  clicks, and where it cannot be known Guided takes the click and lets the fight decide
   ([Guidance](../../../docs/architecture/training.md#guidance)).
 - **Doing nothing is not a click**: Guided is quiet on a decision only when making no input
   answers your aim, and a learner already walking carries on. The framework projects that walk
@@ -757,7 +903,7 @@ any click that does. It states the purpose; it never lists tiles.
   through that tick. A long click is judged on what the mechanic reads, and run energy is
   questioned only inside that interval. Reading `move.at` past it throws, unless the click has
   already arrived, and Guided lets go of the hold. Without it, the projection runs to the end of
-  the path, and a long click on low energy is refused as unknown. Read every tick on the path the
+  the path, and a long click on low energy is one Guided cannot judge, and takes without your aim's say. Read every tick on the path the
   click walks (`move.at(tick)`), never on the tile clicked: a long click is still on its way
   while a hazard goes on being checked. When the last check comes after the step has landed, name
   the earlier tick the marker shows the landing on with `marksAt` (Yama's wave step reads to its
@@ -816,9 +962,11 @@ again on the next tell
 `applies` right for that later tell too.
 
 A shipped lesson's ground click always has an aim: an exact tile cannot follow a learner who
-stands elsewhere, and the contract test (`displacedLearner.test.ts`) fails on one. A lesson that
-teaches one route still says so through its aim: it takes only the route's tile and names it in
-`marks`.
+stands elsewhere, and the contract test (`displacedLearner.test.ts`) fails on one. A method lesson
+names its tile in `marks` and takes every other click that does the step's job, and its goal checks
+what the fight then does, not where the learner stood. Take one tile alone only where standing on it
+is the skill. Prove both against the engine by trying every tile at every step
+(`mageAnswers.test.ts`, `zulrahAnswers.test.ts`, on the shared `src/training/__tests__/answersProof.ts`): nothing that works refused or failed, nothing that fails taken.
 
 **A mechanic the example needs no input for.** One move of the example can answer two mechanics
 (Yama's step into a wave also takes the example off the first set of the Shadow Crash aimed a tick
@@ -858,6 +1006,9 @@ generic framework never names a boss (`dependencies.test.ts` checks both).
   encounter's whole seed payload, combat seed, stats, loadout and start tile. Never use the
   player's toggles. The driver refuses a partly seeded baseline and names the missing seeds.
   Take the encounter's choices from its own exported constants rather than repeating them.
+  Each situation carries the course's `trainingMenu`
+  ([the course menu](#teaching-search-words-and-the-course-menu)): its summary, its topics' `payoff` and
+  `intro`, and `methods`, `startHere` and a setup `filter` where the course has them.
   The Duke fixture's situations (`src/training/__tests__/fixtures/duke/binding.ts`) start from a
   phase, typed from the encounter's list:
 
@@ -933,7 +1084,10 @@ export const MAGE_TILES: readonly Tile[] = (MAGE_PACK?.markers ?? [])
   tick N lands on the next one, so an example input N ticks after the start (`beforeOffset`) is clicked
   on tick N.
   `starts` reads one sample and nothing else, and every world of the lesson shares it. `length` is
-  the last number shown before a new start: the last tick the lesson asks something on.
+  the last number shown before a new start: the last tick the lesson asks something on. Where the
+  fight shows its own clock on every tick, `starts` returns the number the sample is on instead. Set
+  `beat` only on a lesson that is about one of those numbers (`olm-turn-timing`):
+  the rail then draws the count, with the number to click on.
 
 ```ts
 count: { starts: ({ events }) => events.some(startsHerAttack), length: 4 },
@@ -1045,7 +1199,9 @@ npx vitest run src/training
 - **`catalog.test.ts`**: every discovered Tech file is a valid `tech()` export at
   `content/<encounter>/<name>.tech.ts` (lower-case, hyphenated) with a unique id. It also checks
   registered encounter kinds, evidence paths and anchors, and that every attempt ends by
-  `MAX_TECH_TICKS`.
+  `MAX_TECH_TICKS`; that what each `trainingMenu` names is real for its encounter kind and every
+  variation's `setup` is one of its filter's choices; and that every world of every shipped lesson
+  has its teaching's `focus` (`missingTeaching`).
 - **`contract.test.ts`**, for every Tech on the real engine (and the framework's own test Techs
   in `src/training/__tests__/fixtures/`), and for each of its variations:
   - The example passes its own goal within its bound, reading no `Math.random`. A random read

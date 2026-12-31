@@ -1039,14 +1039,15 @@ const OLM_RUNELITE_3_TICK_MAGE: TilePackPreset = {
 };
 
 /**
- * "CoX Olm 5 tick mage", pack id 88: the 5-tick (Tumeken's shadow) mage hand cycle on both walls.
- * Its two alcove tiles are each walkable only with Olm on the opposite wall: (27, 40) with Olm
- * east and (38, 48) with Olm west.
+ * "CoX Olm 5 tick mage", pack id 88: the 5-tick (Tumeken's shadow) mage hand cycle on both walls. The
+ * labels at (27, 40) and (38, 48) are each wall's order of casts, written beside its mage hand, not tiles
+ * to stand on: Longrange, drag tile 2, a drag from (33, 50), drag tiles 3 and 1 with Olm west (12:0), and
+ * drag tile 1, Longrange and the attack taken with Olm east (8:1). Each is solid while Olm is on that wall.
  */
 const OLM_RUNELITE_5_TICK_MAGE: TilePackPreset = {
   id: 'great_olm_runelite_5_tick_mage',
   name: '5 Tick Mage',
-  description: '5-tick mage hand cycle on both walls, with the long-range alcove tiles (RuneLite Tile Packs)',
+  description: '5-tick mage hand cycle on both walls, with the order of casts beside each hand (RuneLite Tile Packs)',
   encounterKind: 'great_olm',
   link: 'https://www.youtube.com/watch?v=oY2DerlrdsE',
   markers: [
@@ -1088,8 +1089,7 @@ const OLM_RUNELITE_5_1_HEAD: TilePackPreset = {
  * Great Olm solo cycle markers authored for this simulator (`+X` east, `+Y` north; center row
  * `y = 44`), following the solo 3:0 mage, 4:1 melee and 12:0/8:1 Tumeken's shadow methods of
  * https://oldschool.runescape.wiki/w/Chambers_of_Xeric/Strategies#Great_Olm. The standard packs are
- * the RuneLite Standard pack's tiles for one wall each, labeled; the shadow pack is tiles of its 5 Tick
- * Mage pack, covering both walls.
+ * the RuneLite Standard pack's tiles for one wall each, labeled; the shadow pack covers both walls.
  */
 const OLM_STANDARD_EAST: TilePackPreset = {
   id: 'great_olm_standard_east',

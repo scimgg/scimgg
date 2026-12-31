@@ -258,12 +258,14 @@ describe('results stored before his attacks were taken out', () => {
       goalVersion: shadowWaves.goalVersion,
       attempts: 1,
       successes: 1,
+      lastResult: { outcome: 'clean' },
     });
     const [[lesson]] = PREVIOUS;
     expect(recordSoloVerdict({ techId: lesson.id, goalVersion: lesson.goalVersion, passed: false })).toEqual({
       goalVersion: lesson.goalVersion,
       attempts: 1,
       successes: 0,
+      lastResult: { outcome: 'miss' },
     });
   });
 });

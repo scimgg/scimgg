@@ -1,3 +1,15 @@
+import { TECHS } from '../../training/catalog';
+import { HEAD_ATTACK_CHECK } from '../../training/content/great-olm/binding';
+import {
+  ACCURATE_PROMPT,
+  attacksCheck,
+  FIRST_LONGRANGE_PROMPT,
+  OFF_TRACK,
+  STAYED_ACCURATE,
+  TANK_PROMPT,
+} from '../../training/content/great-olm/shadowCycle';
+import { EARLY } from '../../training/content/great-olm/turnTiming';
+import { DEFAULT_HELP } from '../../training/help';
 import { rearmDelayMs } from '../../training/session';
 import {
   type AuthoredTake,
@@ -6,10 +18,17 @@ import {
   type CycleReportView,
   type CycleView,
   fakeTrainingView,
+  type GuidedTarget,
+  lapView,
   type RecentResult,
   type ResultReceipt,
+  studyView,
+  type TrainingPhase,
   type TrainingSessionView,
+  type WatchView,
 } from '../../training/sessionView';
+import { resolvedTeaching } from '../../training/tech';
+import { PrayerType } from '../../types/simulation';
 
 /**
  * The training strip's states as fake session views, for `?trainingStrip=<name>`
@@ -40,7 +59,7 @@ const CYCLE_BEATS: readonly BeatView[] = [
 ];
 
 const MISS_REASON = "Yama's shadow attack hit you with no protection prayer on.";
-const WAVE_MISS_REASON = 'A shadow wave hit you. At two tiles away it is too late.';
+const WAVE_MISS_REASON = 'A shadow wave hit you. Move sooner. Two tiles away is too late.';
 
 /** `+` a pass, `-` a miss; `p` and `m` the same played with the ghost (assisted). */
 function results(pattern: string): RecentResult[] {
@@ -221,22 +240,22 @@ function authored(authoring: AuthoringView): TrainingSessionView {
  */
 const PHASE = {
   techId: 'yama-mage-waves',
-  title: 'Add shadow waves',
+  title: 'Skip waves while dodging fireballs',
   // As the whole-phase drills name their sections: an opening that plays once, then the loop.
   sectionNames: { opening: { name: 'Opening', repeats: false }, loop: { name: 'Cycle', repeats: true } },
 } as const;
 
-const PHASE_ALL = { ...PHASE, techId: 'yama-mage-flares', title: 'Add void flares' } as const;
+const PHASE_ALL = { ...PHASE, techId: 'yama-mage-flares', title: 'Switch from Yama to the flares' } as const;
 
 const PHASE_BEATS: readonly BeatView[] = [
   { offset: 4, prompt: 'Fire: Protect from Magic.' },
-  { offset: 12, prompt: 'Wave: step into it.' },
+  { offset: 12, prompt: 'Step into the wave.' },
   { offset: 15, prompt: 'Fireballs north–south: step east.' },
   { offset: 24, prompt: 'Shadow: Protect from Missiles.' },
-  { offset: 37, prompt: 'Wave: step into it.' },
+  { offset: 37, prompt: 'Step into the wave.' },
   { offset: 44, prompt: 'Fireballs east–west: step north.' },
   { offset: 52, prompt: 'Fire: Protect from Magic.' },
-  { offset: 60, prompt: 'Wave: step into it.' },
+  { offset: 60, prompt: 'Step into the wave.' },
 ];
 
 function phaseLoop(number: number, offset: number, decided = false): CycleView {
@@ -250,7 +269,7 @@ const PHASE_REASONS = {
   'Shadow Crash hit': 'A Shadow Crash fireball landed on you.',
   'shadow wave hit': WAVE_MISS_REASON,
   'void flare exploded':
-    'A void flare exploded: that hits you and heals Yama. Attack each flare as soon as you can click it.',
+    'A flare exploded. That hurts you and heals Yama. Attack the flares as soon as you can click them.',
 } as const;
 
 type PhaseHazard = keyof typeof PHASE_REASONS;
@@ -258,7 +277,7 @@ type PhaseHazard = keyof typeof PHASE_REASONS;
 const WAVES_HAZARDS: readonly PhaseHazard[] = ['unprotected attack', 'Shadow Crash hit', 'shadow wave hit'];
 
 /** The learner path's one reminder, as the binding declares it: advice, never a miss. */
-const KEEP_ATTACKING = 'A step cancels your attack. Click Yama again after each step.';
+const KEEP_ATTACKING = 'Moving stops your attack. Click Yama again after each dodge.';
 const ALL_HAZARDS: readonly PhaseHazard[] = [...WAVES_HAZARDS, 'void flare exploded'];
 
 /**
@@ -308,7 +327,7 @@ function phaseEnding(change: Partial<TrainingSessionView>): TrainingSessionView 
   return fakeTrainingView({
     ...PHASE,
     techId: 'yama-mage-phase',
-    title: 'The whole phase',
+    title: 'Defeat Yama in phase 3',
     phase: 'verdict',
     actions: LIVE_ACTIONS,
     ending: 'Yama is dead. Phase 3 is done.',
@@ -563,7 +582,7 @@ const FIXTURES = {
     reports: [phaseReport(5, {})],
     tick: 566,
   }),
-  // "The whole phase" ends on the kill: the attempt's pass says why, beside the last loop's measures.
+  // "Defeat Yama in phase 3" ends on the kill: the attempt's pass says why, beside the last loop's measures.
   'report-ending': phaseEnding({
     lastVerdict: { passed: true, tick: 912, sectionId: null, cycle: null, evidence: null, reason: null },
   }),
@@ -721,7 +740,7 @@ const FIXTURES = {
     variation: { name: 'Yama opens with fire', index: 1, count: 2 },
     tick: 158,
   }),
-  // The end of a viewing: playing it again shows the other fight.
+  // The end of a viewing: replay keeps this fight.
   'watch-variation-ended': fakeTrainingView({
     ...PHASE,
     mode: 'watch',
@@ -1193,7 +1212,7 @@ const readLines = {
     drillStepMarkers: false,
   },
 } as const;
-const crashMiss = 'A Shadow Crash explosion caught you: it spreads along the line of fireballs.';
+const crashMiss = 'The explosion caught you. Step across the line of fireballs, not along it.';
 const crashTip = 'Step one tile to the side of the line of fireballs.';
 const miss: ResultReceipt = {
   id: 4,
@@ -1218,7 +1237,7 @@ function exampleHold(prompt: string) {
   return fakeTrainingView({
     ...FIXTURES['guided-holding'],
     techId: 'yama-mage-phase',
-    title: 'The whole phase',
+    title: 'Defeat Yama in phase 3',
     guided: { state: 'holding', hold: { ...HOLD, prompt, steps: [{ text: prompt, done: false }], tip: null } },
   });
 }
@@ -1248,32 +1267,32 @@ const consoleStates = {
   'console-back-to-attack': exampleHold('Attack Yama again.'),
   'console-perfect-miss': exampleVerdict(
     'yama-perfect-dodge',
-    'Perfect dodge',
+    'Land a perfect dodge',
     'burst',
     'perfect dodge, first Shadow Crash',
-    'No perfect dodge on the first Shadow Crash. Only the tile exactly one step to the side of the center fireball counts. Two steps away does not.',
+    'You missed the first perfect dodge. Step exactly one tile to the side of the center fireball. Two tiles is too far.',
     null,
   ),
   'console-wave-miss': exampleVerdict(
     'yama-shadow-waves',
-    'Skip the waves',
+    'Step through shadow waves',
     'waves',
     'shadow wave hit',
     WAVE_MISS_REASON,
-    'Four tiles away: click toward it.',
+    'From the middle, step toward the wave when it is four tiles away.',
   ),
   'console-wave-off-middle': exampleVerdict(
     'yama-shadow-waves',
-    'Skip the waves',
+    'Step through shadow waves',
     'waves',
     'shadow wave hit',
-    'A shadow wave hit you. Stand on the middle tile, where its two arms cross: one step works there.',
+    'A shadow wave hit you. Stand where its two arms cross so you can skip it in one step.',
     null,
   ),
   // Both the cause and the correction must fit in Fixed's narrow Results reader.
   'console-melee-result': fakeTrainingView({
     techId: 'yama-melee-step-out',
-    title: 'Step out before he attacks',
+    title: "Step out of reach of Yama's axe",
     phase: 'verdict',
     actions: LIVE_ACTIONS,
     receipts: [
@@ -1281,8 +1300,8 @@ const consoleStates = {
         ...miss,
         techId: 'yama-melee-step-out',
         evidence: 'Melee hit',
-        tip: 'His attack is 1. Click out on 6, Yama on 7.',
-        reason: 'Yama hit you with his axe: you were in melee range when he picked his attack.',
+        tip: 'Count his attack as 1. Click out on 6, Yama on 7.',
+        reason: 'Yama chose his axe while you were in reach. Step out earlier.',
       },
     ],
     reviewableReceipt: miss.id,
@@ -1290,13 +1309,13 @@ const consoleStates = {
   'console-prayer-hold': fakeTrainingView({
     ...FIXTURES['guided-holding'],
     techId: 'yama-mage-prayers',
-    title: 'Switch prayers',
+    title: 'Match your prayer to each attack',
     guided: {
       state: 'holding',
       hold: {
         ...HOLD,
         prompt: 'Shadow: Protect from Missiles.',
-        tip: 'Flames: Protect from Magic. Shadow: Protect from Missiles.',
+        tip: 'Fire: Protect from Magic. Shadow: Protect from Missiles.',
         steps: [{ text: 'Shadow: Protect from Missiles.', done: false }],
       },
     },
@@ -1372,10 +1391,494 @@ function receiptFixture(v: TrainingSessionView): TrainingSessionView {
   };
   return fakeTrainingView({ ...v, receipts: [r], reviewableReceipt: outcome === 'miss' ? 1 : null });
 }
-export type TrainingStripFixture = keyof typeof FIXTURES | keyof typeof consoleStates;
+
+function controlHold(techId: string, target: GuidedTarget, prompt: string, tip: string | null) {
+  const lesson = TECHS.find((tech) => tech.id === techId);
+  if (!lesson) throw new Error(`Unknown Guided lesson: ${techId}`);
+  return fakeTrainingView({
+    ...GUIDED_LIVE,
+    techId,
+    title: lesson.title,
+    phase: 'holding',
+    practiceRuleDue: true,
+    prompt: { text: prompt, offset: 1, now: true },
+    guided: {
+      state: 'holding',
+      hold: {
+        ...HOLD,
+        prompt,
+        tip,
+        steps: [{ text: prompt, done: false }],
+        target,
+      },
+    },
+  });
+}
+
+const prayerHold = (techId: string, prayer: PrayerType, prompt: string, tip: string | null) =>
+  controlHold(techId, { kind: 'prayer', prayer }, prompt, tip);
+
+// ?trainingStrip=guided-green&tab=inventory, then click the real Prayer tab.
+const practiceFixtures = {
+  'guided-green': prayerHold(
+    'zulrah-protection-prayer',
+    PrayerType.ProtectRange,
+    'Green: Protect from Missiles.',
+    'Turn on Protect from Missiles before green Zulrah attacks.',
+  ),
+  'guided-sphere': prayerHold('olm-prayer-spheres', PrayerType.ProtectMelee, 'Aggression: Protect from Melee.', null),
+  'guided-yama': prayerHold(
+    'yama-mage-prayers',
+    PrayerType.ProtectRange,
+    'Shadow: Protect from Missiles.',
+    'Fire: Protect from Magic. Shadow: Protect from Missiles.',
+  ),
+  // The same with the Combat tab.
+  'guided-style': controlHold(
+    'olm-shadow-west-start',
+    { kind: 'attack-style', name: 'Longrange', icon: 'powered_staff_longrange.png' },
+    FIRST_LONGRANGE_PROMPT,
+    null,
+  ),
+  'guided-style-back': controlHold(
+    'olm-shadow-west-start',
+    { kind: 'attack-style', name: 'Accurate', icon: 'powered_staff_accurate.png' },
+    ACCURATE_PROMPT,
+    null,
+  ),
+  'shadow-miss': exampleVerdict(
+    'olm-shadow-west-start',
+    TECHS.find((t) => t.id === 'olm-shadow-west-start')!.title,
+    'casts',
+    attacksCheck('LR'),
+    `LR: ${STAYED_ACCURATE}`,
+    null,
+  ),
+  'guided-after-miss': fakeTrainingView({
+    ...exampleHold('Your spell splashed. Run farther, to the After a miss tile.'),
+    techId: 'olm-mage-splash',
+    title: TECHS.find((t) => t.id === 'olm-mage-splash')!.title,
+  }),
+};
+
+/** Part `label` of `techId`'s sign with `done` of its casts made, or off track. */
+function lapAt(
+  techId: string,
+  phase: TrainingPhase,
+  label: string | null,
+  done = 0,
+  state: 'active' | 'repeat' = 'active',
+) {
+  const lesson = TECHS.find((tech) => tech.id === techId);
+  if (!lesson?.lap) throw new Error(`Missing the lap of ${techId}`);
+  const { parts } = lesson.lap;
+  const part = parts.findIndex((each) => each.label === label);
+  const place =
+    label === null
+      ? ({ state: 'off-track', reason: OFF_TRACK.attacked } as const)
+      : { state, part, done, next: (part + 1) % parts.length };
+  return { techId, title: lesson.title, phase, lap: lapView(lesson, phase, place) };
+}
+
+// ?trainingStrip=lap-west-guided, lap-east-drill, lap-west-off, lap-east-repeat, etc.
+const lapFixtures = Object.fromEntries(
+  (['west', 'east'] as const).flatMap((wall) => {
+    const id = `olm-shadow-${wall}-lap`;
+    const label = wall === 'west' ? 'PULL' : 'TANK';
+    const prompt = wall === 'west' ? 'Attack the mage hand. This is PULL.' : TANK_PROMPT;
+    const live = { actions: LIVE_ACTIONS, prompt: null, runningAttempt: 1 } as const;
+    return Object.entries({
+      ready: fakeTrainingView({
+        ...lapAt(id, 'ready', 'LR'),
+        lap: lapView(TECHS.find((t) => t.id === id)!, 'ready', null),
+      }),
+      guided: fakeTrainingView({ ...exampleHold(prompt), ...lapAt(id, 'holding', label) }),
+      flow: fakeTrainingView({
+        ...live,
+        ...GUIDED_LIVE,
+        ...lapAt(id, 'live', label, 1),
+        guided: { state: 'between', hold: null, flow: { text: 'Run past the middle.', now: true, wrong: null } },
+      }),
+      drill: fakeTrainingView({ ...live, ...lapAt(id, 'live', label, 1) }),
+      repeat: fakeTrainingView({ ...live, ...lapAt(id, 'live', 'LR', 0, 'repeat') }),
+      off: fakeTrainingView({ ...live, ...lapAt(id, 'live', null) }),
+    }).map(([state, view]) => [`lap-${wall}-${state}`, view] as const);
+  }),
+) as Record<`lap-${'west' | 'east'}-${'ready' | 'guided' | 'flow' | 'drill' | 'repeat' | 'off'}`, TrainingSessionView>;
+
+/** Olm's count as the counted lesson shows it, on `now`. */
+function countAt(now: number) {
+  const count = TECHS.find((t) => t.id === 'olm-turn-timing')?.count;
+  if (!count) throw new Error('Missing the counted lesson');
+  const { length, beat } = count;
+  return { tick: now - 1, count: { startTick: 0, length, beat } };
+}
+
+// ?trainingStrip=count-drill&trainingStripTicks=1: the count beside Guided's hold, a live Drill and its misses.
+function countStates() {
+  const lesson = TECHS.find((t) => t.id === 'olm-turn-timing');
+  if (!lesson) throw new Error('Missing the counted lesson');
+  const identity = { techId: lesson.id, title: lesson.title, practiceTeaching: lesson.teaching };
+  const cycle = { ...decisionCycle(3), beats: [{ offset: 4, prompt: 'Click the mage hand now, on 3.' }] };
+  const live = { ...identity, phase: 'live', actions: LIVE_ACTIONS, cycle } as const;
+  const [{ prompt }] = cycle.beats;
+  return {
+    'count-guided-live': fakeTrainingView({
+      ...live,
+      ...GUIDED_LIVE,
+      ...countAt(1),
+      guided: { state: 'between', hold: null },
+    }),
+    'count-guided': fakeTrainingView({
+      ...GUIDED_LIVE,
+      ...identity,
+      cycle,
+      ...countAt(3),
+      phase: 'holding',
+      prompt: { text: prompt, offset: 4, now: true },
+      guided: { state: 'holding', hold: { ...HOLD, prompt, steps: [{ text: prompt, done: false }] } },
+    }),
+    'count-drill': fakeTrainingView({ ...live, ...countAt(1), prompt: null, runningAttempt: 1 }),
+    'count-click': fakeTrainingView({ ...live, ...countAt(3), runningAttempt: 1 }),
+    'count-acts': fakeTrainingView({ ...live, ...countAt(4), runningAttempt: 1 }),
+    'count-early': fakeTrainingView({
+      ...exampleVerdict(lesson.id, lesson.title, 'turn', HEAD_ATTACK_CHECK, EARLY, null),
+      ...countAt(4),
+    }),
+  };
+}
+const countFixtures = countStates();
+
+// One hand-built judgment, then a second attempt with that same receipt available in Results.
+function resultStates() {
+  const lesson = TECHS.find((t) => t.id === 'olm-melee-cycle');
+  const following = TECHS.find((t) => t.id === 'olm-melee-setup');
+  if (!lesson || !following) throw new Error('Missing 4:1 lessons');
+  const identity = { techId: lesson.id, title: lesson.title, practiceTeaching: lesson.teaching };
+  const next = { techId: following.id, title: following.title, courseId: 'great_olm', revisit: false };
+  // Its first turn practiced alone, and a lesson of the way back after a mistake.
+  const [turn, recovery] = ['olm-melee-turn', 'olm-mage-recover'].map((id) => {
+    const found = TECHS.find((t) => t.id === id);
+    if (!found) throw new Error(`Missing ${id}`);
+    return { techId: found.id, title: found.title, practiceTeaching: found.teaching };
+  });
+  const review = {
+    tick: 8,
+    sectionId: 'cycle',
+    cycle: 1,
+    evidence: 'Reaching the Turn Olm tile',
+    reason: 'You stayed on the Swing here tile instead of running to the Turn Olm tile.',
+  };
+  const missed: ResultReceipt = {
+    ...miss,
+    techId: lesson.id,
+    id: 1,
+    unit: 1,
+    tick: review.tick,
+    evidence: review.evidence,
+    reason: review.reason,
+    tip: 'Run to the Turn Olm tile on your second swing.',
+  };
+  const passed: ResultReceipt = { ...clean, id: 1, unit: 1, techId: lesson.id };
+  const aided = { ...passed, assisted: true, aids: { ghost: true, stepMarkers: false } };
+  const unplayed: ResultReceipt = {
+    ...missed,
+    techId: recovery.techId,
+    reason: 'You cast on the wrong tick.',
+    evidence: 'Your first cast back in the cycle',
+    tip: undefined,
+    practice: [{ check: 'Your first cast back in the cycle', techId: 'olm-mage-cycle' }],
+    matching: { variation: 0, recovery: true },
+  };
+  function verdict(receipt: ResultReceipt, who = identity) {
+    const canReview = receipt.outcome === 'miss';
+    return fakeTrainingView({
+      ...who,
+      phase: 'verdict',
+      next,
+      actions: { ...LIVE_ACTIONS, review: canReview },
+      receipts: [receipt],
+      latestJudged: receipt,
+      reviewableReceipt: canReview ? receipt.id : null,
+      review: canReview ? review : null,
+      assisted: receipt.assisted,
+      help: { ...DEFAULT_HELP, ghost: receipt.assisted },
+      stats: { unit: 'attempt', attempts: receipt.assisted ? 0 : 1, cleanPasses: receipt === passed ? 1 : 0 },
+    });
+  }
+  const history = fakeTrainingView({ ...verdict(missed), phase: 'live', runningAttempt: 2 });
+  function reviewing(mode: 'solo' | 'guided' | 'watch', from = history) {
+    return fakeTrainingView({
+      ...from,
+      mode: 'review',
+      phase: 'reviewing',
+      runningAttempt: null,
+      reviewReturn: { attempt: 2, mode },
+      actions: { ...WATCH_ACTIONS, review: false },
+      transport: { position: 8, captured: 9, length: 9, playing: false, ended: true },
+      variation: { name: 'West wall', index: 0, count: 2 },
+    });
+  }
+  return {
+    'first-guided': fakeTrainingView({
+      ...identity,
+      mode: 'guided',
+      guided: { state: 'between', hold: null },
+      practiceRuleDue: true,
+    }),
+    'first-drill': fakeTrainingView({ ...identity, phase: 'preparing', practiceRuleDue: true }),
+    'result-history': history,
+    'result-guided': fakeTrainingView({ ...FIXTURES['guided-played-through-ready'], ...identity }),
+    'result-assisted': verdict(aided),
+    'result-miss': verdict(missed),
+    'result-clean': verdict(passed),
+    'result-revisit': fakeTrainingView({
+      ...verdict(passed),
+      next: { ...next, techId: lesson.id, title: lesson.title, revisit: true },
+    }),
+    'result-review': reviewing('solo'),
+    'result-review-watch': reviewing('watch'),
+    'result-review-guided': reviewing('guided'),
+    // A miss with one lesson to practice it in; one in a recovery lesson, whose example goes before the
+    // practice it has as well (that is in Results).
+    'result-offer': verdict({ ...missed, practice: [{ check: review.evidence, techId: turn.techId }] }),
+    // The same offer while the fight goes on, to separate practice.
+    'result-offer-live': fakeTrainingView({
+      techId: following.id,
+      title: following.title,
+      phase: 'live',
+      runningAttempt: 1,
+      actions: LIVE_ACTIONS,
+      missed: {
+        tick: 20,
+        sectionId: 'lap',
+        cycle: 1,
+        name: 'first swing',
+        reason: 'You missed the first swing after Olm attacked. Click the melee hand as he attacks.',
+        help: { practice: [{ check: 'first swing', techId: 'olm-melee-turn' }] },
+      },
+    }),
+    'result-recover': verdict(unplayed, recovery),
+    'result-review-recover': reviewing('solo', verdict(unplayed, recovery)),
+    // That practice, with the way back to the lap (`wayBackIn`): done, played through, and still going.
+    'result-back': verdict({ ...passed, techId: turn.techId }, turn),
+    'result-back-guided': fakeTrainingView({ ...FIXTURES['guided-played-through-ready'], ...turn }),
+    'result-back-live': fakeTrainingView({
+      ...verdict({ ...missed, techId: turn.techId }, turn),
+      phase: 'live',
+      runningAttempt: 2,
+    }),
+  };
+}
+const resultFixtures = resultStates();
+
+// Presentation samples, not timing evidence. The recovery preview borrows the 4:1 lesson's
+// catalog slot so the study pane, steps and transport are the real ones.
+type Check = NonNullable<TrainingSessionView['check']>;
+const checked = (state: Check['state'], happened: string, answer: string | null = null): Check => ({
+  state,
+  happened,
+  answer,
+});
+const readings = {
+  empty: checked('open', 'No hit yet'),
+  attack: checked('open', 'Olm hit you once'),
+  double: checked('fix', 'Olm hit you twice', 'Skip a hit next cycle.'),
+  rest: checked('good', 'Olm hit you once', "You're in the cycle. Keep going."),
+  special: checked('fix', 'Olm used his special', 'His next attack starts a new cycle.'),
+};
+const recoveryTitle = 'Get back into the cycle';
+const recoveryStudy = {
+  lengthTicks: 30,
+  marks: [
+    { offset: 0, tag: 'Hit twice', label: 'Hit twice', observation: 'Olm hits you twice.' },
+    { offset: 12, tag: 'Skip a hit', label: 'Skip a hit', observation: 'One hit instead of two.' },
+    { offset: 20, tag: 'Swing twice', label: 'Swing twice', observation: 'Attack, then rest.' },
+  ],
+};
+
+function checkAt(frame: number) {
+  if (frame < 2) return readings.empty;
+  if (frame < 6) return readings.attack;
+  // A late second attack corrects the initial reading. Keep it through the run back and swing.
+  if (frame < 9) return readings.rest;
+  if (frame < 16) return readings.double;
+  return frame < 20 ? readings.attack : readings.rest;
+}
+
+/** The way back the `result-back*` states carry; the app owns it, so no session view does. */
+export function wayBackIn(fixture: TrainingStripFixture) {
+  if (!fixture.startsWith('result-back')) return undefined;
+  const { techId, title } = resultFixtures['result-miss'];
+  return { techId, title, detail: 'West wall · Drill', label: 'Back to lesson' };
+}
+
+/** A hand-built transport over the lesson's actual words. No preparation, world or engine ticks. */
+const WATCH_EXAMPLES = {
+  // Lesson, frames before the section starts, last frame, inspection frame. Include the
+  // settled opening and Watch-only continuation, not just the length of the judged lap.
+  three: ['olm-mage-cycle', 4, 17, 9],
+  four: ['olm-melee-cycle', 2, 19, 11],
+  turn: ['olm-melee-turn', 1, 10, 6],
+  zulrah: ['zulrah-start-and-tail', 0, 48, 14],
+  bandos: ['bandos-door-altar-lap', 4, 29, 14],
+  sphere: ['olm-prayer-spheres', 0, 8, 4],
+  count: ['olm-turn-timing', 3, 8, 6],
+  shadow: ['olm-shadow-west-lap', 1, 67, 31],
+  'shadow-east': ['olm-shadow-east-lap', 1, 47, 21],
+} as const;
+
+export function watchAt(view: TrainingSessionView, frame: number, state: WatchView['state']): TrainingSessionView {
+  const { watch, transport } = view;
+  if (!watch || !transport) return view;
+  const position = Math.max(0, Math.min(frame, transport.length - 1));
+  const ended = position === transport.length - 1;
+  const playing = !ended && state === 'playing';
+  const example = Object.values(WATCH_EXAMPLES).find(([id]) => id === view.techId);
+  const lesson = TECHS.find((tech) => tech.id === view.techId);
+  const { study, count, lap } = lesson ?? {};
+  const frames = Array.from({ length: transport.length }, (_, tick) => ({ tick }));
+  const recovery = view.title === recoveryTitle;
+  const shown = recovery
+    ? studyView(recoveryStudy, frames, 0, position)
+    : study && example
+      ? studyView(study, frames, example[1] - (study.clipStartOffset ?? 0), position)
+      : null;
+  // The lap's marks are on its parts' first casts, five ticks apart from there.
+  const mark = shown?.current == null ? null : shown.marks[shown.current];
+  const sincePart = mark === null || !example ? 0 : position - example[1] - mark.offset;
+  return fakeTrainingView({
+    ...view,
+    transport: { ...transport, position, playing, ended },
+    // The counted lesson opens on 1, the tick after Olm acted.
+    ...(count ? countAt((position % count.length) + 1) : { count: null }),
+    watch: {
+      ...watch,
+      state: ended ? 'ended' : state,
+      study: shown,
+    },
+    ...(lap && mark
+      ? lapAt(
+          view.techId,
+          playing ? 'watching' : 'paused',
+          mark.tag,
+          Math.floor(sincePart / 5) + 1,
+          mark.repeat ? 'repeat' : 'active',
+        )
+      : lesson && lap
+        ? { lap: lapView(lesson, 'ready', null) }
+        : {}),
+    ...(recovery && { check: checkAt(position) }),
+    phase: playing ? 'watching' : 'paused',
+  });
+}
+
+function watchStates([id, , last, inspect]: (typeof WATCH_EXAMPLES)[keyof typeof WATCH_EXAMPLES]) {
+  const lesson = TECHS.find((tech) => tech.id === id);
+  if (!lesson) throw new Error(`Unknown Watch example: ${id}`);
+  const { variations } = lesson;
+  const opening = fakeTrainingView({
+    techId: id,
+    title: lesson.title,
+    mode: 'watch',
+    phase: 'paused',
+    prompt: null,
+    actions: { ...WATCH_ACTIONS, review: false },
+    variation: variations?.length ? { name: variations[0].name, index: 0, count: variations.length } : null,
+    transport: { position: 0, length: last + 1, captured: last + 1, playing: false, ended: false },
+    watch: {
+      state: 'opening',
+      variation: 0,
+      teaching: resolvedTeaching(lesson, 0),
+      study: null,
+    },
+  });
+  return {
+    opening: watchAt(opening, 0, 'opening'),
+    playing: watchAt(opening, inspect - 1, 'playing'),
+    paused: watchAt(opening, inspect, 'paused'),
+    zero: watchAt(opening, 0, 'paused'),
+    step: watchAt(opening, 1, 'paused'),
+    resume: watchAt(opening, 1, 'playing'),
+    ended: watchAt(opening, last, 'ended'),
+    first: fakeTrainingView({ ...watchAt(opening, last, 'ended'), practiceRuleDue: true }),
+    back: watchAt(opening, last - 1, 'paused'),
+  };
+}
+
+// ?trainingStrip=watch-four-paused, watch-turn-zero, watch-three-step, watch-zulrah-ended, etc.
+type WatchFixture = `watch-${keyof typeof WATCH_EXAMPLES}-${keyof ReturnType<typeof watchStates>}`;
+const watchFixtures = Object.fromEntries(
+  Object.entries(WATCH_EXAMPLES).flatMap(([name, example]) =>
+    Object.entries(watchStates(example)).map(([state, view]) => [`watch-${name}-${state}`, view]),
+  ),
+);
+
+function checkStates() {
+  const four = watchStates(WATCH_EXAMPLES.four);
+  const base = fakeTrainingView({
+    ...four.opening,
+    title: recoveryTitle,
+    transport: { ...four.opening.transport!, length: 31, captured: 31 },
+    watch: {
+      ...four.opening.watch!,
+      teaching: {
+        focus:
+          'In a good cycle Olm hits you once. If he hits you twice instead of once, you need to skip a hit to get back into the cycle.',
+      },
+    },
+  });
+  const drill = {
+    title: recoveryTitle,
+    phase: 'live',
+    actions: LIVE_ACTIONS,
+    prompt: null,
+    runningAttempt: 1,
+  } as const;
+  const fixed = watchAt(base, 26, 'paused');
+  return {
+    'watch-check-opening': watchAt(base, 0, 'opening'),
+    'watch-check-playing': watchAt(base, 0, 'playing'),
+    'watch-check-empty': watchAt(base, 1, 'paused'),
+    'watch-check-attack': watchAt(base, 2, 'paused'),
+    'watch-check-double': watchAt(base, 9, 'paused'),
+    'watch-check-fix': watchAt(base, 14, 'paused'),
+    'watch-check-rest': fixed,
+    'watch-check-plain': fakeTrainingView({ ...fixed, watch: { ...fixed.watch!, study: null } }),
+    'watch-check-special': fakeTrainingView({ ...watchAt(base, 2, 'paused'), check: readings.special }),
+    'watch-four-check': fakeTrainingView({ ...four.paused, check: readings.rest }),
+    'check-empty': fakeTrainingView({ ...drill, check: readings.empty }),
+    'check-attack': fakeTrainingView({ ...drill, check: readings.attack }),
+    'check-double': fakeTrainingView({ ...drill, check: readings.double }),
+    'check-rest': fakeTrainingView({ ...drill, check: readings.rest }),
+    'check-special': fakeTrainingView({ ...drill, check: readings.special }),
+    'check-guided': fakeTrainingView({
+      ...exampleHold('Run to the Turn Olm tile.'),
+      title: recoveryTitle,
+      check: readings.double,
+    }),
+    'check-review': fakeTrainingView({ ...resultFixtures['result-review'], check: readings.rest }),
+  };
+}
+const checkFixtures = checkStates();
+export type TrainingStripFixture =
+  | keyof typeof FIXTURES
+  | keyof typeof consoleStates
+  | keyof typeof practiceFixtures
+  | keyof typeof lapFixtures
+  | keyof typeof resultFixtures
+  | keyof typeof countFixtures
+  | keyof typeof checkFixtures
+  | WatchFixture;
 export const TRAINING_STRIP_FIXTURES = {
   ...Object.fromEntries(Object.entries(FIXTURES).map(([key, v]) => [key, receiptFixture(v)])),
   ...consoleStates,
+  ...practiceFixtures,
+  ...lapFixtures,
+  ...resultFixtures,
+  ...countFixtures,
+  ...checkFixtures,
+  ...watchFixtures,
 } as Record<TrainingStripFixture, TrainingSessionView>;
 
 export function isTrainingStripFixture(value: string | null): value is TrainingStripFixture {

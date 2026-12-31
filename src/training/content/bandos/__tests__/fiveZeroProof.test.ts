@@ -11,7 +11,7 @@ import type { Situation, TakeInput, TickInput, Tile } from '../../../model';
 import { walkTo } from '../../../tech';
 import { bandosState, GRAARDOR, SHOOT } from '../binding';
 import { SHADOW_SEEDS, SHADOW_SERGEANT_SEEDS } from '../seeds';
-import shadowCrossing from '../shadow-crossing.tech';
+import shadowLap from '../shadow-lap.tech';
 import { ANGLERFISH, lapInputs, PILE, shadowAttack, shadowSituation, TAKE } from '../shadowLap';
 
 /**
@@ -150,7 +150,7 @@ interface Row {
 }
 
 function play(sit: Situation, inputs: ReadonlyMap<number, Step[]>, through: number): Row[] {
-  const tech = { ...shadowCrossing, situation: { ...sit, prefix: [], throughTick: 0 } };
+  const tech = { ...shadowLap, situation: { ...sit, prefix: [], throughTick: 0 } };
   const engine = plainEngineFor(tech, itemStats);
   const driver = new TrainingDriver(engine);
   driver.applySituation(tech);
@@ -265,7 +265,7 @@ describe('the Shadow lessons declare the video', () => {
 
 describe.skipIf(!WITH_ITEM_STATS)("GeChallengeM's no-tickloss 5:0 on the engine, with the game item stats", () => {
   it("drops the anglerfish as the first pile, the one the lessons' Take names", () => {
-    const lesson = shadowCrossing;
+    const lesson = shadowLap;
     const sit = shadowSituation({ sergeants: false, ...SHADOW_SEEDS, throughTick: 6 });
     const driver = new TrainingDriver(plainEngineFor({ ...lesson, situation: sit }, itemStats));
     const { sample } = driver.applySituation({ ...lesson, situation: sit });

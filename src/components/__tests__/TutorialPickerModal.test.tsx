@@ -1,210 +1,1024 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { stressFights } from '../../harness/ui/TrainingCatalogPreview';
+import { mixedCourse, stressFights } from '../../harness/ui/TrainingCatalogPreview';
+import { TRAINING_STRIP_FIXTURES } from '../../harness/ui/trainingStripFixtures';
 import { TECHS } from '../../training/catalog';
+import { EVERY_SETUP } from '../../training/model';
 import { recordSoloVerdict, resetAllTechProgress } from '../../training/progress';
-import { topicOrder } from '../../training/sessionView';
-import { resetTutorialProgress, saveTutorialProgress } from '../../tutorial/persistence';
+import type { TrainingControls } from '../../training/session';
+import { coursePlan, foldsExercises } from '../LessonCourse';
 import { TutorialPickerModal, type TutorialPickerModalProps } from '../TutorialPickerModal';
-import { trainingCourseForEncounterKind, trainingFights } from '../trainingCourses';
+import { trainingFights } from '../trainingCourses';
 
 const click = (name: RegExp | string) => fireEvent.click(screen.getByRole('button', { name }));
+function search(value: string) {
+  if (!screen.queryByRole('textbox')) click(/^Search .* lessons$/);
+  fireEvent.change(screen.getByRole('textbox'), { target: { value } });
+}
+const row = (id: string) => document.querySelector<HTMLButtonElement>(`[data-tech-id="${id}"]`)!;
+const selected = () => document.querySelector('[data-tech-id][aria-current="true"]');
+const west = { encounter: 'great_olm', key: 'wall', choice: 'west' };
+const olm = trainingFights().find((c) => c.id === 'great_olm')!;
+const initialCourseId = olm.id;
+const lesson = (id: string) => olm.lessons().find((t) => t.id === id)!;
+const next = { courseId: olm.id, techId: 'olm-melee-setup', title: lesson('olm-melee-setup').title, revisit: false };
+const lastMiss = {
+  techId: 'olm-melee-cycle',
+  title: lesson('olm-melee-cycle').title,
+  reason: 'You stopped short of the Turn Olm tile.',
+};
+
 function show(extra: Partial<TutorialPickerModalProps> = {}) {
   const props = {
     open: true,
-    currentSceneKind: 'yama_p3',
-    onStartTech: vi.fn(),
-    onStart: vi.fn(),
+    onLaunch: vi.fn(),
+    onSelectLesson: vi.fn(),
     onClose: vi.fn(),
+    onDockedChange: vi.fn(),
+    onCancelLeave: vi.fn(),
+    onConfirmLeave: vi.fn(),
     ...extra,
   };
   return { ...render(<TutorialPickerModal {...props} />), props };
 }
-const primary = () => document.querySelector('.tp-choice[data-primary], .tp-start .osrs-btn--primary');
-const row = (id: string) => document.querySelector<HTMLElement>(`[data-tech-id="${id}"]`)!;
-const attempt = (id: string) =>
-  recordSoloVerdict({ techId: id, goalVersion: TECHS.find((t) => t.id === id)!.goalVersion, passed: false });
+
 afterEach(() => {
   cleanup();
   resetAllTechProgress();
-  resetTutorialProgress('main');
 });
 
-describe('paused Lessons chooser', () => {
-  it('explains an encounter before a lobby player chooses it; Back returns to the list', () => {
-    show({ currentSceneKind: 'lobby' });
-    expect(screen.getByRole('heading', { name: 'Boss lessons' })).toBeVisible();
-    click(/^Yama · Phase 3/);
-    const back = screen.getByRole('button', { name: 'Lessons home' });
-    const title = screen.getByRole('heading', { name: 'Yama lessons' });
-    const close = screen.getByRole('button', { name: 'Close lessons' });
-    expect(title).toBeVisible();
-    expect(screen.getByText('Phase 3')).toBeVisible();
-    expect(title.compareDocumentPosition(back) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(back.nextElementSibling).toHaveAttribute('aria-hidden', 'true');
-    expect(back.nextElementSibling?.nextElementSibling).toBe(close);
-    click('Lessons home');
-    expect(screen.getByRole('heading', { name: 'Boss lessons' })).toBeVisible();
-  });
-  // Home lists every trained fight, discovered from the lessons; a fight without lessons opens on home.
-  it('lists the trained fights on home, and opens there from a fight that has no lessons', () => {
-    show({ currentSceneKind: 'duke' });
-    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
-      'Simulator tours',
-      'Boss lessons',
-    ]);
-    const fights = screen.getByRole('heading', { name: 'Boss lessons' }).closest('section')!;
-    expect([...fights.querySelectorAll('.tp-choice b')].map((b) => b.textContent)).toEqual(
-      trainingFights().map((fight) => [fight.title, fight.subtitle].filter(Boolean).join(' · ')),
-    );
+describe('Lessons home', () => {
+  it('falls back to home from an untrained encounter and keeps course subtitles separate from the intro', () => {
+    show({ initialCourseId: 'duke_sucellus' });
     expect(screen.queryByRole('button', { name: /Duke/ })).toBeNull();
-    expect(document.querySelector('[data-tech-id]')).toBeNull();
-    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(selected()).toBeNull();
+    const yama = trainingFights().find((c) => c.id === 'yama_p3')!;
+    expect(screen.queryByText(yama.intro!)).toBeNull();
+    click(/^Yama · Phase 3/);
+    expect(screen.getByRole('heading', { name: 'Yama lessons' })).toBeVisible();
+    expect(screen.getAllByText(yama.intro!)).toHaveLength(1);
+    click('Lessons');
+    expect(screen.getByRole('heading', { name: 'Boss lessons' })).toBeVisible();
   });
-  it('puts path, destination and focused lessons on one page with one recommendation and no extra start controls', () => {
-    show();
-    expect(primary()).toBe(row('yama-mage-prayers'));
-    expect(document.querySelectorAll('[data-primary]')).toHaveLength(1);
-    const lessons = trainingCourseForEncounterKind('yama_p3')!.lessons();
-    expect(document.querySelectorAll('[data-tech-id]')).toHaveLength(lessons.length);
-    expect(screen.queryByRole('button', { name: 'Drill' })).toBeNull();
-    expect(primary()).toHaveTextContent('View lesson');
-    expect(screen.getByRole('region', { name: 'Shadow Crash' })).toContainElement(row('yama-crash-read'));
-    const drills = screen.getByRole('heading', { name: 'Mechanics' }).closest('section')!;
-    expect([...drills.querySelectorAll('.tp-topic')].map((region) => region.getAttribute('aria-label'))).toEqual(
-      topicOrder(TECHS, 'yama_p3').filter((topic) => lessons.some((t) => t.topic === topic && t.purpose === 'drill')),
-    );
-    expect(document.querySelectorAll('[data-tech-id] .tp-choice-text > span')).toHaveLength(1);
-    expect(screen.getByRole('heading', { name: 'Methods' })).toBeVisible();
-    expect(screen.getByRole('region', { name: 'Melee' })).toContainElement(row('yama-melee-step-out'));
-    expect(drills).not.toContainElement(row('yama-melee-step-out'));
-    expect(row('yama-melee-step-out')).not.toHaveAttribute('data-node');
-    expect(document.querySelector('button:disabled')).toBeNull();
-  });
-  it('shows every step, and the shared intro when comparing descriptions', () => {
-    const { props } = show({ currentSceneKind: 'bandos' });
-    const method = screen.getByRole('region', { name: 'Door-altar' });
-    expect(method.querySelector('h3')).toHaveTextContent('Door-altar');
-    click('Show descriptions');
-    const info = trainingCourseForEncounterKind('bandos')!
-      .lessons()
-      .find((t) => t.topic === 'Door-altar')!.topicInfo!;
-    expect(method.querySelector('p')).toHaveTextContent(`${info.payoff} ${info.intro}`);
-    // Its steps numbered in build order; other steps may join, so only these three's relative order is pinned.
-    const steps = [...method.querySelectorAll<HTMLElement>('[data-tech-id]')];
-    expect(steps.map((el) => el.dataset.node)).toEqual(steps.map((_, index) => String(index + 1)));
-    const ids = steps.map((el) => el.dataset.techId);
-    const built = ['bandos-run-under', 'bandos-door-altar-lap', 'bandos-door-altar'].map((id) => ids.indexOf(id));
-    expect(built.every((at) => at >= 0)).toBe(true);
-    expect(built).toEqual([...built].sort((a, b) => a - b));
-    expect(primary()).toBe(row('bandos-run-under'));
-    expect(document.querySelectorAll('.tp-open')).toHaveLength(1);
-    expect(screen.queryByText('Next')).toBeNull();
-    const sergeants = screen.getAllByRole('region', { name: 'Sergeants' });
-    expect(sergeants.find((region) => region.contains(row('bandos-sergeants')))).toBeDefined();
-    // A drill sharing the method's topic is listed with the drills, never as a step of the method.
-    expect(screen.getByRole('heading', { name: 'Mechanics' })).toBeInTheDocument();
-    const drill = sergeants.find((region) => region.contains(row('bandos-offtick-prayers')));
-    expect(drill).toBeDefined();
-    expect(drill).not.toContainElement(row('bandos-sergeants'));
-    expect(screen.queryByRole('textbox')).toBeNull();
-    fireEvent.click(row('bandos-door-altar'));
-    expect(props.onStartTech).not.toHaveBeenCalled();
-    click('Watch');
-    expect(props.onStartTech).toHaveBeenCalledExactlyOnceWith('bandos-door-altar', 'watch');
-  });
-  it('compares descriptions before choosing, without starting or selecting anything', () => {
+  it.each([
+    ['Getting Started', 'main'],
+    ['Advanced tools', 'advanced'],
+    ['Plugins', 'plugins'],
+  ])('starts %s directly from home through the shared launch callback', (label, tourId) => {
     const { props } = show();
-    click('Show descriptions');
-    expect(screen.getByRole('button', { name: 'Hide descriptions' })).toHaveAttribute('aria-expanded', 'true');
-    const crash = row('yama-crash-read').closest('.tp-topic')!;
-    const melee = row('yama-melee-step-out').closest('.tp-topic')!;
-    expect(crash.querySelector('.tp-topic-head p')).toBeVisible();
-    expect(melee.querySelector('h3')).toHaveTextContent('Melee');
-    expect(melee.querySelector('.tp-topic-head p')).toBeNull();
-    expect(row('yama-melee-step-out').querySelector('.tp-choice-text > span')).toBeVisible();
-    for (const lesson of trainingCourseForEncounterKind('yama_p3')!.lessons()) {
-      expect(row(lesson.id)).toHaveTextContent(lesson.about!);
-    }
-    click('Hide descriptions');
-    expect(document.querySelectorAll('[data-tech-id] .tp-choice-text > span')).toHaveLength(1);
-    expect(document.querySelector('[data-selected]')).toBeNull();
-    expect(props.onStartTech).not.toHaveBeenCalled();
+    click(new RegExp(`^${label}`));
+    expect(props.onLaunch).toHaveBeenCalledExactlyOnceWith({ kind: 'tour', tourId });
+  });
+  it.each([1, 4])('uses only author metadata to recommend an introduction in a %i-course directory', (count) => {
+    const fights = stressFights(12)
+      .filter((f) => !f.startHere)
+      .slice(0, count);
+    show({ fights });
+    expect(screen.queryByText('Start here')).toBeNull();
+    expect(screen.getByRole('button', { name: /^Getting Started/ })).toBeEnabled();
+  });
+  it('offers outcomes, a single metadata-driven starting point and simulator tours, not a second Start here', () => {
+    const { props } = show();
+    expect(screen.getByRole('heading', { name: 'Lessons' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Simulator tours' })).toBeVisible();
+    for (const course of trainingFights()) expect(screen.getByText(course.summary!)).toBeVisible();
+    expect(screen.queryByText(olm.intro!)).toBeNull();
+    click(/^Zulrah .*Start here/);
+    expect(selected()).toBe(row('zulrah-start-and-tail'));
+    expect(props.onSelectLesson).toHaveBeenLastCalledWith(expect.objectContaining({ fromStart: true }));
+    expect(screen.queryByText('Selected')).toBeNull();
+    expect(screen.queryByText('Start here')).toBeNull();
+    click('Lessons');
+    expect(screen.getByText('Start here')).toBeVisible();
+    expect(props.onSelectLesson).toHaveBeenLastCalledWith(null);
+    expect(props.onLaunch).not.toHaveBeenCalled();
+  });
+  it('pins Continue separately from the missed step, opening either one without a launch', () => {
+    const { props } = show({ next, lastMiss });
+    expect(screen.getAllByText('Continue')).toHaveLength(1);
+    click(`Last miss: ${lastMiss.title} ${lastMiss.reason}`);
+    expect(selected()).toBe(row(lastMiss.techId));
+    expect(row(next.techId)).toHaveTextContent('Next');
+    click('Lessons');
+    click(`Great Olm Next: ${next.title} Continue`);
+    expect(selected()).toBe(row(next.techId));
+    expect(props.onLaunch).not.toHaveBeenCalled();
+  });
+  it('does not mark a revisit as new', () => {
+    show({ next: { ...next, revisit: true } });
+    expect(screen.getByText(`Revisit: ${next.title}`)).toBeVisible();
+  });
+  it.each([30, 40] as const)('keeps all %i outcomes and tours reachable at scale', (count) => {
+    const fights = stressFights(count);
+    const { props } = show({ fights });
+    expect(document.querySelectorAll('.tp-home .tp-choice')).toHaveLength(count);
+    expect(document.querySelectorAll('.tp-home .tp-choice-text > span')).toHaveLength(count);
+    click('Simulator tours');
+    click(/^Getting Started/);
+    expect(props.onLaunch).toHaveBeenCalledWith({ kind: 'tour', tourId: 'main' });
+    click(`Boss lessons (${count})`);
+    search('missingxyz');
+    expect(screen.getByText('No matching lessons')).toBeVisible();
+    click('Show all bosses');
+    expect(document.querySelectorAll('.tp-home .tp-choice')).toHaveLength(count);
+  });
+  it('resumes the same tour without opening a new one', () => {
+    const { props } = show({ runningTourId: 'plugins' });
+    click(/^Plugins .*Resume tour/);
+    expect(props.onClose).toHaveBeenCalledOnce();
+    expect(props.onLaunch).not.toHaveBeenCalled();
+  });
+});
+
+describe('paused examples and practice paths', () => {
+  const sphere = { techId: 'olm-prayer-spheres', variation: 2, goalVersion: 1, position: 4 };
+  const cycle = { techId: 'olm-melee-cycle', variation: 1, goalVersion: 1, position: 11 };
+  const path = { ...next, techId: cycle.techId, title: lesson(cycle.techId).title };
+  it.each([
+    'your fight',
+    'your lesson',
+    'your tour',
+  ])('only requests a held restore after an explicit action over %s', (protectedActivity) => {
+    const { props, rerender } = show({ protectedActivity, pausedExamples: [sphere], next: path });
+    click(`Paused example: ${lesson(sphere.techId).title}`);
+    expect(props.onSelectLesson).not.toHaveBeenCalled();
+    expect(props.onLaunch).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Play' })).toBeNull();
+    click('Open paused example');
+    expect(props.onLaunch).toHaveBeenCalledExactlyOnceWith({
+      kind: 'example',
+      techId: sphere.techId,
+      variation: 2,
+      filter: null,
+      resume: sphere,
+    });
+    rerender(
+      <TutorialPickerModal
+        {...props}
+        pendingLeave={{
+          current: protectedActivity,
+          destination: lesson(sphere.techId).title,
+          action: 'Open paused example',
+        }}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Leave · Open paused example' })).toBeVisible();
+    click('Cancel');
+    expect(props.onCancelLeave).toHaveBeenCalledOnce();
+    expect(props.onConfirmLeave).not.toHaveBeenCalled();
+    expect(props.onSelectLesson).not.toHaveBeenCalled();
+  });
+  it('preserves Play over a protected activity on Continue, then offers a filtered restore on the paused row', () => {
+    const { props } = show({
+      protectedActivity: 'your fight',
+      initialTechId: cycle.techId,
+      initialFilter: west,
+      initialFromStart: true,
+      pausedExamples: [cycle],
+    });
+    expect(screen.getByRole('button', { name: 'Play' })).toBeVisible();
+    fireEvent.click(row('olm-melee-setup'));
+    expect(row(cycle.techId)).toHaveTextContent('Paused');
+    fireEvent.click(row(cycle.techId));
+    click('Open paused example');
+    expect(props.onLaunch).toHaveBeenCalledExactlyOnceWith({
+      kind: 'example',
+      techId: cycle.techId,
+      variation: 1,
+      filter: west,
+      resume: cycle,
+    });
+  });
+  it('pauses but keeps the matching Watch when search hides the player', () => {
+    const pause = vi.fn();
+    const view = TRAINING_STRIP_FIXTURES['watch-four-playing'];
+    const { props } = show({
+      initialTechId: view.techId,
+      session: { view, controls: { pause } as unknown as TrainingControls },
+    });
+    search('magic');
+    search('magic sphere');
+    click('Clear search');
+    expect(pause).toHaveBeenCalledOnce();
+    expect(props.onSelectLesson).toHaveBeenCalledOnce();
+    expect(props.onLaunch).not.toHaveBeenCalled();
+    expect(selected()).toBe(row(view.techId));
+  });
+  it('offers only the most recent paused example beside Continue, even when its exact destination is also Next', () => {
+    const { props } = show({ next: path, pausedExamples: [cycle, sphere] });
+    expect(screen.getAllByRole('button', { name: /Paused example:/ })).toHaveLength(1);
+    click(/Great Olm.*Continue/);
+    expect(props.onSelectLesson).toHaveBeenLastCalledWith({
+      techId: cycle.techId,
+      variation: 0,
+      filter: null,
+      fromStart: true,
+    });
+    click('Lessons');
+    click(`Paused example: ${path.title}`);
+    expect(selected()).toBe(row(cycle.techId));
+    expect(props.onSelectLesson).toHaveBeenLastCalledWith({ techId: cycle.techId, variation: 1, filter: null });
+    expect(props.onLaunch).not.toHaveBeenCalled();
+  });
+  it('shows a separate paused destination even with no progress, metadata start or current course', () => {
+    const { props } = show({ fights: [olm], pausedExamples: [{ ...sphere, techId: 'gone' }, sphere] });
+    expect(screen.queryByText('Continue')).toBeNull();
+    click(`Paused example: ${lesson(sphere.techId).title}`);
+    expect(props.onSelectLesson).toHaveBeenLastCalledWith({ techId: sphere.techId, variation: 2, filter: null });
+    expect(screen.getByRole('button', { name: /Example: Melee sphere/ })).toBeVisible();
+    expect(props.onLaunch).not.toHaveBeenCalled();
+  });
+  it('uses the explicit Next intent only once, not the identity of the lesson, and never forwards it to Play', () => {
+    const { props, rerender } = show({
+      initialTechId: cycle.techId,
+      initialFromStart: true,
+      next: path,
+      pausedExamples: [cycle],
+    });
+    expect(props.onSelectLesson).toHaveBeenLastCalledWith({
+      techId: cycle.techId,
+      variation: 0,
+      filter: null,
+      fromStart: true,
+    });
+    click('Play');
+    expect(props.onLaunch).toHaveBeenCalledExactlyOnceWith({
+      kind: 'example',
+      techId: cycle.techId,
+      variation: 0,
+      filter: null,
+      play: true,
+    });
+    rerender(<TutorialPickerModal {...props} initialFromStart={false} />);
+    expect(props.onSelectLesson).toHaveBeenLastCalledWith({ techId: cycle.techId, variation: 1, filter: null });
+    fireEvent.click(row('olm-melee-setup'));
+    expect(row(cycle.techId)).toHaveTextContent('Next');
+    expect(row(cycle.techId)).toHaveTextContent('Paused');
+    fireEvent.click(row(cycle.techId));
+    expect(row(cycle.techId)).not.toHaveTextContent('Paused');
+    expect(props.onSelectLesson).toHaveBeenLastCalledWith({ techId: cycle.techId, variation: 1, filter: null });
+  });
+  it('retains the chosen world across position updates, bookmark retirement and dock changes without reselecting', () => {
+    const { props, rerender } = show({ initialTechId: sphere.techId, pausedExamples: [sphere] });
+    rerender(<TutorialPickerModal {...props} pausedExamples={[{ ...sphere, position: 6 }]} dock={{ right: 0 }} />);
+    rerender(<TutorialPickerModal {...props} pausedExamples={[]} />);
+    expect(props.onSelectLesson).toHaveBeenCalledExactlyOnceWith({ techId: sphere.techId, variation: 2, filter: null });
+    click('Play');
+    expect(props.onLaunch).toHaveBeenLastCalledWith(expect.objectContaining({ variation: 2 }));
+    fireEvent.click(row('olm-mage-cycle'));
+    click(/^Handle a special, /);
+    expect(row(sphere.techId)).not.toHaveTextContent('Paused');
+  });
+  it('respects an explicit search world and does not silently replace a filtered example', () => {
+    const { props } = show({
+      initialTechId: 'olm-melee-setup',
+      initialFilter: { ...west, choice: 'east' },
+      pausedExamples: [cycle, sphere],
+    });
+    expect(row(cycle.techId)).not.toHaveTextContent('Paused');
+    click(/^Handle a special, /);
+    expect(row(sphere.techId)).toHaveTextContent('Paused');
+    fireEvent.click(row(cycle.techId));
+    expect(props.onSelectLesson).toHaveBeenLastCalledWith({
+      techId: cycle.techId,
+      variation: 0,
+      filter: { ...west, choice: 'east' },
+    });
+    click('Lessons');
+    click(`Paused example: ${path.title}`);
+    expect(props.onSelectLesson).toHaveBeenLastCalledWith({ techId: cycle.techId, variation: 1, filter: null });
+    search('magic sphere');
+    fireEvent.click(document.querySelector('.tp-matches .tp-choice')!);
+    expect(props.onSelectLesson).toHaveBeenLastCalledWith({ techId: sphere.techId, variation: 0, filter: null });
+    expect(props.onLaunch).not.toHaveBeenCalled();
+  });
+});
+
+describe('a step with a linked exercise', () => {
+  it('offers no separate link: the exercise is its own row, practiced from there', () => {
+    const { props } = show({ initialTechId: 'zulrah-steps-together' });
+    expect(selected()).toBe(row('zulrah-steps-together'));
+    expect(screen.queryByText(/separately/)).toBeNull();
+    expect(screen.queryByText(/^Back to/)).toBeNull();
+    fireEvent.click(row('zulrah-venom-clouds'));
+    click('Drill');
+    expect(props.onLaunch).toHaveBeenCalledExactlyOnceWith({
+      kind: 'practice',
+      techId: 'zulrah-venom-clouds',
+      mode: 'drill',
+      variation: 0,
+      filter: null,
+    });
+  });
+});
+
+describe('data-derived course sections', () => {
+  it('shows Yama’s walkthrough, focused exercises, method and destination with one set of start controls', () => {
+    show({ initialCourseId: 'yama_p3' });
+    expect(selected()).toBe(row('yama-mage-prayers'));
+    expect(document.querySelectorAll('[data-tech-id]')).toHaveLength(10);
+    expect(row('yama-mage-phase').closest('section')).toHaveTextContent('Full fight');
+    expect(row('yama-crash-read').closest('section')).toHaveTextContent('Exercises');
+    expect(row('yama-melee-step-out').closest('section')).toHaveTextContent('Methods');
+    expect(screen.getAllByRole('button', { name: 'Play' })).toHaveLength(1);
+    expect(screen.queryByRole('navigation', { name: 'Course sections' })).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Search Yama lessons' })).toBeVisible();
   });
   it('suggests the next unattempted step, then the whole phase, never requiring success', () => {
     const path = ['yama-mage-prayers', 'yama-mage-crash', 'yama-mage-waves', 'yama-mage-flares'];
-    for (const [i, id] of path.entries()) {
-      attempt(id);
-      const { unmount } = show();
-      expect(primary()).toBe(row(path[i + 1] ?? 'yama-mage-phase'));
+    for (const [i, techId] of path.entries()) {
+      recordSoloVerdict({ techId, goalVersion: TECHS.find((t) => t.id === techId)!.goalVersion, passed: false });
+      const { unmount } = show({ initialCourseId: 'yama_p3' });
+      expect(selected()).toBe(row(path[i + 1] ?? 'yama-mage-phase'));
       unmount();
     }
   });
-  it.each([
-    ['Getting started', 'main'],
-    ['Advanced tools', 'advanced'],
-    ['Plugins', 'plugins'],
-  ])('starts %s directly from Lessons home', (label, id) => {
-    const { props } = show({ currentSceneKind: 'lobby' });
-    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
-      'Simulator tours',
-      'Boss lessons',
+  it('compares method explanations without launching, numbering the steps in buildsOn order', () => {
+    const course = trainingFights().find((c) => c.title === 'General Graardor')!;
+    const { props } = show({ initialCourseId: course.id });
+    expect(selected()).toBe(row('bandos-run-under'));
+    click(/^Door-altar/);
+    const infoOf = (topic: string) => course.lessons().find((t) => t.topic === topic)!.topicInfo!;
+    expect(screen.getByText(infoOf('Door-altar').payoff)).toBeVisible();
+    const steps = [...document.querySelectorAll('.tp-steps [data-tech-id]')];
+    for (const [i, t] of steps.entries()) {
+      expect(t.querySelector('.tp-node')).toHaveTextContent(String(i + 1));
+      const prerequisite = course.lessons().find((item) => item.id === t.getAttribute('data-tech-id'))!.buildsOn;
+      if (prerequisite) expect(steps.slice(0, i)).toContain(row(prerequisite));
+    }
+    click(/^Shadow 5:0/);
+    expect(selected()).toHaveTextContent(/^1/);
+    expect(screen.getByText(infoOf('Shadow 5:0').payoff)).toBeVisible();
+    expect(screen.getAllByText(course.intro!)).toHaveLength(1);
+    expect(props.onLaunch).not.toHaveBeenCalled();
+  });
+  it('does not invent a course intro for a methods-only course', () => {
+    const course = { ...olm, intro: undefined, lessons: () => olm.lessons().filter((t) => t.purpose === 'method') };
+    show({ initialCourseId, fights: [course] });
+    expect(document.querySelector('.tp-course-intro')).toBeNull();
+    expect(screen.queryByText('Walkthrough')).toBeNull();
+    expect(screen.getByText('Which hand?')).toBeVisible();
+  });
+  it.each([20, 21])('keeps search and real sections available across the old %i-lesson cutoff', (count) => {
+    const source = stressFights(12).find((c) => c.id === 'fixture-0')!;
+    const course = { ...source, lessons: () => source.lessons().slice(0, count) };
+    show({ initialCourseId: course.id, fights: [course] });
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.getByRole('button', { name: /^Search .* lessons$/ })).toBeVisible();
+    expect(screen.queryByRole('navigation', { name: 'Course sections' })).toBeNull();
+    expect(row('fixture-path-10')).toHaveTextContent(/^11/);
+    expect(screen.getByRole('heading', { name: 'Methods' })).toBeVisible();
+    click(/^Pillar stacks/);
+    expect(selected()).toBe(row('fixture-stack-1'));
+    click(/^Alternating prayers/);
+    expect(selected()).toBe(row('fixture-alternate-0'));
+    expect(screen.getAllByRole('button', { name: 'Play' })).toHaveLength(1);
+  });
+  it('explains the selected hand above its steps and starts both hands at step one', () => {
+    show({ initialCourseId });
+    const intro = screen.getByText(olm.intro!);
+    const hands = screen.getByRole('button', { name: /^Sanguinesti staff.*Mage hand/ });
+    expect(screen.queryByRole('navigation', { name: 'Course sections' })).toBeNull();
+    expect(intro.compareDocumentPosition(hands) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(hands.querySelector('small')).toHaveTextContent('3:0');
+    expect(screen.getByText(lesson('olm-mage-drag').topicInfo!.payoff)).toBeVisible();
+    expect(selected()).toBe(row('olm-mage-drag'));
+    click(/^Dragon hunter lance/);
+    expect(screen.getByText(lesson('olm-melee-cycle').topicInfo!.payoff)).toBeVisible();
+    expect(selected()).toBe(row('olm-melee-cycle'));
+    expect(row('olm-melee-cycle')).toHaveTextContent(/^1/);
+    expect(row('olm-melee-setup')).toHaveTextContent(/^2/);
+    expect(row('olm-melee-recover')).toHaveTextContent(/^3/);
+    expect(screen.getByRole('heading', { name: 'Exercises' })).toBeVisible();
+    expect(screen.queryByText('Full fight')).toBeNull();
+    expect(screen.queryByText('Count guide')).toBeNull();
+    click(/^Handle a special, /);
+    fireEvent.click(document.querySelector('.tp-exercises [data-tech-id]')!);
+    expect(row('olm-melee-cycle')).toBeVisible();
+    expect(row('olm-mage-cycle')).toBeNull();
+  });
+  it('names the two Shadow rows by their wall, each with its own steps', () => {
+    show({ initialCourseId });
+    const rows = [
+      [/^Shadow · West wall/, '12:0', ['west-start', 'west-lap']],
+      [/^Shadow · East wall/, '8:1', ['east-start', 'east-lap']],
+    ] as const;
+    for (const [name, count, steps] of rows) {
+      const method = screen.getByRole('button', { name });
+      expect(method).toHaveTextContent(new RegExp(`Mage hand${count}$`));
+      fireEvent.click(method);
+      const ids = steps.map((step) => `olm-shadow-${step}`);
+      expect(selected()).toBe(row(ids[0]));
+      const listed = [...document.querySelectorAll('.tp-steps [data-tech-id]')];
+      expect(listed.map((each) => each.getAttribute('data-tech-id'))).toEqual(ids);
+      expect(screen.getByText(lesson(ids[0]).topicInfo!.payoff)).toBeVisible();
+      for (const id of ids) {
+        fireEvent.click(row(id)!);
+        const page = document.querySelector('.tp-study')!;
+        const lap = lesson(id).lap!;
+        expect(page).toHaveTextContent(lap.sign);
+        expect(page).toHaveTextContent("Don't stand on it. Numbers name tiles.");
+        expect(page).toHaveTextContent('Start at LR.');
+        expect(page.querySelector('dt[data-start]')).toHaveTextContent(lap.parts[lap.start].label);
+        expect([...page.querySelectorAll('dd')].map((d) => d.textContent)).toEqual(lap.parts.map((p) => p.meaning));
+        if (id === ids[0]) {
+          expect(page).toHaveTextContent('casts every 5 ticks. Olm turns or attacks every 4');
+          expect(page).toHaveTextContent('switch back to Accurate');
+          expect(page.querySelectorAll('dt')).toHaveLength(2);
+        }
+      }
+    }
+  });
+  it("leaves out the other wall's Shadow row under the wall filter", () => {
+    show({ initialCourseId });
+    click('Wall');
+    click('West');
+    expect(screen.getByRole('button', { name: /^Shadow · West wall/ })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Shadow · East wall/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /^Sanguinesti staff/ })).toBeVisible();
+  });
+  it('keeps an expanded course’s choice and explanation alongside its steps', () => {
+    const extra = mixedCourse()
+      .lessons()
+      .filter((t) => t.purpose === 'learn');
+    show({ initialCourseId, fights: [{ ...olm, lessons: () => [...extra, ...olm.lessons()] }] });
+    expect(screen.getByText(olm.intro!)).toBeVisible();
+    click(/^Dragon hunter lance/);
+    expect(screen.getByText(lesson('olm-melee-cycle').topicInfo!.payoff)).toBeVisible();
+    expect(selected()).toBe(row('olm-melee-cycle'));
+  });
+  it('reaches all 12 mixed-course IDs through the actual sections without inventing phases', () => {
+    const course = mixedCourse();
+    const { props } = show({ fights: [course], initialCourseId: course.id });
+    const found = new Set<string>();
+    function walk() {
+      for (const button of document.querySelectorAll<HTMLButtonElement>('[data-tech-id]')) {
+        fireEvent.click(button);
+        found.add(button.dataset.techId!);
+        expect(selected()).toBe(button);
+      }
+    }
+    walk();
+    click(/^Alternating prayers/);
+    walk();
+    expect(screen.queryByText('Phases')).toBeNull();
+    expect(screen.queryByText('Full fight')).toBeNull();
+    expect(found.size).toBe(12);
+    expect(found).toEqual(new Set(course.lessons().map((t) => t.id)));
+    expect(props.onLaunch).not.toHaveBeenCalled();
+  });
+  it('keeps a single exercise simple, with no empty groups or filter', () => {
+    const course = stressFights(12).find((f) => f.id === 'fixture-2')!;
+    show({ fights: [course], initialCourseId: course.id });
+    expect(screen.getByRole('heading', { name: 'Exercises' })).toBeVisible();
+    expect(screen.queryByRole('navigation')).toBeNull();
+    expect(screen.queryByText('Filter')).toBeNull();
+    expect(selected()).toBe(row('fixture-single-2'));
+  });
+  it('lists a phase separately from the full fight and keeps contract methods distinct', () => {
+    const [one, two, three, four] = mixedCourse().lessons();
+    const method = { ...four, topic: 'Pillar stacks' };
+    const course = {
+      ...olm,
+      filter: undefined,
+      lessons: () => [
+        { ...one, presentation: 'phase' as const, purpose: 'drill' as const },
+        { ...two, purpose: 'fight' as const },
+        method,
+        { ...method, id: three.id, encounter: 'contract' },
+      ],
+    };
+    show({ fights: [course], initialCourseId });
+    expect(screen.getByRole('heading', { name: 'Phases' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Full fight' })).toBeVisible();
+    const options = screen.getAllByRole('button', { name: /Pillar stacks/ });
+    fireEvent.click(options[1]);
+    expect(selected()).toBe(row(three.id));
+    fireEvent.click(options[0]);
+    expect(selected()).toBe(row(method.id));
+  });
+});
+
+describe('a course with many exercises', () => {
+  const RESTART = 'Start again after a mistake';
+  const SPECIAL = 'Handle a special';
+  const ALONE = 'olm-turn-timing';
+  /** The only shipped lesson of its group. */
+  const RESTARTS = 'olm-mage-recover';
+  // One group of several exercises is shipped: a stand-in moves one of them, for two.
+  const course = {
+    ...olm,
+    lessons: () => olm.lessons().map((t) => (t.id === 'olm-prayer-spheres' ? { ...t, exerciseGroup: RESTART } : t)),
+  };
+  const group = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}, \\d+ exercises?$`) });
+  const listed = () =>
+    [...document.querySelectorAll('.tp-exercises [data-tech-id]')].map((each) => each.getAttribute('data-tech-id'));
+  it.each(
+    trainingFights().map((c) => [c.id, c] as const),
+  )('folds the exercises of %s only where they are many', (id, c) => {
+    expect(foldsExercises(coursePlan(c))).toBe(id === 'great_olm');
+    show({ initialCourseId: id });
+    expect(screen.queryAllByRole('button', { name: /, \d+ exercises?$/ })).toHaveLength(id === 'great_olm' ? 1 : 0);
+    if (id !== 'great_olm') {
+      const drills = c.lessons().filter((t) => t.purpose === 'drill');
+      expect(new Set(listed())).toEqual(new Set(drills.map((t) => t.id)));
+    }
+  });
+  it('shows each group’s name and count, one group’s exercises at a time, and selects nothing by it', () => {
+    const { props } = show({ initialCourseId, fights: [course] });
+    const before = selected();
+    vi.mocked(props.onSelectLesson).mockClear();
+    const inGroup = (name: string) =>
+      course
+        .lessons()
+        .filter((t) => t.exerciseGroup === name)
+        .map((t) => t.id);
+    expect(listed()).toEqual([ALONE]);
+    for (const [name, other] of [
+      [RESTART, SPECIAL],
+      [SPECIAL, RESTART],
+    ]) {
+      expect(group(name)).toHaveAccessibleName(`${name}, ${inGroup(name).length} exercises`);
+      fireEvent.click(group(name));
+      expect(group(name)).toHaveAttribute('aria-expanded', 'true');
+      expect(group(other)).toHaveAttribute('aria-expanded', 'false');
+      expect(new Set(listed())).toEqual(new Set([ALONE, ...inGroup(name)]));
+    }
+    fireEvent.click(group(SPECIAL));
+    expect(listed()).toEqual([ALONE]);
+    expect(selected()).toBe(before);
+    expect(props.onSelectLesson).not.toHaveBeenCalled();
+  });
+  it('opens the selected lesson’s group by itself, also when a search chose it', () => {
+    show({ initialTechId: RESTARTS, fights: [course] });
+    expect(group(RESTART)).toHaveAttribute('aria-expanded', 'true');
+    expect(selected()).toBe(row(RESTARTS));
+    // Looking at the other group leaves the selection, and choosing in it keeps it open.
+    fireEvent.click(group(SPECIAL));
+    expect(document.querySelector('.tp-study')).toHaveAttribute('data-preview-tech-id', RESTARTS);
+    fireEvent.click(row('olm-crystal-burst'));
+    expect(group(SPECIAL)).toHaveAttribute('aria-expanded', 'true');
+    search('restart the mage lap');
+    fireEvent.click(document.querySelector('.tp-matches .tp-choice')!);
+    expect(group(RESTART)).toHaveAttribute('aria-expanded', 'true');
+    expect(selected()).toBe(row(RESTARTS));
+  });
+  it('lists an exercise with no other in its group itself, among the closed groups', () => {
+    show({ initialCourseId });
+    const timing = lesson('olm-turn-timing');
+    expect(timing.exerciseGroup).toBeNull();
+    expect(lesson(RESTARTS).exerciseGroup).toBe(RESTART);
+    expect(listed()).toEqual([timing.id, RESTARTS]);
+    for (const id of listed()) {
+      fireEvent.click(row(id!));
+      expect(selected()).toBe(row(id!));
+    }
+    expect(screen.queryByRole('button', { name: new RegExp(`^${RESTART}`) })).toBeNull();
+    expect(group(SPECIAL)).toHaveAttribute('aria-expanded', 'false');
+  });
+});
+
+describe('a lesson with many examples', () => {
+  it('says the wall and count once, then lists every example by its own name, the one shown among them', () => {
+    // No shipped lesson has more than four on a wall: a stand-in with six.
+    const few = lesson('olm-melee-recover');
+    const [world] = few.variations!.filter((v) => v.setup === 'west');
+    const all = Array.from({ length: 6 }, (_, index) => ({ ...world, index, name: `West wall, case ${index + 1}` }));
+    const crowded = { ...few, variations: all };
+    const { props } = show({
+      initialTechId: few.id,
+      initialFilter: west,
+      fights: [{ ...olm, lessons: () => olm.lessons().map((t) => (t.id === few.id ? crowded : t)) }],
+    });
+    const shown = all.find((v) => v.watchFirst) ?? all[0];
+    const own = (name: string) => {
+      const rest = name.replace(/^West wall, /, '');
+      return rest.charAt(0).toUpperCase() + rest.slice(1);
+    };
+    const chooser = screen.getByRole('button', { name: new RegExp(`^West wall · ${all.length} examples`) });
+    expect(chooser).toHaveTextContent(own(shown.name));
+    fireEvent.click(chooser);
+    const options = [...document.querySelectorAll('.tp-examples button')].slice(1);
+    expect(options.map((b) => b.textContent)).toEqual(all.map((v) => own(v.name)));
+    expect(options.filter((b) => b.getAttribute('aria-current') === 'true').map((b) => b.textContent)).toEqual([
+      own(shown.name),
     ]);
-    expect(primary()).toHaveTextContent('Getting started');
-    click(new RegExp(`^${label}`));
-    expect(props.onStart).toHaveBeenCalledExactlyOnceWith(id);
-    expect(props.onClose).toHaveBeenCalledOnce();
+    const other = all.find((v) => v !== shown)!;
+    click(own(other.name));
+    expect(props.onSelectLesson).toHaveBeenLastCalledWith(expect.objectContaining({ variation: other.index }));
   });
-  it('asks at the selected tour when leaving a fight; cancelling stays on home', () => {
-    const { props } = show({ fightInProgress: true });
-    click('Lessons home');
-    click(/^Getting started/);
-    expect(props.onStart).not.toHaveBeenCalled();
-    click('Cancel');
-    expect(document.querySelector('[data-confirm-leave]')).toBeNull();
-    click(/^Plugins/);
+  it('keeps a small set by its full names', () => {
+    show({ initialTechId: 'olm-mage-repeat' });
+    const [first, second] = lesson('olm-mage-repeat').variations!;
+    click(/^Example: /);
+    expect(document.querySelector('.tp-examples')).toHaveTextContent(first.name);
+    expect(document.querySelector('.tp-examples')).toHaveTextContent(second.name);
+  });
+});
+
+describe('the count of a whole lap', () => {
+  it('is on the goal of the lesson that plays it, never on a step’s', () => {
+    show({ initialTechId: 'olm-melee-cycle' });
+    const goal = () => document.querySelector('.tp-goal')!.textContent;
+    expect(goal()).toBe(`Goal (4:1) ${lesson('olm-melee-cycle').about}`);
+    fireEvent.click(row('olm-melee-setup'));
+    expect(goal()).toBe(`Goal ${lesson('olm-melee-setup').about}`);
+  });
+});
+
+describe('finding a part of a lap', () => {
+  const opening = TRAINING_STRIP_FIXTURES['watch-shadow-opening'];
+  const pull = opening.watch!;
+  const playing = (view = opening) => ({
+    view,
+    controls: { seek: vi.fn(), pause: vi.fn() } as never as TrainingControls,
+  });
+  function find(session: ReturnType<typeof playing>, extra: Partial<TutorialPickerModalProps> = {}) {
+    const shown = show({ initialCourseId, session, ...extra });
+    search('PULL');
+    const hit = screen.getByRole('button', { name: /\(includes PULL\)/ });
+    expect(shown.props.onLaunch).not.toHaveBeenCalled();
+    fireEvent.click(hit);
+    expect(selected()).toBe(row('olm-shadow-west-lap'));
+    return shown;
+  }
+  it('selects the lap and holds its fresh example on that part, once', () => {
+    expect(pull.state).toBe('opening');
+    const mark = pull.study!.marks.find((m) => m.tag === 'PULL' && !m.repeat)!;
+    const session = playing();
+    const { props, rerender } = find(session);
+    expect(session.controls.seek).toHaveBeenCalledExactlyOnceWith(mark.frame);
+    rerender(<TutorialPickerModal {...props} session={{ ...session }} />);
+    expect(session.controls.seek).toHaveBeenCalledOnce();
+    expect(props.onLaunch).not.toHaveBeenCalled();
+  });
+  it('leaves a paused example on its own frame, and touches nothing over a protected activity', () => {
+    const paused = playing(TRAINING_STRIP_FIXTURES['watch-shadow-paused']);
+    find(paused);
+    expect(paused.controls.seek).not.toHaveBeenCalled();
+    cleanup();
+    const kept = playing();
+    find(kept, { protectedActivity: 'your fight' });
+    expect(kept.controls.seek).not.toHaveBeenCalled();
+  });
+  it('opens the lap as usual for any other search', () => {
+    const session = playing();
+    show({ initialCourseId, session });
+    search('shadow west full cycle');
+    fireEvent.click(document.querySelector('.tp-matches .tp-choice')!);
+    expect(session.controls.seek).not.toHaveBeenCalled();
+  });
+});
+
+describe('subject search and the optional setup filter', () => {
+  it('says advice every match shares once, over the matches', () => {
+    show({ initialCourseId });
+    search('shadow');
+    const { intro } = lesson('olm-shadow-west-lap').topicInfo!;
+    expect(lesson('olm-shadow-east-lap').topicInfo!.intro).toBe(intro);
+    expect(screen.getAllByText(intro!)).toHaveLength(1);
+    search('mage hand');
+    expect(screen.queryByText(intro!)).toBeNull();
+  });
+  it('browses without a search field, with search and dismissal available from either header', () => {
+    const { props } = show();
+    for (const label of ['Search all lessons', 'Search Great Olm lessons']) {
+      if (label !== 'Search all lessons') click(/^Great Olm/);
+      const toggle = screen.getByRole('button', { name: label });
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByRole('textbox')).toBeNull();
+      fireEvent.click(toggle);
+      expect(screen.getByRole('textbox', { name: label })).toBeVisible();
+      fireEvent.click(toggle);
+      expect(screen.queryByRole('textbox')).toBeNull();
+    }
+    expect(props.onLaunch).not.toHaveBeenCalled();
+  });
+  it('explains an unknown global count without inventing a method', () => {
+    show();
+    search('4:0');
+    expect(screen.getByText(/first number is how many times you attack/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /4:0/ })).toBeNull();
+    click('Show all bosses');
+    expect(screen.getByText('Boss lessons')).toBeVisible();
+  });
+  it('keeps a global stage query on Back, without launching a lesson while typing', () => {
+    const { props } = show({ fights: stressFights(12) });
+    search('Zuk');
+    expect(screen.queryByRole('button', { name: /^Yama/ })).toBeNull();
+    expect(props.onSelectLesson).not.toHaveBeenCalled();
+    fireEvent.click(document.querySelector('.tp-matches .tp-choice')!);
+    click('Results');
+    expect(screen.getByRole('textbox')).toHaveValue('Zuk');
+    expect(props.onLaunch).not.toHaveBeenCalled();
+  });
+  it.each([
+    ['Follow the shield', 'fixture-path-10', '11'],
+    ['Split the stack and attack', 'fixture-stack-2', '3'],
+  ])('finds %s in the dock and keeps its original step number and selection across a blank search', (title, id, number) => {
+    const { props } = show({ fights: stressFights(12), initialCourseId: 'fixture-0', dock: { right: 0 } });
+    search(title);
+    click(new RegExp(`^${title}`));
+    expect(selected()).toBe(row(id));
+    expect(row(id).querySelector('.tp-node')).toHaveTextContent(number);
+    search('xyzzy');
+    expect(screen.getByText('No matching lessons')).toBeVisible();
+    click('Clear search');
+    expect(selected()).toBe(row(id));
+    expect(props.onLaunch).not.toHaveBeenCalled();
+  });
+  it('applies search intent without starting, then launches the selected example and practice through the shared callback', () => {
+    const { props } = show();
+    search('4:1 west drill');
+    const result = screen.getByText(lesson('olm-melee-cycle').title).closest('button')!;
+    expect(result).toHaveTextContent(/Great Olm/);
+    fireEvent.click(result);
+    expect(selected()).toBe(row('olm-melee-cycle'));
+    expect(props.onSelectLesson).toHaveBeenLastCalledWith({ techId: 'olm-melee-cycle', variation: 1, filter: west });
+    expect(screen.getByRole('button', { name: 'Drill' })).toHaveClass('osrs-btn--primary');
+    expect(props.onLaunch).not.toHaveBeenCalled();
+    click('Play');
+    expect(props.onLaunch).toHaveBeenLastCalledWith({
+      kind: 'example',
+      techId: 'olm-melee-cycle',
+      variation: 1,
+      filter: west,
+      play: true,
+    });
+    click('Drill');
+    expect(props.onLaunch).toHaveBeenLastCalledWith({
+      kind: 'practice',
+      techId: 'olm-melee-cycle',
+      mode: 'drill',
+      variation: 1,
+      filter: west,
+    });
+    click('Results');
+    expect(screen.getByRole('textbox')).toHaveValue('4:1 west drill');
+  });
+  it('never combines an incompatible wall and recognition outcome', () => {
+    const { props } = show();
+    search('olm east hit drill');
+    fireEvent.click(document.querySelector('.tp-matches .tp-choice')!);
+    const call = vi.mocked(props.onSelectLesson).mock.calls.at(-1)![0]!;
+    expect(call.filter?.choice).toBe('east');
+    const world = olm.lessons().find((t) => t.id === call.techId)?.variations?.[call.variation!];
+    expect(world?.setup).toBe('east');
+    expect(props.onLaunch).not.toHaveBeenCalled();
+  });
+  it.each([
+    null,
+    west,
+  ])('opens on the first example of the wall with filter %j, and practices from whichever is shown', (filter) => {
+    const { props } = show({ initialCourseId, initialFilter: filter, initialTechId: 'olm-mage-repeat' });
+    const examples = olm
+      .lessons()
+      .find((t) => t.id === 'olm-mage-repeat')!
+      .variations!.filter((v) => v.setup === (filter?.choice ?? 'east'));
+    expect(examples).toHaveLength(2);
+    const [opened, other] = examples;
+    expect(screen.getByRole('button', { name: /^Example:/ })).toHaveTextContent(opened.name);
+    expect(props.onSelectLesson).toHaveBeenLastCalledWith({
+      techId: 'olm-mage-repeat',
+      variation: opened.index,
+      filter,
+    });
+    click(/^Example:/);
+    click(other.name);
+    expect(props.onSelectLesson).toHaveBeenLastCalledWith({
+      techId: 'olm-mage-repeat',
+      variation: other.index,
+      filter,
+    });
+    expect(props.onLaunch).not.toHaveBeenCalled();
+    click('Guided');
+    expect(props.onLaunch).toHaveBeenCalledExactlyOnceWith({
+      kind: 'practice',
+      techId: 'olm-mage-repeat',
+      mode: 'guided',
+      variation: other.index,
+      filter,
+    });
+  });
+  it('keeps the filter for compatible steps, excludes an unavailable world and clears it on leaving', () => {
+    const example = olm.lessons().find((t) => t.id === 'olm-melee-recover')!;
+    const restricted = { ...example, variations: example.variations?.slice(0, 1) };
+    const course = { ...olm, lessons: () => olm.lessons().map((t) => (t.id === example.id ? restricted : t)) };
+    const { props } = show({ initialCourseId, fights: [course] });
+    click('Wall');
+    click('West');
+    click(/^Dragon hunter lance/);
+    expect(row(example.id)).toBeNull();
+    fireEvent.click(row('olm-melee-setup'));
+    click('Guided');
+    expect(props.onLaunch).toHaveBeenLastCalledWith(expect.objectContaining({ mode: 'guided', filter: west }));
+    click('Remove West filter');
+    expect(row(example.id)).toBeVisible();
+    click('Wall');
+    click('West');
+    click('Lessons');
+    click(/^Great Olm/);
+    expect(screen.queryByRole('button', { name: 'Remove West filter' })).toBeNull();
+    expect(document.querySelector('.tp-study')).not.toHaveTextContent(/Both walls|East wall|West wall/);
+  });
+  it('offers East, West and Both walls, none of them chosen by default, each with a chip that removes it', () => {
+    const { props } = show({ initialCourseId });
+    const options = () => [...document.querySelectorAll<HTMLElement>('.tp-filter-options button')];
+    const pressed = () => options().flatMap((b) => (b.getAttribute('aria-pressed') === 'true' ? [b.textContent] : []));
+    click('Wall');
+    expect(options().map((b) => b.textContent)).toEqual(['East', 'West', 'Both walls']);
+    expect(pressed()).toEqual([]);
+    fireEvent.click(row('olm-mage-splash'));
+    const lessons = document.querySelectorAll('[data-tech-id]').length;
+    const both = { ...west, choice: EVERY_SETUP };
+    click('Wall');
+    click('Both walls');
+    // Nothing is left out, and the example opens on its usual wall.
+    expect(document.querySelectorAll('[data-tech-id]')).toHaveLength(lessons);
+    const usual = lesson('olm-mage-splash').variations![0];
+    expect(usual.setup).toBe('east');
+    const opened = { techId: 'olm-mage-splash', variation: usual.index };
+    expect(props.onSelectLesson).toHaveBeenLastCalledWith({ ...opened, filter: both });
+    click('Drill');
+    expect(props.onLaunch).toHaveBeenLastCalledWith(expect.objectContaining({ mode: 'drill', filter: both }));
+    click('Wall');
+    expect(pressed()).toEqual(['Both walls']);
+    click('Remove Both walls filter');
+    expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull();
+    expect(props.onSelectLesson).toHaveBeenLastCalledWith({ ...opened, filter: null });
+    click('Drill');
+    expect(props.onLaunch).toHaveBeenLastCalledWith(expect.objectContaining({ mode: 'drill', filter: null }));
+  });
+  it('launches practice from the example it shows, also over a fight where it is only text', () => {
+    const { props } = show({
+      initialTechId: 'olm-melee-cycle',
+      initialFilter: west,
+      protectedActivity: 'your Great Olm fight',
+    });
+    const launched = (variation: number, filter: typeof west | null) => {
+      for (const mode of ['guided', 'drill'] as const) {
+        click(mode === 'guided' ? 'Guided' : 'Drill');
+        const launch = { kind: 'practice', techId: 'olm-melee-cycle', mode, variation, filter };
+        expect(props.onLaunch).toHaveBeenLastCalledWith(launch);
+      }
+    };
+    launched(1, west);
+    click('Remove West filter');
+    launched(0, null);
+    expect(props.onSelectLesson).not.toHaveBeenCalled();
+  });
+  it('goes back to the usual wall when West is removed or both are mixed, though its example is paused there', () => {
+    const paused = { techId: 'olm-melee-cycle', goalVersion: 1, variation: 1, position: 4 };
+    const { props } = show({ initialTechId: 'olm-melee-cycle', initialFilter: west, pausedExamples: [paused] });
+    expect(props.onSelectLesson).toHaveBeenLastCalledWith({ techId: 'olm-melee-cycle', variation: 1, filter: west });
+    click('Remove West filter');
+    expect(props.onSelectLesson).toHaveBeenLastCalledWith({ techId: 'olm-melee-cycle', variation: 0, filter: null });
+    click('Wall');
+    click('Both walls');
+    const both = { ...west, choice: EVERY_SETUP };
+    expect(props.onSelectLesson).toHaveBeenLastCalledWith({ techId: 'olm-melee-cycle', variation: 0, filter: both });
+    // West asked for again restores its pause.
+    click('Wall');
+    click('West');
+    expect(props.onSelectLesson).toHaveBeenLastCalledWith({ techId: 'olm-melee-cycle', variation: 1, filter: west });
+  });
+  it.each(['2:0', '13:0', '7:0', '4:0'])('explains %s without offering a nonexistent lesson', (count) => {
+    const { props } = show({ initialCourseId });
+    search(count);
+    expect(screen.getByText('No lesson for this one yet.')).toBeVisible();
+    expect(screen.getByText(/first number is how many times you attack/)).toBeVisible();
+    expect(document.querySelector('.tp-study')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Play' })).toBeNull();
+    click('Show all lessons');
+    expect(selected()).toBe(row('olm-mage-drag'));
+    expect(props.onLaunch).not.toHaveBeenCalled();
+  });
+  it('opens search hits for tours without starting them', () => {
+    const { props } = show();
+    search('plugins');
+    fireEvent.click(document.querySelector('.tp-matches .tp-choice')!);
+    expect(props.onLaunch).not.toHaveBeenCalled();
     click('Start tour');
-    expect(props.onStart).toHaveBeenCalledExactlyOnceWith('plugins');
+    expect(props.onLaunch).toHaveBeenCalledWith({ kind: 'tour', tourId: 'plugins' });
   });
-  // With one trained fight it is the suggestion; with several, the fight is the player's choice. Each
-  // case gets its own catalog, so both stay covered whichever fights ship lessons.
-  it('suggests a sole fight after Getting started, but a running tour still comes first', () => {
-    saveTutorialProgress('main', { lastStep: 0, completed: true });
-    const sole = trainingFights().slice(0, 1);
-    const { unmount } = show({ currentSceneKind: 'lobby', fights: sole });
-    expect(primary()).toHaveTextContent(sole[0].title);
-    expect(screen.getByRole('button', { name: /^Getting started/ })).toBeEnabled();
-    unmount();
-    show({ currentSceneKind: 'lobby', fights: sole, runningTourId: 'plugins' });
-    expect(primary()).toHaveTextContent('Resume tour');
-  });
-  it('suggests no fight after Getting started when several have lessons', () => {
-    saveTutorialProgress('main', { lastStep: 0, completed: true });
-    show({ currentSceneKind: 'lobby', fights: stressFights(12) });
-    expect(primary()).toBeNull();
-    expect(screen.getByRole('button', { name: /^Getting started/ })).toBeEnabled();
-  });
-  it('confirms the centred Watch before replacing a tour, even on a wide screen', () => {
-    const { props } = show({ dock: { right: 0 }, runningTourId: 'main' });
+});
+
+describe('one selection across presentations and leave protection', () => {
+  it('keeps the tour’s chooser modal and confirms Play, not selection, before replacing it', () => {
+    const { props, rerender } = show({
+      initialCourseId,
+      dock: { right: 0 },
+      runningTourId: 'main',
+      protectedActivity: 'Getting Started',
+    });
     expect(screen.getByRole('dialog')).toHaveAttribute('aria-modal', 'true');
-    fireEvent.click(row('yama-perfect-dodge'));
-    expect(document.querySelector('[data-leave-fight]')).toBeNull();
-    click('Watch');
-    expect(screen.getByText('This ends your current tour.')).toBeVisible();
-    expect(props.onStartTech).not.toHaveBeenCalled();
-    click('Watch lesson');
-    expect(props.onStartTech).toHaveBeenCalledExactlyOnceWith('yama-perfect-dodge', 'watch');
-    expect(props.onClose).toHaveBeenCalledOnce();
+    fireEvent.click(row('olm-mage-cycle'));
+    expect(props.onLaunch).not.toHaveBeenCalled();
+    click('Play');
+    expect(props.onLaunch).toHaveBeenCalledWith(expect.objectContaining({ kind: 'example', play: true }));
+    rerender(
+      <TutorialPickerModal
+        {...props}
+        pendingLeave={{
+          current: 'Getting Started',
+          destination: 'Keep Olm turning as you cast',
+          action: 'Play example',
+        }}
+      />,
+    );
+    click('Leave · Play example');
+    expect(props.onConfirmLeave).toHaveBeenCalledOnce();
+    expect(props.onLaunch).toHaveBeenCalledOnce();
   });
-  it('resumes the same tour without confirming or starting another run', () => {
-    const { props } = show({ currentSceneKind: 'lobby', runningTourId: 'plugins' });
-    click(/^Getting started/);
-    expect(screen.getByText('This ends your current tour.')).toBeVisible();
-    click(/^Plugins Resume tour/);
-    expect(props.onClose).toHaveBeenCalledOnce();
-    expect(props.onStart).not.toHaveBeenCalled();
+  it.each(['guided', 'drill'] as const)('switches the selected preview and starts %s directly, never Play', (mode) => {
+    const { props } = show({ initialCourseId: 'yama_p3', initialTechId: 'yama-mage-flares', dock: { right: 0 } });
+    expect(selected()).toBe(row('yama-mage-flares'));
+    for (const techId of ['yama-mage-crash', 'yama-mage-waves']) {
+      fireEvent.click(row(techId));
+      expect(selected()).toBe(row(techId));
+      expect(document.querySelector('[data-preview-tech-id]')).toHaveAttribute('data-preview-tech-id', techId);
+      expect(props.onSelectLesson).toHaveBeenLastCalledWith(expect.objectContaining({ techId }));
+    }
+    expect(props.onLaunch).not.toHaveBeenCalled();
+    click(mode === 'guided' ? 'Guided' : 'Drill');
+    expect(props.onLaunch).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ kind: 'practice', techId: 'yama-mage-waves', mode }),
+    );
+    for (const button of screen.getAllByRole('button')) expect(button.tabIndex).toBe(-1);
+  });
+  it('docks next to the scene without treating scene input as a dismissal', () => {
+    const { props, rerender } = show({ initialCourseId, dock: { right: 320 } });
+    const overlay = document.querySelector<HTMLElement>('.tp-overlay')!;
+    expect(overlay.style.getPropertyValue('--tp-dock-right')).toBe('320px');
+    fireEvent.pointerDown(overlay, { button: 0 });
+    fireEvent.click(overlay, { button: 0 });
+    expect(props.onClose).not.toHaveBeenCalled();
+    rerender(<TutorialPickerModal {...props} dock={null} />);
+    expect(props.onDockedChange).toHaveBeenLastCalledWith(false);
+    rerender(<TutorialPickerModal {...props} />);
+    expect(props.onDockedChange).toHaveBeenLastCalledWith(true);
+  });
+  it('keeps the selected step, pause control and held filter through a dock change', () => {
+    const pause = vi.fn();
+    const view = TRAINING_STRIP_FIXTURES['watch-four-playing'];
+    const { props, rerender, unmount } = show({
+      initialCourseId,
+      initialTechId: view.techId,
+      dock: { right: 32 },
+      session: { view, controls: { pause } as unknown as TrainingControls },
+    });
+    expect(props.onDockedChange).toHaveBeenCalledWith(true);
+    expect(screen.getByRole('dialog')).not.toHaveAttribute('aria-modal');
+    rerender(<TutorialPickerModal {...props} dock={null} />);
+    expect(screen.getByRole('dialog')).toHaveAttribute('aria-modal', 'true');
+    expect(selected()).toBe(row(view.techId));
+    click('Pause');
+    expect(pause).toHaveBeenCalledOnce();
+    expect(props.onSelectLesson).toHaveBeenCalledOnce();
+    expect(props.onLaunch).not.toHaveBeenCalled();
+    unmount();
+    expect(props.onDockedChange).toHaveBeenLastCalledWith(false);
+  });
+  it('leaves the engine alone while browsing, then names the exact pending launch and cancels stale requests', () => {
+    const pendingLeave = {
+      current: 'your Yama fight',
+      destination: 'Run the full melee cycle',
+      action: 'Play example',
+    };
+    const { props, rerender } = show({ initialCourseId, protectedActivity: pendingLeave.current });
+    click(/^Dragon hunter lance/);
+    expect(props.onSelectLesson).not.toHaveBeenCalled();
+    expect(props.onLaunch).not.toHaveBeenCalled();
+    click('Play');
+    expect(props.onLaunch).toHaveBeenCalledOnce();
+    rerender(<TutorialPickerModal {...props} pendingLeave={pendingLeave} />);
+    expect(screen.getByText('Leave your Yama fight?')).toBeVisible();
+    expect(document.querySelector('.tp-notice')).toHaveTextContent(pendingLeave.destination);
+    click('Cancel');
+    expect(props.onCancelLeave).toHaveBeenCalledOnce();
+    fireEvent.click(row('olm-melee-setup'));
+    expect(props.onCancelLeave).toHaveBeenCalledTimes(2);
+    search('mage');
+    expect(props.onCancelLeave).toHaveBeenCalledTimes(3);
+    expect(props.onConfirmLeave).not.toHaveBeenCalled();
+    expect(props.onClose).not.toHaveBeenCalled();
+  });
+  it('confirms tours inline without issuing a second launch', () => {
+    const pendingLeave = { current: 'your lesson', destination: 'Plugins', action: 'Start tour' };
+    const { props, rerender } = show({ protectedActivity: pendingLeave.current });
+    click(/^Plugins/);
+    expect(props.onLaunch).toHaveBeenCalledWith({ kind: 'tour', tourId: 'plugins' });
+    rerender(<TutorialPickerModal {...props} pendingLeave={pendingLeave} />);
+    click('Cancel');
+    expect(props.onCancelLeave).toHaveBeenCalledOnce();
+    expect(screen.getByRole('heading', { name: 'Lessons' })).toBeVisible();
+    expect(props.onConfirmLeave).not.toHaveBeenCalled();
+    click('Leave · Start tour');
+    expect(props.onConfirmLeave).toHaveBeenCalledOnce();
+    expect(props.onLaunch).toHaveBeenCalledOnce();
   });
   it('closes on ×, Escape or a completed left backdrop click, not a right click, down alone or drag out', () => {
     const { props } = show();
@@ -223,527 +1037,5 @@ describe('paused Lessons chooser', () => {
     click('Close lessons');
     expect(props.onClose).toHaveBeenCalledTimes(3);
     for (const b of screen.getAllByRole('button')) expect(b.tabIndex).toBe(-1);
-  });
-});
-
-describe('finding fights and lessons in a larger catalogue', () => {
-  const filter = (name: string, value: string) =>
-    fireEvent.change(screen.getByRole('textbox', { name }), { target: { value } });
-  it('filters fight names and stage aliases without selecting; tours stay available even with no matches', () => {
-    const { props } = show({ currentSceneKind: 'lobby', fights: stressFights(40) });
-    filter('Search encounters', 'something missing');
-    expect(screen.getByText('No encounters found.')).toBeVisible();
-    expect(screen.getByRole('button', { name: /^Getting started/ })).toBeVisible();
-    filter('Search encounters', 'TZKAL');
-    expect(screen.queryByRole('button', { name: /^Yama/ })).toBeNull();
-    filter('Search encounters', 'Zuk');
-    click(/^The Inferno/);
-    expect(screen.getByRole('textbox', { name: 'Search all lessons' })).toHaveValue('Zuk');
-    expect(document.querySelectorAll('[data-tech-id]')).toHaveLength(4);
-    click('Lessons home');
-    expect(screen.getByRole('textbox', { name: 'Search encounters' })).toHaveValue('Zuk');
-    expect(props.onStartTech).not.toHaveBeenCalled();
-  });
-  it('keeps a filtered lesson’s number and returns to the search after reading', () => {
-    const { props } = show({ fights: stressFights(12), initialCourseId: 'fixture-0' });
-    click('Zuk');
-    expect(document.querySelectorAll('[data-tech-id]')).toHaveLength(4);
-    filter('Search all lessons', 'follow shield');
-    const target = row('fixture-path-10');
-    expect(target).toHaveAttribute('data-node', '11');
-    expect(document.querySelectorAll('[data-tech-id]')).toHaveLength(1);
-    expect(props.onStartTech).not.toHaveBeenCalled();
-    fireEvent.click(target);
-    expect(screen.queryByRole('textbox')).toBeNull();
-    click('Back to lessons');
-    expect(screen.getByRole('textbox', { name: 'Search all lessons' })).toHaveValue('follow shield');
-    expect(row('fixture-path-10')).toHaveAttribute('data-node', '11');
-    expect(props.onStartTech).not.toHaveBeenCalled();
-  });
-  it('keeps one suggestion across paths, suggesting only started methods until a group is chosen', () => {
-    show({ fights: stressFights(40), initialCourseId: 'fixture-0' });
-    expect(primary()).toBe(row('fixture-path-0'));
-    expect(document.querySelectorAll('.tp-open')).toHaveLength(1);
-    expect(row('fixture-stack-1')).toContainElement(screen.getByText('Next'));
-    expect(row('fixture-alternate-0')).toHaveAttribute('data-node', '1');
-    expect(row('fixture-trap')).not.toHaveAttribute('data-node');
-    click('Pillar stacks');
-    expect(document.querySelectorAll('[data-tech-id]')).toHaveLength(3);
-    expect(primary()).toBe(row('fixture-stack-1'));
-    expect(primary()).toHaveTextContent('View lesson');
-    expect(screen.queryByText('Next')).toBeNull();
-    click('Alternating prayers');
-    expect(primary()).toBe(row('fixture-alternate-0'));
-    click('Corner traps');
-    expect(primary()).toBe(row('fixture-trap'));
-    expect(document.querySelectorAll('[data-tech-id]')).toHaveLength(1);
-  });
-  it('lists alternatives as one row, found by the words of any, and suggests it only while none is tried', () => {
-    /** Its entry in the index beside the list. */
-    const chooseGroup = (name: string) =>
-      fireEvent.click(within(screen.getByRole('navigation', { name: 'Lesson groups' })).getByRole('button', { name }));
-    const source = stressFights(12).find((fight) => fight.id === 'fixture-0')!;
-    const fight = (attempts: number) => ({
-      ...source,
-      lessons: () =>
-        source
-          .lessons()
-          .map((t) =>
-            t.id === 'fixture-east' && attempts ? { ...t, progress: { attempts, successes: 0, goalVersion: 1 } } : t,
-          ),
-    });
-    const { unmount } = show({ fights: [fight(0)], initialCourseId: source.id });
-    const group = () => screen.getByRole('region', { name: 'Starting side' });
-    expect(group().querySelectorAll('[data-tech-id]')).toHaveLength(1);
-    expect(row('fixture-west')).toHaveTextContent(/^Starting side$/);
-    expect(row('fixture-west')).not.toHaveAttribute('data-node');
-    click('Show descriptions');
-    expect(row('fixture-west')).toHaveTextContent('Pick the side of the pillar that gives you a clear shot.');
-    expect(group().querySelector('h3')).toBeNull();
-    for (const words of ['east side', 'west side', 'start east pillar', 'clear shot']) {
-      filter('Search all lessons', words);
-      expect([...document.querySelectorAll('[data-tech-id]')], words).toEqual([row('fixture-west')]);
-    }
-    chooseGroup('Starting side');
-    expect(primary()).toBe(row('fixture-west'));
-    unmount();
-    // Either way tried, the method is not suggested, on the page or alone.
-    show({ fights: [fight(1)], initialCourseId: source.id });
-    chooseGroup('Starting side');
-    expect(row('fixture-west')).toBeVisible();
-    expect(primary()).toBeNull();
-    expect(screen.queryByText('Next')).toBeNull();
-  });
-  it('finds a method step in the dock and previews it with its original number', () => {
-    const { props } = show({ fights: stressFights(40), initialCourseId: 'fixture-0', dock: { right: 0 } });
-    filter('Search all lessons', 'pillar split');
-    expect(document.querySelectorAll('[data-tech-id]')).toHaveLength(1);
-    expect(screen.getByRole('region', { name: 'Pillar stacks' })).toContainElement(row('fixture-stack-2'));
-    expect(row('fixture-stack-2')).toHaveAttribute('data-node', '3');
-    fireEvent.click(row('fixture-stack-2'));
-    expect(props.onStartTech).not.toHaveBeenCalled();
-    click('Watch');
-    expect(props.onStartTech).toHaveBeenCalledExactlyOnceWith('fixture-stack-2', 'preview');
-    expect(row('fixture-stack-2')).toHaveAttribute('aria-current', 'true');
-  });
-  it('keeps filtering separate from both a pending leave question and an agreed docked preview', () => {
-    const { props, rerender } = show({
-      fights: stressFights(40),
-      initialCourseId: 'fixture-0',
-      dock: { right: 0 },
-      fightInProgress: true,
-    });
-    fireEvent.click(row('fixture-path-0'));
-    click('Watch');
-    fireEvent.change(screen.getByLabelText('Lesson group'), { target: { value: 'topic:Zuk' } });
-    expect(document.querySelector('[data-confirm-leave]')).toBeNull();
-    expect(props.onStartTech).not.toHaveBeenCalled();
-    fireEvent.click(row('fixture-topic-4-0'));
-    click('Watch');
-    click('Play example');
-    rerender(<TutorialPickerModal {...props} previewTechId="fixture-topic-4-0" />);
-    filter('Search all lessons', 'nothing like this');
-    expect(screen.getByText('No lessons found.')).toBeVisible();
-    expect(document.querySelector('[data-preview-tech-id]')).toHaveAttribute(
-      'data-preview-tech-id',
-      'fixture-topic-4-0',
-    );
-    click('Guided');
-    expect(props.onStartTech).toHaveBeenNthCalledWith(1, 'fixture-topic-4-0', 'preview');
-    expect(props.onStartTech).toHaveBeenNthCalledWith(2, 'fixture-topic-4-0', 'guided');
-  });
-  it.each([20, 21])('uses the directory only above twenty lessons (%i)', (count) => {
-    const source = stressFights(12).find((fight) => fight.id === 'fixture-0')!;
-    show({ fights: [{ ...source, lessons: () => source.lessons().slice(0, count) }], initialCourseId: source.id });
-    expect(document.querySelectorAll('[data-tech-id]')).toHaveLength(count);
-    expect(!!screen.queryByRole('textbox', { name: 'Search all lessons' })).toBe(count > 20);
-    expect(!!screen.queryByRole('navigation', { name: 'Lesson groups' })).toBe(count > 20);
-  });
-  it('adds no search or index to the small catalogue and Yama’s lessons', () => {
-    show({ currentSceneKind: 'lobby' });
-    expect(screen.queryByRole('textbox')).toBeNull();
-    click(/^Yama · Phase 3/);
-    expect(screen.queryByRole('textbox')).toBeNull();
-    expect(screen.queryByLabelText('Lesson group')).toBeNull();
-  });
-});
-
-describe('reading a lesson', () => {
-  it('lists independent methods under their shared headings without duplicating the topics', () => {
-    show({ currentSceneKind: 'verzik' });
-    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Phase 2', 'Phase 3']);
-    // Each method is one row, whatever the ways to do it.
-    expect([...document.querySelectorAll('[data-tech-id] b')].map((b) => b.textContent)).toEqual([
-      'Boak',
-      'Running webs',
-      'Tanking',
-      'Pogtank at enrage',
-      'Pogwebs into Pogtank',
-    ]);
-    expect(row('verzik-p2-boak-west').querySelector('.tp-topic-label')).toBeNull();
-    expect(row('verzik-p3-pogtank')).not.toHaveAttribute('data-node');
-    click('Show descriptions');
-    // The row is already named for the method.
-    expect(screen.queryByRole('heading', { name: 'Boak' })).toBeNull();
-    expect(row('verzik-p2-boak-west')).toHaveTextContent('Pop crabs safely while you keep hitting Verzik.');
-    expect(screen.getByRole('heading', { name: 'Phase 3' })).toBeVisible();
-  });
-
-  it.each(['verzik-p3-pogtank', 'verzik-p3-pogwebs'])('introduces %s without a walkthrough or playback', (id) => {
-    const { props } = show({ currentSceneKind: 'verzik', initialTechId: id });
-    const lesson = trainingCourseForEncounterKind('verzik')!
-      .lessons()
-      .find((t) => t.id === id)!;
-    const { payoff, intro } = lesson.topicInfo!;
-    expect(document.querySelector('.tp-reading')?.textContent).toBe(`${payoff}${intro}`);
-    expect(document.querySelector('.tp-reading figure')).toBeNull();
-    expect(document.querySelector('.tp-goal')).toHaveTextContent(lesson.about!);
-    expect(props.onStartTech).not.toHaveBeenCalled();
-  });
-
-  describe('a method with more than one way', () => {
-    const [west, east] = ['verzik-p2-boak-west', 'verzik-p2-boak-east'];
-    const link = (name: string) => screen.getByRole('button', { name: `Switch to ${name}` });
-    const links = () => [...document.querySelectorAll('.tp-switch')].map((el) => el.textContent!.trim());
-    const titled = (name: string) => expect(screen.getByRole('heading', { name })).toBeVisible();
-    const goal = () => document.querySelector('.tp-goal span:not([aria-hidden])')!.textContent;
-    const shownLesson = () => document.querySelector<HTMLElement>('[data-lesson-id]')!.dataset.lessonId;
-    const about = (id: string) => TECHS.find((t) => t.id === id)!.about!;
-
-    it.each([null, { right: 0 }])('links to the other under the intro, starting nothing (dock %j)', (dock) => {
-      const onEndPreview = vi.fn();
-      const { props } = show({ currentSceneKind: 'verzik', dock, onEndPreview });
-      fireEvent.click(row(west));
-      titled('West Boak');
-      const reading = document.querySelector('.tp-reading')!;
-      const intro = reading.querySelector('.tp-why')!.textContent;
-      expect(goal()).toBe(about(west));
-      expect(link('East Boak').previousElementSibling).toBe(reading.querySelector('.tp-why'));
-      fireEvent.click(link('East Boak'));
-      expect(shownLesson()).toBe(east);
-      titled('East Boak');
-      expect(goal()).toBe(about(east));
-      // The same page, not a new one: its scroll and its intro stay, and the link goes back.
-      expect(document.querySelector('.tp-reading')).toBe(reading);
-      expect(reading.querySelector('.tp-why')).toHaveTextContent(intro!);
-      expect(links()).toEqual(['West Boak']);
-      expect(link('West Boak').tabIndex).toBe(-1);
-      fireEvent.click(link('West Boak'));
-      titled('West Boak');
-      fireEvent.click(link('East Boak'));
-      expect(props.onStartTech).not.toHaveBeenCalled();
-      expect(onEndPreview).not.toHaveBeenCalled();
-      expect(props.onClose).not.toHaveBeenCalled();
-      click('Guided');
-      expect(props.onStartTech).toHaveBeenCalledExactlyOnceWith(east, 'guided');
-    });
-    it('links to each other way in the topic’s order when there are more than two', () => {
-      const source = stressFights(12).find((fight) => fight.id === 'fixture-0')!;
-      const [first, second, third] = ['fixture-stack-2', 'fixture-stack-0', 'fixture-stack-1'];
-      const topicInfo = { payoff: 'Three ways.', alternatives: [first, second, third] };
-      const lessons = source
-        .lessons()
-        .map((t) => (t.topic === 'Pillar stacks' ? { ...t, buildsOn: null, topicInfo } : t));
-      show({ fights: [{ ...source, lessons: () => lessons }], initialCourseId: source.id, initialTechId: second });
-      const title = (id: string) => lessons.find((t) => t.id === id)!.title;
-      expect(links()).toEqual([title(first), title(third)]);
-      fireEvent.click(link(title(third)));
-      expect(links()).toEqual([title(first), title(second)]);
-    });
-    it('opens on the first, then on the one last open, its row selected for either', () => {
-      show({ currentSceneKind: 'verzik', dock: { right: 0 } });
-      fireEvent.click(row(west));
-      expect(shownLesson()).toBe(west);
-      expect(row(west)).toHaveAttribute('aria-current', 'true');
-      fireEvent.click(link('East Boak'));
-      expect(row(west)).toBeNull();
-      expect(row(east)).toHaveAttribute('aria-current', 'true');
-      fireEvent.click(row('verzik-p3-webs'));
-      expect(row(east)).not.toHaveAttribute('aria-current');
-      expect(links()).toEqual([]);
-      fireEvent.click(row(east));
-      expect(shownLesson()).toBe(east);
-      // Another fight's page and back is still the same chooser.
-      click('Lessons home');
-      click(/^Theatre of Blood|^Verzik/);
-      fireEvent.click(row(east));
-      expect(shownLesson()).toBe(east);
-    });
-    it('plays the other example when switching while one plays, without asking again', () => {
-      const onEndPreview = vi.fn();
-      const { props, rerender } = show({
-        currentSceneKind: 'verzik',
-        dock: { right: 0 },
-        fightInProgress: true,
-        onEndPreview,
-      });
-      fireEvent.click(row(west));
-      click('Watch');
-      // Choosing the other way answers no question for the learner, and starts nothing.
-      fireEvent.click(link('East Boak'));
-      expect(document.querySelector('[data-leave-fight]')).toBeNull();
-      expect(props.onStartTech).not.toHaveBeenCalled();
-      click('Watch');
-      click('Play example');
-      rerender(<TutorialPickerModal {...props} fightInProgress={false} previewTechId={east} />);
-      expect(props.onStartTech).toHaveBeenCalledExactlyOnceWith(east, 'preview');
-      fireEvent.click(link('West Boak'));
-      expect(props.onStartTech).toHaveBeenCalledTimes(2);
-      expect(props.onStartTech).toHaveBeenLastCalledWith(west, 'preview');
-      expect(onEndPreview).not.toHaveBeenCalled();
-      expect(document.querySelector('[data-leave-fight]')).toBeNull();
-      rerender(<TutorialPickerModal {...props} fightInProgress={false} previewTechId={west} />);
-      expect(shownLesson()).toBe(west);
-      expect(screen.getByRole('button', { name: 'Stop' })).toBeVisible();
-      // Another row still ends it.
-      fireEvent.click(row('verzik-p3-webs'));
-      expect(onEndPreview).toHaveBeenCalledOnce();
-    });
-    it('opens About and practice offers on their own way, and marks the method of the running lesson', () => {
-      const { unmount } = show({ currentSceneKind: 'verzik', initialTechId: east, runningTechId: east });
-      titled('East Boak');
-      expect(links()).toEqual(['West Boak']);
-      unmount();
-      // From the rail's Lessons, the list: its row goes back to the way that is running.
-      show({ currentSceneKind: 'verzik', runningTechId: east });
-      expect(row(east)).toHaveTextContent('In progress');
-      fireEvent.click(row(east));
-      expect(shownLesson()).toBe(east);
-    });
-    it('offers the three ways of tanking by the same rule', () => {
-      show({ currentSceneKind: 'verzik' });
-      fireEvent.click(row('verzik-p3-tank-under'));
-      titled('Tank by stepping under');
-      expect(links()).toEqual(['Tank by stepping away', 'Tank at enrage']);
-      fireEvent.click(link('Tank at enrage'));
-      titled('Tank at enrage');
-      expect(links()).toEqual(['Tank by stepping under', 'Tank by stepping away']);
-    });
-  });
-  it('uses the exercise itself as the introduction for a lesson without a topic', () => {
-    const { props } = show({ currentSceneKind: 'zulrah' });
-    const lesson = trainingCourseForEncounterKind('zulrah')!
-      .lessons()
-      .find((t) => t.id === 'zulrah-start-and-tail')!;
-    expect(lesson.topicInfo).toBeNull();
-    fireEvent.click(row(lesson.id));
-    expect(document.querySelector('.tp-reading')?.textContent).toBe(lesson.about);
-    expect(document.querySelector('.tp-goal')).toBeNull();
-    expect(document.querySelector('.tp-reading figure')).toBeNull();
-    expect(props.onStartTech).not.toHaveBeenCalled();
-    click('Guided');
-    expect(props.onStartTech).toHaveBeenCalledExactlyOnceWith(lesson.id, 'guided');
-  });
-  it.each([
-    null,
-    { right: 0 },
-  ])('defers leaving a lesson until a mode is chosen and allows cancel (dock %j)', (dock) => {
-    const { props } = show({ dock, initialTechId: 'yama-mage-waves', runningTechId: 'yama-mage-crash' });
-    expect(document.querySelector('[data-leave-fight]')).toBeNull();
-    click('Guided');
-    expect(screen.getByText('This ends your current lesson.')).toBeVisible();
-    click('Cancel');
-    expect(document.querySelector('[data-leave-fight]')).toBeNull();
-    expect(props.onStartTech).not.toHaveBeenCalled();
-    expect(props.onClose).not.toHaveBeenCalled();
-    click('Drill');
-    click('Start Drill');
-    expect(props.onStartTech).toHaveBeenCalledExactlyOnceWith('yama-mage-waves', 'drill');
-    expect(props.onClose).toHaveBeenCalledOnce();
-  });
-});
-
-describe('a course’s intro', () => {
-  const INTRO = 'A stand-in intro for the whole course.';
-  const source = stressFights(12).find((fight) => fight.id === 'fixture-0')!;
-  /** A small course whose lessons share an intro, and one with none, whichever fights ship lessons. */
-  const withIntro = {
-    ...source,
-    id: 'fixture-intro',
-    subtitle: 'Stand-in subtitle',
-    intro: INTRO,
-    lessons: () => source.lessons().slice(0, 6),
-  };
-  const withoutIntro = { ...withIntro, id: 'fixture-no-intro', title: 'No intro', intro: undefined };
-  const intros = () => [...document.querySelectorAll('.tp-course-intro')];
-
-  it('shows once on its course page, under the first heading, with descriptions off or on', () => {
-    show({ fights: [withIntro, withoutIntro], initialCourseId: withIntro.id });
-    const check = () => {
-      expect(intros()).toHaveLength(1);
-      expect(intros()[0]).toHaveTextContent(INTRO);
-      expect(intros()[0].previousElementSibling).toBe(document.querySelector('.tp-lesson-head'));
-    };
-    check();
-    click('Show descriptions');
-    check();
-    click('Hide descriptions');
-    check();
-  });
-  it('is never in the fight row on Lessons home, nor in the course header’s subtitle', () => {
-    show({ currentSceneKind: 'lobby', fights: [withIntro, withoutIntro] });
-    expect(screen.queryByText(INTRO)).toBeNull();
-    expect(intros()).toHaveLength(0);
-    click(/^The Inferno/);
-    expect(document.querySelector('.tp-subtitle')).toHaveTextContent('Stand-in subtitle');
-    expect(document.querySelector('.tp-subtitle')).not.toHaveTextContent(INTRO);
-    expect(intros()).toHaveLength(1);
-  });
-  it('shows under the Methods heading when the course has no introductory path', () => {
-    const methodsOnly = {
-      ...withIntro,
-      lessons: () => source.lessons().filter((t) => t.purpose === 'method' || t.purpose === 'drill'),
-    };
-    show({ fights: [methodsOnly], initialCourseId: methodsOnly.id });
-    expect(screen.queryByRole('heading', { name: 'Learn the fight' })).toBeNull();
-    expect(intros()).toHaveLength(1);
-    const head = intros()[0].previousElementSibling;
-    expect(head).toHaveClass('tp-lesson-head');
-    expect(head?.querySelector('h2')).toHaveTextContent('Methods');
-  });
-  it('renders nothing for a course without one', () => {
-    show({ fights: [withIntro, withoutIntro], initialCourseId: withoutIntro.id });
-    expect(intros()).toHaveLength(0);
-    expect(screen.queryByText(INTRO)).toBeNull();
-  });
-});
-
-describe('docked Lessons panel beside the live scene', () => {
-  const DOCK = { right: 0 } as const;
-  const selected = () =>
-    [...document.querySelectorAll('[aria-current="true"]')].map((el) => el.getAttribute('data-tech-id'));
-  const preview = () => document.querySelector<HTMLElement>('[data-preview-tech-id]');
-
-  it('docks the encounter page with no scrim to dismiss, and reports it while shown', () => {
-    const onDockedChange = vi.fn();
-    const { props, unmount } = show({ dock: { right: 320 }, onDockedChange });
-    const overlay = document.querySelector<HTMLElement>('.tp-overlay')!;
-    expect(overlay).toHaveAttribute('data-presentation', 'panel');
-    expect(screen.getByRole('dialog')).toHaveAttribute('data-presentation', 'panel');
-    expect(screen.getByRole('dialog')).not.toHaveAttribute('aria-modal');
-    expect(overlay.style.getPropertyValue('--tp-dock-right')).toBe('320px');
-    expect(onDockedChange).toHaveBeenLastCalledWith(true);
-    fireEvent.pointerDown(overlay, { button: 0 });
-    fireEvent.click(overlay, { button: 0 });
-    expect(props.onClose).not.toHaveBeenCalled();
-    // The encounter list is the centred page, docked or not.
-    click('Lessons home');
-    expect(screen.getByRole('dialog')).toHaveAttribute('data-presentation', 'centered');
-    expect(onDockedChange).toHaveBeenLastCalledWith(false);
-    click(/^Yama · Phase 3/);
-    expect(onDockedChange).toHaveBeenLastCalledWith(true);
-    unmount();
-    expect(onDockedChange).toHaveBeenLastCalledWith(false);
-  });
-
-  it.each([
-    ['Watch', 'watch'],
-    ['Guided', 'guided'],
-    ['Drill', 'drill'],
-  ])('reads a path step without starting, then launches %s directly', (label, mode) => {
-    const { props } = show({ dock: null });
-    expect(screen.getByRole('dialog')).toHaveAttribute('data-presentation', 'centered');
-    fireEvent.click(row('yama-mage-crash'));
-    expect(screen.getByRole('heading', { name: 'Add Shadow Crash' })).toBeVisible();
-    expect(props.onStartTech).not.toHaveBeenCalled();
-    expect(props.onClose).not.toHaveBeenCalled();
-    click(label);
-    expect(props.onStartTech).toHaveBeenCalledExactlyOnceWith('yama-mage-crash', mode);
-    expect(props.onClose).toHaveBeenCalledOnce();
-  });
-
-  it('only Watch starts the preview, and switching rows stops it before reading the new page', () => {
-    const onEndPreview = vi.fn();
-    const { props, rerender } = show({
-      onEndPreview,
-      currentSceneKind: 'lobby',
-      initialCourseId: trainingCourseForEncounterKind('yama_p3')!.id,
-      dock: DOCK,
-    });
-    fireEvent.click(row('yama-mage-crash'));
-    expect(props.onStartTech).not.toHaveBeenCalled();
-    expect(onEndPreview).not.toHaveBeenCalled();
-    click('Watch');
-    expect(props.onStartTech).toHaveBeenLastCalledWith('yama-mage-crash', 'preview');
-    rerender(<TutorialPickerModal {...props} previewTechId="yama-mage-crash" />);
-    expect(selected()).toEqual(['yama-mage-crash']);
-    expect(row('yama-mage-crash')).toHaveAttribute('data-selected');
-    expect(preview()).toHaveAttribute('data-preview-tech-id', 'yama-mage-crash');
-    expect(preview()).toHaveTextContent('Watching the example');
-    expect(preview()).toHaveTextContent(TECHS.find((t) => t.id === 'yama-mage-crash')!.about!);
-    expect(document.querySelector('[data-tech-id] .tp-choice-text > span')).toBeNull();
-    fireEvent.click(row('yama-mage-waves'));
-    expect(onEndPreview).toHaveBeenCalledOnce();
-    expect(props.onStartTech).toHaveBeenCalledOnce();
-    expect(selected()).toEqual(['yama-mage-waves']);
-    expect(preview()).toBeNull();
-    expect(props.onClose).not.toHaveBeenCalled();
-  });
-
-  it('starts Guided or Drill from the preview, the start first so closing keeps it; no Watch', () => {
-    const calls: string[] = [];
-    const { props, rerender } = show({
-      currentSceneKind: 'lobby',
-      initialCourseId: trainingCourseForEncounterKind('yama_p3')!.id,
-      dock: DOCK,
-      onStartTech: vi.fn((id: string, mode: string) => calls.push(`${mode} ${id}`)),
-      onClose: vi.fn(() => calls.push('close')),
-    });
-    fireEvent.click(row('yama-mage-prayers'));
-    click('Watch');
-    rerender(<TutorialPickerModal {...props} previewTechId="yama-mage-prayers" />);
-    const starts = [...preview()!.querySelectorAll('[data-start-mode]')].map((el) =>
-      el.getAttribute('data-start-mode'),
-    );
-    expect(starts).toEqual(['watch', 'guided', 'drill']);
-    expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
-    expect(screen.queryByRole('button', { name: /^Watch/ })).toBeNull();
-    click(/^Guided/);
-    expect(calls).toEqual(['preview yama-mage-prayers', 'guided yama-mage-prayers', 'close']);
-    expect(props.onClose).toHaveBeenCalledOnce();
-    for (const b of screen.getAllByRole('button')) expect(b.tabIndex).toBe(-1);
-  });
-
-  it('asks once before a preview leaves a fight, destroying nothing until Play example', () => {
-    const { props } = show({
-      currentSceneKind: 'duke',
-      initialCourseId: trainingCourseForEncounterKind('yama_p3')!.id,
-      dock: DOCK,
-      fightInProgress: true,
-    });
-    fireEvent.click(row('yama-mage-crash'));
-    expect(props.onStartTech).not.toHaveBeenCalled();
-    expect(selected()).toEqual(['yama-mage-crash']);
-    expect(document.querySelector('[data-leave-fight]')).toBeNull();
-    click('Watch');
-    const notice = document.querySelector<HTMLElement>('[data-leave-fight]')!;
-    expect(document.querySelector('.tp-reading')).toHaveTextContent(
-      TECHS.find((t) => t.id === 'yama-mage-crash')!.about!,
-    );
-    expect(notice).toHaveTextContent('This leaves your current fight.');
-    expect(preview()).toBeNull();
-    // A new selection clears the question without granting permission.
-    fireEvent.click(row('yama-mage-waves'));
-    expect(props.onStartTech).not.toHaveBeenCalled();
-    expect(document.querySelector('[data-leave-fight]')).toBeNull();
-    click('Watch');
-    expect(document.querySelectorAll('[data-leave-fight]')).toHaveLength(1);
-    click('Play example');
-    // The scene switch (another encounter's lesson) happens on this same confirm, through the preview start.
-    expect(props.onStartTech).toHaveBeenCalledExactlyOnceWith('yama-mage-waves', 'preview');
-    expect(document.querySelector('[data-leave-fight]')).toBeNull();
-    fireEvent.click(row('yama-mage-crash'));
-    click('Watch');
-    expect(props.onStartTech).toHaveBeenLastCalledWith('yama-mage-crash', 'preview');
-  });
-
-  it('stops a preview without closing the lesson', () => {
-    const onEndPreview = vi.fn();
-    const { props } = show({ dock: DOCK, previewTechId: 'yama-mage-flares', onEndPreview });
-    expect(selected()).toEqual(['yama-mage-flares']);
-    click('Stop');
-    expect(onEndPreview).toHaveBeenCalledOnce();
-    expect(props.onClose).not.toHaveBeenCalled();
-    expect(props.onStartTech).not.toHaveBeenCalled();
   });
 });

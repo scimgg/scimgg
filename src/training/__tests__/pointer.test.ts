@@ -51,7 +51,7 @@ describe('pointer cues', () => {
     it('keeps a line up for its words’ time, which is shorter than a rail line’s, and at least until its input lands', () => {
       // Over the figure the learner is already looking at: the words' time alone, never under two ticks.
       expect([spokenTicks(SHORT), readingTicks(SHORT)]).toEqual([2, 5]);
-      expect([spokenTicks('Fireballs diagonal: step south-west.'), spokenTicks(LONG), readingTicks(LONG)]).toEqual([
+      expect([spokenTicks('Diagonal fireballs: step southwest.'), spokenTicks(LONG), readingTicks(LONG)]).toEqual([
         2, 4, 6,
       ]);
       expect(spokenLines([line(10, SHORT), line(20, LONG), line(30, SHORT, false, 38)])).toEqual([

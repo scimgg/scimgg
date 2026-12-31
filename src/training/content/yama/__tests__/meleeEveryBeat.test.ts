@@ -211,6 +211,7 @@ describe('results stored before the drill attacked on every beat', () => {
       goalVersion: 4,
       attempts: 1,
       successes: 1,
+      lastResult: { outcome: 'clean' },
     });
   });
 });

@@ -42,6 +42,8 @@ interface UseViewportInteractionArgs {
   previewTargetTile: (target: Coordinate | null) => () => void;
   /** Training has blocked the learner's own input (`useSimulationWiring`'s `isLearnerInputBlocked`). */
   isLearnerInputBlocked?: () => boolean;
+  /** Whether a due tick may run (`useSimulationWiring`'s `tickMayRun`): asked before a manual step. */
+  tickMayRun?: () => boolean;
   /**
    * Gameplay intent ingress (`useSimulationWiring`'s `admitLearnerIntent`): how each click is
    * dispatched, or null to drop it. Absent, a click is dropped only while input is blocked.
@@ -104,6 +106,7 @@ export function useViewportInteraction({
   setArmedSpell,
   previewTargetTile,
   isLearnerInputBlocked,
+  tickMayRun,
   admitLearnerIntent = () => (isLearnerInputBlocked?.() ? null : dispatchInput),
   presentationAttempt,
   getPresentationAttempt,
@@ -118,7 +121,8 @@ export function useViewportInteraction({
       autoAdvance ||
       graphicsHeldRef.current ||
       !engineRef.current.canAdvance() ||
-      engineRef.current.isTutorialPaused()
+      engineRef.current.isTutorialPaused() ||
+      tickMayRun?.() === false
     )
       return;
     engineRef.current.advanceTick(moveTarget);

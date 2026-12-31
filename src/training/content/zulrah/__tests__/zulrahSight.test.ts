@@ -97,7 +97,7 @@ describe('the prayer lesson out of sight', () => {
     });
     expect(attempt.verdict).toMatchObject({
       passed: false,
-      evidence: 'every attack',
+      evidence: 'staying in sight for the full attack sequence',
       reason: 'Stay on the marked tile so Zulrah can see you.',
     });
   });
@@ -137,7 +137,7 @@ describe('the prayer lesson out of sight', () => {
     expect(launches.at(-1)).toBe(64);
     expect(attempt.verdict).toMatchObject({
       passed: false,
-      evidence: 'every attack',
+      evidence: 'staying in sight for the full attack sequence',
       reason: 'Stay on the marked tile so Zulrah can see you.',
     });
   });
@@ -265,7 +265,7 @@ describe('"Change sides and attack again" out of sight', () => {
     expect(run.attempt.cycles.slice(0, 3).map((each) => each.verdict?.passed)).toEqual([true, true, true]);
     expect(cycle('prayer')?.verdict).toMatchObject({
       passed: false,
-      evidence: 'every attack',
+      evidence: 'staying in sight for the full attack sequence',
       reason: 'Stay on the marked tile so Zulrah can see you.',
       tick: missed,
     });
@@ -286,7 +286,7 @@ describe('"Change sides and attack again" out of sight', () => {
     // Blue's last attack was due on 61: it came on 63.
     expect(diverged(lateLast)).toEqual({
       tick: 61,
-      reason: "Zulrah waited until it could see you, so its attacks no longer come when the example's did.",
+      reason: 'Zulrah waited to see you. Its attacks now come later than in the example.',
     });
   });
 });

@@ -217,10 +217,10 @@ const CHANNELS: readonly {
 ];
 
 const DIRECTIONS: Readonly<Record<string, readonly [number, number]>> = {
-  'north-east': [1, 1],
-  'north-west': [-1, 1],
-  'south-east': [1, -1],
-  'south-west': [-1, -1],
+  northeast: [1, 1],
+  northwest: [-1, 1],
+  southeast: [1, -1],
+  southwest: [-1, -1],
   north: [0, 1],
   south: [0, -1],
   east: [1, 0],
@@ -229,7 +229,7 @@ const DIRECTIONS: Readonly<Record<string, readonly [number, number]>> = {
 
 /** The compass direction a prompt tells the learner to step, if it names one ("step east"). */
 function steppedDirection(text: string): readonly [number, number] | null {
-  const match = /step (north-east|north-west|south-east|south-west|north|south|east|west)\b/i.exec(text);
+  const match = /step (northeast|northwest|southeast|southwest|north|south|east|west)\b/i.exec(text);
   return match === null ? null : DIRECTIONS[match[1].toLowerCase()];
 }
 
@@ -267,6 +267,7 @@ function shownNothing(seen: DecisionSeen): boolean {
   if (seen.skipped !== null || seen.heldLater !== null) return false;
   return (
     row.held === null &&
+    row.flowShown === null &&
     row.overhead === null &&
     row.marks.length === 0 &&
     row.objectMarks.length === 0 &&
@@ -391,12 +392,14 @@ export function summaryMarkdown(
       );
       const declined = run.decisions.filter((seen) => seen.skipped !== null);
       const neither = run.decisions.filter(
-        (seen) => seen.row.held === null && seen.skipped === null && seen.heldLater === null,
+        (seen) =>
+          seen.row.held === null && seen.row.flowShown === null && seen.skipped === null && seen.heldLater === null,
       );
+      const running = run.decisions.length - held.length - declined.length - neither.length;
       const ground = held.filter((seen) => seen.family === 'ground click');
       const unmarkedHeld = ground.filter((seen) => seen.row.marks.length === 0);
       body.push(
-        `- ${run.world ?? 'Its world'}: ${run.decisions.length} decisions met: ${held.length} held, ${declined.length} declined by the binding, ${neither.length} neither. Held movement decisions with no marker: ${unmarkedHeld.length} of ${ground.length}.`,
+        `- ${run.world ?? 'Its world'}: ${run.decisions.length} decisions met: ${held.length} held, ${declined.length} declined by the binding, ${running} asked while the fight ran, ${neither.length} neither. Held movement decisions with no marker: ${unmarkedHeld.length} of ${ground.length}.`,
       );
       for (const [reason, total] of count(declined, (seen) => `${seen.skipped!.kind}: ${seen.skipped!.reason}`)) {
         body.push(`  - declined ×${total} (said by \`skipLine\`, a view model the rail does not draw yet): ${reason}`);

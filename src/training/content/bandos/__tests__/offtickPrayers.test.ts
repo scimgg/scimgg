@@ -55,7 +55,7 @@ const STRONGSTACK = SERGEANTS.strongstack.id;
 const FIRST_THROW = 101;
 const MELEE = protectAgainst('strongstack');
 const MISSILES = protectAgainst('grimspike');
-const OFF_SCHEDULE = "Strongstack's swings have moved, so the example no longer matches.";
+const OFF_SCHEDULE = "Strongstack's attacking at a different time now. The example no longer matches.";
 const TOGETHER = 'The sergeants are attacking together. Restart to practice switching.';
 /** Each world's index, ticks from a throw to Strongstack's swing, and the tile the player stands on. */
 const WORLDS = [

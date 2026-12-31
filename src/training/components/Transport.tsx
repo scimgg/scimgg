@@ -1,8 +1,8 @@
 import { useRef } from 'react';
 import { HoverHintButton } from '../../components/ui/HoverHintControl';
-import type { TransportView } from '../sessionView';
-import { StripGlyphIcon } from './stripGlyphs';
-import { transportReadout } from './stripModel';
+import type { StudyView, TransportView } from '../sessionView';
+import { PlayerGlyph, StripGlyphIcon } from './stripGlyphs';
+import { studyAxis, transportReadout } from './stripModel';
 
 export interface TransportControls {
   readonly pause: () => void;
@@ -13,27 +13,32 @@ export interface TransportControls {
 
 /**
  * The scrubber: a pointer-only track (no focus, no arrow keys; DESIGN.md, Keyboard and focus
- * policy). A press or drag seeks to the frame under the pointer, within the frames captured so
- * far: Watch captures them as the demonstration plays.
+ * policy). Watch can seek the entire example, including frames not materialized yet.
  */
-export function Scrubber({
+type Axis = ReturnType<typeof studyAxis>;
+
+function Scrubber({
   transport,
   onSeek,
+  axis: { span, firstFrame, origin },
+  study,
 }: {
   readonly transport: TransportView;
   readonly onSeek: (n: number) => void;
+  readonly axis: Axis;
+  readonly study?: StudyView | null;
 }) {
   const trackRef = useRef<HTMLDivElement>(null);
   const lastSought = useRef<number | null>(null);
-  const span = Math.max(transport.length - 1, 1);
-  const captured = Math.min(transport.captured, transport.length);
+  const last = transport.length - 1;
+  const cursor = `${((firstFrame + transport.position) / span) * 100}%`;
 
   const seekAt = (clientX: number) => {
     const track = trackRef.current;
-    if (track === null || captured === 0) return;
+    if (track === null || last < 0) return;
     const box = track.getBoundingClientRect();
     const ratio = box.width > 0 ? (clientX - box.left) / box.width : 0;
-    const position = Math.min(Math.max(Math.round(ratio * span), 0), captured - 1);
+    const position = Math.min(Math.max(Math.round(ratio * span) - firstFrame, 0), last);
     if (position === lastSought.current) return;
     lastSought.current = position;
     onSeek(position);
@@ -63,53 +68,121 @@ export function Scrubber({
       onPointerUp={(event) => event.currentTarget.releasePointerCapture?.(event.pointerId)}
     >
       <span className="ts-scrub__rail" aria-hidden="true">
-        <span className="ts-scrub__captured" style={{ width: `${(Math.max(captured - 1, 0) / span) * 100}%` }} />
-        <span className="ts-scrub__thumb" style={{ left: `${(transport.position / span) * 100}%` }} />
+        <span className="ts-scrub__elapsed" style={{ width: cursor }} />
+        {study?.marks.map(
+          (mark) =>
+            mark.frame !== null && (
+              <span
+                className="ts-scrub__notch"
+                key={`${mark.offset}:${mark.opponent}`}
+                style={{ left: `${((origin + mark.offset) / span) * 100}%` }}
+              />
+            ),
+        )}
+        <span className="ts-scrub__thumb" style={{ left: cursor }} />
       </span>
     </div>
   );
 }
 
-/** One working transport row, including on Fixed. The scrubber names its frame.
- * Play from the start is in the controls page; the ended rail offers it directly. */
+/** The sequence answers "what comes next?". Exact timing stays on the seek rail, so even
+ * consecutive ticks and simultaneous actions have separate, readable tap targets. */
+export function StudySteps({
+  study,
+  selected,
+  onMark,
+}: {
+  study: StudyView;
+  selected: number | null;
+  onMark: (index: number, frame: number) => void;
+}) {
+  return (
+    <div className="ts-sequence">
+      {study.marks.map((mark, index) => (
+        <div
+          className="ts-mark"
+          key={`${mark.offset}:${mark.opponent}`}
+          data-opponent={mark.opponent || undefined}
+          data-repeat={mark.repeat || undefined}
+          data-emphasis={mark.emphasis || undefined}
+          data-current={(index === selected && mark.frame !== null) || undefined}
+        >
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label={mark.label}
+            aria-current={(index === selected && mark.frame !== null) || undefined}
+            disabled={mark.frame === null}
+            onClick={() => mark.frame !== null && onMark(index, mark.frame)}
+          >
+            {mark.repeat ? 'Repeat' : mark.tag || mark.label}
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Watch has one playback action in the mode row. Review keeps its inline play button. */
 export function Transport({
   transport,
   controls,
+  watch,
 }: {
   readonly transport: TransportView;
   readonly controls: TransportControls;
+  readonly watch?: { study: StudyView | null; inspect: (index: null) => void };
 }) {
+  const atStart = transport.position <= 0;
+  const atEnd = transport.ended && transport.position >= transport.length - 1;
+  const axis = studyAxis(watch?.study ?? null, transport);
+  const step = (delta: -1 | 1) => {
+    watch?.inspect(null);
+    controls.step(delta);
+  };
   return (
     <div className="ts-transport">
-      <HoverHintButton
-        type="button"
-        tabIndex={-1}
-        className="ts-icon-btn"
-        aria-label={transport.playing ? 'Pause' : 'Play'}
-        onClick={transport.playing ? controls.pause : controls.play}
-      >
-        <StripGlyphIcon glyph={transport.playing ? 'pause' : 'play'} />
-      </HoverHintButton>
+      {!watch && (
+        <HoverHintButton
+          type="button"
+          tabIndex={-1}
+          className="ts-icon-btn"
+          aria-label={transport.playing ? 'Pause' : 'Play'}
+          onClick={transport.playing ? controls.pause : controls.play}
+        >
+          <StripGlyphIcon glyph={transport.playing ? 'pause' : 'play'} />
+        </HoverHintButton>
+      )}
       <HoverHintButton
         type="button"
         className="ts-icon-btn"
         aria-label="Back one tick"
         tabIndex={-1}
-        disabled={transport.position <= 0}
-        onClick={() => controls.step(-1)}
+        disabled={atStart}
+        onClick={() => step(-1)}
       >
-        <StripGlyphIcon glyph="stepBack" />
+        <PlayerGlyph glyph="stepBack" disabled={atStart} />
       </HoverHintButton>
-      <Scrubber transport={transport} onSeek={controls.seek} />
+      <div className="ts-timeline">
+        <Scrubber
+          transport={transport}
+          axis={axis}
+          study={watch?.study}
+          onSeek={(frame) => {
+            watch?.inspect(null);
+            controls.seek(frame);
+          }}
+        />
+      </div>
       <HoverHintButton
         type="button"
         className="ts-icon-btn"
         aria-label="Forward one tick"
         tabIndex={-1}
-        disabled={transport.ended && transport.position >= transport.captured - 1}
-        onClick={() => controls.step(1)}
+        disabled={atEnd}
+        onClick={() => step(1)}
       >
-        <StripGlyphIcon glyph="stepForward" />
+        <PlayerGlyph glyph="stepForward" disabled={atEnd} />
       </HoverHintButton>
     </div>
   );

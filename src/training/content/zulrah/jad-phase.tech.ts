@@ -31,12 +31,27 @@ const situation = (jad: typeof WEST | typeof EAST) =>
     throughTick: zulrah.seekBeforeDive(jad.surfaces, BLUE_SHOWN),
   });
 
+/**
+ * Each world says where blue dives, where green comes up and the prayer that opens, the same way
+ * (`ZULRAH_ROTATIONS`; ten attacks in both, `__tests__/zulrahBinding.test.ts`). The Tech's own teaching
+ * names none of them: Guided and Drill draw a world at random and show it before blue dives.
+ */
 const variations: Variation[] = [
-  { name: 'Green in the west' },
+  {
+    name: 'Green in the west',
+    teaching: {
+      focus: 'Blue dives in the south. When green surfaces in the west, start with Protect from Missiles.',
+      ending: 'Ranged came first, then Magic. Switching prayers as each attack fired blocked the next one.',
+    },
+  },
   {
     name: 'Green in the east',
     situation: situation(EAST),
     example: { jad: zulrah.jadExample(EAST) },
+    teaching: {
+      focus: 'Blue dives in the middle. When green surfaces in the east, start with Protect from Magic.',
+      ending: 'Magic came first, then Ranged. Switching prayers as each attack fired blocked the next one.',
+    },
   },
 ];
 
@@ -47,6 +62,11 @@ export default tech({
   purpose: 'learn',
   buildsOn: 'zulrah-steps-together',
   about: 'In the Jad phase, green Zulrah alternates Ranged and Magic. Pray against every attack.',
+  teaching: {
+    opening: 'In the Jad phase, green Zulrah switches attack styles every shot. Switch prayers as each shot fires.',
+    focus: 'Watch where blue dives and green surfaces to choose your first prayer.',
+  },
+  aliases: ['Jad', 'prayer switch', 'prayer switching', 'alternating'],
   evidence: [
     'docs/encounters/zulrah-facts-spec.md#fight-structure',
     'docs/encounters/zulrah-facts-spec.md#mechanics',

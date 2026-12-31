@@ -1,10 +1,29 @@
-import { OSRS_TICK_MS } from '../types/simulation';
+import type { NextStep } from '../components/trainingCourses';
+import type { AttackStyleOption } from '../types/attackStyles';
+import { OSRS_TICK_MS, type PrayerType } from '../types/simulation';
 import type { HelpToggles } from './help';
 import { DEFAULT_HELP } from './help';
 import { type CycleReport, type EntryState, practicesOpenEnded } from './judge';
-import type { OffsetInput, Tech, TechPurpose, Tile, TrainingTopic } from './model';
+import type {
+  CountBeat,
+  CycleStudy,
+  LapCheck,
+  LapPart,
+  LapPlace,
+  LapSign,
+  LessonMarkers,
+  LessonTeaching,
+  MethodDetails,
+  OffsetInput,
+  SetupFilter,
+  TakeInput,
+  Tech,
+  TechPurpose,
+  Tile,
+  TrainingTopic,
+} from './model';
 import { loadAllTechProgress, type TechProgress } from './progress';
-import { sectionCycles } from './tech';
+import { sectionCycles, variationsOf, watchOpensOn } from './tech';
 
 /**
  * What a training UI renders: one immutable snapshot of a {@link TrainingSession}, read through its
@@ -34,8 +53,8 @@ export interface TrainingSessionView {
    */
   readonly ending: string | null;
   /**
-   * A preview: Watch looping beside a menu that shows the lesson (see the session's `preview`
-   * option). The cue strip has nothing to add to it.
+   * A preview: Watch opened beside a menu that shows the lesson (see the session's `preview` option).
+   * The cue strip has nothing to add to it.
    */
   readonly preview: boolean;
   /**
@@ -70,10 +89,9 @@ export interface TrainingSessionView {
   readonly missed?: SlipView | null;
   /**
    * In a Drill's `verdict` phase, how long that phase lasts before the next attempt is set up, in
-   * milliseconds from the verdict: the usual pause after a clean attempt, and after a miss at least
-   * the time the miss takes to read, tip included ({@link missWords}). Constant while the phase lasts;
-   * null otherwise. A restart
-   * ends the wait at once. The session always sets it; optional only so hand-built views compile.
+   * milliseconds from the verdict: the time its result takes to read, a miss with its tip
+   * ({@link missWords}) or a clean one with its ending and next lesson ({@link cleanWords}). Constant
+   * while the phase lasts; null otherwise. A restart ends the wait at once. The session always sets it; optional only so hand-built views compile.
    */
   readonly verdictWaitMs?: number | null;
   /**
@@ -119,6 +137,18 @@ export interface TrainingSessionView {
   readonly reviewableReceipt: number | null;
   /** The cycle being played (Solo and Watch); null between cycles, before and after an attempt, and in Review. */
   readonly cycle: CycleView | null;
+  /**
+   * The lesson's lap as its sign's parts, and where the learner is in it (`Tech.lap`): on the frame shown
+   * in Watch and Review, and in their own fight in Guided and Drill. Before a run it stands at the start.
+   * Null once an attempt is over, and for a lesson whose method has no sign. Optional only so hand-built
+   * views compile.
+   */
+  readonly lap?: LapView | null;
+  /**
+   * Whether the learner's lap is a good one, in words, for a Tech that reads it (`Tech.check`), on the same frames
+   * as `lap`. Null once an attempt is over and for a lesson that has none. Optional only so hand-built views compile.
+   */
+  readonly check?: LapCheck | null;
   /** While an attempt waits for a start (a section's, or the entry's): its name, for "waiting for <it>". */
   readonly waitingFor: string | null;
   /** Finding the rhythm, in cycle or lost; null for a Tech without an entry. */
@@ -181,6 +211,150 @@ export interface TrainingSessionView {
    * only so hand-built views compile.
    */
   readonly sectionNames?: SectionNames;
+  /**
+   * Watch as a study activity: its held opening, playback state, the variation's authored teaching
+   * and the inspectable cycle marks. Null outside Watch. Optional only so hand-built views compile.
+   */
+  readonly watch?: WatchView | null;
+  /**
+   * What Guided and Drill may say of the lesson before the fight shows which world it deals: the
+   * Tech's own teaching, never a variation's override (which can name an outcome the learner must
+   * read). Null outside Guided and Drill, and for a Tech without teaching. Watch says its own world's
+   * (`WatchView.teaching`). Optional only so hand-built views compile.
+   */
+  readonly practiceTeaching?: LessonTeaching | null;
+  /**
+   * The static markers of the world shown, as one set (`Variation.markers`, else the Tech's own):
+   * only that world's wall, say. Worlds of one setup share them (`tech()` checks), so they never tell
+   * a recognition outcome apart. Optional only so hand-built views compile.
+   */
+  readonly markers?: LessonMarkers | null;
+  /**
+   * No attempt is recorded on any lesson yet (`hasRecordedAttempt`): the rule for what counts is
+   * still to be said before practice. In every mode and state, until one is recorded. Optional only
+   * so hand-built views compile.
+   */
+  readonly practiceRuleDue?: boolean;
+  /**
+   * The latest judged unit's receipt (a clean pass or a miss, assisted or not), from {@link receipts}:
+   * it stays through retries, re-arms and mode switches until another unit settles. Null before any.
+   * Optional only so hand-built views compile.
+   */
+  readonly latestJudged?: ResultReceipt | null;
+  /**
+   * Where to go next in the lesson's course (`nextStep`): read when the session opens, on its first
+   * deliberate Guided or Drill start, and again after each recorded attempt. Null when the course has
+   * nothing to suggest or the session has no course. Optional only so hand-built views compile.
+   */
+  readonly next?: NextStep | null;
+  /**
+   * The unit running now, as its receipt will number it: in a Drill, the judged unit in play (`unit`
+   * of the receipt it will settle into); in Guided, the session's Guided run (Guided files no numbered
+   * receipt). Null when nothing runs: ready, a verdict, Watch, an error, Review. Optional only so
+   * hand-built views compile.
+   */
+  readonly runningAttempt?: number | null;
+  /**
+   * While Review holds the session (`closeReview`), what Back returns to: the mode held, and its
+   * attempt (`runningAttempt` when one runs; in a Drill's verdict the attempt just settled; otherwise
+   * the one Back leads to next). Null at all other times. Optional only so hand-built views compile.
+   */
+  readonly reviewReturn?: { readonly attempt: number; readonly mode: TrainingMode } | null;
+}
+
+/**
+ * What Watch shows beside its transport. Derived from the session's playback; never a second clock.
+ * The layout around it must not move between states: `opening` and `ended` are held frames, and
+ * seeking to the first frame is `paused`, not `opening`.
+ */
+export interface WatchView {
+  /** `opening`: the settled first frame before the learner presses Play; nothing has moved yet. */
+  readonly state: 'opening' | 'playing' | 'paused' | 'ended';
+  /** The world shown, as an index into the Tech's variations (0 without variations). */
+  readonly variation: number;
+  /**
+   * The shown world's resolved teaching: its `opening`, if any, and `focus` before and during play, its
+   * `ending`, if any, once ended.
+   */
+  readonly teaching: Partial<LessonTeaching>;
+  /** The Tech's cycle study mapped onto this playback; null when the Tech declares none. */
+  readonly study: StudyView | null;
+}
+
+export interface StudyView {
+  /** The repeating cycle's length in ticks. */
+  readonly lengthTicks: number;
+  readonly marks: readonly StudyMarkView[];
+  /** Index into `marks` of the latest mark at or before the shown frame; null before the first. */
+  readonly current: number | null;
+}
+
+export interface StudyMarkView {
+  /** Ticks from the cycle's start sample. */
+  readonly offset: number;
+  /** The opponent's action (drawn below the transport line); false for the learner's (above it). */
+  readonly opponent: boolean;
+  /** The few characters drawn on the transport ("1", "Repeat"). */
+  readonly tag: string;
+  /** The inspection heading: the action ("Second swing: run now"). */
+  readonly label: string;
+  readonly observation: string;
+  /** The study's `emphasis` names this mark: the part this lesson teaches. */
+  readonly emphasis: boolean;
+  /** The next cycle's first action (`StudyMark.repeat`): draw it apart, as the pattern starting over. */
+  readonly repeat: boolean;
+  /**
+   * The transport position (frame index) of this mark's sample, for seeking to it; null when the
+   * mark lies outside this example's playable span and is shown as context only.
+   */
+  readonly frame: number | null;
+}
+
+/**
+ * `study` on a playback of `frames` (one per committed tick, in order): each mark's frame is the one
+ * whose tick is the mark's sample, `startTick + offset`, where `startTick` is the sample of the study
+ * cycle's offset 0 (the played cycle's start less `CycleStudy.clipStartOffset`); null where no frame
+ * has it, and for every mark while `startTick` is null (nothing played yet, or no cycle opened). The
+ * current mark is the latest whose sample is at or before `shownTick`, the learner's own where two
+ * share it.
+ */
+export function studyView(
+  study: CycleStudy,
+  frames: readonly { readonly tick: number }[],
+  startTick: number | null,
+  shownTick: number | null,
+): StudyView {
+  const firstTick = frames[0]?.tick ?? 0;
+  const frameOf = (tick: number): number | null => {
+    const index = tick - firstTick;
+    return frames[index]?.tick === tick ? index : null;
+  };
+  const emphasis = new Set(study.emphasis ?? []);
+  const marks = study.marks.map(
+    (mark, index): StudyMarkView => ({
+      offset: mark.offset,
+      opponent: mark.by === 'opponent',
+      tag: mark.tag,
+      label: mark.label,
+      observation: mark.observation,
+      emphasis: emphasis.has(index),
+      repeat: mark.repeat === true,
+      frame: startTick === null ? null : frameOf(startTick + mark.offset),
+    }),
+  );
+  let current: number | null = null;
+  if (startTick !== null && shownTick !== null) {
+    for (const [index, mark] of study.marks.entries()) {
+      const tick = startTick + mark.offset;
+      if (tick > shownTick) continue;
+      const best = current === null ? null : study.marks[current];
+      const later = best === null || mark.offset > best.offset;
+      const learnersOnSame =
+        best !== null && mark.offset === best.offset && best.by === 'opponent' && mark.by !== 'opponent';
+      if (later || learnersOnSame) current = index;
+    }
+  }
+  return { lengthTicks: study.lengthTicks, marks, current };
 }
 
 /** A section's name for the learner (`Section.name`), and whether it plays more than once. */
@@ -361,6 +535,8 @@ export interface PromptView {
 export interface CountView {
   readonly startTick: number;
   readonly length: number;
+  /** The number to click on, where the lesson is that one (`TickCount.beat`): the rail draws the count too. */
+  readonly beat?: CountBeat;
 }
 
 /** The number `view`'s count is on: the tick a click made now is made during. Null while none runs. */
@@ -407,7 +583,7 @@ export type ReceiptOutcome = 'clean' | 'miss' | 'interrupted';
  * One settled unit, as it stood when it settled: a Drill attempt (one-shot Tech) or loop (open-ended
  * practice), or the ending that stopped a run. Small and immutable; nothing in it changes afterward.
  */
-export interface ResultReceipt {
+export interface ResultReceipt extends MissHelp {
   /** Unique in the session, increasing: a stable key. */
   readonly id: number;
   /** The counted unit's `RecentResult.id`; null for one not counted (interrupted, or an ending alone). */
@@ -433,6 +609,11 @@ export interface ResultReceipt {
   readonly slips: readonly SlipView[];
   /** Its settled cycle reports: a loop's own, a one-shot attempt's every cycle. */
   readonly reports: readonly CycleReportView[];
+  /**
+   * The aids a Drill unit was played with: each that was on at any point while its result could still
+   * change (the rule that makes it `assisted`), fixed when it settled. Absent on an ending alone.
+   */
+  readonly aids?: ReceiptAids;
   /** The ending that stopped the run, when this unit carried it. */
   readonly ending: string | null;
   /**
@@ -444,8 +625,36 @@ export interface ResultReceipt {
   readonly practice?: readonly PracticeRef[];
 }
 
+/** Where a miss can go next. */
+export interface MissHelp {
+  /** The lessons that practice what it missed; {@link practiceOffers} titles them. */
+  readonly practice?: readonly PracticeRef[];
+  /** The setup it was played on (`Variation.setup`), which is seen from the start; absent without one. */
+  readonly setup?: string;
+  /**
+   * In a lesson with several cases: the example of the case it was, once the fight had shown the learner
+   * which (`caseTell`). Absent until then, so nothing names a case early.
+   */
+  readonly matching?: MatchingExample;
+}
+
+/** The example of the very world a miss was played on. */
+export interface MatchingExample {
+  /** Its index in the lesson's variations. */
+  readonly variation: number;
+  /** It shows the way back from a mistake or a wait (`Tech.recovery`), not the case played clean. */
+  readonly recovery: boolean;
+}
+
+/** A Drill's two aids: the ghost (`HelpToggles.ghost`) and its step markers (`HelpToggles.drillStepMarkers`). */
+export interface ReceiptAids {
+  readonly ghost: boolean;
+  readonly stepMarkers: boolean;
+}
+
 /** The lead a Drill's miss is said under, as it happens and in its verdict. */
 export const MISS_LEAD = 'Missed.';
+const CLEAN_LEAD = 'Clean.';
 
 /**
  * Everything a Drill shows for one miss, as the words it is timed by: the lead, the reason, and the
@@ -456,6 +665,19 @@ export function missWords(slip: Pick<SlipView, 'reason' | 'tip'>): string {
   return [MISS_LEAD, slip.reason, ...(slip.tip ? [slip.tip] : [])].join(' ');
 }
 
+/**
+ * What a clean result shows, as the words its wait is timed by: the lesson, that it was clean, why an
+ * assisted one was not recorded, why the fight stopped, and the lesson it offers next.
+ */
+export function cleanWords(result: {
+  readonly title: string;
+  readonly unrecorded: string | null;
+  readonly ending: string | null;
+  readonly next: string | null;
+}): string {
+  return [result.title, CLEAN_LEAD, result.unrecorded, result.ending, result.next].filter(Boolean).join(' ');
+}
+
 /** The lead a reference's reason is said under (`referenceNote`, `OutOfSyncView.reference`): the ghost is not hidden. */
 export const REFERENCE_LEAD = 'Example only.';
 
@@ -464,6 +686,8 @@ export interface PracticeRef {
   /** The check's name, as the receipt's `evidence` and `slips` name it. */
   readonly check: string;
   readonly techId: string;
+  /** The world to open it on (`Outcome.practicedOn`), and the setup the miss was made on; absent, its usual example. */
+  readonly on?: { readonly arrangement: string; readonly setup?: string };
 }
 
 /** A lesson to offer after a miss: starting it is choosing it in the chooser, by its id. */
@@ -472,34 +696,66 @@ export interface PracticeOffer {
   readonly title: string;
   /** The missed checks it practices, by name. */
   readonly checks: readonly string[];
+  /** The world its example opens on, by index in its variations; absent, its usual one. */
+  readonly variation?: number;
+  /** The setup the miss was made on, where the lesson has a world there: it opens on that one. */
+  readonly setup?: string;
+  /** Separate practice in no list (`Tech.practiceFor`): it has no page to open, so the offer starts it. */
+  readonly unlisted?: true;
 }
 
 /**
  * The lessons a result offers, with their titles from `techs` (the catalog), one per lesson in the
  * order missed. A reference to a Tech not in `techs` offers nothing.
  */
-export function practiceOffers(receipt: ResultReceipt | null, techs: readonly Tech[]): readonly PracticeOffer[] {
-  const offers: { techId: string; title: string; checks: string[] }[] = [];
-  for (const { check, techId } of receipt?.practice ?? []) {
+export function practiceOffers(receipt: MissHelp | null, techs: readonly Tech[]): readonly PracticeOffer[] {
+  const offers: (Omit<PracticeOffer, 'checks'> & { checks: string[] })[] = [];
+  for (const { check, techId, on } of receipt?.practice ?? []) {
     const tech = techs.find((candidate) => candidate.id === techId);
     if (tech === undefined) continue;
+    const variation = on === undefined ? -1 : arrangedWorld(tech, on);
     const offer = offers.find((each) => each.techId === techId);
-    if (offer === undefined) offers.push({ techId, title: tech.title, checks: [check] });
-    else if (!offer.checks.includes(check)) offer.checks.push(check);
+    if (offer === undefined) {
+      offers.push({
+        techId,
+        title: tech.title,
+        checks: [check],
+        ...(variation < 0 ? {} : { variation }),
+        ...(receipt?.setup !== undefined && tech.variations?.some(({ setup }) => setup === receipt.setup)
+          ? { setup: receipt.setup }
+          : {}),
+        ...(tech.practiceFor === undefined ? {} : { unlisted: true }),
+      });
+    } else if (!offer.checks.includes(check)) offer.checks.push(check);
   }
   return deepFreeze(offers);
+}
+
+/** The first world of `tech` in `arrangement`, on `setup` where it has one there; -1 for none. */
+function arrangedWorld(tech: Tech, { arrangement, setup }: NonNullable<PracticeRef['on']>): number {
+  const worlds = tech.variations ?? [];
+  const same = worlds.findIndex((world) => world.arrangement === arrangement && world.setup === setup);
+  return same >= 0 ? same : worlds.findIndex((world) => world.arrangement === arrangement);
+}
+
+/** The lesson that practices a check alone, and its arrangement for it (`Outcome.practicedIn`, `practicedOn`). */
+export interface PracticedIn {
+  readonly techId: string;
+  readonly arrangement?: string;
 }
 
 /**
  * Each required check of `tech` that names the Tech practicing it alone, by section and then by the
  * check's name: two sections may judge a check of the same name and send its miss to different lessons.
  */
-export function practiceRefsOf(tech: Tech): ReadonlyMap<string, ReadonlyMap<string, string>> {
-  const refs = new Map<string, Map<string, string>>();
+export function practiceRefsOf(tech: Tech): ReadonlyMap<string, ReadonlyMap<string, PracticedIn>> {
+  const refs = new Map<string, Map<string, PracticedIn>>();
   for (const { id, goal } of tech.sections) {
-    const section = new Map<string, string>();
+    const section = new Map<string, PracticedIn>();
     for (const check of [...goal.avoid, ...goal.expect, ...goal.checkpoints]) {
-      if (check.practicedIn !== undefined && check.reminder === undefined) section.set(check.name, check.practicedIn);
+      if (check.practicedIn === undefined || check.reminder !== undefined) continue;
+      const arrangement = 'practicedOn' in check ? check.practicedOn : undefined;
+      section.set(check.name, { techId: check.practicedIn, ...(arrangement === undefined ? {} : { arrangement }) });
     }
     refs.set(id, section);
   }
@@ -514,13 +770,15 @@ export function practiceRefsOf(tech: Tech): ReadonlyMap<string, ReadonlyMap<stri
  * names one slip a sample and a receipt keeps only a few. Never `own`, the lesson itself.
  */
 export function practiceRefsFor(
-  refs: ReadonlyMap<string, ReadonlyMap<string, string>>,
+  refs: ReadonlyMap<string, ReadonlyMap<string, PracticedIn>>,
   own: string,
   miss: {
     readonly evidence: string | null;
     readonly section: string | null;
     readonly reports: readonly CycleReportView[];
   },
+  /** The setup of the world the miss was made in. */
+  setup?: string,
 ): PracticeRef[] {
   const missed: { readonly sectionId: string; readonly check: string }[] = [];
   const primary = miss.section ?? miss.reports.find((report) => !report.passed)?.sectionId ?? null;
@@ -533,9 +791,12 @@ export function practiceRefsFor(
   }
   const offered: PracticeRef[] = [];
   for (const { sectionId, check } of missed) {
-    const techId = refs.get(sectionId)?.get(check);
-    if (techId === undefined || techId === own) continue;
-    if (!offered.some((ref) => ref.check === check && ref.techId === techId)) offered.push({ check, techId });
+    const practiced = refs.get(sectionId)?.get(check);
+    if (practiced === undefined || practiced.techId === own) continue;
+    const { techId, arrangement } = practiced;
+    if (offered.some((ref) => ref.check === check && ref.techId === techId)) continue;
+    const on = arrangement === undefined ? {} : { on: { arrangement, ...(setup === undefined ? {} : { setup }) } };
+    offered.push({ check, techId, ...on });
   }
   return offered;
 }
@@ -569,6 +830,13 @@ export interface GuidedView {
    */
   readonly skipped?: SkippedBeatView | null;
   /**
+   * What Guided asks for while the fight runs on (`OffsetInput.flow`): `now`, the click due before the next
+   * tick, with the latest wrong answer to it; otherwise the next one coming. When a due click has not been
+   * made by its tick the fight is held for it, and it is the `hold`. Null when the next decision holds
+   * anyway. The session always sets it; optional only so hand-built views compile.
+   */
+  readonly flow?: { readonly text: string; readonly now: boolean; readonly wrong: string | null } | null;
+  /**
    * The Guided run just ended for good (a one-attempt drill played through, or practice the boss's
    * death ended): from the end through the ready state the fight is then set up on, until the learner
    * starts anything or switches mode. Guided waits there rather than running again by itself. The
@@ -599,13 +867,19 @@ export interface SlipView {
    * has none. The session always sets it; optional only so hand-built slips compile.
    */
   readonly tip?: string | null;
+  /**
+   * On a live miss of open-ended practice ({@link TrainingSessionView.missed}), whose fight goes on: what its
+   * receipt will offer for this check, as no result is shown for it. A one-shot attempt waits for its verdict.
+   */
+  readonly help?: MissHelp;
 }
 
 /**
  * One line said between decisions as something happens, never during a hold, in neutral ink (never
  * a miss's), for a few ticks:
  * - `reminder`: a reminder check went against the learner (Drill and Guided): its advice, once per
- *   occurrence. Never a miss.
+ *   occurrence. In Guided, too, what a click that answered its step costs the next one
+ *   (`GroundClickAnswer.costs`). Never a miss.
  * - `miss`: Guided only: a required check went against the learner, in its own words. Guided goes
  *   on holding every decision after it.
  * - `unguided`: Guided only: a decision it could not hold (its click cannot be judged or made), and
@@ -650,6 +924,42 @@ export interface HoldView {
    * always sets it; optional only so hand-built views compile.
    */
   readonly tip?: string | null;
+  /**
+   * What the next step to answer clicks, for showing where it is (a prayer's panel and icon): read
+   * from the held input itself, never from its words. Null for an input with nothing to identify
+   * (a ground or NPC click, turning prayers off). Identification only: nothing is opened or clicked
+   * for the learner. The session always sets it; optional only so hand-built views compile.
+   */
+  readonly target?: GuidedTarget | null;
+}
+
+/**
+ * A control a Guided hold asks the learner to click: `prayer`, the prayer's own icon; `attack-style`, the
+ * button of a style of the weapon they wear, by its name and its icon (`AttackStyleOption`).
+ */
+export type GuidedTarget =
+  | { readonly kind: 'prayer'; readonly prayer: PrayerType }
+  | { readonly kind: 'attack-style'; readonly name: string; readonly icon?: string };
+
+/**
+ * The control `input` clicks, when it is one a hold can point out (`HoldView.target`); else null.
+ * `style`: what an attack-style click chooses on the weapon worn (`BeatInput.style`).
+ */
+export function guidedTarget(input: TakeInput, style?: AttackStyleOption): GuidedTarget | null {
+  if (input.kind !== 'action') return null;
+  const { action } = input;
+  switch (action.type) {
+    case 'protectionPrayer':
+    case 'offensivePrayer':
+    case 'independentPrayer':
+      return action.prayer === null ? null : { kind: 'prayer', prayer: action.prayer };
+    case 'attackStyleChange':
+      return style === undefined
+        ? null
+        : { kind: 'attack-style', name: style.name, ...(style.icon === undefined ? {} : { icon: style.icon }) };
+    default:
+      return null;
+  }
 }
 
 export interface OutOfSyncView {
@@ -660,6 +970,66 @@ export interface OutOfSyncView {
    * is hidden, but nothing is coached from it. Absent: the example is hidden.
    */
   readonly reference?: true;
+}
+
+/** The parts of a lap's sign this lesson plays, and where the learner is ({@link LapSign}, `LapPlace`). */
+export interface LapView {
+  /** The whole sign, as players write it. */
+  readonly sign: string;
+  /** The same introduction in the chooser and when looking up the sign during practice. */
+  readonly intro?: string;
+  /** In the sign's order, which need not be the order they are played in. */
+  readonly parts: readonly LapPartView[];
+  /** Index into `parts` of the one the lesson starts at. */
+  readonly start: number;
+  readonly state: LapPlace['state'];
+  /** Index into `parts` of the part the learner is in; null off track. */
+  readonly current: number | null;
+  /** Index into `parts` of the part after it; null off track, and where the lesson ends. */
+  readonly next: number | null;
+  /** Off track: why, in one line. */
+  readonly reason: string | null;
+}
+
+export interface LapPartView extends LapPart {
+  /** Its casts made this lap, for its marks: all of them once it is behind the learner; 0 off track. */
+  readonly done: number;
+}
+
+/** `tech`'s lap with the learner at `place`; at its start when there is none before a run. */
+export function lapView(tech: Tech, phase: TrainingPhase, place: LapPlace | null): LapView | null {
+  const { lap } = tech;
+  if (lap === undefined) return null;
+  const { text: sign, parts, start } = lap;
+  const intro = [tech.teaching?.opening, tech.teaching?.focus].filter(Boolean).join(' ');
+  if (place?.state === 'off-track') {
+    const none = parts.map((part) => ({ ...part, done: 0 }));
+    return { sign, intro, parts: none, start, state: 'off-track', current: null, next: null, reason: place.reason };
+  }
+  if (place === null && phase !== 'ready' && phase !== 'preparing') return null;
+  const at = place ?? { state: 'setup', part: start, done: 0, next: null };
+  // The parts are played in the sign's order, round from the start.
+  const order = (part: number) => (part - start + parts.length) % parts.length;
+  const done = (part: number, casts: number) => {
+    if (part === at.part) return at.done;
+    return at.state === 'active' && order(part) < order(at.part) ? casts : 0;
+  };
+  return {
+    sign,
+    intro,
+    parts: parts.map((part, index) => ({ ...part, done: done(index, part.casts) })),
+    start,
+    state: at.state,
+    current: at.part,
+    next: at.next,
+    reason: null,
+  };
+}
+
+/** `tech`'s reading of the lap as `check` has it; the one it starts from while there is none before a run. */
+export function checkView(tech: Tech, phase: TrainingPhase, check: LapCheck | null): LapCheck | null {
+  if (tech.check === undefined) return null;
+  return check ?? (phase === 'ready' || phase === 'preparing' ? tech.check.before : null);
 }
 
 export interface CycleView {
@@ -695,7 +1065,7 @@ export interface ReviewAnchor {
 export interface TransportView {
   /** Index of the frame shown, 0-based. */
   readonly position: number;
-  /** Frames that can be shown: Watch grows this as the demonstration plays; Review has them all. */
+  /** Frames that can be shown: Watch and Review have every frame before showing the first, so it equals `length`. */
   readonly captured: number;
   /** The whole playback's length in frames. */
   readonly length: number;
@@ -780,6 +1150,8 @@ export function drillRepeats(lesson: Pick<Tech, 'purpose' | 'pauseAfterAttempt'>
 /** One row of the Tech picker. */
 export interface TechListing {
   readonly id: string;
+  /** The sign is readable before a session is started, even over a protected fight. */
+  readonly lap?: LapView | null;
   /**
    * Its exact encounter kind (`Situation.encounter`), not the base fight: a contract's method is
    * another path than the base fight's method of the same topic.
@@ -804,6 +1176,45 @@ export interface TechListing {
   readonly about: string | null;
   /** The id of the Tech it adds to: a path to show, never a lock. */
   readonly buildsOn: string | null;
+  /*
+   * Course metadata. `listTechs` always sets these; optional only so hand-built listings compile.
+   */
+  /**
+   * What the world Watch opens on (`watchOpensOn`) teaches, resolved over its variation
+   * (`Tech.teaching`); null without a `focus`.
+   */
+  readonly teaching?: LessonTeaching | null;
+  /** Other words a learner searches it by (`Tech.aliases`). */
+  readonly aliases?: readonly string[];
+  /** The exercises it is listed with (`Tech.exerciseGroup`); null when none. */
+  readonly exerciseGroup?: string | null;
+  /** `'phase'` for a stand-alone practice of a phase (`Tech.presentation`); null otherwise. */
+  readonly presentation?: 'phase' | null;
+  /** On a `method` Tech, its binding's details for the method (`TrainingMenu.methods`); null otherwise. */
+  readonly method?: MethodDetails | null;
+  /** On the course's start-here lesson only (`TrainingMenu.startHere`), the terms that mean it; null otherwise. */
+  readonly startHere?: readonly string[] | null;
+  /**
+   * The course's setup filter, when this lesson has its dimension (its variations name a `setup`);
+   * null when it has none and the filter never restricts it.
+   */
+  readonly filter?: SetupFilter | null;
+  /** Its worlds in `variations` order (index is the canonical one); empty for a Tech without variations. */
+  readonly variations?: readonly VariationListing[];
+}
+
+/** One world of a listed lesson. */
+export interface VariationListing {
+  /** Its index in `variations`. */
+  readonly index: number;
+  readonly name: string;
+  /** Its choice of the course's setup filter; null when it names none. */
+  readonly setup: string | null;
+  readonly aliases: readonly string[];
+  /** Its resolved teaching; null without a `focus`. */
+  readonly teaching: LessonTeaching | null;
+  /** Watch opens on it among the worlds of its setup (`Variation.watchFirst`): find it with `watchOpensOn`. */
+  readonly watchFirst: boolean;
 }
 
 /** The Techs for an encounter kind, in the given order, with their stored progress. */
@@ -811,19 +1222,42 @@ export function listTechs(techs: readonly Tech[], encounterKind: string): readon
   const forKind = techs.filter((tech) => tech.situation.encounter === encounterKind);
   const progress = loadAllTechProgress(new Map(forKind.map((tech) => [tech.id, tech.goalVersion])));
   return deepFreeze(
-    forKind.map((tech) => ({
-      id: tech.id,
-      encounter: tech.situation.encounter,
-      title: tech.title,
-      unit: judgedUnit(tech),
-      progress: progress.get(tech.id) ?? null,
-      purpose: tech.purpose ?? null,
-      drillRepeats: drillRepeats(tech),
-      topic: tech.topic ?? null,
-      topicInfo: (tech.topic && tech.situation.trainingMenu?.topics[tech.topic]) || null,
-      about: tech.about ?? null,
-      buildsOn: tech.buildsOn ?? null,
-    })),
+    forKind.map((tech): TechListing => {
+      const menu = tech.situation.trainingMenu;
+      const worlds = variationsOf(tech);
+      const variations = (tech.variations ?? []).map(
+        (variation, index): VariationListing => ({
+          index,
+          name: variation.name,
+          setup: variation.setup ?? null,
+          aliases: variation.aliases ?? [],
+          teaching: worlds[index].teaching ?? null,
+          watchFirst: variation.watchFirst === true,
+        }),
+      );
+      return {
+        id: tech.id,
+        lap: lapView(tech, 'ready', null),
+        encounter: tech.situation.encounter,
+        title: tech.title,
+        unit: judgedUnit(tech),
+        progress: progress.get(tech.id) ?? null,
+        purpose: tech.purpose ?? null,
+        drillRepeats: drillRepeats(tech),
+        topic: tech.topic ?? null,
+        topicInfo: (tech.topic && menu?.topics[tech.topic]) || null,
+        about: tech.about ?? null,
+        buildsOn: tech.buildsOn ?? null,
+        teaching: worlds[watchOpensOn(variations)?.index ?? 0].teaching ?? null,
+        aliases: tech.aliases ?? [],
+        exerciseGroup: tech.exerciseGroup ?? null,
+        presentation: tech.presentation ?? null,
+        method: (tech.purpose === 'method' && tech.topic && menu?.methods?.[tech.topic]) || null,
+        startHere: menu?.startHere?.techId === tech.id ? menu.startHere.terms : null,
+        filter: variations.some((variation) => variation.setup !== null) ? (menu?.filter ?? null) : null,
+        variations,
+      };
+    }),
   );
 }
 

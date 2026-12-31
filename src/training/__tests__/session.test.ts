@@ -3,19 +3,33 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setStorageNamespace } from '../../util/storage';
 import { TECHS } from '../catalog';
-import { missLine, stripMessage } from '../components/stripModel';
+import { missLine, stripMessage, unrecordedReason } from '../components/stripModel';
 import { loadHelpToggles, TRAINING_HELP_KEY } from '../help';
-import type { Hazard, Measure, Opportunity, Outcome, Sample, Signal, Tech } from '../model';
-import { loadTechProgress } from '../progress';
+import type { TrainingHost } from '../host';
+import {
+  type ActiveSetupFilter,
+  EVERY_SETUP,
+  type Hazard,
+  type LessonMarkers,
+  type LessonTeaching,
+  type Measure,
+  type Opportunity,
+  type Outcome,
+  type Sample,
+  type Signal,
+  type Tech,
+} from '../model';
+import { loadTechProgress, recordSoloVerdict } from '../progress';
 import { readingTicks, wordCount } from '../reading';
 import {
   NOTE_TICKS,
   NOTE_WAIT_TICKS,
-  PREVIEW_HOLD_MS,
   REARM_DELAY_MS,
   REVIEW_FRAME_LIMIT,
   randomVariation,
   rearmDelayMs,
+  resultWaitMs,
+  TrainingSession,
 } from '../session';
 import {
   countNumber,
@@ -27,7 +41,18 @@ import {
   type TrainingSessionView,
   topicOrder,
 } from '../sessionView';
-import { beforeOffset, decision, onTile, protect, tech, techVariation, walkTo } from '../tech';
+import {
+  beforeOffset,
+  caseTell,
+  decision,
+  markersOf,
+  onTile,
+  protect,
+  tech,
+  techVariation,
+  variationsOf,
+  walkTo,
+} from '../tech';
 import type { FakeHost } from './fakeHost';
 import lineDodge from './fixtures/lobby/line-dodge.tech';
 import {
@@ -36,6 +61,7 @@ import {
   clickMarkers,
   everySixth,
   holdTheSpot,
+  inWorld,
   lobbyTech,
   open,
   prayerSwitch,
@@ -86,6 +112,12 @@ function playGroups(host: FakeHost, starts: readonly number[]): void {
 
 /** How long the verdict now showing waits before the next attempt: longer after a miss, to read it. */
 const verdictWait = (view: () => TrainingSessionView) => view().verdictWaitMs ?? REARM_DELAY_MS;
+
+/** The wave lane's stored result after its second group's miss. */
+const WAVE_MISS = {
+  outcome: 'miss',
+  reason: 'A shadow wave hit you on the home tile. Run to the next marker when the wave is four tiles ahead.',
+} as const;
 
 describe('TrainingSession in Solo, one-shot', () => {
   it('waits for the learner first, then re-arms itself after every verdict without waiting', async () => {
@@ -152,7 +184,12 @@ describe('TrainingSession in Solo, one-shot', () => {
       { id: 1, passed: false },
       { id: 2, passed: true },
     ]);
-    expect(loadTechProgress(prayerSwitch.id, 1)).toEqual({ goalVersion: 1, attempts: 2, successes: 1 });
+    expect(loadTechProgress(prayerSwitch.id, 1)).toEqual({
+      goalVersion: 1,
+      attempts: 2,
+      successes: 1,
+      lastResult: { outcome: 'clean' },
+    });
   });
 
   it('never counts a restart as a miss', async () => {
@@ -295,13 +332,18 @@ describe('TrainingSession in Solo, open-ended', () => {
       stats: { unit: 'cycle', attempts: 3, cleanPasses: 2 },
       cycle: { number: 4, offset: 0 },
     });
-    expect(loadTechProgress(waveLane.id, 1)).toEqual({ goalVersion: 1, attempts: 3, successes: 2 });
+    expect(loadTechProgress(waveLane.id, 1)).toEqual({
+      goalVersion: 1,
+      attempts: 3,
+      successes: 2,
+      lastResult: { outcome: 'clean' },
+    });
     // Past the authored count, still going.
     expect(host.ticks(80)).toBe(80);
     expect(view().stats.attempts).toBe(4);
   });
 
-  it('records a miss decided before Review exactly as waiting it out does', async () => {
+  it('holds a miss decided before Review open, and records it as waiting it out does once Review closes', async () => {
     const waited = open(waveLane);
     await waited.host.settle();
     playGroups(waited.host, [99, 239]);
@@ -309,7 +351,8 @@ describe('TrainingSession in Solo, open-ended', () => {
     waited.host.tickUntil(() => waited.view().recent.length === 2);
     const recorded = loadTechProgress(waveLane.id, 1);
     const { recent, stats } = waited.view();
-    expect(recorded).toEqual({ goalVersion: 1, attempts: 2, successes: 1 });
+    expect(recorded).toEqual({ goalVersion: 1, attempts: 2, successes: 1, lastResult: WAVE_MISS });
+    waited.session.exit();
     localStorage.clear();
 
     const { host, session, view } = open(waveLane);
@@ -318,11 +361,17 @@ describe('TrainingSession in Solo, open-ended', () => {
     session.start();
     host.tickUntil(() => view().tick === 171);
     expect(view().lastVerdict).toMatchObject({ passed: false, tick: 171, cycle: 2 });
+    const before = loadTechProgress(waveLane.id, 1);
     session.review();
+    // Review holds the loop as it stands: the decided miss is still open, and nothing is recorded.
+    expect(loadTechProgress(waveLane.id, 1)).toEqual(before);
+    expect(host.tick()).toBe(false);
+    session.closeReview();
+    host.tickUntil(() => view().recent.length === 2);
     expect(loadTechProgress(waveLane.id, 1)).toEqual(recorded);
     expect(view().recent).toEqual(recent);
     expect(view().stats).toEqual(stats);
-    // Counted once: leaving Review and exiting add nothing.
+    // Counted once: leaving and exiting add nothing.
     session.solo();
     await host.settle();
     session.exit();
@@ -355,7 +404,12 @@ describe('TrainingSession in Solo, open-ended', () => {
     expect(loadTechProgress(waveLane.id, 1)?.attempts).toBe(1);
     session[action]();
     await host.settle();
-    expect(loadTechProgress(waveLane.id, 1)).toEqual({ goalVersion: 1, attempts: 2, successes: 1 });
+    expect(loadTechProgress(waveLane.id, 1)).toEqual({
+      goalVersion: 1,
+      attempts: 2,
+      successes: 1,
+      lastResult: WAVE_MISS,
+    });
     session.exit();
     expect(loadTechProgress(waveLane.id, 1)?.attempts).toBe(2);
   });
@@ -446,15 +500,44 @@ describe('TrainingSession when the fight ends on a re-entry tick', () => {
 });
 
 describe('TrainingSession in Watch', () => {
-  it("plays the take on the learner's character with input blocked, and scores nothing", async () => {
-    const { host, view } = open(prayerSwitch, 'watch');
-    await host.settle();
+  /** prayerSwitch's demonstration: its seek's last tick, held as the opening, then ticks 19 to 26. */
+  const OPENING = 18;
+  const FRAMES = 9;
+
+  async function opened(subject: Tech = prayerSwitch, options: Parameters<typeof open>[2] = {}) {
+    const opening = open(subject, 'watch', { watch: 'open', ...options });
+    await opening.host.settle();
+    return opening;
+  }
+
+  it('rests on its held opening, nothing fed and the clock held, until the learner plays it', async () => {
+    const { host, view } = await opened();
     expect(view()).toMatchObject({
       mode: 'watch',
-      phase: 'watching',
-      transport: { position: 0, captured: 0, length: 8, playing: true, ended: false },
+      phase: 'paused',
+      tick: OPENING,
+      watch: { state: 'opening', variation: 0 },
+      transport: { position: 0, captured: FRAMES, length: FRAMES, playing: false, ended: false },
     });
+    // The whole demonstration was replayed quietly, then the fight set back on its opening.
+    expect(host.reconstructs).toBe(1);
+    expect(host.engine.currentTick).toBe(OPENING);
+    expect(host.shown).toBe('live');
+    expect(host.releases).toBe(0);
+    expect(host.fedLog).toEqual([]);
+    expect(host.clock).toBe('held');
+    expect(host.tick()).toBe(false);
     expect(host.input).toBe('blocked');
+    host.elapse(60_000);
+    await host.settle();
+    expect(view().watch?.state).toBe('opening');
+    expect(host.releases).toBe(0);
+  });
+
+  it("plays the take on the learner's character at the normal tick, input blocked, to a held ending, and scores nothing", async () => {
+    const { host, session, view } = await opened();
+    session.watch();
+    expect(view()).toMatchObject({ phase: 'watching', watch: { state: 'playing' }, transport: { playing: true } });
     // The demonstration plays by itself, whatever the player's auto-advance.
     expect(host.pace).toBe('self');
     host.learner(protect('magic'));
@@ -464,101 +547,64 @@ describe('TrainingSession in Watch', () => {
     expect(host.fedLog).toEqual([{ beforeTick: 20, input: protect('range') }]);
     expect(host.engine.getState().activePrayer).toBe('ProtectRange');
     expect(view()).toMatchObject({
-      transport: { position: 7, captured: 8, length: 8, playing: false, ended: true },
+      tick: 26,
+      watch: { state: 'ended' },
+      transport: { position: FRAMES - 1, captured: FRAMES, length: FRAMES, playing: false, ended: true },
       lastVerdict: null,
       stats: { attempts: 0 },
       recent: [],
       review: null,
     });
     expect(host.clock).toBe('held');
+    expect(host.tick()).toBe(false);
     expect(loadTechProgress(prayerSwitch.id, 1)).toBeNull();
   });
 
-  it('pauses, steps, scrubs over captured frames and replays', async () => {
-    const { host, session, view } = open(prayerSwitch, 'watch');
+  it('from another mode, shows the held opening while it is prepared, then plays', async () => {
+    const { host, session, view } = open(prayerSwitch);
     await host.settle();
-    host.ticks(3);
-    session.pause();
-    expect(view()).toMatchObject({ phase: 'paused', transport: { position: 2, captured: 3, playing: false } });
-    expect(host.clock).toBe('held');
-    expect(host.tick()).toBe(false);
+    session.watch();
+    expect(view()).toMatchObject({ mode: 'watch', phase: 'preparing', transport: null, watch: { state: 'opening' } });
+    await host.settle();
+    expect(view()).toMatchObject({ mode: 'watch', phase: 'watching', watch: { state: 'playing' } });
+    expect(host.clock).toBe('running');
+  });
 
+  it('seeks to the first frame paused, steps both ways, and seeks to the last as the held ending, playing nothing', async () => {
+    const { host, session, view } = await opened();
+    session.seek(0);
+    expect(view()).toMatchObject({ tick: OPENING, watch: { state: 'paused' }, transport: { position: 0 } });
+    // The fight stands on the opening: it is shown live, the interface and all.
+    expect(host.shown).toBe('live');
+    session.step(1);
+    expect(view()).toMatchObject({ tick: 19, watch: { state: 'paused' }, transport: { position: 1 } });
+    expect(host.shown).toEqual({ tick: 19, tile: expect.any(Array) });
     session.step(-1);
-    expect(host.shown).toEqual(expect.objectContaining({ tick: 20 }));
-    session.seek(0);
-    expect(view()).toMatchObject({ tick: 19, transport: { position: 0 } });
-    session.step(1);
-    session.step(1);
+    expect(view().transport?.position).toBe(0);
     expect(host.shown).toBe('live');
-    // A step from the newest frame plays one tick more, then holds.
-    host.pace = null;
+
+    session.seek(FRAMES - 1);
+    expect(view()).toMatchObject({ tick: 26, watch: { state: 'ended' }, transport: { ended: true } });
+    expect(host.shown).toEqual(expect.objectContaining({ tick: 26 }));
     session.step(1);
-    expect(host.clock).toBe('running');
-    expect(host.pace).toBe('self');
-    host.tick();
-    expect(host.clock).toBe('held');
-    expect(view()).toMatchObject({ phase: 'paused', tick: 22, transport: { position: 3, captured: 4 } });
-
-    session.play();
-    host.tickUntil(() => view().transport?.ended === true);
-    session.play();
-    expect(view().phase).toBe('preparing');
-    await host.settle();
-    expect(view()).toMatchObject({ phase: 'watching', transport: { position: 0, captured: 0, ended: false } });
-    expect(host.prepares).toBe(2);
-    expect(host.performances).toBe(1);
-  });
-
-  it('replays a finished demonstration from the cursor over its captured frames, running nothing new', async () => {
-    const { host, session, view } = open(prayerSwitch, 'watch');
-    await host.settle();
-    host.tickUntil(() => view().transport?.ended === true);
-    const captured = view().transport!.captured;
-    session.seek(0);
-    // The cursor is at the start; the demonstration is still finished.
-    expect(view().transport).toMatchObject({ position: 0, captured, ended: false, playing: false });
-    session.play();
-    expect(view()).toMatchObject({ phase: 'watching', transport: { position: 0, playing: true } });
-    expect(host.clock).toBe('held');
-    expect(host.tick()).toBe(false);
-    host.elapse(600 * (captured - 1));
-    expect(view().transport).toEqual({
-      position: captured - 1,
-      captured,
-      length: captured,
-      playing: false,
-      ended: true,
+    expect(view()).toMatchObject({ watch: { state: 'ended' }, transport: { position: FRAMES - 1 } });
+    session.step(-1);
+    expect(view()).toMatchObject({
+      tick: 25,
+      watch: { state: 'paused' },
+      transport: { position: FRAMES - 2, ended: false },
     });
-    expect(view().phase).toBe('paused');
-    expect(host.clock).toBe('held');
-    expect(host.prepares).toBe(1);
-  });
-
-  it('plays captured frames up to an unfinished frontier, then extends it live', async () => {
-    const { host, session, view } = open(prayerSwitch, 'watch');
-    await host.settle();
-    host.ticks(3);
-    session.seek(0);
-    session.play();
-    // Captured playback first: the engine stays held.
-    expect(host.tick()).toBe(false);
-    host.elapse(600);
-    expect(view()).toMatchObject({ tick: 20, transport: { position: 1, captured: 3, playing: true } });
-    expect(host.tick()).toBe(false);
-    host.elapse(600);
-    // At the frontier, the live fight goes on.
-    expect(host.shown).toBe('live');
-    expect(host.clock).toBe('running');
-    host.tick();
-    expect(view()).toMatchObject({ tick: 22, transport: { position: 3, captured: 4, playing: true } });
+    session.seek(Number.MAX_SAFE_INTEGER);
+    expect(view().transport?.position).toBe(FRAMES - 1);
+    expect(host.releases).toBe(0);
+    expect(host.fedLog).toEqual([]);
+    expect(host.reconstructs).toBe(1);
   });
 
   it('shows the cycle and the prompt of the frame shown, not of the live judge', async () => {
-    const { host, session, view } = open(prayerSwitch, 'watch');
-    await host.settle();
-    host.tickUntil(() => view().transport?.ended === true);
+    const { session, view } = await opened();
     expect(view().cycle).toBeNull();
-    session.seek(0);
+    session.seek(1);
     expect(view()).toMatchObject({
       tick: 19,
       cycle: { sectionId: 'switch', number: 1, offset: 0 },
@@ -567,38 +613,297 @@ describe('TrainingSession in Watch', () => {
     session.step(1);
     expect(view()).toMatchObject({ tick: 20, cycle: { offset: 1 } });
     expect(view().prompt).toBeNull();
+    session.seek(FRAMES - 1);
+    expect(view().cycle).toBeNull();
+  });
+
+  it('plays from a frame the fight does not stand on by replaying it there quietly first, feeding nothing twice', async () => {
+    const { host, session, view } = await opened();
+    session.seek(3);
+    session.play();
+    // The frame stays shown while the fight is replayed to it; the clock waits.
+    expect(view()).toMatchObject({ phase: 'watching', watch: { state: 'playing' }, transport: { position: 3 } });
+    expect(host.clock).toBe('held');
+    expect(host.shown).toEqual(expect.objectContaining({ tick: 21 }));
+    await host.settle();
+    expect(host.reconstructs).toBe(2);
+    expect(host.engine.currentTick).toBe(21);
+    expect(host.shown).toBe('live');
+    expect(host.clock).toBe('running');
+    host.tick();
+    expect(view()).toMatchObject({ tick: 22, transport: { position: 4, playing: true } });
+    host.tickUntil(() => view().transport?.ended === true);
+    // The prayer was clicked in the quiet replay, before frame 3: never fed to the live fight.
+    expect(host.fedLog).toEqual([]);
+    expect(host.engine.getState().activePrayer).toBe('ProtectRange');
+    expect(view().tick).toBe(26);
+  });
+
+  it('pauses where it is and plays on from there with nothing replayed', async () => {
+    const { host, session, view } = await opened();
+    session.play();
+    host.ticks(3);
+    session.pause();
+    expect(view()).toMatchObject({ phase: 'paused', watch: { state: 'paused' }, transport: { position: 3 } });
+    expect(host.clock).toBe('held');
+    expect(host.tick()).toBe(false);
+    session.play();
+    expect(host.clock).toBe('running');
+    host.tickUntil(() => view().transport?.ended === true);
+    expect(host.reconstructs).toBe(1);
+    expect(host.fedLog).toEqual([{ beforeTick: 20, input: protect('range') }]);
+  });
+
+  it('replays the same demonstration from its start once ended, by watch, play, replay and restart alike', async () => {
+    for (const again of ['watch', 'play', 'replay', 'restart'] as const) {
+      const { host, session, view } = await opened();
+      session.watch();
+      host.tickUntil(() => view().transport?.ended === true);
+      session[again]();
+      await host.settle();
+      expect(view(), again).toMatchObject({
+        phase: 'watching',
+        watch: { state: 'playing' },
+        transport: { position: 0, playing: true, captured: FRAMES },
+      });
+      // Back to the opening by the same replay, the demonstration not replayed for the transport again.
+      expect(host.reconstructs, again).toBe(2);
+      expect(host.engine.currentTick, again).toBe(OPENING);
+      host.tickUntil(() => view().transport?.ended === true);
+      expect(view().tick, again).toBe(26);
+    }
+  });
+
+  it('drops a replay to play from that has not reached its frame when anything newer comes', async () => {
+    const { host, session, view } = await opened();
+    session.seek(3);
+    host.gated = true;
+    session.play();
+    await host.settle();
+    session.seek(5);
+    host.openGates();
+    await host.settle();
+    expect(view()).toMatchObject({ phase: 'paused', watch: { state: 'paused' }, transport: { position: 5 } });
+    expect(host.clock).toBe('held');
+    expect(host.releases).toBe(0);
+    expect(host.shown).toEqual(expect.objectContaining({ tick: 23 }));
+    // The fight stands on no frame now: Play replays it to the one shown.
+    host.gated = false;
+    session.play();
+    await host.settle();
+    expect(host.engine.currentTick).toBe(23);
+    expect(host.clock).toBe('running');
+  });
+
+  it('drops a preparation that something newer superseded', async () => {
+    const { host, session, view } = open(prayerSwitch, 'watch');
+    host.gated = true;
+    await host.settle();
+    session.solo();
+    host.openGates();
+    await host.settle();
+    host.openGates();
+    await host.settle();
+    expect(view()).toMatchObject({ mode: 'solo', phase: 'ready', watch: null, transport: null });
+    expect(host.releases).toBe(0);
+    expect(host.fedLog).toEqual([]);
   });
 
   it('shows whether the rhythm was found as it stood on the frame shown', async () => {
-    const { host, session, view } = open(holdTheSpot, 'watch');
-    await host.settle();
+    const { host, session, view } = await opened(holdTheSpot);
+    session.play();
     host.tickUntil(() => view().entry === 'in-cycle');
     host.ticks(2);
     session.pause();
     expect(view().entry).toBe('in-cycle');
     session.seek(0);
-    expect(view()).toMatchObject({ tick: 3, entry: 'finding' });
-  });
-
-  it('restarts the demonstration from the start', async () => {
-    const { host, session, view } = open(prayerSwitch, 'watch');
-    await host.settle();
-    host.ticks(3);
-    session.restart();
-    expect(view()).toMatchObject({ mode: 'watch', phase: 'preparing' });
-    await host.settle();
-    expect(view()).toMatchObject({ mode: 'watch', phase: 'watching', transport: { position: 0, captured: 0 } });
-    expect(host.engine.currentTick).toBe(18);
-    expect(host.prepares).toBe(2);
+    expect(view().entry).toBe('finding');
   });
 
   it('starts Solo from a fresh ready state', async () => {
-    const { host, session, view } = open(prayerSwitch, 'watch');
-    await host.settle();
+    const { host, session, view } = await opened();
+    session.play();
     host.ticks(4);
     session.solo();
     await host.settle();
-    expect(view()).toMatchObject({ mode: 'solo', phase: 'ready', tick: null, transport: null });
+    expect(view()).toMatchObject({ mode: 'solo', phase: 'ready', tick: null, transport: null, watch: null });
+    expect(host.engine.currentTick).toBe(OPENING);
+  });
+});
+
+// A paused example restored (`openExample(world, position)`, Stage 6): the same frame an
+// uninterrupted Watch paused there shows, and the same fight from there on.
+describe('TrainingSession restoring a paused example', () => {
+  /** What the frame shown says and what the live fight holds under it. */
+  function standing(host: FakeHost, view: TrainingSessionView) {
+    const state = host.engine.getState();
+    return {
+      tick: view.tick,
+      cycle: view.cycle,
+      prompt: view.prompt,
+      entry: view.entry,
+      stepMarks: view.stepMarks,
+      objectMarks: view.objectMarks,
+      watch: view.watch,
+      transport: view.transport,
+      shown: host.shown,
+      engineTick: host.engine.currentTick,
+      player: state.playerPosition,
+      path: state.playerMovementPath,
+      prayer: state.activePrayer,
+      npcs: state.npcs.map(({ id, alive, position }) => ({ id, alive, position })),
+    };
+  }
+
+  /** The uninterrupted Watch: played from its opening, paused on frame `position`. */
+  async function pausedAt(subject: Tech, position: number) {
+    const opening = open(subject, 'watch', { watch: 'open' });
+    await opening.host.settle();
+    opening.session.play();
+    opening.host.ticks(position);
+    opening.session.pause();
+    return opening;
+  }
+
+  /** A restore of frame `position`, settled. */
+  async function restoredAt(subject: Tech, position: number) {
+    const restoring = open(subject, 'watch', { watch: 'open', resumeAt: position });
+    await restoring.host.settle();
+    return restoring;
+  }
+
+  /** The frames worth restoring at in `subject`'s demonstration, found on an uninterrupted Watch. */
+  async function landmarks(subject: Tech) {
+    const { host, session, view } = await opened(subject);
+    session.play();
+    const frames: { readonly view: TrainingSessionView; readonly moving: boolean }[] = [
+      { view: view(), moving: false },
+    ];
+    host.tickUntil(() => {
+      frames.push({ view: view(), moving: host.engine.getState().playerMovementPath.length > 0 });
+      return view().transport?.ended === true;
+    });
+    const fed = host.fedLog.map(({ beforeTick }) => beforeTick);
+    const length = view().transport!.length;
+    const tell = frames.findIndex(({ view: frame }) => frame.prompt?.now === true);
+    const afterInput = frames.findIndex(({ view: frame }) => frame.tick !== null && frame.tick >= fed[0]);
+    const midWalk = frames.findIndex(({ moving }, index) => index > 0 && moving);
+    return { length, tell, afterInput, midWalk };
+  }
+
+  async function opened(subject: Tech) {
+    const opening = open(subject, 'watch', { watch: 'open' });
+    await opening.host.settle();
+    return opening;
+  }
+
+  it.each([
+    ['prayerSwitch', prayerSwitch],
+    ['waveLane', waveLane],
+  ] as const)('%s: restores each kind of frame exactly as an uninterrupted Watch paused there', async (_, subject) => {
+    const { length, tell, afterInput, midWalk } = await landmarks(subject);
+    const positions = {
+      'before the first input': 0,
+      'at a tell': tell,
+      'after an input': afterInput,
+      'mid-walk': midWalk,
+      'near the end': length - 2,
+    };
+    for (const [where, position] of Object.entries(positions)) {
+      if (position < 0) continue;
+      const uninterrupted = await pausedAt(subject, position);
+      const restored = await restoredAt(subject, position);
+      expect(restored.view().watch?.state, where).toBe('paused');
+      expect(standing(restored.host, restored.view()), where).toEqual(
+        standing(uninterrupted.host, uninterrupted.view()),
+      );
+      // Only that frame was ever shown, and nothing heard, clicked or judged on the way.
+      expect(
+        restored.views.filter((frame) => frame.watch?.state === 'opening' && frame.transport !== null),
+        where,
+      ).toEqual([]);
+      expect(restored.host.fedLog, where).toEqual([]);
+      expect(restored.host.releases, where).toBe(0);
+      expect(restored.host.audio, where).toEqual([]);
+      expect(restored.view().lastVerdict, where).toBeNull();
+      // Played on through the same transport: the same remaining inputs, the same ending.
+      // An uninterrupted Watch feeds the next tick's inputs as it reaches a frame; a restore, on Play.
+      const pausedTick = uninterrupted.view().tick!;
+      uninterrupted.session.play();
+      restored.session.play();
+      await restored.host.settle();
+      uninterrupted.host.tickUntil(() => uninterrupted.view().transport?.ended === true);
+      restored.host.tickUntil(() => restored.view().transport?.ended === true);
+      expect(restored.host.fedLog, where).toEqual(
+        uninterrupted.host.fedLog.filter(({ beforeTick }) => beforeTick > pausedTick),
+      );
+      expect(standing(restored.host, restored.view()), where).toEqual(
+        standing(uninterrupted.host, uninterrupted.view()),
+      );
+      expect(restored.view().stats, where).toEqual(uninterrupted.view().stats);
+      expect(loadTechProgress(subject.id, subject.goalVersion), where).toBeNull();
+    }
+  });
+
+  it('never restores the held ending, or a frame the demonstration does not have, as paused: the opening instead', async () => {
+    const { length } = await landmarks(prayerSwitch);
+    for (const position of [length - 1, length, -1, 2.5, Number.MAX_SAFE_INTEGER]) {
+      const { host, view } = await restoredAt(prayerSwitch, position);
+      expect(view(), String(position)).toMatchObject({
+        watch: { state: 'opening', variation: 0 },
+        transport: { position: 0, ended: false },
+      });
+      expect(host.shown, String(position)).toBe('live');
+      expect(host.engine.currentTick, String(position)).toBe(18);
+    }
+  });
+
+  it('restores the world asked for, never another', async () => {
+    for (const world of [0, 1]) {
+      const { view } = await (async () => {
+        const restoring = open(twoWays, 'watch', { watch: 'open', variation: world, resumeAt: 1 });
+        await restoring.host.settle();
+        return restoring;
+      })();
+      expect(view().watch).toMatchObject({ state: 'paused', variation: world });
+      expect(view().variation?.index).toBe(world);
+    }
+  });
+
+  it('falls back to the held opening when the reconstruction fails, and plays from there', async () => {
+    const { host, session, view } = open(prayerSwitch, 'watch', { watch: 'open', resumeAt: 3 });
+    // The first quiet replay (the demonstration) succeeds; the restore's own fails.
+    const reconstruct = host.reconstruct.bind(host);
+    let calls = 0;
+    host.reconstruct = (tech, play) => {
+      calls += 1;
+      return calls === 2 ? Promise.reject(new Error('lost')) : reconstruct(tech, play);
+    };
+    await host.settle();
+    expect(view()).toMatchObject({
+      phase: 'paused',
+      error: null,
+      watch: { state: 'opening' },
+      transport: { position: 0 },
+    });
+    expect(host.engine.currentTick).toBe(18);
+    expect(host.shown).toBe('live');
+    session.play();
+    host.tickUntil(() => view().transport?.ended === true);
+    expect(host.fedLog).toEqual([{ beforeTick: 20, input: protect('range') }]);
+  });
+
+  it('drops a restore that something newer superseded while it was prepared', async () => {
+    const { host, session, view } = open(prayerSwitch, 'watch', { watch: 'open', resumeAt: 3 });
+    host.gated = true;
+    await host.settle();
+    session.openExample(0);
+    host.gated = false;
+    host.openGates();
+    await host.settle();
+    host.openGates();
+    await host.settle();
+    expect(view()).toMatchObject({ watch: { state: 'opening' }, transport: { position: 0 } });
     expect(host.engine.currentTick).toBe(18);
   });
 });
@@ -714,6 +1019,160 @@ describe('TrainingSession in Review', () => {
     expect(view().review).toMatchObject({ tick: 241, cycle: 3 });
     session.review();
     expect(view()).toMatchObject({ tick: 239, transport: { captured: 3 } });
+    // Open over the loop: Back returns to its next unit, the loop's fourth.
+    expect(view().reviewReturn).toEqual({ attempt: 4, mode: 'solo' });
+  });
+
+  /** prayerSwitch's first attempt missed (idle), and its retry under way, `ticks` into it. */
+  async function retrying(ticks = 2) {
+    const opened = open(prayerSwitch);
+    const { host, session, view } = opened;
+    await host.settle();
+    session.start();
+    host.tickUntil(() => view().phase === 'verdict');
+    const miss = view().latestJudged!;
+    host.elapse(verdictWait(view));
+    await host.settle();
+    host.ticks(ticks);
+    return { ...opened, miss };
+  }
+
+  it('holds the retry under way and returns to the same attempt: nothing counted, re-armed or set up', async () => {
+    const { host, session, view, miss } = await retrying();
+    expect(miss).toMatchObject({ unit: 1, outcome: 'miss' });
+    const before = view();
+    expect(before).toMatchObject({ mode: 'solo', phase: 'live', runningAttempt: 2, latestJudged: miss });
+    const tick = host.engine.currentTick;
+    const prepares = host.prepares;
+    const position = before.cycle;
+
+    session.review(miss.id);
+    expect(view()).toMatchObject({
+      mode: 'review',
+      phase: 'reviewing',
+      runningAttempt: null,
+      reviewReturn: { attempt: 2, mode: 'solo' },
+      latestJudged: miss,
+      transport: { position: 0, playing: true },
+    });
+    expect(host).toMatchObject({ clock: 'held', input: 'blocked' });
+    expect(host.shown).not.toBe('live');
+    // However long it plays or rests, the held attempt does not move.
+    host.elapse(60_000);
+    await host.settle();
+    expect(host.tick()).toBe(false);
+    expect(host.engine.currentTick).toBe(tick);
+    expect(host.prepares).toBe(prepares);
+
+    session.closeReview();
+    expect(view()).toMatchObject({
+      mode: 'solo',
+      phase: 'live',
+      runningAttempt: 2,
+      reviewReturn: null,
+      transport: null,
+      tick: before.tick,
+      stats: before.stats,
+      recent: before.recent,
+      receipts: before.receipts,
+      latestJudged: miss,
+    });
+    expect(view().cycle).toEqual(position);
+    expect(host).toMatchObject({ clock: 'running', input: 'allowed', shown: 'live' });
+    expect(loadTechProgress(prayerSwitch.id, 1)?.attempts).toBe(1);
+    // The same attempt plays on to its own verdict, numbered as it was.
+    host.tickUntil(() => view().phase === 'verdict');
+    expect(view().latestJudged).toMatchObject({ unit: 2 });
+    expect(view().recent.map((result) => result.id)).toEqual([1, 2]);
+    expect(host.prepares).toBe(prepares);
+  });
+
+  it("holds a verdict's wait, and the re-arm comes once Review closes", async () => {
+    const { host, session, view } = open(prayerSwitch);
+    await host.settle();
+    session.start();
+    host.tickUntil(() => view().phase === 'verdict');
+    const prepares = host.prepares;
+    session.review();
+    expect(view().reviewReturn).toEqual({ attempt: 1, mode: 'solo' });
+    host.elapse(60_000);
+    await host.settle();
+    expect(host.prepares).toBe(prepares);
+    session.closeReview();
+    expect(view()).toMatchObject({ mode: 'solo', phase: 'verdict', runningAttempt: null });
+    host.elapse(verdictWait(view));
+    await host.settle();
+    expect(host.prepares).toBe(prepares + 1);
+    expect(view()).toMatchObject({ phase: 'live', runningAttempt: 2 });
+  });
+
+  it("holds Guided's hold with its gate, and Back answers it as before", async () => {
+    const { host, session, view } = await retrying(0);
+    session.guided();
+    await host.settle();
+    session.start();
+    host.tickUntil(() => view().phase === 'holding');
+    const gate = host.input;
+    expect(view()).toMatchObject({ runningAttempt: 1, guided: { state: 'holding' } });
+    session.review();
+    expect(view().reviewReturn).toEqual({ attempt: 1, mode: 'guided' });
+    expect(host.input).toBe('blocked');
+    session.closeReview();
+    expect(view()).toMatchObject({ mode: 'guided', phase: 'holding', guided: { state: 'holding' } });
+    expect(host.input).toBe(gate);
+    expect(host.clock).toBe('held');
+    host.learner(protect('range'));
+    expect(view()).toMatchObject({ phase: 'live', guided: { state: 'between' } });
+    expect(host.clock).toBe('running');
+  });
+
+  it('holds Watch where it plays, and plays on from there', async () => {
+    const { host, session, view } = await retrying(0);
+    session.watch();
+    await host.settle();
+    host.tick();
+    host.tick();
+    const { transport } = view();
+    expect(view().watch?.state).toBe('playing');
+    session.review();
+    expect(view().reviewReturn).toEqual({ attempt: 2, mode: 'watch' });
+    expect(host.clock).toBe('held');
+    session.closeReview();
+    expect(view()).toMatchObject({ mode: 'watch', watch: { state: 'playing' }, transport });
+    expect(host).toMatchObject({ clock: 'running', shown: 'live' });
+    host.tick();
+    expect(view().transport?.position).toBe(transport!.position + 1);
+  });
+
+  it('opens on nothing it cannot play: no miss, a clean receipt, or an older miss', async () => {
+    const { host, session, view } = open(prayerSwitch);
+    await host.settle();
+    expect(view()).toMatchObject({ reviewableReceipt: null, actions: { review: false } });
+    session.review(1);
+    session.closeReview();
+    expect(view()).toMatchObject({ mode: 'solo', phase: 'ready', reviewReturn: null });
+    session.start();
+    host.tick();
+    host.learner(protect('range'));
+    host.tickUntil(() => view().phase === 'verdict');
+    const clean = view().latestJudged!;
+    expect(clean).toMatchObject({ outcome: 'clean' });
+    expect(session.canReview(clean.id)).toBe(false);
+    session.review(clean.id);
+    expect(view()).toMatchObject({ mode: 'solo', phase: 'verdict', reviewReturn: null, reviewableReceipt: null });
+    expect(host.clock).toBe('running');
+  });
+
+  it('gives way to a mode switch, which starts afresh as from anywhere', async () => {
+    const { host, session, view } = await retrying();
+    session.review();
+    session.guided();
+    await host.settle();
+    expect(view()).toMatchObject({ mode: 'guided', phase: 'ready', reviewReturn: null, transport: null });
+    expect(host.shown).toBe('live');
+    // Nothing of Review's playback is left to move anything.
+    host.elapse(60_000);
+    expect(view()).toMatchObject({ mode: 'guided', phase: 'ready' });
   });
 });
 
@@ -760,8 +1219,9 @@ describe('TrainingSession mode switches and stale work', () => {
     host.ticks(2);
     host.elapse(verdictWait(view));
     await host.settle();
-    expect(view()).toMatchObject({ mode: 'watch', phase: 'watching', transport: { captured: 2 } });
-    expect(host.prepares).toBe(2);
+    expect(view()).toMatchObject({ mode: 'watch', phase: 'watching', transport: { position: 2 } });
+    // The drill's set-up, then Watch's quiet replay and its opening: no re-arm.
+    expect(host.prepares).toBe(3);
   });
 
   it('ignores everything after exit: mid-verdict, mid-preparation and mid-watch', async () => {
@@ -965,16 +1425,98 @@ describe('views for the UI', () => {
         encounter: 'yama_p3',
         title: 'Switch prayers on the tell',
         unit: 'attempt',
-        progress: { goalVersion: 1, attempts: 1, successes: 0 },
+        progress: {
+          goalVersion: 1,
+          attempts: 1,
+          successes: 0,
+          lastResult: {
+            outcome: 'miss',
+            reason:
+              "Yama's ranged attack landed without Protect from Missiles, 3 ticks after its tell. Switch as soon as you see the ranged tell.",
+          },
+        },
         purpose: null,
         drillRepeats: true,
         topic: null,
         topicInfo: null,
         about: null,
         buildsOn: null,
+        teaching: null,
+        aliases: [],
+        exerciseGroup: null,
+        presentation: null,
+        method: null,
+        startHere: null,
+        filter: null,
+        lap: null,
+        variations: [],
       },
       expect.objectContaining({ id: 'yama-wave-lane', unit: 'cycle', progress: null }),
     ]);
+  });
+
+  it("lists a lesson's course metadata: its teaching, method, start-here terms, filter and worlds", () => {
+    const teaching = { opening: 'Open.', focus: 'Watch.', ending: 'Done.' };
+    const filter = {
+      key: 'side',
+      label: 'Side',
+      choices: [
+        { id: 'left', label: 'Left' },
+        { id: 'right', label: 'Right' },
+      ],
+      everyLabel: 'Both sides',
+    };
+    const details = { target: 'The spot', fullCycleTechId: 'stand' };
+    const menu = {
+      summary: 'The lobby.',
+      topics: { Standing: { payoff: 'Stand still.' } },
+      startHere: { techId: 'stand', terms: ['beginner'] },
+      methods: { Standing: details },
+      filter,
+    };
+    const situation = { ...holdTheSpot.situation, trainingMenu: menu };
+    const withMenu = (definition: Omit<Parameters<typeof lobbyTech>[0], 'sections'>) =>
+      lobbyTech({ sections: holdTheSpot.sections, situation, ...definition });
+    const stand = withMenu({
+      id: 'stand',
+      purpose: 'method',
+      topic: 'Standing',
+      teaching,
+      aliases: ['still'],
+      variations: [
+        { name: 'Left', setup: 'left' },
+        { name: 'Right', setup: 'right', teaching: { opening: 'On the right.' }, aliases: ['right side'] },
+      ],
+    });
+    const drill = withMenu({ id: 'drill', purpose: 'drill', exerciseGroup: 'Specials', presentation: 'phase' });
+    const [standing, drilled] = listTechs([stand, drill], 'lobby');
+    expect(standing).toMatchObject({
+      teaching,
+      aliases: ['still'],
+      method: details,
+      startHere: ['beginner'],
+      filter,
+      variations: [
+        { index: 0, name: 'Left', setup: 'left', aliases: [], teaching },
+        {
+          index: 1,
+          name: 'Right',
+          setup: 'right',
+          aliases: ['right side'],
+          teaching: { ...teaching, opening: 'On the right.' },
+        },
+      ],
+    });
+    // A lesson without the filter's dimension is never restricted by it; a drill has no method details.
+    expect(drilled).toMatchObject({
+      teaching: null,
+      exerciseGroup: 'Specials',
+      presentation: 'phase',
+      method: null,
+      startHere: null,
+      filter: null,
+      variations: [],
+    });
   });
 
   it('lists what each Tech is for, its topic, what it gives and what it builds on', () => {
@@ -1177,24 +1719,47 @@ describe('a Tech with variations', () => {
     expect(view().variation).toBeNull();
   });
 
-  it('shows each world in turn in Watch, and names the one it shows', async () => {
-    const { host, session, view, pickVariation, prepared } = opened([]);
+  it('shows the world it is asked for, names it, and keeps it: nothing rotates or picks it', async () => {
+    const { host, session, view, pickVariation } = opened([]);
     await host.settle();
     const watched: (string | undefined)[] = [];
-    for (let viewing = 0; viewing < 3; viewing++) {
-      session.watch();
+    const watch = async (variation?: number) => {
+      session.watch(variation);
       await host.settle();
       watched.push(view().variation?.name);
-      expect(prepared).toHaveBeenLastCalledWith(viewing % 2 === 0 ? fromSpot : fromAway);
-    }
-    expect(watched).toEqual(['From the spot', 'From the other tile', 'From the spot']);
+      expect(view().watch?.variation).toBe(view().variation?.index);
+    };
+    // The lesson's first world by default, as often as it is watched.
+    await watch();
+    host.tickUntil(() => view().transport?.ended === true);
+    await watch();
+    session.solo();
+    await host.settle();
+    await watch();
+    // Another world only when asked for, and then it stays.
+    await watch(1);
+    session.solo();
+    await host.settle();
+    await watch();
+    session.openExample(0);
+    await host.settle();
+    expect(view().watch).toMatchObject({ state: 'opening', variation: 0 });
+    expect(watched).toEqual([
+      'From the spot',
+      'From the spot',
+      'From the spot',
+      'From the other tile',
+      'From the other tile',
+    ]);
     expect(view().variation).toEqual({ name: 'From the spot', index: 0, count: 2 });
-    // Only Solo's attempts were picked.
-    expect(pickVariation).toHaveBeenCalledTimes(1);
+    expect(session.getExampleTrack()?.cues.map((cue) => cue.input)).toEqual([walkTo(AWAY)]);
+    // Only Solo's preparations were picked: the first and the two switches back.
+    expect(pickVariation).toHaveBeenCalledTimes(3);
+    expect(() => session.openExample(2)).toThrow('expected a world 0..1, got 2');
   });
 
   it('reviews the world that was played, after a retry has picked another', async () => {
-    const { host, session, view } = opened([1, 0]);
+    const { host, session, view, pickVariation } = opened([1, 0]);
     session.setHelp('ghost', true);
     await host.settle();
     session.start();
@@ -1204,9 +1769,15 @@ describe('a Tech with variations', () => {
     await host.settle();
     expect(session.getExampleTrack()?.cues.map((cue) => cue.input)).toEqual([walkTo(AWAY)]);
 
+    const picks = pickVariation.mock.calls.length;
     session.review();
     expect(view()).toMatchObject({ mode: 'review', variation: { name: 'From the other tile', index: 1, count: 2 } });
     expect(session.getExampleTrack()?.cues.map((cue) => cue.input)).toEqual([walkTo(SPOT)]);
+    // Back on the retry's own world, unnamed, with its own example: nothing picked anew.
+    session.closeReview();
+    expect(view()).toMatchObject({ mode: 'solo', variation: null, runningAttempt: 2 });
+    expect(session.getExampleTrack()?.cues.map((cue) => cue.input)).toEqual([walkTo(AWAY)]);
+    expect(pickVariation).toHaveBeenCalledTimes(picks);
   });
 
   it('tells guidance and comparability which world is playing', async () => {
@@ -1253,6 +1824,554 @@ describe('a Tech with variations', () => {
     session.watch();
     await host.settle();
     expect(view().variation).toBeNull();
+  });
+});
+
+describe('a setup filter', () => {
+  const EAST_MARKERS: LessonMarkers = { places: [SPOT], placeLabels: ['East spot'] };
+  const WEST_MARKERS: LessonMarkers = { places: [AWAY], placeLabels: ['West spot'], cuePlaces: [AWAY] };
+  const TEACHING: LessonTeaching = {
+    opening: 'Olm is on his wall.',
+    focus: 'Watch where he turns.',
+    ending: 'He turned, and you followed.',
+  };
+  const SPLASH_ENDING = 'Your first cast splashed, so Olm faced the middle.';
+  const walled = tech({
+    ...twoWays,
+    id: 'walled',
+    teaching: TEACHING,
+    situation: {
+      ...twoWays.situation,
+      trainingMenu: {
+        summary: 'A wall at a time.',
+        topics: {},
+        filter: {
+          key: 'wall',
+          label: 'Wall',
+          choices: [
+            { id: 'east', label: 'East' },
+            { id: 'west', label: 'West' },
+          ],
+          everyLabel: 'Both walls',
+        },
+      },
+    },
+    ...EAST_MARKERS,
+    // Two outcomes on the east wall, which the learner must read, and one world on the west.
+    variations: [
+      { name: 'East, hit', setup: 'east' },
+      { name: 'East, splash', setup: 'east', aliases: ['splashed'], teaching: { ending: SPLASH_ENDING } },
+      { ...twoWays.variations![1], name: 'West', setup: 'west', markers: WEST_MARKERS },
+    ],
+  });
+  const world = (index: number) => techVariation(walled, index);
+  const at = (choice: string, extra: Partial<ActiveSetupFilter> = {}): ActiveSetupFilter => ({
+    encounter: walled.situation.encounter,
+    key: 'wall',
+    choice,
+    ...extra,
+  });
+
+  function launched(
+    filter: ActiveSetupFilter | undefined,
+    picks: number[],
+    mode: 'solo' | 'guided' | 'watch' = 'solo',
+  ) {
+    const counts: number[] = [];
+    const pickVariation = (count: number) => {
+      counts.push(count);
+      return picks.shift() ?? 0;
+    };
+    const subject = open(walled, mode, { pickVariation, ...(filter === undefined ? {} : { filter }) });
+    // The first preparation runs deferred, so a spy set now sees it.
+    const prepared = vi.spyOn(subject.host, 'prepare');
+    const played = () => prepared.mock.calls.map(([played]) => played);
+    return { ...subject, counts, played };
+  }
+
+  it('opens Watch on the world marked for it, in the filter kept, and deals Guided and Drill every world of its wall', async () => {
+    const marked = tech({
+      ...walled,
+      id: 'marked',
+      variations: walled.variations!.map((each, index) =>
+        index === 1 ? { ...each, watchFirst: true as const } : each,
+      ),
+    });
+    for (const filter of [undefined, at('east')]) {
+      const { host, session, view } = open(marked, 'watch', { watch: 'open', ...(filter ? { filter } : {}) });
+      await host.settle();
+      expect(view().watch).toMatchObject({ state: 'opening', variation: 1, teaching: { ending: SPLASH_ENDING } });
+      // A world asked for still wins, and Watch keeps to it.
+      session.watch(0);
+      await host.settle();
+      expect(view().watch?.variation).toBe(0);
+    }
+    const west = open(marked, 'watch', { watch: 'open', filter: at('west') });
+    await west.host.settle();
+    expect(west.view().watch?.variation).toBe(2);
+    // The pick is among every world of that wall, by its place in the list, as without the mark.
+    const counts: number[] = [];
+    const drill = open(marked, 'solo', {
+      pickVariation: (count) => {
+        counts.push(count);
+        return 0;
+      },
+    });
+    const prepared = vi.spyOn(drill.host, 'prepare');
+    await drill.host.settle();
+    drill.session.guided();
+    await drill.host.settle();
+    expect(counts).toEqual([2, 2]);
+    expect(prepared.mock.calls.map(([played]) => played)).toEqual([techVariation(marked, 0), techVariation(marked, 0)]);
+    // The chooser's listing teaches what Watch opens on.
+    const [listed] = listTechs([marked], 'lobby');
+    expect(listed.teaching?.ending).toBe(SPLASH_ENDING);
+    expect(listed.variations?.map((each) => each.watchFirst)).toEqual([false, true, false]);
+  });
+
+  it('samples every world once the walls are mixed, each played as its own', async () => {
+    const { host, session, counts, played } = launched(at(EVERY_SETUP), [2, 0, 1]);
+    await host.settle();
+    session.guided();
+    await host.settle();
+    session.solo();
+    await host.settle();
+    expect(counts).toEqual([3, 3, 3]);
+    expect(played()).toEqual([world(2), world(0), world(1)]);
+  });
+
+  it('retries unaided on the West it was launched on: both aids off, one attempt, and it counts', async () => {
+    const { host, session, view, counts, played } = launched(at('west'), []);
+    session.setHelp('ghost', true);
+    session.setHelp('drillStepMarkers', true);
+    await host.settle();
+    session.start();
+    host.tickUntil(() => view().phase === 'verdict');
+    expect(view().latestJudged).toMatchObject({ assisted: true, aids: { ghost: true, stepMarkers: true } });
+    expect(loadTechProgress(walled.id, walled.goalVersion)).toBeNull();
+    const before = played().length;
+
+    session.retryUnaided();
+    await host.settle();
+    expect(view().help).toMatchObject({ ghost: false, drillStepMarkers: false });
+    expect(view()).toMatchObject({ mode: 'solo', phase: 'live', runningAttempt: 2, assisted: false });
+    // Exactly one attempt set up, on West again; the verdict's own re-arm never comes.
+    expect(played().slice(before)).toEqual([world(2)]);
+    host.elapse(60_000);
+    await host.settle();
+    expect(played().slice(before)).toEqual([world(2)]);
+    expect(counts).toEqual([]);
+    host.tickUntil(() => view().phase === 'verdict');
+    expect(view().latestJudged).toMatchObject({ unit: 2, assisted: false, aids: { ghost: false, stepMarkers: false } });
+    expect(loadTechProgress(walled.id, walled.goalVersion)).toMatchObject({ attempts: 1 });
+  });
+
+  it('keeps a West launch on West for Drill, Guided, a retry, a re-arm and a restart', async () => {
+    const { host, session, view, counts, played } = launched(at('west'), []);
+    await host.settle();
+    // Drill, judged and retried.
+    session.start();
+    host.tickUntil(() => view().prompt?.now === true);
+    expect(view().prompt).toMatchObject({ text: 'Step south.' });
+    host.learner(walkTo(SPOT));
+    host.tickUntil(() => view().phase === 'verdict');
+    expect(view().lastVerdict).toMatchObject({ passed: true });
+    host.elapse(verdictWait(view));
+    await host.settle();
+    session.restart();
+    await host.settle();
+    // Guided, played through and re-armed.
+    session.guided();
+    await host.settle();
+    session.start();
+    host.tickUntil(() => view().phase === 'holding');
+    expect(view().guided?.hold).toMatchObject({ prompt: 'Step south.' });
+    host.learner(walkTo(SPOT));
+    host.tickUntil(() => view().guided?.state === 'done');
+    host.elapse(REARM_DELAY_MS);
+    await host.settle();
+    session.startDrill();
+    await host.settle();
+    // One world kept: nothing to pick, and every preparation is West's.
+    expect(counts).toEqual([]);
+    expect(played().length).toBeGreaterThanOrEqual(6);
+    expect(new Set(played())).toEqual(new Set([world(2)]));
+    expect(view().markers).toEqual(WEST_MARKERS);
+  });
+
+  it('still deals both outcomes of the wall it keeps, by their own indexes', async () => {
+    const { host, session, counts, played } = launched(at('east'), [1, 0, 1]);
+    await host.settle();
+    session.guided();
+    await host.settle();
+    session.solo();
+    await host.settle();
+    expect(counts).toEqual([2, 2, 2]);
+    expect(played()).toEqual([world(1), world(0), world(1)]);
+  });
+
+  it('plays the wall Watch would open on, both its outcomes, when no example was shown and nothing is chosen', async () => {
+    const west = launched(at('west'), []);
+    await west.host.settle();
+    west.session.exit();
+    const { host, session, counts, played } = launched(undefined, [1, 0, 1]);
+    await host.settle();
+    session.solo();
+    await host.settle();
+    session.guided();
+    await host.settle();
+    expect(counts).toEqual([2, 2, 2]);
+    expect(played()).toEqual([world(1), world(0), world(1)]);
+  });
+
+  it.each([
+    'guided',
+    'solo',
+  ] as const)('keeps %s on the wall of the example last shown through every retry, dealing both its outcomes', async (mode) => {
+    const four = tech({
+      ...walled,
+      id: 'four-ways',
+      variations: [
+        ...walled.variations!,
+        { ...twoWays.variations![1], name: 'West, splash', setup: 'west', markers: WEST_MARKERS },
+      ],
+    });
+    const { host, session } = open(four, 'watch', { watch: 'open' });
+    const prepared = vi.spyOn(host, 'prepare');
+    // By the default pick, over many draws: the example's world itself is never told to the attempt.
+    const drawn = async (example: number) => {
+      session.openExample(example);
+      await host.settle();
+      prepared.mockClear();
+      if (mode === 'guided') session.startGuided();
+      else session.startDrill();
+      await host.settle();
+      for (let retry = 0; retry < 40; retry++) {
+        session.restart();
+        await host.settle();
+      }
+      return new Set(prepared.mock.calls.map(([played]) => played.variation));
+    };
+    expect(await drawn(0)).toEqual(new Set([0, 1]));
+    expect(await drawn(3)).toEqual(new Set([2, 3]));
+    expect(await drawn(1)).toEqual(new Set([0, 1]));
+  });
+
+  it('plays the wall of the example its caller names, and a filter or the mixed walls win over it', async () => {
+    const played = async (options: Parameters<typeof open>[2]) => {
+      const { host, session } = open(walled, 'solo', { ...options, pickVariation: (count) => count - 1 });
+      const prepared = vi.spyOn(host, 'prepare');
+      await host.settle();
+      session.guided();
+      await host.settle();
+      return prepared.mock.calls.map(([world]) => world.variation);
+    };
+    expect(await played({ variation: 2 })).toEqual([2, 2]);
+    expect(await played({ variation: 0 })).toEqual([1, 1]);
+    expect(await played({ variation: 0, filter: at(EVERY_SETUP) })).toEqual([2, 2]);
+    expect(() => open(walled, 'guided', { variation: 0, filter: at('west') })).toThrow(
+      "expected one of the launch filter's worlds 2, got 0",
+    );
+  });
+
+  it('shows Watch a world the filter keeps, and refuses one it excludes', async () => {
+    const { host, session, view } = launched(at('west'), [], 'watch');
+    await host.settle();
+    expect(view()).toMatchObject({ watch: { variation: 2 }, variation: { name: 'West', index: 2 } });
+    expect(view().markers).toEqual(WEST_MARKERS);
+    expect(() => session.watch(0)).toThrow("expected one of the launch filter's worlds 2, got 0");
+    expect(() => session.openExample(1)).toThrow("expected one of the launch filter's worlds 2, got 1");
+    expect(view().watch?.variation).toBe(2);
+    expect(() => open(walled, 'watch', { filter: at('west'), variation: 0 })).toThrow(
+      "expected one of the launch filter's worlds 2, got 0",
+    );
+  });
+
+  it('refuses a filter the course does not declare, never playing it as no filter', () => {
+    for (const [filter, expected] of [
+      [at('north'), "expected one of the 'wall' choices 'east', 'west', got 'north'"],
+      // A recognition outcome is what the learner must read: no filter can choose it.
+      [at('splash'), "expected one of the 'wall' choices 'east', 'west', got 'splash'"],
+      [at('east', { key: 'outcome' }), "expected the filter 'wall', got 'outcome'"],
+      [at('east', { encounter: 'yama' }), 'expected a filter of lobby, got one of yama'],
+    ] as const) {
+      const pickVariation = vi.fn(() => 0);
+      expect(() => open(walled, 'solo', { filter, pickVariation })).toThrow(expected);
+      expect(pickVariation).not.toHaveBeenCalled();
+    }
+  });
+
+  it('refuses to launch a lesson with no world on the filter, and plays no other', () => {
+    const eastOnly = tech({ ...walled, id: 'east-only', variations: walled.variations!.slice(0, 2) });
+    expect(() => open(eastOnly, 'solo', { filter: at('west') })).toThrow(
+      "east-only / setup filter: expected a world on 'west', but none of its worlds is",
+    );
+    expect(() => open(eastOnly, 'watch', { filter: at('west') })).toThrow('none of its worlds is');
+  });
+
+  describe('before the tell', () => {
+    /** Every view published from the launch to the first tell, in `mode`, on world `pick`. */
+    async function untilTheTell(pick: number, mode: 'solo' | 'guided') {
+      const { host, session, view, views } = launched(at('east'), [pick], mode);
+      await host.settle();
+      session.start();
+      host.tickUntil(() => view().prompt?.now === true);
+      return views;
+    }
+
+    it.each([
+      'solo',
+      'guided',
+    ] as const)('in %s, says nothing that tells the outcomes of a wall apart, and marks them alike', async (mode) => {
+      for (const pick of [0, 1]) {
+        const views = await untilTheTell(pick, mode);
+        for (const shown of views) {
+          expect(shown.variation).toBeNull();
+          expect(shown.practiceTeaching).toEqual(TEACHING);
+          expect(shown.markers).toEqual(EAST_MARKERS);
+          const text = JSON.stringify(shown);
+          for (const secret of ['East, hit', 'East, splash', 'splashed', SPLASH_ENDING]) {
+            expect(text).not.toContain(secret);
+          }
+        }
+      }
+    });
+
+    it("lets Watch say its own world's teaching, and no practice teaching", async () => {
+      const { host, session, view } = launched(at('east'), [], 'watch');
+      await host.settle();
+      expect(view().watch?.teaching.ending).toBe(TEACHING.ending);
+      session.watch(1);
+      await host.settle();
+      expect(view()).toMatchObject({
+        practiceTeaching: null,
+        variation: { name: 'East, splash' },
+        watch: { teaching: { ending: SPLASH_ENDING } },
+      });
+    });
+  });
+
+  it("refuses worlds of one setup whose markers differ, and takes a world's set whole", () => {
+    expect(() =>
+      tech({
+        ...walled,
+        variations: [walled.variations![0], { ...walled.variations![1], markers: WEST_MARKERS }, walled.variations![2]],
+      }),
+    ).toThrow(
+      "expected the markers of variation 0, which shares its setup 'east': worlds of one setup mark the same tiles",
+    );
+    // West's set replaces all three fields: no East label or cue is left over.
+    expect(world(2)).toMatchObject({ places: [AWAY], placeLabels: ['West spot'], cuePlaces: [AWAY] });
+    expect(world(0).cuePlaces).toBeUndefined();
+    expect(markersOf(world(1))).toEqual(EAST_MARKERS);
+  });
+});
+
+describe('the example of the case a miss was', () => {
+  const EAST: typeof SPOT = [SPOT[0] + 1, SPOT[1]];
+  /** Wait for the tell, then step: north in one case and east in the other, asked on offset 3 of six. */
+  const readTheTell = (change: Partial<Tech> = {}) =>
+    lobbyTech({
+      id: 'read-the-tell',
+      sections: [
+        {
+          id: 'go',
+          start: { name: 'tick three', within: 5, matches: ({ tick }) => tick === 3 },
+          example: [decision('Step north.', beforeOffset(3, walkTo(AWAY)))],
+          goal: {
+            expect: [
+              {
+                name: 'stepped',
+                observe: ({ state }) => (state.playerPosition.join() === SPOT.join() ? null : { passed: true }),
+              },
+            ],
+            avoid: [
+              {
+                name: 'stepped early',
+                observe: ({ state }, { offset }) =>
+                  offset < 3 && state.playerPosition.join() !== SPOT.join() ? 'You stepped too early.' : null,
+              },
+            ],
+            checkpoints: [],
+            within: 6,
+            timeout: 'You did not step.',
+          },
+        },
+      ],
+      variations: [
+        { name: 'North' },
+        { name: 'East', example: { go: [decision('Step east.', beforeOffset(3, walkTo(EAST)))] } },
+      ],
+      ...change,
+    });
+  async function drilling(subject: Tech, picked = 1) {
+    const opened = open(subject, 'solo', { pickVariation: () => picked });
+    await opened.host.settle();
+    opened.session.start();
+    return opened;
+  }
+
+  it('is on the receipt once the fight has shown which case it was, and opens held on it', async () => {
+    const { host, session, view } = await drilling(readTheTell());
+    host.tickUntil(() => {
+      // A one-shot attempt offers nothing before its result.
+      expect(view().missed ?? {}).not.toHaveProperty('help');
+      return view().phase === 'verdict';
+    });
+    const miss = view().latestJudged!;
+    expect(miss).toMatchObject({ outcome: 'miss', matching: { variation: 1, recovery: false } });
+    // The strip still names no case in a Drill.
+    expect(view().variation).toBeNull();
+    session.openExample(miss.matching!.variation);
+    await host.settle();
+    expect(view()).toMatchObject({ mode: 'watch', watch: { state: 'opening', variation: 1 } });
+    // Back in a Drill, both cases are dealt as before.
+    expect(view().transport).toMatchObject({ position: 0, playing: false });
+  });
+  it('is the way back in a recovery lesson', async () => {
+    const { host, view } = await drilling(readTheTell({ recovery: true }), 0);
+    host.tickUntil(() => view().phase === 'verdict');
+    expect(view().latestJudged?.matching).toEqual({ variation: 0, recovery: true });
+  });
+  it('is not given for a miss left before the tell: the case stays unsaid', async () => {
+    const { host, session, view } = await drilling(readTheTell());
+    host.tickUntil(() => view().cycle !== null);
+    host.learner(walkTo(AWAY));
+    host.tick();
+    expect(view().cycle?.offset).toBe(1);
+    // A miss that can no longer change, settled as the learner leaves for Watch.
+    session.watch();
+    expect(view().latestJudged).toMatchObject({ outcome: 'miss', reason: 'You stepped too early.' });
+    expect(view().latestJudged).not.toHaveProperty('matching');
+  });
+  it('is never on a clean result, nor where nothing tells the cases apart, nor for a lesson of one case', async () => {
+    const clean = await drilling(readTheTell());
+    clean.host.tickUntil(() => clean.view().cycle?.offset === 2);
+    clean.host.learner(walkTo(EAST));
+    clean.host.tickUntil(() => clean.view().phase === 'verdict');
+    expect(clean.view().latestJudged?.outcome).toBe('clean');
+    expect(clean.view().latestJudged).not.toHaveProperty('matching');
+    // The same answers after the same start: only a roll still to come could differ.
+    const alike = readTheTell({ variations: [{ name: 'A roll' }, { name: 'Another' }] });
+    const { variations: _none, ...single } = readTheTell();
+    for (const subject of [alike, single as Tech]) {
+      const { host, view } = await drilling(subject, 0);
+      host.tickUntil(() => view().phase === 'verdict');
+      expect(view().latestJudged?.outcome).toBe('miss');
+      expect(view().latestJudged).not.toHaveProperty('matching');
+    }
+  });
+
+  it('is told by the last of its setup’s cases to part from it, never by another setup’s', () => {
+    const at = (offset: number, to = AWAY) => ({ go: [decision('Step.', beforeOffset(offset, walkTo(to)))] });
+    const lesson = readTheTell({
+      variations: [
+        { name: 'one', setup: 'east', example: at(3) },
+        { name: 'two', setup: 'east', example: at(3, EAST) },
+        { name: 'three', setup: 'east', example: at(5) },
+        { name: 'four', setup: 'west', example: at(3) },
+      ],
+    });
+    expect([0, 1, 2, 3].map((index) => caseTell(lesson, index))).toEqual([
+      { spanId: 'go', offset: 3 },
+      { spanId: 'go', offset: 3 },
+      { spanId: 'go', offset: 3 },
+      null,
+    ]);
+    // The same answers, after something else was played: the learner takes over knowing.
+    const { situation } = lesson;
+    const played = readTheTell({
+      variations: [
+        { name: 'as set up' },
+        { name: 'later', situation: { ...situation, throughTick: situation.throughTick + 1 } },
+      ],
+    });
+    expect(caseTell(played, 1)).toBe('takeover');
+  });
+});
+
+describe('every lesson with variations, before its tell', () => {
+  /** A host that never finishes a preparation: the session stays on its launch view. */
+  const stillHost = (): TrainingHost =>
+    ({
+      prepare: () => new Promise(() => {}),
+      reconstruct: () => new Promise(() => {}),
+      performance: () => new Promise(() => {}),
+      subscribe: () => () => {},
+      holdClock: () => {},
+      releaseClock: () => {},
+      feed: () => {},
+      setLearnerInput: () => {},
+      setFightAudioSuspended: () => {},
+      captureFrame: () => null,
+      presentFrame: () => {},
+      presentLive: () => {},
+      defer: () => {},
+      setTimer: () => () => {},
+      leave: () => {},
+    }) satisfies TrainingHost;
+  const varied = TECHS.filter((lesson) => variationsOf(lesson).length > 1);
+
+  it('covers the catalog', () => {
+    expect(varied.length).toBeGreaterThan(0);
+  });
+
+  it.each(
+    varied.map((lesson) => [lesson.id, lesson] as const),
+  )('%s says only its own teaching in Drill and Guided, and marks worlds of one setup and arrangement alike', (_id, lesson) => {
+    const worlds = variationsOf(lesson);
+    for (const mode of ['solo', 'guided'] as const) {
+      for (const [index, played] of worlds.entries()) {
+        const session = new TrainingSession(lesson, stillHost(), mode, inWorld(lesson, index));
+        const shown = session.getSnapshot();
+        session.exit();
+        expect(shown.variation).toBeNull();
+        expect(shown.practiceTeaching).toEqual(lesson.teaching ?? null);
+        expect(shown.markers).toEqual(markersOf(played));
+        // Its worlds of the same setup and arrangement: the outcomes it deals there, which nothing may tell apart.
+        const arranged = (at: number) => lesson.variations?.[at].arrangement;
+        const outcomes = worlds.filter(
+          (other, at) => other !== played && other.setup === played.setup && arranged(at) === arranged(index),
+        );
+        for (const other of outcomes) expect(markersOf(other)).toEqual(markersOf(played));
+        const own = lesson.variations?.[index];
+        const text = JSON.stringify(shown);
+        for (const secret of [
+          ...(outcomes.length > 0 ? [own?.name, ...(own?.aliases ?? [])] : []),
+          ...Object.values(own?.teaching ?? {}).filter(
+            (line) => !Object.values(lesson.teaching ?? {}).includes(line as string),
+          ),
+        ]) {
+          if (secret !== undefined) expect(text, `${lesson.id} ${mode} world ${index}`).not.toContain(secret);
+        }
+      }
+    }
+  });
+});
+
+describe('the practice rule', () => {
+  it('is due in every mode and state until any lesson has a recorded attempt', async () => {
+    const { host, session, view, views } = open(twoWays, 'guided', { pickVariation: () => 0 });
+    await host.settle();
+    session.watch();
+    await host.settle();
+    session.solo();
+    await host.settle();
+    session.start();
+    // Idle: a miss, recorded.
+    host.tickUntil(() => view().phase === 'verdict');
+    const recorded = views.findIndex((shown) => shown.stats.attempts > 0);
+    expect(recorded).toBeGreaterThan(0);
+    expect(views.slice(0, recorded).every((shown) => shown.practiceRuleDue === true)).toBe(true);
+    expect(new Set(views.slice(0, recorded).map((shown) => shown.mode))).toEqual(new Set(['guided', 'watch', 'solo']));
+    expect(views.slice(recorded).every((shown) => shown.practiceRuleDue === false)).toBe(true);
+  });
+
+  it('is not due once an attempt is recorded on any lesson, under any goal version', async () => {
+    recordSoloVerdict({ techId: 'some-other-lesson', goalVersion: 9, passed: false });
+    const { host, view } = open(holdTheSpot, 'watch');
+    await host.settle();
+    expect(view().practiceRuleDue).toBe(false);
   });
 });
 
@@ -1624,8 +2743,10 @@ describe('an attempt the until signal ended', () => {
       await host.settle();
       session.start();
       host.tickUntil(() => view().phase === 'verdict');
-      expect(view()).toMatchObject({ ending: ENDING, awaitsRestart: false, verdictWaitMs: REARM_DELAY_MS });
-      host.elapse(REARM_DELAY_MS);
+      // Long enough to read the ending with the result.
+      const wait = resultWaitMs(`${subject.title} Clean. ${ENDING}`);
+      expect(view()).toMatchObject({ ending: ENDING, awaitsRestart: false, verdictWaitMs: wait });
+      host.elapse(wait);
       await host.settle();
       expect(view()).toMatchObject({ phase: 'live', ending: null });
     });
@@ -1728,6 +2849,41 @@ describe('open-ended practice the boss’s death ends', () => {
       stats: { attempts: 0, cleanPasses: 0 },
     });
     expect(stripMessage(view())).toEqual({ tone: 'neutral', lead: null, text: ENDING, flashKey: null });
+  });
+
+  it('interrupts a one-shot attempt it cuts short: said, not counted, and set up afresh', async () => {
+    // Only the learner's own fight ends early: the example, which never leaves the spot, reaches its end.
+    const kill: Signal = {
+      name: 'the kill',
+      matches: ({ tick, state }) => tick === 10 && state.playerPosition[1] !== SPOT[1],
+    };
+    const waits: Outcome = { name: 'waits', observe: (_, { offset }) => (offset === 5 ? { passed: true } : null) };
+    const [loop] = toTheKill(10).sections;
+    const goal = { ...loop.goal, expect: [waits], avoid: [] };
+    const subject = lobbyTech({
+      id: 'once-to-the-kill',
+      sections: [{ ...loop, count: 1, goal, endsWhen: { signal: kill, ending: ENDING } }],
+    });
+    const { host, session, view } = open(subject);
+    await host.settle();
+    session.start();
+    host.learner(walkTo(AWAY));
+    host.tickUntil(() => view().phase === 'verdict');
+    expect(view()).toMatchObject({
+      tick: 10,
+      ending: ENDING,
+      lastVerdict: null,
+      review: null,
+      recent: [],
+      receipts: [{ unit: null, outcome: 'interrupted', ending: ENDING, reason: null }],
+      stats: { attempts: 0, cleanPasses: 0 },
+    });
+    expect(loadTechProgress(subject.id, 1)).toBeNull();
+    expect(stripMessage(view())).toEqual({ tone: 'neutral', lead: null, text: ENDING, flashKey: null });
+    host.elapse(verdictWait(view));
+    await host.settle();
+    expect(host.prepares).toBe(2);
+    expect(view()).toMatchObject({ phase: 'live', ending: null });
   });
 
   it('in Guided, says the ending, then sets the fight up afresh and waits, even after a miss', async () => {
@@ -1859,6 +3015,300 @@ describe('open-ended practice the boss’s death ends', () => {
   });
 });
 
+describe('a unit settled before or under Review', () => {
+  /** One-shot over two sections: a miss in the first is final long before the attempt ends. */
+  const twoSteps = lobbyTech({
+    id: 'two-steps',
+    sections: [
+      {
+        id: 'out',
+        start: { name: 'tick three', within: 5, matches: ({ tick }) => tick === 3 },
+        example: [beforeOffset(1, walkTo(AWAY))],
+        goal: {
+          expect: [],
+          avoid: [],
+          checkpoints: [onTile(AWAY, [1, 4], 'You did not step out.')],
+          within: 6,
+          timeout: '',
+        },
+      },
+      {
+        id: 'back',
+        start: { name: 'tick fifteen', within: 20, matches: ({ tick }) => tick === 15 },
+        example: [beforeOffset(1, walkTo(SPOT))],
+        goal: {
+          expect: [],
+          avoid: [],
+          checkpoints: [onTile(SPOT, [1, 4], 'You did not step back.')],
+          within: 6,
+          timeout: '',
+        },
+      },
+    ],
+  });
+
+  /** Every way Review can end without Back, and Back itself, from the session's side. */
+  const ENDINGS = {
+    closeReview: (session: TrainingSession<unknown>) => session.closeReview(),
+    watch: (session: TrainingSession<unknown>) => session.watch(),
+    guided: (session: TrainingSession<unknown>) => session.guided(),
+    solo: (session: TrainingSession<unknown>) => session.solo(),
+    startDrill: (session: TrainingSession<unknown>) => session.startDrill(),
+    exit: (session: TrainingSession<unknown>) => session.exit(),
+  } as const;
+
+  it.each(
+    Object.keys(ENDINGS) as (keyof typeof ENDINGS)[],
+  )('records a one-shot miss final before Review once when Review ends by %s', async (ending) => {
+    const { host, session, view } = open(twoSteps);
+    await host.settle();
+    session.start();
+    // The first section's miss is final; the attempt goes on to its second.
+    host.tickUntil(() => view().lastVerdict?.passed === false);
+    expect(view()).toMatchObject({ phase: 'live', lastVerdict: { reason: 'You did not step out.' }, recent: [] });
+    session.review();
+    session.review();
+    expect(loadTechProgress(twoSteps.id, 1)).toBeNull();
+    ENDINGS[ending](session as TrainingSession<unknown>);
+    await host.settle();
+    // Back plays the same attempt on to its end, which settles it; anything else settles it now.
+    if (ending === 'closeReview') host.tickUntil(() => view().phase === 'verdict');
+    const once = {
+      goalVersion: 1,
+      attempts: 1,
+      successes: 0,
+      lastResult: { outcome: 'miss', reason: 'You did not step out.' },
+    };
+    expect(loadTechProgress(twoSteps.id, 1)).toEqual(once);
+    if (ending !== 'exit') {
+      expect(view().latestJudged).toMatchObject({ unit: 1, outcome: 'miss', reason: 'You did not step out.' });
+      expect(view().receipts.filter((receipt) => receipt.outcome === 'miss')).toHaveLength(1);
+    }
+    // Reopening Review and leaving any way adds nothing.
+    session.review();
+    session.closeReview();
+    session.review();
+    session.exit();
+    await host.settle();
+    expect(loadTechProgress(twoSteps.id, 1)).toEqual(once);
+  });
+
+  it.each(
+    Object.keys(ENDINGS) as (keyof typeof ENDINGS)[],
+  )('records an open-ended miss decided before Review once when Review ends by %s', async (ending) => {
+    const { host, session, view } = open(waveLane);
+    await host.settle();
+    playGroups(host, [99, 239]);
+    session.start();
+    host.tickUntil(() => view().tick === 171);
+    expect(view()).toMatchObject({ lastVerdict: { passed: false, cycle: 2 }, cycle: { number: 2, decided: true } });
+    session.review();
+    session.review();
+    ENDINGS[ending](session as TrainingSession<unknown>);
+    await host.settle();
+    if (ending === 'closeReview') host.tickUntil(() => view().recent.length === 2);
+    const once = { goalVersion: 1, attempts: 2, successes: 1, lastResult: WAVE_MISS };
+    expect(loadTechProgress(waveLane.id, 1)).toEqual(once);
+    session.review();
+    session.closeReview();
+    session.exit();
+    expect(loadTechProgress(waveLane.id, 1)).toEqual(once);
+  });
+
+  it('records a clean pass settled before Review once, however Review ends', async () => {
+    for (const ending of Object.keys(ENDINGS) as (keyof typeof ENDINGS)[]) {
+      localStorage.clear();
+      const { host, session, view } = open(prayerSwitch);
+      await host.settle();
+      session.start();
+      host.tickUntil(() => view().phase === 'verdict');
+      host.elapse(verdictWait(view));
+      await host.settle();
+      host.tick();
+      host.learner(protect('range'));
+      host.tickUntil(() => view().phase === 'verdict');
+      expect(view().latestJudged).toMatchObject({ unit: 2, outcome: 'clean' });
+      const recorded = loadTechProgress(prayerSwitch.id, 1);
+      expect(recorded).toEqual({ goalVersion: 1, attempts: 2, successes: 1, lastResult: { outcome: 'clean' } });
+      session.review();
+      ENDINGS[ending](session as TrainingSession<unknown>);
+      await host.settle();
+      expect(loadTechProgress(prayerSwitch.id, 1), ending).toEqual(recorded);
+      session.exit();
+    }
+  });
+
+  it('records the miss once when a setup under Review fails, and the error closes Review', async () => {
+    const { host, session, view } = open(prayerSwitch);
+    await host.settle();
+    session.start();
+    host.tickUntil(() => view().phase === 'verdict');
+    const once = {
+      goalVersion: 1,
+      attempts: 1,
+      successes: 0,
+      lastResult: { outcome: 'miss', reason: view().latestJudged!.reason },
+    };
+    expect(loadTechProgress(prayerSwitch.id, 1)).toEqual(once);
+    // The re-arm's setup is under way when Review opens, and fails under it.
+    host.gated = true;
+    host.refusePrepare = new Error('no situation');
+    host.elapse(verdictWait(view));
+    await host.settle();
+    expect(view().phase).toBe('preparing');
+    session.review();
+    expect(view().mode).toBe('review');
+    host.openGates();
+    await host.settle();
+    expect(view()).toMatchObject({ mode: 'solo', phase: 'error', reviewReturn: null, transport: null });
+    expect(host.shown).toBe('live');
+    session.exit();
+    expect(loadTechProgress(prayerSwitch.id, 1)).toEqual(once);
+  });
+});
+
+describe('results across attempts', () => {
+  it('keeps the latest judged unit through a retry and mode switches, until another settles', async () => {
+    const { host, session, view } = open(prayerSwitch);
+    await host.settle();
+    expect(view()).toMatchObject({ latestJudged: null, runningAttempt: null });
+    session.start();
+    expect(view().runningAttempt).toBe(1);
+    host.tickUntil(() => view().phase === 'verdict');
+    const miss = view().latestJudged!;
+    expect(miss).toMatchObject({ unit: 1, outcome: 'miss', assisted: false });
+    host.elapse(verdictWait(view));
+    await host.settle();
+    expect(view()).toMatchObject({ phase: 'live', runningAttempt: 2, latestJudged: miss });
+    session.guided();
+    await host.settle();
+    session.start();
+    expect(view()).toMatchObject({ mode: 'guided', runningAttempt: 1, latestJudged: miss });
+    session.watch();
+    await host.settle();
+    expect(view()).toMatchObject({ mode: 'watch', runningAttempt: null, latestJudged: miss });
+    session.startDrill();
+    await host.settle();
+    // An interrupted attempt is no judged unit: the miss stays the latest.
+    session.restart();
+    await host.settle();
+    expect(view()).toMatchObject({ runningAttempt: 2, latestJudged: miss });
+    host.tick();
+    host.learner(protect('range'));
+    host.tickUntil(() => view().phase === 'verdict');
+    expect(view().latestJudged).toMatchObject({ unit: 2, outcome: 'clean' });
+  });
+
+  it("stores a recorded miss's reason, and an assisted unit's result never", async () => {
+    const { host, session, view } = open(prayerSwitch);
+    await host.settle();
+    session.start();
+    host.tickUntil(() => view().phase === 'verdict');
+    const { reason } = view().latestJudged!;
+    expect(loadTechProgress(prayerSwitch.id, 1)).toEqual({
+      goalVersion: 1,
+      attempts: 1,
+      successes: 0,
+      lastResult: { outcome: 'miss', reason },
+    });
+    session.setHelp('ghost', true);
+    session.restart();
+    await host.settle();
+    host.tick();
+    host.learner(protect('range'));
+    host.tickUntil(() => view().phase === 'verdict');
+    expect(view().latestJudged).toMatchObject({ unit: 2, outcome: 'clean', assisted: true });
+    // Explained in the session's results; the stored result is still the recorded miss.
+    expect(loadTechProgress(prayerSwitch.id, 1)?.lastResult).toEqual({ outcome: 'miss', reason });
+  });
+
+  it('records the aids a unit was played with, an aid turned off mid-unit included, and fixes them once settled', async () => {
+    const { host, session, view } = open(prayerSwitch);
+    session.setHelp('drillStepMarkers', true);
+    await host.settle();
+    session.start();
+    host.tick();
+    // Off before the result is in: the attempt was still played with them.
+    session.setHelp('drillStepMarkers', false);
+    host.tickUntil(() => view().phase === 'verdict');
+    const receipt = view().latestJudged!;
+    expect(receipt).toMatchObject({ assisted: true, aids: { ghost: false, stepMarkers: true } });
+    expect(loadTechProgress(prayerSwitch.id, 1)).toBeNull();
+    session.setHelp('ghost', true);
+    expect(view().receipts.at(-1)).toBe(receipt);
+    expect(view().latestJudged).toBe(receipt);
+  });
+
+  it('numbers the running unit as its receipt will in open-ended practice', async () => {
+    const { host, session, view } = open(waveLane);
+    await host.settle();
+    playGroups(host, [99, 239]);
+    session.start();
+    expect(view().runningAttempt).toBe(1);
+    host.tickUntil(() => view().receipts.length === 1);
+    expect(view().receipts[0]).toMatchObject({ unit: 1, outcome: 'clean', aids: { ghost: false, stepMarkers: false } });
+    expect(view().runningAttempt).toBe(2);
+    host.tickUntil(() => view().receipts.length === 2);
+    expect(view()).toMatchObject({ latestJudged: { unit: 2, outcome: 'miss' }, runningAttempt: 3 });
+  });
+});
+
+describe("the lesson's place in its course", () => {
+  const NEXT = { techId: 'yama-wave-lane', title: 'Wave lane', courseId: 'yama_p3', revisit: false } as const;
+  const links = () => ({ started: vi.fn(), next: vi.fn(() => NEXT) });
+
+  it('is selected on the first deliberate Drill or Guided setup, never by Watch or a retry', async () => {
+    const practice = links();
+    const { host, session, view } = open(prayerSwitch, 'watch', { practice });
+    await host.settle();
+    expect(practice.started).not.toHaveBeenCalled();
+    expect(view().next).toEqual(NEXT);
+    session.solo();
+    await host.settle();
+    expect(practice.started).toHaveBeenCalledTimes(1);
+    session.start();
+    host.tickUntil(() => view().phase === 'verdict');
+    host.elapse(verdictWait(view));
+    await host.settle();
+    session.guided();
+    await host.settle();
+    session.restart();
+    await host.settle();
+    expect(practice.started).toHaveBeenCalledTimes(1);
+
+    const guided = links();
+    const opened = open(prayerSwitch, 'guided', { practice: guided });
+    await opened.host.settle();
+    expect(guided.started).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not selected by a setup that failed', async () => {
+    const practice = links();
+    const { host, view } = open(prayerSwitch, 'solo', { practice });
+    host.refusePrepare = new Error('no situation');
+    await host.settle();
+    expect(view().phase).toBe('error');
+    expect(practice.started).not.toHaveBeenCalled();
+  });
+
+  it('reads Next again after each recorded attempt, and not after an assisted one', async () => {
+    const practice = links();
+    const { host, session, view } = open(prayerSwitch, 'solo', { practice });
+    await host.settle();
+    // On opening, and once its start selected the path.
+    expect(practice.next).toHaveBeenCalledTimes(2);
+    session.start();
+    host.tickUntil(() => view().phase === 'verdict');
+    expect(practice.next).toHaveBeenCalledTimes(3);
+    session.setHelp('ghost', true);
+    session.restart();
+    await host.settle();
+    host.tickUntil(() => view().phase === 'verdict');
+    expect(view().latestJudged).toMatchObject({ assisted: true });
+    expect(practice.next).toHaveBeenCalledTimes(3);
+  });
+});
+
 describe('settled result receipts', () => {
   const ENDING = 'The boss is dead: the phase is over.';
   /** One attempt: be on the spot just after the sixth tick. */
@@ -1934,7 +3384,7 @@ describe('settled result receipts', () => {
     expect(Object.isFrozen(view().receipts)).toBe(true);
   });
 
-  describe('after a miss, time to read why before the next attempt', () => {
+  describe('after a result, time to read it before the next attempt', () => {
     const TIP = 'Stay on the spot until the sixth tick.';
     const LONG =
       'You left the spot before the sixth tick had come round, and the attempt only counts if you are standing on it then.';
@@ -1948,8 +3398,7 @@ describe('settled result receipts', () => {
       ],
     });
 
-    it('waits the reading time of the miss, never less than the usual pause, and nothing extra after a clean attempt', () => {
-      expect(rearmDelayMs(null)).toBe(REARM_DELAY_MS);
+    it('waits the reading time of the miss, never less than the usual pause', () => {
       // A short reason still has the reading rule's minimum, which is longer than the usual pause.
       const short = { reason: 'You left the spot.' };
       expect(rearmDelayMs(short)).toBe(readingTicks('Missed. You left the spot.') * 600);
@@ -2005,16 +3454,51 @@ describe('settled result receipts', () => {
       expect(host.prepares).toBe(2);
     });
 
-    it('re-arms a clean attempt after the usual pause, with nothing said', async () => {
+    it('keeps a clean result up as long as it takes to read, by the same rule, then sets the next attempt up', async () => {
       const { host, view } = await started(longMiss);
       host.tickUntil(() => view().phase === 'verdict');
-      expect(view()).toMatchObject({ lastVerdict: { passed: true }, missed: null, verdictWaitMs: REARM_DELAY_MS });
-      host.elapse(REARM_DELAY_MS - 1);
+      const wait = readingTicks(`${longMiss.title} Clean.`) * 600;
+      expect(wait).toBeGreaterThan(REARM_DELAY_MS);
+      expect(view()).toMatchObject({ lastVerdict: { passed: true }, missed: null, verdictWaitMs: wait });
+      // The fight runs on meanwhile; the wait stays as it is.
+      host.ticks(3);
+      host.elapse(wait - 1);
       await host.settle();
-      expect(view().phase).toBe('verdict');
+      expect(view()).toMatchObject({ phase: 'verdict', verdictWaitMs: wait });
       host.elapse(1);
       await host.settle();
       expect(view()).toMatchObject({ phase: 'live', verdictWaitMs: null });
+      expect(host.prepares).toBe(2);
+    });
+
+    it('reads the next lesson with a clean result, and why an assisted one was not recorded instead', async () => {
+      const next = { techId: 'next', title: 'The lesson after this one', courseId: 'lobby', revisit: false };
+      const practice = { started: () => {}, next: () => next };
+      const clean = open(longMiss, 'solo', { practice, start: true });
+      await clean.host.settle();
+      clean.host.tickUntil(() => clean.view().phase === 'verdict');
+      expect(clean.view().verdictWaitMs).toBe(resultWaitMs(`${longMiss.title} Clean. ${next.title}`));
+      const assisted = open(longMiss, 'solo', { practice, start: true });
+      assisted.session.setHelp('ghost', true);
+      await assisted.host.settle();
+      assisted.host.tickUntil(() => assisted.view().phase === 'verdict');
+      expect(assisted.view().latestJudged).toMatchObject({ outcome: 'clean', assisted: true });
+      expect(assisted.view().verdictWaitMs).toBe(
+        resultWaitMs(`${longMiss.title} Clean. ${unrecordedReason(assisted.view().latestJudged!)}`),
+      );
+    });
+
+    it('never makes a restart wait after a clean attempt either', async () => {
+      const { host, session, view } = await started(longMiss);
+      host.tickUntil(() => view().phase === 'verdict');
+      const wait = view().verdictWaitMs!;
+      session.restart();
+      await host.settle();
+      expect(view()).toMatchObject({ phase: 'live', verdictWaitMs: null });
+      expect(host.prepares).toBe(2);
+      host.elapse(wait * 2);
+      await host.settle();
+      expect(host.prepares).toBe(2);
     });
 
     it('never makes a restart wait: it starts the next attempt at once and clears the line', async () => {
@@ -2084,6 +3568,9 @@ describe('settled result receipts', () => {
       host.tickUntil(() => view().receipts.length === 1);
       expect(view().receipts[0]).toMatchObject({ outcome: 'clean', practice: [] });
       host.learner(walkTo(AWAY));
+      // The fight goes on from this miss, so what is said of it as it happens offers it already.
+      host.tickUntil(() => view().missed != null);
+      expect(view().missed?.help).toEqual({ practice: [{ check: 'off the spot', techId: 'spot-alone' }] });
       host.tickUntil(() => view().receipts.length === 2);
       const miss = view().receipts[1];
       expect(miss).toMatchObject({ outcome: 'miss', practice: [{ check: 'off the spot', techId: 'spot-alone' }] });
@@ -2093,6 +3580,18 @@ describe('settled result receipts', () => {
         { techId: 'spot-alone', title: 'Stay on the spot', checks: ['off the spot'] },
       ]);
       expect(practiceOffers(miss, [])).toEqual([]);
+      // On the setup it was missed on, for a lesson that has a world there.
+      const walled = tech({
+        ...alone,
+        variations: [
+          { name: 'East', setup: 'east' },
+          { name: 'West', setup: 'west' },
+        ],
+      });
+      const onWest = { ...miss, setup: 'west' };
+      expect(practiceOffers(onWest, [walled])[0]).toMatchObject({ techId: 'spot-alone', setup: 'west' });
+      expect(practiceOffers({ ...miss, setup: 'north' }, [walled])[0]).not.toHaveProperty('setup');
+      expect(practiceOffers(onWest, [alone])[0]).not.toHaveProperty('setup');
       expect(practiceOffers(view().receipts[0], [alone])).toEqual([]);
       expect(practiceOffers(null, [alone])).toEqual([]);
     });
@@ -2463,7 +3962,7 @@ describe('atomic start intents', () => {
   });
 });
 
-describe('a preview: Watch looping beside the menu', () => {
+describe('a preview: Watch opened beside the menu', () => {
   /** One attempt: be on the spot just after the sixth tick; the example stands there. */
   const shortLesson = lobbyTech({
     id: 'short-lesson',
@@ -2483,25 +3982,20 @@ describe('a preview: Watch looping beside the menu', () => {
     ],
   });
 
-  it('plays the example to its end, holds, and plays it again, scoring and storing nothing', async () => {
+  it('plays at once, as the deliberate Play it is, once to its held ending, and never loops', async () => {
     const { host, view } = open(shortLesson, 'watch', { preview: true });
     await host.settle();
-    expect(view()).toMatchObject({ mode: 'watch', phase: 'watching', preview: true });
+    expect(view()).toMatchObject({ mode: 'watch', preview: true, watch: { state: 'playing' } });
+    expect(host.releases).toBe(1);
     const prepared = host.prepares;
     host.tickUntil(() => view().transport?.ended === true);
-    // Held at its end a moment, with no handoff to choose from.
-    host.elapse(PREVIEW_HOLD_MS - 1);
+    expect(view()).toMatchObject({ phase: 'paused', watch: { state: 'ended' } });
+    // However long it rests on its ending, nothing plays it again.
+    host.elapse(60_000);
     await host.settle();
-    expect(view()).toMatchObject({ phase: 'paused', transport: { ended: true } });
+    expect(view()).toMatchObject({ phase: 'paused', watch: { state: 'ended' } });
     expect(host.prepares).toBe(prepared);
-    host.elapse(1);
-    await host.settle();
-    expect(view()).toMatchObject({ mode: 'watch', phase: 'watching', preview: true, transport: { position: 0 } });
-    expect(host.prepares).toBe(prepared + 1);
-    host.tickUntil(() => view().transport?.ended === true);
-    host.elapse(PREVIEW_HOLD_MS);
-    await host.settle();
-    expect(host.prepares).toBe(prepared + 2);
+    expect(host.tick()).toBe(false);
     // Nothing judged, counted, filed or stored: the menu's suggested start still sees a lesson never tried.
     expect(view()).toMatchObject({
       stats: { attempts: 0, cleanPasses: 0 },
@@ -2510,28 +4004,6 @@ describe('a preview: Watch looping beside the menu', () => {
       lastVerdict: null,
     });
     expect(loadTechProgress(shortLesson.id, 1)).toBeNull();
-  });
-
-  it('is an ordinary Watch without the option: it ends and waits', async () => {
-    const { host, view } = open(shortLesson, 'watch');
-    await host.settle();
-    host.tickUntil(() => view().transport?.ended === true);
-    const prepared = host.prepares;
-    host.elapse(PREVIEW_HOLD_MS * 3);
-    await host.settle();
-    expect(view()).toMatchObject({ preview: false, phase: 'paused', transport: { ended: true } });
-    expect(host.prepares).toBe(prepared);
-  });
-
-  it('stops looping once it leaves Watch or exits', async () => {
-    const { host, session, view } = open(shortLesson, 'watch', { preview: true });
-    await host.settle();
-    host.tickUntil(() => view().transport?.ended === true);
-    session.exit();
-    const prepared = host.prepares;
-    host.elapse(PREVIEW_HOLD_MS * 2);
-    await host.settle();
-    expect(host.prepares).toBe(prepared);
   });
 });
 
@@ -2551,23 +4023,26 @@ describe('the lesson’s count', () => {
       host.tick();
       played.push(number(view()));
     }
-    expect(view().transport).toMatchObject({ ended: true, captured: SHOWN.length });
+    // The held opening is the first frame, before any count.
+    const FRAMES = [null, ...SHOWN];
+    expect(view().transport).toMatchObject({ ended: true, captured: FRAMES.length });
     expect(played).toEqual(SHOWN);
     for (const position of [6, 0, 3, 4, 1, 7]) {
       session.seek(position);
-      expect(number(view()), `frame ${position}`).toBe(SHOWN[position]);
+      expect(number(view()), `frame ${position}`).toBe(FRAMES[position]);
     }
     session.step(-1);
-    expect(number(view())).toBe(SHOWN[6]);
-    // Played again over its frames: no engine tick, the same numbers.
+    expect(number(view())).toBe(FRAMES[6]);
+    // Played again from its opening: the same numbers.
     session.seek(0);
     session.play();
+    await host.settle();
     const replayed = [number(view())];
-    for (let n = 1; n < SHOWN.length; n++) {
-      host.elapse(600);
+    for (let n = 1; n < FRAMES.length; n++) {
+      host.tick();
       replayed.push(number(view()));
     }
-    expect(replayed).toEqual(SHOWN);
+    expect(replayed).toEqual(FRAMES);
   });
 
   it('starts again before its last number, and keeps one object while one count runs', async () => {
@@ -2588,24 +4063,6 @@ describe('the lesson’s count', () => {
     expect([view().tick, number(view())]).toEqual([18, 1]);
     host.tick();
     expect(number(view())).toBe(2);
-  });
-
-  it('shows the same numbers on every loop of a preview, and none while it is set up again', async () => {
-    const { host, views, view } = open(counted, 'watch', { preview: true });
-    await host.settle();
-    for (let loop = 0; loop < 2; loop++) {
-      const played: (number | null)[] = [];
-      while (view().transport?.ended !== true) {
-        host.tick();
-        played.push(number(view()));
-      }
-      expect(played, `loop ${loop}`).toEqual(SHOWN);
-      views.length = 0;
-      host.elapse(PREVIEW_HOLD_MS);
-      await host.settle();
-      expect(views.length).toBeGreaterThan(0);
-      expect(views.every(({ count }) => count === null)).toBe(true);
-    }
   });
 
   it('stands still through a Guided hold, and goes on when it is answered', async () => {

@@ -24,7 +24,7 @@ Design and UX policy for the Great Olm (`great_olm`) encounter:
 - **Head Top-Ups** *(policy where noted)*: before the Head Phase the head heals its whole deficit every 10 ticks from 6 ticks after its phase's parts appear, as recorded ([facts](./great-olm-facts-spec.md)). By policy a risen run start or a phase jump counts its top-ups from its own tick (a P1 start's from its parts' appearance on tick 1); there is none while the head is fallen, nor from the final stand's tick on, so a hit landing on that tick stays (`ByLHHnoS@4679`, as recorded) and so does any damage since the last top-up ([open question 11](./great-olm-open-questions.md)).
 - **A Fresh Head's Auto Style** *(fitted)*: a new head draws magic or ranged 50/50, at each P1/P2 rise, the run start and every phase jump (a jump to the Head Phase included, since it is no P3 head carried on); the P3 head keeps its style into the Head Phase, and the `1/5` switch roll runs within a head's lifetime. The 50/50 draw is the simplest fit to the switches across rises ([facts](./great-olm-facts-spec.md)), not proof of how the game draws it ([open question 36](./great-olm-open-questions.md)).
 - **Floor Hazard Objects**: practice can stack two hazards of one kind on a tile (a debug trigger on a standing one); one object of each kind is drawn per tile, and an erupting Crystal Burst's large crystals show over a later burst's warning.
-- **Transition & Pre-Entry Alcoves** *(unverified)*: while waiting outside the Mystical Barrier, before Olm's P1 rise, and during a P1/P2 transition (from the last claw's death until the rise), both Shadow alcoves are closed since neither wall has Olm on it (and closing both before P1 entry avoids spoiling `Olm Wall = Random`); whether the game opens either one during a transition is not established.
+- **Transition & Pre-Entry Alcoves** *(unverified)*: while waiting outside the Mystical Barrier, before Olm's P1 rise, and during a P1/P2 transition (from the last claw's death until the rise), both wall alcoves are closed since neither wall has Olm on it (and closing both before P1 entry avoids spoiling `Olm Wall = Random`); whether the game opens either one during a transition is not established.
 - **Camera Shake**: the camera shakes while a transition's or the Head Phase's falling crystal waves come down ([facts](./great-olm-facts-spec.md)), derived from the snapshot's wave crystals so live play and a replay agree. Each wave draws a hashed random 2–5 per axis and each client cycle a hashed offset within it, as with Sol Heredit's landing ([Fortis Colosseum policy](./fortis-colosseum-policy.md)), since the client's jitter is not captured ([open question 35](./great-olm-open-questions.md)). With `Special Attacks` off no waves fall, so there is no shake. There is no setting to turn it off, as in the Colosseum.
 - **Recordings**: Olm recordings from `replayVersion` 1 and 2, made before the specials, play back from their frames. Recordings before `replayVersion` 8 show their P1 starts already risen, and `replayVersion` 8 recordings start inside the chamber rising on tick 1; both play back from their frames and cannot be taken over. Every frame is read for presentation through one normalization (`olmPresentationState`), which derives the wall objects from the parts' states where a frame lacks them and treats missing hazards as none.
 - **P1 Opening**: A P1 start (and its Restart) opens outside the Mystical Barrier at `[32, 31]` with empty wall pockets, no fight-start countdown (so the player can prep and enter at their own pace), and Olm dormant until the player clicks `Quick-pass` on the Mystical Barrier (`29879`). Crossing follows OSRS `p_arrivedelay` (1-tick pause after walking onto `[31..34, 32]`; immediate if already stationary there), walks `(x, 32) -> (x, 34)` as one two-tile step on `b + 0` with the dread spam line (`ctx.walkPlayerTo()`; drawn at walking pace over about two ticks), binds movement on `b + 1` (prayers, gear, and consumables remain usable; free to run north on `b + 2`), turns an idle player back to the barrier's center once that walk ends, and wakes Olm's seeded 4-tick room clock so the parts spawn on the run's wall at `b + 7..10` with the rise line, rise seqs and sound `3405` at `spawn + 2` (later timing), attackable from `spawn + 6`, and active objects plus the head's first action at `spawn + 7` (matching 46/46 captures across RSProx, outside.wiki, and RuneLogs; [open question 7](./great-olm-open-questions.md)). This lets players practice full solo 0-damage entries (running north to `[32, 44]` on `b + 2..b + 6`, reacting to East/West at `spawn`, reaching Pinky before `spawn + 7` to skip `AUTO_1`, and dragging Mage Hand on `spawn + 7`). Once inside the chamber (`y >= 34`), clicking the barrier is refused. `Start 4:1`, direct P2/P3/Head starts (which keep the fight-start countdown), and the phase chips open already risen inside the chamber at `[32, 38]`.
@@ -32,6 +32,218 @@ Design and UX policy for the Great Olm (`great_olm`) encounter:
   A revived claw is newly registered and starts a fresh clock. The head retains its P3 clock
   when the final phase begins because the same actor stays registered.
 - **Capture-Verified Audio**: `olmAudioRules` only maps synth/area sound IDs verified 1:1 against RSProx packet captures and the outside.wiki encounter recordings (the list and evidence are in the [facts spec](./great-olm-facts-spec.md); sounds with no graphic of their own, such as a Left Claw special's `1551`, come from Olm's own events) and OpenRS2 cache 2772 rather than guessing unverified IDs into `ALL_SOUND_IDS`.
+
+## Training: the third cast of the 3:0 mage lap
+
+**Our third cast differs from the tile pack's on purpose** (maintainer's choice). The Solo Standard tiles cast it from
+`Mage Back` (East `[37, 43]`, West `[28, 45]`), the first tile out of his sight on the way back. The lessons run on toward
+Pinky and cast on the way, and mark a tile three farther on: East `[37, 40]`, West `[28, 48]`, "Third cast" on the floor.
+
+- **Why any tile will do**: as he acts, he faces the mage hand. From `Mage Back` on, the player is out of that view, so he
+  turns to the middle wherever on the way they are, and the staff reaches the hand or drags them into reach on that tick.
+- **Why farther is easier**: the next run, to Pinky, is one tick from the marked tile and three from `Mage Back`. Leaving a
+  tick or two late then costs nothing, where from `Mage Back` one tick late is a claw special.
+- **Why not all the way to Pinky**: that works too, and Guided and the Drill take it. But the staff on Accurate does not
+  reach from there, so the cast drags the player two tiles back. The marked tile is the farthest that it reaches from, and
+  is where the lap's first cast drags them to.
+- **After a splash**: the same run, from `Mage Far`. It is longer, so the cast comes two tiles before the marked tile
+  (East `[37, 42]`, West `[28, 46]`), in reach and out of his sight, and leaves on time.
+- **What was checked** (`src/training/content/great-olm/__tests__/mageLap.test.ts`, `mageCycle.test.ts`): laps to the
+  hand's death on both walls, 30 fights each with the claw specials on and off, the third cast made while running to each
+  of the six tiles from `Mage Back` to Pinky. All six gave the same laps and casts on the same ticks (785 casts in 249 laps
+  for each wall and setting), and Olm never attacked.
+- "Move as Olm turns" still waits on `Mage Back` before its run, unmarked: from nearer Pinky a run a tick late would do as
+  well, and its timing is what that lesson is about.
+
+## Training: the 12:0 and 8:1 Shadow laps
+
+**Our Shadow laps leave the 5 Tick Mage pack's route on purpose** (maintainer's choice). The casts, their ticks, the order
+sign and the tiles 1, 2, 3, LR and the blank one are the pack's. Between them the lessons do two things differently.
+Offsets count from the lap's Longrange cast.
+
+- **Casts on the way back do not drag.** The pack runs all the way back to the blank tile or LR (or to 1) after each cast
+  past the middle, out of the staff's reach on Accurate, so the next cast drags the player in and they run out again: West
+  10, 35 and 45, East 10 and 25. The lessons stop at "Way back" (West `[33, 48]`, East `[31, 40]`), cast, and run on.
+- **Runs past the middle go straight.** The pack crosses the room to `Mage Mid / Turn` (West `[28, 43]`, East `[37, 45]`).
+  Only the row matters, so "Past middle" is on the same row in line with the blank tile or LR: West `[33, 43]`, East
+  `[31, 45]`. One tile serves every such run on its wall.
+- **Which drags stay**: a search of every route on the simulator's rules finds that the turns need the drags of 2, PULL, 3
+  and 1 on the West wall (15, 25, 40, 50), and of 1 on the East (30), and no other. TANK (15) needs none, but it is cast from
+  LR on Accurate and its drag is the start of the run past the middle, so avoiding it would only add a run.
+- **1 is one cast, not two**: the pack's lap casts from 1 twice (West 45 and 50, East 25 and 30). The first is made on the
+  way back, so it belongs to the part before it: 3 on the West wall, TANK on the East.
+- **Why "Way back" is marked**: the West run on 36 has one tick to get out of his sight, so the cast before it has to be
+  made on one of the last two rows the staff reaches. Elsewhere there is more room, and Guided and the Drill take it.
+- **What was checked** (`src/training/content/great-olm/__tests__/shadowCycle.test.ts`): laps to the hand's death, 60 fights
+  on each wall. Every cast left on its tick, with no attack but TANK's (1,030 casts West, 1,085 East). The pack's own route
+  still passes, and no run has to start sooner than on it. `shadowAnswers.test.ts` tries the other tiles.
+
+## Training: restarting the 3:0 mage lap
+
+The lesson "Restart the mage cycle" (`olm-mage-recover`) teaches one way back into the 3:0 after it goes wrong. **No
+recording shows it.** It is worked out in our simulator from mechanics documented elsewhere: Olm acts every 4 ticks, his
+head's rows of sight, the 4-tick staff's reach, and a run of two tiles a tick.
+
+- **The rule**: go back to the start (Pinky). When Olm turns or attacks, that is 4. Count 1, 2, 3 and click the mage hand on
+  3, so the cast leaves on his next action. The lap goes on from there.
+- **Why any of his actions will do**: from Pinky he is either turning toward the melee hand as the cast leaves, or
+  already faces it. Either way the cast drags the player in and the next run gets past the middle in time.
+- **What was checked** (`src/training/content/great-olm/__tests__/mageRecover.test.ts`): the rule alone, played out of
+  every tick of three laps after four kinds of slip, on both walls and in two fights. With the claw specials off, as in the
+  lesson, all 400 got back at the first try. Clicking a tick early or a tick late got back in none of them.
+- **What it costs**: between reaching the start and the first cast leaving, he attacked once in 312 of the 400, twice in
+  56 and not at all in 32. He never attacked again once that cast had left. The lesson says he may hit the player there.
+- **The lesson's opening**: the first cast hits, the second is skipped on purpose, and the player is back at the start on
+  tick 16 as he turns to the middle. The learner takes over standing still on tick 17, a 1 of the count, and he turns
+  toward them as their cast leaves on 20. No earlier tick works: he only turns to the middle, rather than straight to the
+  player, while they are still a step short of the start. A learner who lets that count go by can use any later one, and is
+  then attacked as they wait.
+- **Where it does not hold**:
+  - With the claw specials on, 10 of the 400 lost the first try, each to lightning holding the player or a Teleport
+    Portal moving them. Going back to count again worked in all of them, within 48 ticks of the slip.
+  - Walking, or with no run energy: the later runs take too long. It never worked.
+  - With the staff on Longrange: the first cast no longer drags the player in. It worked on every other count, where
+    his next action is a free one, and not on the count the lesson opens on.
+  - His free steps show nothing when he already faces the player and owes no attack, so there can be two of his
+    actions between things to see. The count on screen goes on through them, and clicking on its 3 works all the same.
+- These checks are for a lone player in the first phase. The later phases' attacks are not covered, and the lesson promises
+  nothing about them.
+
+The lesson "Keep casting until the hand falls" (`olm-mage-repeat`) repeats the lap the shorter lessons teach, on the
+learner's own rolls. Read off his head, it kept Olm from attacking until the hand died in all 10 fights tried on each wall
+(`mageLap.test.ts`), in laps of 12 ticks, 16 after a splash.
+
+"Recover when a spell misses" (`olm-mage-splash`) is always a splash, and says so before it starts: telling a hit from a
+splash is for the lesson above, which deals both. From the Second cast tile the player is in his view both from the middle
+and from the mage hand. A hit on the hand settles that tie toward the hand; after a splash he goes to the middle
+(`decideOlmHead`), where he still sees them unless they run farther. The learner makes the cast that splashes themselves, on
+a pinned roll, so the lesson opens standing still and shows the splash and his stop on the same tick.
+
+## Training: getting back into the 4:1 melee lap
+
+"Get back into the cycle" (`olm-melee-recover`) teaches a learner still swinging at the hand. "Avoid the teleport and restart the cycle"
+(`olm-teleport-portal`) and the lap lost to a Flame Wall (`olm-flame-wall`) come from farther away and restart at the start.
+**No recording shows any of them.** They are worked out in our simulator from the same documented mechanics as the lap
+itself. The checks are for a lone player in the first phase, with the mage hand down and the claw specials on. The lessons
+promise nothing about the later phases or about teams.
+
+**Back in step by what he does** (`src/training/content/great-olm/__tests__/meleeBack.test.ts`)
+
+- **Why a lap stays wrong**: Olm's four actions and the lap both come round every 16 ticks, so a lap that is an action late
+  stays an action late. Full laps alone do not fix it.
+- **The rule**, by what he does while the player swings, before they reach Turn Olm:
+
+  | He | The lap is | Do |
+  |---|---|---|
+  | attacks once, then rests | in step | go on with full laps |
+  | attacks twice | one action late | swing once instead of twice there on the next lap |
+  | uses his claw special | two or three late | step off the crystals; his next attack is a new lap's one attack |
+
+  An attack that comes with the special, or after his rest while the player is still leaving, reads the same way: the
+  special decides, and the late attack is the second one. Any hit taken on Turn Olm itself does not count: where neither
+  swing damaged the hand he turns to the middle early and attacks there, and that lap is still in step.
+- **Why one swing works**: a lap with one swing there takes 12 ticks, three of his actions, with the same swings a tick. It
+  moves the lap one action sooner. Played when the lap is already in step, it breaks it.
+- **Community guides agree in outline** (this lap is their "3:1"). For a hit and then a special they ask for two such laps
+  where the lesson stays and uses his next attack. Both work, and the lesson's Drill passes both.
+- **What was checked**: a learner who knows these rules and the lap, and counts nothing. From whole laps one, two and three
+  actions late, through each of his specials (60 fights each, both walls), all 180 got back, 161 with no more than one fix.
+  After every slip on every tick of a lap (384 fights), all got back, 299 with no more than one fix. One swing after a claw
+  special as well, in place of the last row, got back in 36 of 60 from three late.
+- **Against other rules**, in a wider run made once and not kept as a test (4,400 broken laps, the hand topped up):
+
+  | Rule | Back in | At the first fix | Ticks |
+  |---|---|---|---|
+  | The lesson's | 100% | 94% | 31.9 |
+  | The guides' three-way table | 100% | 96% | 33.2 |
+  | Restart at the start on his claw special | 97.5% | 94% | 44.5 |
+  | Full laps and nothing else | 50% | | 85.7 |
+
+- **The lesson's openings**: the player has just run in and stands still, with nothing of his on its way, on the tick before
+  his first attack. The hand has been left alone until then. The rolls are pinned to fights where every swing of the
+  example does damage, no acid falls in it and the prayer stays up; the special in the example is Crystal Burst.
+- **Where it does not hold as it stands**: Lightning holds the player, and may cost another lap. A portal has to be stood
+  on first. Flame Walls, falling crystals and the later phases were not tried.
+
+**Restarting on the claw special, from the start** (`src/training/content/great-olm/__tests__/meleeRecover.test.ts`)
+
+- **The rule**: go back to the start (Pinky). When Olm uses his claw special, run to the hand (Thumb). When he next
+  attacks, click the hand once, and play the lap from there. The special belongs to one step of his cycle, the one a lap
+  starts on. His other actions do not tell the step apart: with Crystal Burst next, starting on it got back at the first
+  try in 72% of the fights below, on his attacks in 40% and on his turns in 42%.
+- **Why from the start**: Crystal Burst lands where the player stands. Someone waiting on Thumb has the crystals on the
+  tile they need.
+- **What was checked**: the rule alone, played out of every tick of a lap after four kinds of slip, on both walls, in
+  three fights each: 384 fights with Crystal Burst as the next special, and 384 with Lightning. The first claw special
+  gave the lap back in 277 and 252 of them. Going back and waiting again brought that to 379 and 374 within 110 ticks.
+- **Where a try fails**, in all of those:
+  - The special is a **portal**. It has to be stood on first, so that special never starts a lap.
+  - **The first swing does no damage** (120 tries). Olm looks from the middle to the hand, or goes on facing it, only if
+    a swing since the claw special damaged it. Otherwise he faces the middle and sees the player on Mage Mid / Turn. A
+    whole lap has two swings before he decides, a restarted one has one.
+  - **Lightning** holds the player on the way (70 tries).
+  - **Crystals land on Thumb** (14 tries), when the special finds the player there or running over it.
+- **Reaction time**: setting off up to two ticks after the special still works, with crystals and with Lightning on each
+  wall, and three ticks does not. The wait for the special is at most two of his cycles, 32 ticks.
+- **Swinging while waiting** is allowed and is not asked for. It got the lap back at the first special in 332 and 300 of
+  the same fights, because a swing as he casts can count as well. The lessons leave it out to keep the rule to three steps.
+
+**Taking the portal and getting back** (`src/training/content/great-olm/__tests__/teleportPortal.test.ts`)
+
+- **What was checked**: his own portal in 40 fights on each wall, the player at the start as he casts it and running as
+  soon as it shows. All 57 portals within ten tiles of the start were reached, and none of the 23 farther ones.
+- After it, his next special started the lap again in 38 fights and the one after in 19: a player coming back from far
+  enough off is found by his turn on the special step, and he casts nothing. The lap was finished at that first try in 55
+  of the 57. Lightning or a swing with no damage spoiled the others.
+- The lesson uses three portals on each wall, all within reach: near, across the room, and past the middle.
+
+## Training: Acid Drip and Flame Wall in the 4:1 melee lap
+
+"Step out of acid between swings" (`olm-acid`) and "Skip or escape a Flame Wall" (`olm-flame-wall`) each play one of Olm's own casts, on the
+one attack he makes in a lap. **No recording shows either route.** The mechanics they rest on are documented
+([facts](./great-olm-facts-spec.md)): which tiles a drip pools and when a pool hurts, the Flame Skip rows, `Douse`, and
+when the walls end. The steps were worked out in our simulator, for a lone player in the first phase with the mage hand
+down. The lessons promise nothing about the later phases or about teams.
+
+They use natural casts from pinned seeds, not the practice triggers. A trigger casts at once, without regard for his
+view, his turn or his cooldowns, so it can put up a Flame Wall where his own cast would fail.
+
+**Moving through acid** (`src/training/content/great-olm/__tests__/acid.test.ts`)
+
+- **The route**: swing on Thumb as he attacks, run two ticks out to "Step out" (East `[33, 43]`, West `[32, 45]`), and
+  click the hand on arrival. The second swing, the turn past the middle and the swing after it stay on their ticks.
+- **Why that tile**: it is off Thumb's row, so the way back starts no tick on a tile the way out touched. Straight out
+  and back does. Several tiles near it work as well, and Guided takes them all.
+- **What was checked**: eight fights on each wall. Between his attack and the turn, standing still was hurt on five
+  ticks and stepping out on two. The same steps kept every swing on the next lap too, with no acid between its swings.
+- **What it does not save**: the tick after each of the two swings. The first swing leaves from Thumb, where the acid
+  landed. The second is hurt too if it leaves from Thumb, whichever way the player went out. From the four hand tiles
+  beside it toward the start it is not, but no run from there makes him turn in time. The lesson does not judge these two
+  hits. The drip lasts 20 ticks, so more hits follow after the turn and early in the next lap.
+
+**Skipping a Flame Wall** (`src/training/content/great-olm/__tests__/flameWall.test.ts`)
+
+- **The route**: after the opening swing, take his attack on "No wall here" (East `[37, 35]`, West `[28, 51]`). Swing on
+  the way back, run to Thumb and make the second swing there.
+- **Why not the 4:1 pack's Flame Skip markers**: on the East wall a Flame Wall still fits around the pack's `[36, 36]`.
+  The West marker `[29, 51]` is on a row where none does. The lesson uses the nearest clear row on each wall.
+- **What was checked**: every row from there to the middle that can be reached by his attack, under his own cast. Only
+  the lesson's row had no wall. Two laps in a row in eight fights on each wall kept all eight swings and every turn with
+  no wall up; the usual lap got one in all 16.
+- **Where it does not hold**: it depends on the way he faces, so it is for the lap's one attack, as he faces the melee
+  hand. It stops Flame Walls and no other attack. A failed cast is replaced by nothing.
+
+**Getting out of a Flame Wall** (the same test)
+
+- **The route**: put out the Fire beside you on the start's side, run through to the start, and restart on his next claw
+  special as above. The lap is lost.
+- **What it needs**: a watering can or another water vessel, or a water or ice spell. The course's own gear and Arceuus
+  spellbook have none, so the lesson adds a Watering can(8).
+- **What was checked**: on both walls, putting out the nearest Fire up to four ticks after it can first be clicked gets
+  out unhurt, and five ticks late does not. Any of the 20 Fires works on the first tick, by what Guided asks after it.
+- **After it**: the next claw special came on time in all 80 fights tried. The lap was finished at that try in 56 and by
+  the second in 68. Every failed first try had a first swing that did no damage. The lesson's own rolls are pinned to
+  fights in which it does damage, on the first try and the next.
 
 ## Teams
 

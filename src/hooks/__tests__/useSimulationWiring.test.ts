@@ -1802,6 +1802,39 @@ describe('useSimulationWiring interface click input', () => {
     expect(order).toEqual(['heard', 'applied']);
   });
 
+  it('asks a gate before each due tick, and holds the tick back until the clock it held is released', () => {
+    const { result, engine } = mount();
+    for (let tick = 1; tick <= 3; tick++) advanceFrame(tick * 600);
+    const due: number[] = [];
+    let holds = true;
+    act(() =>
+      result.current.training.setLearnerInput({
+        decide: () => 'accept',
+        tickDue: () => {
+          due.push(engine.currentTick + 1);
+          if (holds) result.current.training.setClockHeld(true);
+          return !holds;
+        },
+      }),
+    );
+    // Not before the tick is due, and once held it is not asked again.
+    act(() => advanceFrame(3 * 600 + 500));
+    expect(due).toEqual([]);
+    act(() => advanceFrame(4 * 600));
+    act(() => advanceFrame(6 * 600));
+    expect(due).toEqual([4]);
+    expect(engine.currentTick).toBe(3);
+    // Released, the tick it held back runs on the next frame, once, and a whole tick comes before the next.
+    holds = false;
+    act(() => result.current.training.setClockHeld(false));
+    act(() => advanceFrame(6 * 600 + 20));
+    expect(engine.currentTick).toBe(4);
+    act(() => advanceFrame(6 * 600 + 300));
+    expect(engine.currentTick).toBe(4);
+    act(() => advanceFrame(7 * 600 + 40));
+    expect(engine.currentTick).toBe(5);
+  });
+
   it('keeps a press at its cycle at once, and records it on the press while the click waits out the lag', () => {
     params = { ...params, inputLagMs: 200 };
     const { result } = mount();

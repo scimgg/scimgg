@@ -10,7 +10,9 @@ const at = (offset: number) => 10 + offset;
 const lap = (inputs: Parameters<typeof take>[1]) => take('lap', inputs);
 const fails = (evidence: string, offset: number) =>
   ({ sectionId: 'lap', evidence, kind: 'outcome', tick: at(offset) }) as const;
-/** The last tick a move's arrival can be met on: the tick before the next shot. */
+/** Two columns west of the second A tile. */
+const BESIDE = [STOPS[2].tile[0] - 2, STOPS[2].tile[1]] as const;
+/** The last tick before the shot after step `index`'s. */
 const arrivalBy = (index: number) => shotOf(index) + 3;
 
 export default controls(doorAltarLap, [
@@ -34,13 +36,13 @@ export default controls(doorAltarLap, [
   {
     name: 'does not shoot from the first A tile',
     take: lap(changed(own, shotOf(1), null, 'shot')),
-    failsOn: fails('shot from the first A tile', shotOf(1)),
+    failsOn: fails(STOPS[1].shot, shotOf(1)),
   },
   {
     // Case A: the turnaround shot skipped.
     name: 'does not shoot from Shoot-Door',
     take: lap(changed(own, shotOf(3), null, 'shot')),
-    failsOn: fails('Shoot-Door shot', shotOf(3)),
+    failsOn: fails(STOPS[3].shot, shotOf(3)),
   },
   {
     name: 'clicks the altar at the turnaround',
@@ -48,15 +50,16 @@ export default controls(doorAltarLap, [
     failsOn: fails('door crossing', moveOf(3)),
   },
   {
-    // The door's route leaves the row at the second A tile (open question 2).
+    // The door's route leaves the row at the second A tile (open question 2): the shot leaves on time all the same.
     name: 'clicks the door again from the first D tile',
     take: lap(changed(own, moveOf(4), DOOR)),
-    failsOn: fails('second D tile', arrivalBy(4)),
+    passes: true,
   },
   {
     name: 'clicks a D tile on the way up',
     take: lap(changed(own, moveOf(1), floor(STOPS[4].tile))),
-    failsOn: fails('second A tile', arrivalBy(1)),
+    // Back into his reach as he is ready again.
+    failsOn: { sectionId: 'lap', evidence: "Graardor's attack", kind: 'hazard', tick: at(shotOf(2)) },
   },
   {
     name: 'heads back two ticks late',
@@ -86,6 +89,17 @@ export default controls(doorAltarLap, [
     take: lap(changed(changed(own, moveOf(1), ALTAR), moveOf(2), ALTAR)),
     passes: true,
   },
+  {
+    // Two columns off the row on the first run between shots, then back to it.
+    name: 'shoots from beside the row',
+    take: lap(changed(own, moveOf(1), floor(BESIDE))),
+    passes: true,
+  },
+  {
+    name: 'Guided takes a tile beside the row',
+    take: exampleTake(doorAltarLap),
+    guidedAnswer: { sectionId: 'lap', offset: moveOf(1), click: floor(BESIDE), expect: 'accepted' },
+  },
   { name: 'clicks the altar from the first A tile only', take: lap(changed(own, moveOf(1), ALTAR)), passes: true },
   {
     // The shot stops the run on the second A tile.
@@ -93,6 +107,11 @@ export default controls(doorAltarLap, [
     take: lap(changed(own, moveOf(1), floor([STOPS[2].tile[0], STOPS[2].tile[1] + 2]))),
     passes: true,
   },
+  ...[1, 2].map((index) => ({
+    name: `Guided takes the altar in place of the floor from the ${index === 1 ? 'first' : 'second'} A tile`,
+    take: exampleTake(doorAltarLap),
+    guidedAnswer: { sectionId: 'lap', offset: moveOf(index), click: ALTAR, expect: 'accepted' as const },
+  })),
   {
     name: 'Guided takes a click further up the row',
     take: exampleTake(doorAltarLap),
@@ -110,7 +129,7 @@ export default controls(doorAltarLap, [
       sectionId: 'lap',
       offset: moveOf(1),
       click: floor(STOPS[4].tile),
-      expect: { refused: /second A tile/ },
+      expect: { refused: /Graardor would reach you there/ },
     },
   },
   {

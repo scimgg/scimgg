@@ -71,4 +71,14 @@ export default controls(sergeants, [
     },
   },
   { name: 'attacks each a few ticks later', take: slower(3), passes: true },
+  {
+    name: 'attacks each before praying, on the same tick',
+    take: Object.fromEntries(Object.entries(own).map(([part, inputs]) => [part, [...inputs].reverse()])),
+    passes: true,
+  },
+  {
+    name: 'Guided takes the attack before the prayer',
+    take: own,
+    guidedAnswer: { sectionId: 'steelwill', offset: 1, click: attackSergeant('steelwill'), expect: 'accepted' },
+  },
 ]);

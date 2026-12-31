@@ -1,6 +1,7 @@
 // @vitest-environment node
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { isWaveTile } from '../../../../encounters/yamaP3/waves';
 import { setStorageNamespace } from '../../../../util/storage';
 import { displacedRuns, playDisplaced } from '../../../__tests__/displaced';
 import { memoryStorage } from '../../../__tests__/memoryStorage';
@@ -37,8 +38,8 @@ describe('a Shadow Crash set the example needed no step for', () => {
       .filter((input) => prompt.test(input.decision ?? ''))
       .map((input) => phase3.firstLoopTick + input.beforeOffset - 1);
   // The wave step's tell, then the burst: its first set is aimed the tick after, and only the second and third are marked.
-  const [wave] = tellOf(/^Wave:/);
-  const [second, third] = tellOf(/^Fireballs /);
+  const [wave] = tellOf(/^Step into the wave\.$/);
+  const [second, third] = tellOf(/^(?:Fireballs|Diagonal fireballs)\b/);
   const first = wave + 1;
 
   it('is not marked in the example: the step into the wave is its dodge', () => {
@@ -64,15 +65,20 @@ describe('a Shadow Crash set the example needed no step for', () => {
     expect(runs).toHaveLength(13);
     const sets = runs
       .flatMap((run) => run.tells)
-      .filter((tell) => tell.key.endsWith(':unmarked') && /^Fireballs /.test(tell.prompt));
+      .filter((tell) => tell.key.endsWith(':unmarked') && /^(?:Fireballs|Diagonal fireballs)\b/.test(tell.prompt));
     const held = sets.filter((tell) => tell.kind === 'held');
     expect(held.length).toBeGreaterThan(0);
     for (const tell of held) {
       // Held where the example has no input at all, marked from where they stand, and it clears the set.
-      expect(tell.words).toMatch(/^Fireballs .*: step to either side\.$/);
-      expect(tell).toMatchObject({ taught: true, failed: [] });
+      expect(tell.words).toMatch(/^(?:Fireballs .*|Diagonal fireballs): step to either side\.$/);
+      expect(tell.failed).toEqual([]);
       const [x, y] = tell.learner;
-      expect(Math.max(Math.abs(tell.marker![0] - x), Math.abs(tell.marker![1] - y))).toBeLessThanOrEqual(2);
+      const [mx, my] = tell.marker!;
+      if (tell.taught && Math.max(Math.abs(mx - x), Math.abs(my - y)) <= 2) continue;
+      // Not the step the lesson teaches, or a longer one: only with a wave about them before the next set's
+      // dodge can act. `dodgeMarks.test.ts` proves the mark is then the one that is clear of both.
+      const near = [-2, -1, 0, 1, 2].flatMap((dx) => [-2, -1, 0, 1, 2].map((dy) => [x + dx, y + dy] as const));
+      expect([2, 3, 4].some((after) => near.some(([wx, wy]) => isWaveTile(wx, wy, tell.tick + after)))).toBe(true);
     }
     // For the rest, staying put (or the walk under way) already cleared it, as it does for the example.
     expect(sets.filter((tell) => tell.kind === 'quiet').length).toBeGreaterThan(0);

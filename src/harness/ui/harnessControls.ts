@@ -303,7 +303,7 @@ export function createHarnessControls(
       ui().openModifiers();
     },
     'quick-search': () => ui().openQuickSearch(),
-    // Read a real lesson, optionally continuing to Watch's leave question or docked example.
+    // Open a real lesson's held example. Only a deliberate Play can ask to leave.
     training: async (arg, signal) => {
       const [presentation, state, id, ...extra] = (arg ?? '').split(':');
       if (presentation !== '' && presentation !== 'panel' && presentation !== 'centred')
@@ -319,24 +319,14 @@ export function createHarnessControls(
       if (!state) return;
       await waitFor(() => !!HARNESS_SURFACES.training.find(), 'the training chooser', OPEN_TIMEOUT_MS, signal);
       if (stopped(signal)) return;
-      const page = document.querySelector<HTMLElement>('[data-training-menu] [data-lesson-id]');
-      if (page?.dataset.lessonId !== id) throw new Error(`No '${id}' lesson on this encounter's training page`);
-      const watch = () =>
-        document.querySelector<HTMLButtonElement>('[data-training-menu] [data-start-mode="watch"] button');
-      if (state === 'lesson') return;
-      watch()?.click();
       const confirm = () => document.querySelector<HTMLButtonElement>('[data-training-menu] [data-confirm-leave]');
       const preview = () => document.querySelector<HTMLElement>('[data-preview-tech-id]')?.dataset.previewTechId === id;
-      await waitFor(
-        () => !!confirm() || (state === 'preview' && preview()),
-        'the selected lesson',
-        OPEN_TIMEOUT_MS,
-        signal,
-      );
-      if (state === 'preview' && !stopped(signal)) {
-        confirm()?.click();
-        await waitFor(preview, 'the docked preview', OPEN_TIMEOUT_MS, signal);
-      }
+      await waitFor(preview, 'the selected lesson', OPEN_TIMEOUT_MS, signal);
+      if (state !== 'confirm' || stopped(signal)) return;
+      const play = document.querySelector<HTMLButtonElement>('[data-training-menu] .ts-watch-actions button');
+      if (!play) throw new Error('Selected lesson has no Play button');
+      play.click();
+      await waitFor(() => !!confirm(), 'the leave question', OPEN_TIMEOUT_MS, signal);
     },
     shortcuts: () => ui().openShortcuts(),
     credits: () => ui().openCredits(),

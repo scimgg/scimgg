@@ -161,3 +161,84 @@ describe('a live player when the game speed changes mid-step', () => {
     }
   });
 });
+
+describe('a live player when the timeline is replaced', () => {
+  // The last tick of a lesson's quiet seek walked it here: the state shown has that tick's movement on it.
+  const NORTH = moved(
+    START,
+    [
+      [10, 11],
+      [10, 12],
+    ],
+    1024,
+  );
+  const TICK = 13;
+
+  function player() {
+    const motion = new PlayerMotion(partnerMotionFacts(START), TICK - 1);
+    return (clock: Partial<PlayerMotionClock>, tick = NORTH) => {
+      const { visual } = motion.advance(
+        {
+          currentTick: TICK,
+          timelineKey: 'preview',
+          paused: false,
+          tickProgress: 1,
+          tickIntervalMs: OSRS_TICK_MS,
+          deltaMs: 20,
+          speedMultiplier: 1,
+          ...clock,
+        },
+        partnerMotionFacts(tick),
+        NO_MOVEMENT_BLOCK,
+      );
+      return { position: visual.position, facingAngle: visual.facingAngle, moving: visual.isVisuallyMoving };
+    };
+  }
+  const STANDING = { position: [10, 12], facingAngle: 1024, moving: false };
+
+  it('stands where a finished tick left it, and does not walk that tick again', () => {
+    const show = player();
+    show({});
+    for (let frame = 0; frame < 40; frame++) expect(show({ timelineKey: 'example' })).toEqual(STANDING);
+  });
+
+  it('stands while the tick is shown finished, then walks the next one from there', () => {
+    const show = player();
+    // A cut from any tick: a seek among frames of one timeline, or a new one.
+    show({ currentTick: 4 }, stood(START));
+    for (let frame = 0; frame < 40; frame++) expect(show({ settled: true })).toEqual(STANDING);
+    const next = moved(NORTH, [[10, 13]], 1024);
+    let last = 12;
+    for (let elapsedMs = 20; elapsedMs <= 800; elapsedMs += 20) {
+      const { position } = show({ currentTick: TICK + 1, tickProgress: Math.min(1, elapsedMs / OSRS_TICK_MS) }, next);
+      expect(position[1] - last, `at ${elapsedMs} ms`).toBeGreaterThanOrEqual(0);
+      expect(position[1] - last, `at ${elapsedMs} ms`).toBeLessThanOrEqual(4 / 128);
+      last = position[1];
+    }
+    expect(last).toBe(13);
+  });
+
+  it.each([0, 0.25, 0.75])('carries on through a tick replaced %s of the way into it', (tickProgress) => {
+    const show = player();
+    show({ currentTick: 4 }, stood(START));
+    const { position } = recordedPlayerVisual(partnerMotionFacts(NORTH), tickProgress);
+    let last = show({ timelineKey: 'example', tickProgress, deltaMs: 0 }).position[1];
+    expect(last).toBeCloseTo(position[1]);
+    for (let frame = 0; frame < 80; frame++) {
+      const y = show({ timelineKey: 'example', tickProgress: 1 }).position[1];
+      expect(y).toBeGreaterThanOrEqual(last);
+      last = y;
+    }
+    expect(last).toBe(12);
+  });
+
+  it('walks on, turning, to the next tick shown on a timeline of its own', () => {
+    const show = player();
+    show({ settled: true });
+    const east = moved(NORTH, [[11, 12]], 1536);
+    const first = show({ currentTick: TICK + 1, timelineKey: 'frame', tickProgress: 0.02 }, east);
+    expect(first.position[0]).toBeLessThan(10.1);
+    // From where it faced, a client cycle's turn at a time.
+    expect(first.facingAngle).toBe(1024 + 32);
+  });
+});

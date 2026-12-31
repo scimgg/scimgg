@@ -160,6 +160,11 @@ export interface JudgeResult {
   /** The last section's `until.ending` or `endsWhen.ending`, when its signal ended the attempt or practice. */
   readonly ending?: string;
   /**
+   * The last section's `endsWhen` fact ended a practiced one-shot attempt before its last cycle was
+   * decided, with nothing missed: neither a pass nor a miss, whatever `verdict` says, and not a unit.
+   */
+  readonly interrupted?: true;
+  /**
    * Why the attempt finished before its authored end, in one line: a start that did not come (in
    * open-ended practice too), the rhythm not found, the fight's end, or nothing judged. Absent when it
    * ran to its end: through its sections, on an `until` (its signal or its bound), or on `endsWhen`.
@@ -261,7 +266,9 @@ export class TechJudge {
   private entryCandidates = 0;
   /** The tick finding the rhythm began: after the seek, or after a miss in open-ended practice. */
   private entryBegan: number;
+  private readonly practicing: boolean;
   private readonly openEnded: boolean;
+  private interrupted = false;
   private lastPass = 0;
   private finished = false;
   /** The last section's `until.ending` or `endsWhen.ending`, once its signal ended the attempt or practice. */
@@ -283,7 +290,7 @@ export class TechJudge {
   /** `seekTick` is the last tick the seek committed; the first observed sample is the next one. */
   constructor(
     private readonly tech: Tech,
-    seekTick: number,
+    private readonly seekTick: number,
     mode: JudgeMode = 'bounded',
   ) {
     this.lastTick = seekTick;
@@ -291,7 +298,8 @@ export class TechJudge {
     this.sectionBegan = seekTick;
     this.entryBegan = seekTick;
     this.entryState = tech.entry ? 'finding' : null;
-    this.openEnded = mode === 'practice' && practicesOpenEnded(tech);
+    this.practicing = mode === 'practice';
+    this.openEnded = this.practicing && practicesOpenEnded(tech);
   }
 
   get done(): boolean {
@@ -327,24 +335,27 @@ export class TechJudge {
     // A miss on this sample sent practice back to finding the rhythm: the fact still ends it.
     if (this.entryState === 'finding' && !this.finished) this.endsPractice(sample);
     this.recordSpawns(sample);
-    // Outside open-ended practice of the last section, the end fact is the fight's end.
+    // Outside practice of the last section, the end fact is the fight's end.
     const endsWhen = this.tech.sections[this.tech.sections.length - 1].endsWhen;
     if (!this.finished && endsWhen?.signal.matches(sample)) this.endFight(sample.tick);
     return this.update(sample.tick);
   }
 
   /**
-   * In open-ended practice of the last section, its `endsWhen` fact on `sample` (already judged) ends
-   * the practice: the open cycle closes as it stands, so an undecided one is interrupted. True when it did.
+   * In practice of the last section, open-ended or one-shot, its `endsWhen` fact on `sample` (already
+   * judged) ends it: the open cycle closes as it stands, so an undecided one is interrupted. True when it did.
    */
   private endsPractice(sample: Sample): boolean {
     const { endsWhen } = this.currentSection();
-    if (!this.openEnded || !this.isFinal() || endsWhen === undefined || !endsWhen.signal.matches(sample)) {
+    if (!this.practicing || !this.isFinal() || endsWhen === undefined || !endsWhen.signal.matches(sample)) {
       return false;
     }
     this.entryCandidate = null;
     this.closeOpen();
     this.ending = endsWhen.ending;
+    // A one-shot attempt has one unit, itself: it came to nothing unless its cycle was decided.
+    this.interrupted =
+      !this.openEnded && this.failures.length === 0 && (this.cyclesStarted === 0 || !this.cycles.at(-1)?.verdict);
     // Never a failure by itself, even with nothing decided yet: the fight is over, not missed.
     this.finished = true;
     return true;
@@ -445,6 +456,7 @@ export class TechJudge {
       cycles: this.cycles,
       entryState: this.entryState,
       ...(this.ending === undefined ? {} : { ending: this.ending }),
+      ...(this.interrupted ? { interrupted: true as const } : {}),
       ...(this.endedEarly === null ? {} : { endedEarly: this.endedEarly }),
     };
   }
@@ -575,7 +587,8 @@ export class TechJudge {
           continue;
         }
       }
-      const started = section.start.matches(sample);
+      const { start } = section;
+      const started = (start.atTakeover !== true || sample.tick === this.seekTick + 1) && start.matches(sample);
       if (started && this.open) {
         if (this.open.verdict === null) {
           this.decide(this.open, {

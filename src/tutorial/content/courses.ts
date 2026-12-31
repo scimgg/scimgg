@@ -5,14 +5,14 @@ export const TRAINING_COURSES: readonly TrainingCourse[] = Object.freeze([
   {
     id: 'app-getting-started',
     title: 'Getting Started',
-    description: 'A guided tour of the simulator interface.',
+    description: 'The lobby, Practice and your first fight.',
     surface: 'app',
     tutorialIds: ['main'],
   },
   {
     id: 'app-advanced',
     title: 'Advanced Tools',
-    description: 'Replays, prayer and spell filtering, mechanics toggles, and the plugin panel.',
+    description: 'Replays, prayers, spells, panel layout and plugins.',
     surface: 'app',
     tutorialIds: ['advanced', 'plugins'],
   },

@@ -30,7 +30,7 @@ import type { PendingInputOp } from '../core/inputOps';
 import { interfacePressesIn } from '../core/interfacePresses';
 import { applyPlayerInput } from '../core/playerInput';
 import { type QueuedPrayerAction, resolvePrayerActions } from '../core/prayerInput';
-import type { ReplayFrame, ReplayUiState, ReplayViewportState } from '../core/ReplayRecorder';
+import { type ReplayFrame, ReplayRecorder, type ReplayUiState, type ReplayViewportState } from '../core/ReplayRecorder';
 import type { ReplayOverlays, ReplayPresentationState } from '../core/replayPresentation';
 import { type EngineAction, type EquipmentInputState, SimulationEngine } from '../core/SimulationEngine';
 import { resolveEquipmentItemName } from '../data/equipmentCatalog';
@@ -508,6 +508,8 @@ export interface UseSimulationWiringReturn {
   training: TrainingRunSeam;
   /** Whether training has blocked the learner's own input; the viewport's clicks check it at ingress too. */
   isLearnerInputBlocked: () => boolean;
+  /** Whether a due tick may run: asked before a manual step (`LearnerInputGate.tickDue`). */
+  tickMayRun: () => boolean;
   /**
    * Gameplay intent ingress (see {@link LearnerIntentAdmission}): the viewport's clicks are decided
    * here too, so a Guided gate sees every gameplay intent once, before lag and previews.
@@ -525,6 +527,8 @@ export interface UseSimulationWiringReturn {
    * scene's timeline identity, and what a click rendered against an earlier attempt is checked by.
    */
   presentationAttempt: number;
+  /** Whether training holds the mounted engine's run, so its displays may cut between ticks (`SceneArrival`). */
+  trainingHeld: boolean;
   /** The attempt now, read synchronously (the state above lags a render behind). */
   getPresentationAttempt: () => number;
   /**
@@ -740,6 +744,11 @@ export function useSimulationWiring({
   /** Training's learner input policy, decided at gameplay ingress before lag and previews; see {@link admitLearnerIntent}. */
   const learnerInputPolicyRef = useRef<LearnerInputPolicy>('allowed');
   const isLearnerInputBlocked = useCallback(() => learnerInputPolicyRef.current === 'blocked', []);
+  /** Whether a due tick may run: Guided's gate can hold the clock just before it (`LearnerInputGate.tickDue`). */
+  const tickMayRun = useCallback((): boolean => {
+    const policy = learnerInputPolicyRef.current;
+    return typeof policy === 'string' || policy.tickDue?.() !== false;
+  }, []);
   const presentationAttemptRef = useRef(0);
   const [presentationAttempt, setPresentationAttempt] = useState(0);
   const getPresentationAttempt = useCallback(() => presentationAttemptRef.current, []);
@@ -1935,7 +1944,7 @@ export function useSimulationWiring({
         if (ranAtMs < schedule.boundaryMs) {
           // One partner a frame, so that no frame is held up by all of them deciding as the tick comes.
           engine.decideAhead();
-        } else {
+        } else if (tickMayRun()) {
           const scheduledMs = schedule.countdownKey !== null ? ranAtMs : schedule.boundaryMs;
           tickTimingRef.current.recordTick();
           schedule.boundaryMs = nextTickBoundaryMs(scheduledMs, ranAtMs, tickIntervalMs);
@@ -2044,6 +2053,7 @@ export function useSimulationWiring({
     publishEngineState,
     commitStartPreparation,
     getTickUiState,
+    tickMayRun,
   ]);
 
   /**
@@ -2356,9 +2366,26 @@ export function useSimulationWiring({
       // A new attempt: whatever was shown or armed against the last one is stale, even on the same tick.
       presentationAttemptRef.current += 1;
       setPresentationAttempt(presentationAttemptRef.current);
+      // A quiet replay's display frames, in a history of their own: the live one (its chat log, its
+      // timeline) never sees them. Its first frame starts it and, like any run's start, has no events.
+      let quietHistory: ReplayRecorder | null = null;
+      const frame = (): ReplayFrame => {
+        const state = engine.getState();
+        const events = quietHistory === null ? [] : engine.getLastTickEvents();
+        if (quietHistory === null) {
+          quietHistory = new ReplayRecorder();
+          quietHistory.startRun(engine.getRunConfig());
+        }
+        quietHistory.recordFrame(state.currentTick, state.playerPosition, state, events, {
+          uiState: getReplayUiStateRef.current(),
+        });
+        const recorded = quietHistory.getFrame(quietHistory.getFrameCount() - 1);
+        if (recorded === undefined) throw new Error('A quiet replay recorded no frame.');
+        return recorded;
+      };
       let boundary: SeekBoundary;
       try {
-        boundary = apply(engine);
+        boundary = apply(engine, frame);
       } finally {
         // The seek is never shown or heard; the attempt's own first tick is.
         engine.discardLastTickEvents();
@@ -2434,12 +2461,12 @@ export function useSimulationWiring({
       if (run === null || run.engine !== engineRef.current) return;
       const { playerRunConfig } = run;
       // A plain reset keeps the baseline's mechanics, stats, intro and attack styles: rebuild the
-      // player's own from their run before training, with fresh seeds.
+      // player's own from their run before training. The restart below rolls fresh seeds.
       if (playerRunConfig.bootstrap) {
         run.engine.reset(undefined, {
           completionOwnership: playerRunConfig.completionOwnership,
-          // No seeds: the encounter rolls its own, as a fresh run does.
-          encounter: { kind: playerRunConfig.encounter.kind, seeds: {} },
+          // That run's own seeds: an empty record is a run missing its seeds, which most encounters refuse.
+          encounter: { kind: playerRunConfig.encounter.kind, seeds: { ...playerRunConfig.encounter.seeds } },
           bootstrap: playerRunConfig.bootstrap,
         });
       } else {
@@ -3184,6 +3211,7 @@ export function useSimulationWiring({
     handleExecuteEncounterCommand,
     training,
     isLearnerInputBlocked,
+    tickMayRun,
     admitLearnerIntent,
     clockAutoAdvances: autoAdvance,
     handleRestartShortcut: () => {
@@ -3191,6 +3219,7 @@ export function useSimulationWiring({
       else replay.replayPractice.onRetry();
     },
     presentationAttempt,
+    trainingHeld,
     getPresentationAttempt,
     encounterSession,
     handleSetBossHp,

@@ -21,7 +21,6 @@ import { APPEARS_ON, LAP_COMPARABILITY, LAP_TICKS, lapMatch, lapsThrough, OUT_OF
 import { GRAARDOR_DIES_ON, LAP_SEEDS, SHADOW_SEEDS, SHADOW_SERGEANT_SEEDS } from '../seeds';
 import sergeants from '../sergeants.tech';
 import shadow from '../shadow.tech';
-import shadowCrossing from '../shadow-crossing.tech';
 import shadowLap from '../shadow-lap.tech';
 import {
   ATTACKED,
@@ -260,7 +259,7 @@ describe('the door-altar ghost in a Drill', () => {
       const reference = rows.filter((row) => row.offset >= 15 && row.frame !== null);
       expect(reference.map((row) => row.offset)).toEqual(Array.from({ length: 11 }, (_, index) => 15 + index));
       for (const row of reference) asReference(row);
-      expect(misses).toEqual(expect.arrayContaining(['You did not click the door.', 'Graardor got an attack in.']));
+      expect(misses).toEqual(expect.arrayContaining(['You did not click the door.', 'Graardor attacked you.']));
     },
     120_000,
   );
@@ -538,7 +537,7 @@ function shadowEdited(
 
 describe('the Shadow 5:0 ghost', () => {
   it('is the same policy in every Shadow lesson', () => {
-    for (const lesson of [shadowCrossing, shadowLap, shadow]) expect(lesson.comparability).toBe(SHADOW_COMPARABILITY);
+    for (const lesson of [shadowLap, shadow]) expect(lesson.comparability).toBe(SHADOW_COMPARABILITY);
   });
 
   it.skipIf(!WITH_ITEM_STATS)(
@@ -568,8 +567,8 @@ describe('the Shadow 5:0 ghost', () => {
         at(30),
       );
       expect([...shown].filter(([offset]) => offset < 17).every(([, reason]) => reason === null)).toBe(true);
-      expect(shown.get(17)).toBe(hidden("You aren't taking the anglerfish."));
-      expect(shown.get(18)).toBe(hidden("You aren't taking the anglerfish."));
+      expect(shown.get(17)).toBe(hidden("You aren't targeting the anglerfish."));
+      expect(shown.get(18)).toBe(hidden("You aren't targeting the anglerfish."));
       expect(
         [...shown].filter(([offset]) => offset >= 19).every(([, reason]) => reason === `reference: ${ATTACKED}`),
       ).toBe(true);
@@ -600,7 +599,7 @@ describe('the Shadow 5:0 ghost', () => {
       // Off the column on T13; on the fourth tile on T14 in reach of its attack; then, from the tell of
       // the attack whose line names the Take, Graardor is not where the crossing needs him.
       expect([13, 14, 15, 16].map((offset) => shown.get(offset))).toEqual([
-        hidden("You're not on the detour tile."),
+        hidden('You took a different route after the third cast.'),
         null,
         hidden('Graardor is on a different tile.'),
         hidden('Graardor is on a different tile.'),

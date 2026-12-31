@@ -1,4 +1,4 @@
-import type { OffsetInput, Take, TakeInput, Tech, Variation } from '../../model';
+import type { LessonTeaching, OffsetInput, Take, TakeInput, Tech, Variation } from '../../model';
 import { tech } from '../../tech';
 import { phase3 } from './binding';
 import { HOME, MAGE_TILES } from './learnerPath';
@@ -63,6 +63,13 @@ export function burstTech(definition: {
   readonly perfect: boolean;
   /** What the example's figure says for the first step, in place of which way the line runs. */
   readonly firstLine?: string;
+  /**
+   * The same for both worlds: which way the first line runs is what the learner reads at the tell,
+   * so no world says it beforehand.
+   */
+  readonly teaching: LessonTeaching;
+  /** Other words a learner searches it by. */
+  readonly aliases?: readonly string[];
   readonly evidence: readonly string[];
 }): Tech {
   const plans = WORLDS.map((world) => plan(world, definition.firstLine));
@@ -78,6 +85,8 @@ export function burstTech(definition: {
     purpose: 'drill',
     topic: 'Shadow Crash',
     about: definition.about,
+    teaching: definition.teaching,
+    ...(definition.aliases === undefined ? {} : { aliases: definition.aliases }),
     ...(definition.buildsOn === undefined ? {} : { buildsOn: definition.buildsOn }),
     evidence: [
       'docs/encounters/yama-facts-spec.md#5-phase-3-damage-numbers',

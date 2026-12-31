@@ -16,6 +16,7 @@ import type { Take, Tech, Verdict } from '../model';
 import { performTake } from '../performance';
 import { attemptTickBound, variationName, variationsOf } from '../tech';
 import { FIXTURE_CONTROL_FILES, FIXTURE_TECHS } from './fixtures';
+import { shownText, unmarkedTiles } from './floorLabels';
 import { expectSameTicks, tickBytes } from './runBytes';
 import {
   engineFor,
@@ -238,11 +239,10 @@ function certify(withStats: boolean): void {
     it.each(runs.filter((entry) => !skipped.includes(entry)))('%s', (_name, control, world) => {
       if ('guidedAnswer' in control) {
         // Guided's answer to a click on one decision's tell, in this world.
-        const miss = guidedAnswerMiss(
-          control.guidedAnswer,
-          guidedAnswerOf(engineFor(world, stats()), world, control.guidedAnswer, control.take),
-        );
+        const answer = guidedAnswerOf(engineFor(world, stats()), world, control.guidedAnswer, control.take);
+        const miss = guidedAnswerMiss(control.guidedAnswer, answer);
         if (miss !== null) expect.fail(miss);
+        expect(unmarkedTiles(world, shownText(answer)), 'a tile named by no label on the floor').toEqual([]);
         return;
       }
       const attempt = runAttempt(engineFor(world, stats()), world, scriptedPerformer(control.take, world));
@@ -250,6 +250,8 @@ function certify(withStats: boolean): void {
       if (miss !== null) {
         expect.fail(explain(world, miss, control.take, (played) => controlMiss(control, played) === null));
       }
+      const said = shownText([attempt.verdict, attempt.cycles.map((cycle) => cycle.report)]);
+      expect(unmarkedTiles(world, said), 'a tile named by no label on the floor').toEqual([]);
     });
   });
 }

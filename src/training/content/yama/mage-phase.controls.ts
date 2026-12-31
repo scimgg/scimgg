@@ -72,7 +72,7 @@ export default controls(magePhase, [
       ].sort((a, b) => a.beforeOffset - b.beforeOffset),
     },
     passes: true,
-    reminds: ['a flare took two casts'],
+    reminds: ['a flare survived a cast'],
   },
   ...crashStepControls(magePhase, { sectionId: 'opening' }, 'ordinary'),
   ...waveStepControls(magePhase, 'opening'),

@@ -31,10 +31,10 @@ function replayEntry(): Element | null {
  */
 const MOVABLE_GAME_PANEL = '[data-tutorial="game-panel"]:not([data-locked])';
 
-/** The Adjust layout key in a keycap, with what to do while it is held. Popover copy is HTML, and the key can be `<` or `&`. */
-function layoutKeycap(gesture = ''): string {
+/** The Adjust layout key and what to do while it is held, in a keycap. Popover copy is HTML, and the key can be `<` or `&`. */
+function layoutKeycap(gesture: string): string {
   const key = formatKeyName(getLayoutKey()).replaceAll('&', '&amp;').replaceAll('<', '&lt;');
-  return `<kbd class="kbd">${key}${gesture && ` + ${gesture}`}</kbd>`;
+  return `<kbd class="kbd">${key} + ${gesture}</kbd>`;
 }
 
 // A gate that moves on by itself has no completed line: it would show for one frame
@@ -46,7 +46,7 @@ const STEPS: SpotlightStep[] = [
     element: () => replayEntry() ?? document.querySelector('.replay-bar'),
     popover: {
       title: 'Replay',
-      description: '<b>Replay</b> plays back your last fight.',
+      description: '<b>Replay</b> shows your last fight, including your actions and camera moves.',
       side: 'bottom',
       align: 'start',
     },
@@ -69,9 +69,7 @@ const STEPS: SpotlightStep[] = [
       title: 'Replay controls',
       // Kept short: on a landscape phone, opening More grows the transport upward, and a taller
       // popover no longer fits above it and drops over the Exit button it is asking for.
-      description:
-        'Step through the fight tick by tick, or play and scrub. ' +
-        'Replays also show your recorded inputs and camera.',
+      description: 'You can pause the replay and step through the fight one tick at a time.',
       side: 'top',
       align: 'center',
     },
@@ -89,17 +87,16 @@ const STEPS: SpotlightStep[] = [
     kind: 'spotlight',
     element: panelTabSelector('prayer'),
     popover: {
-      title: 'Filter prayers and spells',
+      title: 'Prayers and spells',
       description:
-        "Right-click the <b>Prayer</b> or <b>Spellbook</b> tab to hide what you don't use and reorder the rest.",
+        'Right-clicking the <b>Prayer</b> or <b>Spellbook</b> tab lets you hide or reorder prayers and spells.',
       side: 'top',
       align: 'center',
     },
     skipIfMissing: true,
     // A touch hold opens the same menu (bindContextMenu).
     touch: {
-      description:
-        "Press and hold the <b>Prayer</b> or <b>Spellbook</b> tab to hide what you don't use and reorder the rest.",
+      description: 'Holding the <b>Prayer</b> or <b>Spellbook</b> tab lets you hide or reorder prayers and spells.',
     },
   },
   {
@@ -107,11 +104,11 @@ const STEPS: SpotlightStep[] = [
     // With Adjust layout unbound the step cannot be done either.
     element: () => (getLayoutKey() ? document.querySelector(MOVABLE_GAME_PANEL) : null),
     popover: {
-      title: 'Move and resize panels',
+      title: 'Panel layout',
       // Read when the step shows, so it names the key bound now.
       get description() {
         return (
-          `Hold ${layoutKeycap()} and drag the game panel or the minimap to move it. ` +
+          `${layoutKeycap('Drag')} moves the game panel or minimap. ` +
           `${layoutKeycap('Scroll')} resizes it.<br><br>` +
           `${layoutKeycap('Right-click')} puts it back; ` +
           `${layoutKeycap('Middle-click')} resets its size.`
@@ -122,13 +119,6 @@ const STEPS: SpotlightStep[] = [
     },
     desktopOnly: true,
     skipIfMissing: true,
-  },
-  {
-    kind: 'spotlight',
-    popover: {
-      title: 'Finished',
-      description: "That's the advanced tools. Every tour can be run again from <b>Lessons</b> in the <b>Menu</b>.",
-    },
   },
 ];
 

@@ -36,7 +36,7 @@ const loop = pogtankLoop({
     { under: NO_MELEE_UNDER },
     { click: KEEPS_HER_STILL },
     { corner: 'Run as you swing: the tornado stays behind.' },
-    { under: 'The same three clicks every side.' },
+    { under: 'Same three clicks on each side.' },
     { corner: 'It works counterclockwise too.' },
     { corner: "If you're early, wait a tick at the corner." },
   ],
@@ -73,7 +73,8 @@ export default tech({
   topic: 'Pogtank',
   buildsOn: 'verzik-p3-tank-under',
   pauseAfterAttempt: true,
-  about: 'Make eight swings without risking a melee or getting caught by the tornado.',
+  about: 'Swing eight times without letting Verzik melee you or the tornado catch you.',
+  teaching: { focus: 'Run to the next corner as she attacks. Go under her there, then swing from the next side.' },
   evidence: [
     'docs/encounters/verzik-facts-spec.md#pogtank-lesson',
     'docs/encounters/verzik-facts-spec.md#phase-3-replay-comparison',

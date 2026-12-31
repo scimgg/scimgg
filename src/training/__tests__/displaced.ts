@@ -3,10 +3,12 @@ import { stepMarkDrawing } from '../../render/ghost/stepMarks';
 import type { ObjTypeLoader } from '../../rs/config/objtype/ObjTypeLoader';
 import { type JudgeUpdate, TechJudge } from '../judge';
 import type { GroundClickAim, OffsetInput, Sample, Section, TakeInput, Tech, Tile } from '../model';
+import { PerformanceCache } from '../performance';
 import { TrainingSession } from '../session';
 import { plainClick, tilesWithinReach } from '../stepMarks';
 import { variationName, variationsOf, walkTo, worldContextOf } from '../tech';
 import { type FakeFrame, FakeHost } from './fakeHost';
+import { inWorld } from './sessionFixtures';
 import { engineFor } from './testEngine';
 
 /**
@@ -19,7 +21,7 @@ import { engineFor } from './testEngine';
  *
  * The contract, for a decision whose answer is a ground click, wherever the learner stands on its tell:
  * - held: a marker is drawn, on a tile whose click Guided takes, chosen from the learner's own
- *   position (one of the tiles the aim teaches, else the answering tile nearest the learner), and
+ *   position (one of the tiles the aim teaches, else the nearest that answers at no cost), and
  *   none of the checks the aim answers then goes against the learner;
  * - said: nothing is held or marked, and one line says why (nothing answers from there, or the
  *   decision does not arise in this fight);
@@ -34,6 +36,12 @@ import { engineFor } from './testEngine';
  * must name at least one check its section really requires: a name the goal does not have would file
  * a real failure under "other checks", where no decision answers for it.
  */
+
+/**
+ * The example performances of every run: a world's example is pre-rolled once, as the app's one
+ * cache does, not again for each of the runs that differ only in the learner's own move.
+ */
+const PERFORMANCES = new PerformanceCache();
 
 /** The names of the checks a section's goal requires (its reminders are advice, never against the learner). */
 function requiredChecks(section: Section): string[] {
@@ -62,6 +70,8 @@ export interface DisplacedTell {
   /** Held: what the learner clicked, and whether the marker is one of the aim's taught tiles. */
   readonly clicked: Tile | null;
   readonly taught: boolean;
+  /** Held: no click there was sure to work, and Guided said so as it took this one (`GroundClickAnswer.unsure`). */
+  readonly unsure: boolean;
   /** Held: the tip shown with the hold, if any. */
   readonly tip: string | null;
   /** The checks the decision's aim answers, and the last tick they are attributed to it. */
@@ -155,8 +165,8 @@ export async function playDisplaced(
   const world = variationsOf(lesson)[index];
   const moves: readonly Move[] = move === null ? [] : 'to' in move ? [move] : move;
   const label = moves.length === 0 ? 'no move' : moves.map((each) => each.label).join('; then ');
-  const host = new FakeHost(engineFor(world, itemStats));
-  const session = new TrainingSession<FakeFrame>(lesson, host, 'guided', { pickVariation: () => index });
+  const host = new FakeHost(engineFor(world, itemStats), PERFORMANCES);
+  const session = new TrainingSession<FakeFrame>(lesson, host, 'guided', inWorld(lesson, index));
   const view = () => session.getSnapshot();
   let live: Sample | null = null;
   /** The real judge on this run's samples, as the session's own is: Guided judges as practice. */
@@ -343,6 +353,9 @@ export async function playDisplaced(
     }
   };
 
+  /** The latest decision asked for while the fight ran on: one that waited is held for on a later tell. */
+  let asked: Decision | null = null;
+
   /** Answers the hold on screen as it asks; a ground click by the marked tile, or by the learner's own move when that is due. */
   const answer = (): void => {
     for (let guard = 0; guard < 8 && view().phase === 'holding'; guard++) {
@@ -372,9 +385,12 @@ export async function playDisplaced(
         }
         continue;
       }
-      const decision = walkDecision();
+      const decision = walkDecision() ?? asked;
+      asked = null;
       const { facts, aimed } = next.aim;
-      const marker = drawn();
+      // An aim for a whole area draws none (`GroundClickAim.area`): the learner takes its nearest tile that answers.
+      const marker = aimed.area === true ? (next.aim.mark?.step ?? null) : drawn();
+      if (aimed.area === true && drawn() !== null) broke(tick, 'a marker on an aim for a whole area');
       // A tip shown with this hold is a rule to follow: followed from here, it must be a click Guided takes.
       const shownTip = view().guided?.hold?.tip ?? null;
       const rule = shownTip === null ? undefined : lesson.tips?.find((tip) => tip.text === shownTip);
@@ -411,11 +427,15 @@ export async function playDisplaced(
         else broke(tick, `the marked tile ${text(marker)} was refused: ${view().guided?.hold?.wrong}`);
       }
       const taught = marker !== null && (aimed.marks ?? []).some((tile) => sameTile(tile, marker));
-      if (marker !== null && !taught && !sameTile(marker, facts.from)) {
+      if (marker !== null && !taught && aimed.area !== true && !sameTile(marker, facts.from)) {
         // Not a tile the aim teaches: then the least move that answers, from where the learner stands.
-        const nearer = tilesWithinReach(facts.from).find(
-          (tile) => squared(tile, facts.from) < squared(marker, facts.from) && plainClick(facts, aimed, tile)?.reached,
-        );
+        // One that answers at a cost (`GroundClickAnswer.costs`) is nearer only than a marker that costs too.
+        const costs = plainClick(facts, aimed, marker)?.costs ?? 0;
+        const nearer = tilesWithinReach(facts.from).find((tile) => {
+          if (squared(tile, facts.from) >= squared(marker, facts.from)) return false;
+          const answer = plainClick(facts, aimed, tile);
+          return answer?.reached === true && answer.costs <= costs;
+        });
         const stood = decision === null ? undefined : reference?.get(decision.key);
         if (nearer !== undefined && !(stood !== undefined && sameTile(stood, facts.from))) {
           broke(
@@ -433,6 +453,7 @@ export async function playDisplaced(
           marker,
           clicked,
           taught,
+          unsure: clicked !== null && plainClick(facts, aimed, clicked)?.costs === 2,
           tip: shownTip,
           checks: aimed.checks ?? [],
           until: clicked === null ? null : (aimed.readsThrough ?? tick + 1) + 1,
@@ -467,6 +488,7 @@ export async function playDisplaced(
       marker,
       clicked: null,
       taught: false,
+      unsure: false,
       tip: null,
       checks: aim?.checks ?? [],
       until: aim === null ? null : (aim.readsThrough ?? tick + 1) + 1,
@@ -500,6 +522,8 @@ export async function playDisplaced(
       }
       owner.failed.push(`${tick} ${name}`);
       if (owner.kind === 'held') {
+        // It said it might not work: nothing better was to be asked.
+        if (owner.unsure) continue;
         broke(
           tick,
           `'${name}' went against the learner after they clicked ${owner.clicked ? text(owner.clicked) : 'nothing'} on the hold of tick ${owner.tick} ("${owner.words}")`,
@@ -526,14 +550,22 @@ export async function playDisplaced(
   for (; ran < RUN_LIMIT && !over(); ran++) {
     if (view().phase === 'holding') break;
     const tick = view().tick ?? 0;
-    const own = due(tick);
+    // While Guided asks with the fight running on, a move is made as the answer, once it holds (`answer`).
+    const own = session.getHeldInputs() === null ? due(tick) : null;
     if (own !== null && !openWindow(tick + 1)) {
       host.learner(walkTo(own.to));
       ahead.shift();
     }
-    before = position();
-    if (!host.tick()) break;
+    const stood = position();
+    // Held back for what it was asking: this learner answers only then, on the tick it was asked on.
+    if (host.tick()) before = stood;
+    else if (view().phase !== 'holding') break;
     if (view().phase === 'holding') answer();
+    else if (session.getHeldInputs() !== null) {
+      asked = walkDecision() ?? asked;
+      judge();
+      continue;
+    }
     // A decision on this tell that was not held for (another input of the tell may have been).
     unheld();
     judge();

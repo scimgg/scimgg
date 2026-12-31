@@ -57,13 +57,13 @@ describe('the door-altar route', () => {
     const pack = getPresetById('bandos_altar_door_middle_row');
     expect(pack?.markers.map((marker) => [marker.x, marker.y])).toEqual(ROW_TILES);
     expect(STOPS.map((stop) => stop.tile)).toEqual([0, 2, 4, 5, 3, 1].map((index) => BANDOS_MIDDLE_ROW[index].tile));
-    expect(STOPS.map((stop) => stop.place)).toEqual([
-      'Shoot-Altar',
-      'the first A tile',
-      'the second A tile',
-      'Shoot-Door',
-      'the first D tile',
-      'the second D tile',
+    expect(STOPS.map((stop) => stop.shot)).toEqual([
+      'opening shot',
+      'second shot',
+      'third shot',
+      'fourth shot',
+      'fifth shot',
+      'sixth shot',
     ]);
     expect(STOPS.map((_, index) => BANDOS_MIDDLE_ROW[[0, 2, 4, 5, 3, 1][index]].label)).toEqual([
       'Shoot-Altar',
@@ -75,15 +75,18 @@ describe('the door-altar route', () => {
     ]);
   });
 
-  it('labels each lesson’s places as the tile pack does, so the lesson stands in for the pack', () => {
-    const pack = getPresetById('bandos_altar_door_middle_row')!;
-    const packLabel = ([x, y]: readonly number[]) =>
-      pack.markers.find((marker) => marker.x === x && marker.y === y)?.label;
-    expect(rowLabels(ROW_TILES)).toEqual(['Shoot-Altar', 'D', 'A', 'D', 'A', 'Shoot-Door']);
+  it('labels each lesson’s places with what the player does after the shot there, every lap', () => {
+    expect(rowLabels(ROW_TILES)).toEqual(['Click altar', 'To altar', 'To door', 'To altar', 'To door', 'Click door']);
+    // The route's own move from each tile: the object it clicks, or the end of the row it runs toward.
+    for (const step of LAP) {
+      const [label] = rowLabels([step.stop.tile]);
+      if (step.move.kind === 'object') expect(label).toBe(`Click ${step.move.object}`);
+      else expect(label).toBe(step.to.tile[1] > step.stop.tile[1] ? 'To door' : 'To altar');
+    }
     for (const id of ['bandos-run-under', 'bandos-door-altar-lap', 'bandos-door-altar']) {
       const lesson = TECHS.find((candidate) => candidate.id === id)!;
       expect(lesson.places, id).toBeDefined();
-      expect(lesson.placeLabels, id).toEqual(lesson.places!.map(packLabel));
+      expect(lesson.placeLabels, id).toEqual(rowLabels(lesson.places!));
     }
     expect(() => rowLabels([[53, 42]])).toThrow('[53, 42] is not a tile of the altar-door middle row');
   });
@@ -213,10 +216,12 @@ describe("the no-attack promise's reach", () => {
       expect(lesson.situation.baseline.mechanics?.[BANDOS_APPEARANCE_KEY], lesson.id).toBe('spawn');
     }
     // Every line a learner reads before or while playing that promises he cannot attack names the tile.
+    const menu = bandos.trainingMenu;
     const texts = [
       // A payoff is read with its intro under it, which holds its condition.
-      ...Object.values(bandos.trainingMenu.topics).map(({ payoff, intro }) => `${payoff} ${intro}`),
-      bandos.trainingMenu.summary,
+      ...Object.values(menu.topics).map(({ payoff, intro }) => `${payoff} ${intro}`),
+      menu.summary,
+      menu.intro,
       ...lessons.flatMap((lesson) => [
         lesson.about ?? '',
         ...(lesson.tips ?? []).map((tip) => tip.text),

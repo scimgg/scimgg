@@ -5,8 +5,11 @@ import { ENCOUNTER_CATALOG } from '../../encounters/catalog';
 import { setStorageNamespace } from '../../util/storage';
 import { TECHS } from '../catalog';
 import {
+  hasRecordedAttempt,
   loadAllTechProgress,
+  loadPracticePath,
   loadTechProgress,
+  recordPracticeStart,
   recordSoloVerdict,
   resetAllTechProgress,
   resetTechProgress,
@@ -34,6 +37,9 @@ function fail(techId: string, goalVersion = 1) {
   return recordSoloVerdict({ techId, goalVersion, passed: false });
 }
 
+const CLEAN = { outcome: 'clean' } as const;
+const MISS = { outcome: 'miss' } as const;
+
 function clearStorage(): void {
   setStorageNamespace('');
   localStorage.clear();
@@ -50,12 +56,12 @@ describe('recordSoloVerdict', () => {
   it('creates the entry on the first verdict, in a versioned map apart from tutorial progress', () => {
     expect(loadTechProgress('yama.flick', 1)).toBeNull();
 
-    expect(pass('yama.flick')).toEqual({ goalVersion: 1, attempts: 1, successes: 1 });
+    expect(pass('yama.flick')).toEqual({ goalVersion: 1, attempts: 1, successes: 1, lastResult: CLEAN });
 
-    expect(loadTechProgress('yama.flick', 1)).toEqual({ goalVersion: 1, attempts: 1, successes: 1 });
+    expect(loadTechProgress('yama.flick', 1)).toEqual({ goalVersion: 1, attempts: 1, successes: 1, lastResult: CLEAN });
     expect(readRaw()).toEqual({
       version: 1,
-      techs: { 'yama.flick': { goalVersion: 1, attempts: 1, successes: 1 } },
+      techs: { 'yama.flick': { goalVersion: 1, attempts: 1, successes: 1, lastResult: CLEAN } },
     });
     expect(localStorage.getItem(TUTORIAL_PROGRESS_KEY)).toBeNull();
   });
@@ -66,7 +72,7 @@ describe('recordSoloVerdict', () => {
     fail('yama.flick');
     pass('yama.flick');
 
-    expect(loadTechProgress('yama.flick', 1)).toEqual({ goalVersion: 1, attempts: 4, successes: 2 });
+    expect(loadTechProgress('yama.flick', 1)).toEqual({ goalVersion: 1, attempts: 4, successes: 2, lastResult: CLEAN });
   });
 
   it('reads an entry an older build stored with a best streak, and keeps no streak on the next write', () => {
@@ -84,7 +90,7 @@ describe('recordSoloVerdict', () => {
     expect(readRaw()).toEqual({
       version: 1,
       techs: {
-        'yama.flick': { goalVersion: 1, attempts: 5, successes: 4 },
+        'yama.flick': { goalVersion: 1, attempts: 5, successes: 4, lastResult: CLEAN },
         'zuk.step': { goalVersion: 1, attempts: 1, successes: 0 },
       },
     });
@@ -94,8 +100,8 @@ describe('recordSoloVerdict', () => {
     pass('yama.flick');
     fail('zuk.step');
 
-    expect(loadTechProgress('yama.flick', 1)).toEqual({ goalVersion: 1, attempts: 1, successes: 1 });
-    expect(loadTechProgress('zuk.step', 1)).toEqual({ goalVersion: 1, attempts: 1, successes: 0 });
+    expect(loadTechProgress('yama.flick', 1)).toEqual({ goalVersion: 1, attempts: 1, successes: 1, lastResult: CLEAN });
+    expect(loadTechProgress('zuk.step', 1)).toEqual({ goalVersion: 1, attempts: 1, successes: 0, lastResult: MISS });
   });
 
   it('rejects a goal version that is not a non-negative integer, without writing', () => {
@@ -119,10 +125,10 @@ describe('goal version', () => {
     pass('yama.flick');
     fail('zuk.step', 1);
 
-    expect(fail('yama.flick', 2)).toEqual({ goalVersion: 2, attempts: 1, successes: 0 });
+    expect(fail('yama.flick', 2)).toEqual({ goalVersion: 2, attempts: 1, successes: 0, lastResult: MISS });
     expect(loadTechProgress('yama.flick', 1)).toBeNull();
     // Other Techs keep theirs.
-    expect(loadTechProgress('zuk.step', 1)).toEqual({ goalVersion: 1, attempts: 1, successes: 0 });
+    expect(loadTechProgress('zuk.step', 1)).toEqual({ goalVersion: 1, attempts: 1, successes: 0, lastResult: MISS });
   });
 });
 
@@ -140,7 +146,9 @@ describe('loadAllTechProgress', () => {
       ]),
     );
 
-    expect([...all.entries()]).toEqual([['yama.flick', { goalVersion: 1, attempts: 1, successes: 1 }]]);
+    expect([...all.entries()]).toEqual([
+      ['yama.flick', { goalVersion: 1, attempts: 1, successes: 1, lastResult: CLEAN }],
+    ]);
   });
 });
 
@@ -153,7 +161,7 @@ describe('reset', () => {
 
     expect(loadTechProgress('yama.flick', 1)).toBeNull();
     expect(loadTechProgress('zuk.step', 1)).not.toBeNull();
-    expect(pass('yama.flick')).toEqual({ goalVersion: 1, attempts: 1, successes: 1 });
+    expect(pass('yama.flick')).toEqual({ goalVersion: 1, attempts: 1, successes: 1, lastResult: CLEAN });
   });
 
   it('resets every Tech', () => {
@@ -178,7 +186,7 @@ describe('malformed or foreign stored data', () => {
     writeRaw('{not json');
 
     expect(loadTechProgress('yama.flick', 1)).toBeNull();
-    expect(pass('yama.flick')).toEqual({ goalVersion: 1, attempts: 1, successes: 1 });
+    expect(pass('yama.flick')).toEqual({ goalVersion: 1, attempts: 1, successes: 1, lastResult: CLEAN });
   });
 
   it.each([
@@ -202,7 +210,7 @@ describe('malformed or foreign stored data', () => {
     pass('yama.flick');
     expect(readRaw()).toEqual({
       version: 1,
-      techs: { 'yama.flick': { goalVersion: 1, attempts: 1, successes: 1 } },
+      techs: { 'yama.flick': { goalVersion: 1, attempts: 1, successes: 1, lastResult: CLEAN } },
     });
   });
 
@@ -228,7 +236,7 @@ describe('malformed or foreign stored data', () => {
     expect(loadTechProgress('good', 1)).toEqual({ goalVersion: 1, attempts: 2, successes: 1 });
 
     // A malformed entry is replaced like an absent one.
-    expect(pass('stringy')).toEqual({ goalVersion: 1, attempts: 1, successes: 1 });
+    expect(pass('stringy')).toEqual({ goalVersion: 1, attempts: 1, successes: 1, lastResult: CLEAN });
   });
 
   it('treats a Tech id named like an Object property as an ordinary key', () => {
@@ -236,7 +244,7 @@ describe('malformed or foreign stored data', () => {
 
     expect(loadTechProgress('constructor', 1)).toBeNull();
     pass('__proto__');
-    expect(loadTechProgress('__proto__', 1)).toEqual({ goalVersion: 1, attempts: 1, successes: 1 });
+    expect(loadTechProgress('__proto__', 1)).toEqual({ goalVersion: 1, attempts: 1, successes: 1, lastResult: CLEAN });
     expect(loadTechProgress('toString', 1)).toBeNull();
   });
 });
@@ -258,7 +266,7 @@ describe('storage', () => {
 
     expect(loadTechProgress('yama.flick', 1)).toBeNull();
     expect(loadAllTechProgress(new Map([['yama.flick', 1]])).size).toBe(0);
-    expect(pass('yama.flick')).toEqual({ goalVersion: 1, attempts: 1, successes: 1 });
+    expect(pass('yama.flick')).toEqual({ goalVersion: 1, attempts: 1, successes: 1, lastResult: CLEAN });
     expect(() => resetTechProgress('yama.flick')).not.toThrow();
     expect(() => resetAllTechProgress()).not.toThrow();
   });
@@ -272,11 +280,11 @@ describe('storage', () => {
 
     expect(JSON.parse(localStorage.getItem(`ui-harness:${TRAINING_PROGRESS_KEY}`) ?? 'null')).toEqual({
       version: 1,
-      techs: { 'yama.flick': { goalVersion: 1, attempts: 1, successes: 1 } },
+      techs: { 'yama.flick': { goalVersion: 1, attempts: 1, successes: 1, lastResult: CLEAN } },
     });
     expect(readRaw()).toEqual({
       version: 1,
-      techs: { 'yama.flick': { goalVersion: 1, attempts: 1, successes: 1 } },
+      techs: { 'yama.flick': { goalVersion: 1, attempts: 1, successes: 1, lastResult: CLEAN } },
     });
   });
 });
@@ -308,7 +316,185 @@ describe('progress for a lesson that no longer ships', () => {
     recordSoloVerdict({ techId: kept.id, goalVersion: kept.goalVersion, passed: true });
     expect(readRaw()).toEqual({
       version: 1,
-      techs: { [RETIRED]: retired, [kept.id]: { ...current, attempts: 4, successes: 2 } },
+      techs: { [RETIRED]: retired, [kept.id]: { ...current, attempts: 4, successes: 2, lastResult: CLEAN } },
     });
+  });
+});
+
+describe('the latest result', () => {
+  it('keeps a clean pass, and a miss with its reason, as the latest result', () => {
+    expect(fail('yama.flick')).toEqual({ goalVersion: 1, attempts: 1, successes: 0, lastResult: MISS });
+    expect(pass('yama.flick').lastResult).toEqual(CLEAN);
+    expect(
+      recordSoloVerdict({ techId: 'yama.flick', goalVersion: 1, passed: false, reason: 'You left Thumb too early.' }),
+    ).toEqual({
+      goalVersion: 1,
+      attempts: 3,
+      successes: 1,
+      lastResult: { outcome: 'miss', reason: 'You left Thumb too early.' },
+    });
+    expect(loadTechProgress('yama.flick', 1)?.lastResult).toEqual({
+      outcome: 'miss',
+      reason: 'You left Thumb too early.',
+    });
+    // A pass carries no reason, and an empty reason is none.
+    expect(
+      recordSoloVerdict({ techId: 'yama.flick', goalVersion: 1, passed: true, reason: 'ignored' }).lastResult,
+    ).toEqual(CLEAN);
+    expect(recordSoloVerdict({ techId: 'yama.flick', goalVersion: 1, passed: false, reason: '' }).lastResult).toEqual(
+      MISS,
+    );
+  });
+
+  it('starts again with the counts under a new goal version', () => {
+    recordSoloVerdict({ techId: 'yama.flick', goalVersion: 1, passed: false, reason: 'Too late.' });
+
+    expect(loadTechProgress('yama.flick', 2)).toBeNull();
+    expect(pass('yama.flick', 2)).toEqual({ goalVersion: 2, attempts: 1, successes: 1, lastResult: CLEAN });
+  });
+
+  it('loads a store written before results were kept unchanged, and adds the result on the next write', () => {
+    const before = {
+      version: 1,
+      techs: {
+        'yama.flick': { goalVersion: 1, attempts: 4, successes: 3 },
+        'zuk.step': { goalVersion: 2, attempts: 1, successes: 0 },
+      },
+    };
+    writeRaw(JSON.stringify(before));
+
+    expect(loadTechProgress('yama.flick', 1)).toEqual({ goalVersion: 1, attempts: 4, successes: 3 });
+    expect(loadAllTechProgress(new Map([['zuk.step', 2]])).get('zuk.step')).toEqual({
+      goalVersion: 2,
+      attempts: 1,
+      successes: 0,
+    });
+    expect(loadPracticePath()).toBeNull();
+    expect(readRaw()).toEqual(before);
+
+    fail('yama.flick');
+    expect(readRaw()).toEqual({
+      version: 1,
+      techs: {
+        'yama.flick': { goalVersion: 1, attempts: 5, successes: 3, lastResult: MISS },
+        'zuk.step': { goalVersion: 2, attempts: 1, successes: 0 },
+      },
+    });
+  });
+
+  const allClean = { goalVersion: 1, attempts: 2, successes: 2 };
+  it.each([
+    ['an unknown outcome', { outcome: 'great' }, allClean],
+    ['a clean result with no clean pass', { outcome: 'clean' }, { goalVersion: 1, attempts: 2, successes: 0 }],
+    ['a miss on an entry without one', { outcome: 'miss' }, allClean],
+    ['a scalar', 'miss', allClean],
+    ['null', null, allClean],
+  ])('reads past %s, keeping the counts', (_label, lastResult, counts) => {
+    writeRaw(JSON.stringify({ version: 1, techs: { 'yama.flick': { ...counts, lastResult } } }));
+
+    expect(loadTechProgress('yama.flick', 1)).toEqual(counts);
+  });
+
+  it('reads past a reason that is not text, keeping the miss', () => {
+    writeRaw(
+      JSON.stringify({
+        version: 1,
+        techs: {
+          'yama.flick': { goalVersion: 1, attempts: 2, successes: 1, lastResult: { outcome: 'miss', reason: 7 } },
+        },
+      }),
+    );
+
+    expect(loadTechProgress('yama.flick', 1)).toEqual({ goalVersion: 1, attempts: 2, successes: 1, lastResult: MISS });
+  });
+
+  it('forgets a reset Tech’s result with its counts', () => {
+    fail('yama.flick');
+    resetTechProgress('yama.flick');
+
+    expect(loadTechProgress('yama.flick', 1)).toBeNull();
+    expect(pass('yama.flick')).toEqual({ goalVersion: 1, attempts: 1, successes: 1, lastResult: CLEAN });
+  });
+});
+
+describe('the practice path', () => {
+  const METHOD = { courseId: 'great-olm', rootTechId: 'olm-mage-drag' };
+  const INTRO = { courseId: 'zulrah', rootTechId: 'zulrah-first-phase' };
+
+  it('has none until a practice start records one, and round-trips it', () => {
+    expect(loadPracticePath()).toBeNull();
+
+    recordPracticeStart(METHOD);
+
+    expect(loadPracticePath()).toEqual(METHOD);
+    expect(readRaw()).toEqual({ version: 1, techs: {}, path: METHOD });
+  });
+
+  it('is replaced by the next practice start, and only by one', () => {
+    recordPracticeStart(METHOD);
+    recordPracticeStart(INTRO);
+    expect(loadPracticePath()).toEqual(INTRO);
+
+    // A verdict on any lesson leaves it.
+    fail('olm-prayer-spheres');
+    pass('olm-mage-drag');
+    expect(loadPracticePath()).toEqual(INTRO);
+  });
+
+  it('records no attempt and no result', () => {
+    recordPracticeStart(METHOD);
+
+    expect(hasRecordedAttempt()).toBe(false);
+    expect(loadTechProgress(METHOD.rootTechId, 1)).toBeNull();
+  });
+
+  it('keeps every count beside it', () => {
+    pass('yama.flick');
+    recordPracticeStart(METHOD);
+
+    expect(readRaw()).toEqual({
+      version: 1,
+      techs: { 'yama.flick': { goalVersion: 1, attempts: 1, successes: 1, lastResult: CLEAN } },
+      path: METHOD,
+    });
+  });
+
+  it('is kept when one Tech is reset, and forgotten when every Tech is', () => {
+    pass(METHOD.rootTechId);
+    recordPracticeStart(METHOD);
+
+    resetTechProgress(METHOD.rootTechId);
+    expect(loadPracticePath()).toEqual(METHOD);
+
+    resetAllTechProgress();
+    expect(loadPracticePath()).toBeNull();
+    expect(localStorage.getItem(TRAINING_PROGRESS_KEY)).toBeNull();
+  });
+
+  it('rejects a path without a course or root lesson, without writing', () => {
+    expect(() => recordPracticeStart({ courseId: '', rootTechId: 'x' })).toThrow(TypeError);
+    expect(() => recordPracticeStart({ courseId: 'x', rootTechId: '' })).toThrow(TypeError);
+
+    expect(readRaw()).toBeNull();
+  });
+
+  it.each([
+    ['a scalar', 'great-olm'],
+    ['a missing root', { courseId: 'great-olm' }],
+    ['an empty course', { courseId: '', rootTechId: 'olm-mage-drag' }],
+    ['ids that are not text', { courseId: 1, rootTechId: 2 }],
+  ])('reads %s as none, keeping the counts', (_label, path) => {
+    writeRaw(
+      JSON.stringify({ version: 1, techs: { 'yama.flick': { goalVersion: 1, attempts: 1, successes: 0 } }, path }),
+    );
+
+    expect(loadPracticePath()).toBeNull();
+    expect(loadTechProgress('yama.flick', 1)).toEqual({ goalVersion: 1, attempts: 1, successes: 0 });
+  });
+
+  it('reads a path in another store version as none', () => {
+    writeRaw(JSON.stringify({ version: 2, techs: {}, path: METHOD }));
+
+    expect(loadPracticePath()).toBeNull();
   });
 });

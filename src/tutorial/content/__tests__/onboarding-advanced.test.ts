@@ -44,14 +44,8 @@ afterEach(() => {
 });
 
 describe('onboardingAdvancedTutorial — only what Getting started does not cover', () => {
-  it('is five steps, none of them Practice, Plugins, Settings or the quick search', () => {
-    expect(titles).toEqual([
-      'Replay',
-      'Replay controls',
-      'Filter prayers and spells',
-      'Move and resize panels',
-      'Finished',
-    ]);
+  it('is four steps, none of them Practice, Plugins, Settings or the quick search', () => {
+    expect(titles).toEqual(['Replay', 'Replay controls', 'Prayers and spells', 'Panel layout']);
     for (const candidate of steps) {
       const element = typeof candidate.element === 'string' ? candidate.element : String(candidate.element ?? '');
       expect(element, candidate.popover.title).not.toMatch(/controls-overlay|data-menu-item|plugins|practice/);
@@ -102,7 +96,7 @@ describe('onboardingAdvancedTutorial — Replay', () => {
   it('leaves both Replay steps out for a player with no recorded fight, on desktop', () => {
     document.body.innerHTML = '<button data-tab="prayer"></button><div data-tutorial="game-panel"></div>';
     expect(target('Replay')).toBeNull();
-    expect(shownTitles()).toEqual(['Filter prayers and spells', 'Move and resize panels', 'Finished']);
+    expect(shownTitles()).toEqual(['Prayers and spells', 'Panel layout']);
     document.body.innerHTML = DESKTOP_WITH_RECORDING;
     expect(shownTitles()).toEqual(titles);
   });
@@ -110,9 +104,9 @@ describe('onboardingAdvancedTutorial — Replay', () => {
   it('leaves both Replay steps out for a player with no recorded fight, in Mobile', () => {
     document.body.innerHTML = `${MOBILE_TABS}${mobileReplayPane(NO_RECORDING_NOTE)}<button data-tab="prayer"></button>`;
     expect(target('Replay')).toBeNull();
-    expect(shownTitles(true)).toEqual(['Filter prayers and spells', 'Finished']);
+    expect(shownTitles(true)).toEqual(['Prayers and spells']);
     document.body.innerHTML = `${MOBILE_TABS}${mobileReplayPane('Opening replay')}<button data-tab="prayer"></button>`;
-    expect(shownTitles(true)).toEqual(['Replay', 'Replay controls', 'Filter prayers and spells', 'Finished']);
+    expect(shownTitles(true)).toEqual(['Replay', 'Replay controls', 'Prayers and spells']);
   });
 
   it('reads the Mobile pane by the words that pane really says', () => {
@@ -124,36 +118,36 @@ describe('onboardingAdvancedTutorial — Replay', () => {
 });
 
 describe('onboardingAdvancedTutorial — the game panel', () => {
-  it('points "Filter prayers and spells" at the Prayer tab, with a hold in place of a right-click on touch', () => {
+  it('points "Prayers and spells" at the Prayer tab, with a hold in place of a right-click on touch', () => {
     document.body.innerHTML = '<button data-tab="prayer"></button>';
-    expect(target('Filter prayers and spells')).toBe(document.querySelector('[data-tab="prayer"]'));
-    expect(step('Filter prayers and spells').popover.description).toMatch(/^Right-click the/);
-    expect(step('Filter prayers and spells').touch?.description).toMatch(/^Press and hold the/);
+    expect(target('Prayers and spells')).toBe(document.querySelector('[data-tab="prayer"]'));
+    expect(step('Prayers and spells').popover.description).toMatch(/^Right-clicking the/);
+    expect(step('Prayers and spells').touch?.description).toMatch(/^Holding the/);
   });
 
-  it('skips "Move and resize panels" where the layout pins the panel, and on touch', () => {
+  it('skips "Panel layout" where the layout pins the panel, and on touch', () => {
     // Classic and Modern: free to move.
     document.body.innerHTML = '<div data-tutorial="game-panel"></div>';
-    expect(target('Move and resize panels')).not.toBeNull();
+    expect(target('Panel layout')).not.toBeNull();
     // Fixed and the Mobile layout: pinned, so the step cannot be done.
     document.body.innerHTML = '<div data-tutorial="game-panel" data-locked="true" data-scale-locked="true"></div>';
-    expect(target('Move and resize panels')).toBeNull();
-    expect(step('Move and resize panels').skipIfMissing).toBe(true);
-    expect(step('Move and resize panels').desktopOnly).toBe(true);
+    expect(target('Panel layout')).toBeNull();
+    expect(step('Panel layout').skipIfMissing).toBe(true);
+    expect(step('Panel layout').desktopOnly).toBe(true);
   });
 
   it('names the bound Adjust layout key, and skips the step when there is none', () => {
     const bindLayout = (value: string) =>
       saveKeybindingChanges([{ target: { domain: 'ui', action: 'adjustLayout' }, value }], true);
-    const description = () => step('Move and resize panels').popover.description;
+    const description = () => step('Panel layout').popover.description;
     document.body.innerHTML = '<div data-tutorial="game-panel"></div>';
-    expect(description()).toContain('Hold <kbd class="kbd">Alt</kbd> and drag');
+    expect(description()).toContain('<kbd class="kbd">Alt + Drag</kbd> moves');
     bindLayout('l');
-    expect(description()).toContain('Hold <kbd class="kbd">L</kbd> and drag');
+    expect(description()).toContain('<kbd class="kbd">L + Drag</kbd> moves');
     expect(description()).toContain('<kbd class="kbd">L + Scroll</kbd> resizes it.');
     bindLayout('<');
-    expect(description()).toContain('<kbd class="kbd">&lt;</kbd>');
+    expect(description()).toContain('<kbd class="kbd">&lt; + Drag</kbd>');
     bindLayout('');
-    expect(target('Move and resize panels')).toBeNull();
+    expect(target('Panel layout')).toBeNull();
   });
 });

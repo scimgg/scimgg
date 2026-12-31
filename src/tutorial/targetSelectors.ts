@@ -44,16 +44,6 @@ export type MinimapOrbTarget = 'hitpoints' | 'prayer' | 'run' | 'special';
 /** A quoted attribute value: names are free text (spell names), so quotes and backslashes are escaped. */
 const quoted = (value: string | number): string => `"${String(value).replace(/["\\]/g, '\\$&')}"`;
 
-/**
- * What opens Settings: the menu's first row, in the desktop top chrome's Menu pane (a tour pins
- * it open) or the Mobile Menu tab. Never a control tucked away under an open drawer.
- */
-export const settingsButtonSelector = (): string =>
-  [
-    `.top-chrome__item:not([data-tucked="true"]) .launcher-menu [${TUTORIAL_TARGET_ATTR.menuItem}="settings"]`,
-    `.sidebar-nav:not(.sidebar-nav--tucked) [${TUTORIAL_TARGET_ATTR.menuItem}="settings"]`,
-  ].join(', ');
-
 export const panelTabSelector = (tab: GamePanelTab): string => `[${TUTORIAL_TARGET_ATTR.panelTab}="${tab}"]`;
 
 export const prayerSelector = (prayer: PrayerType): string => `[${TUTORIAL_TARGET_ATTR.prayer}="${prayer}"]`;

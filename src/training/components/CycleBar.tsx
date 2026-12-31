@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
+import type { CountBeat } from '../model';
 import type { CycleView, PromptView } from '../sessionView';
 
 export interface CycleBarProps {
@@ -10,6 +11,8 @@ export interface CycleBarProps {
   readonly running: boolean;
   /** How long a tick lasts now (the view's `tickMs`): the glide to the next tick takes this long. */
   readonly tickMs: number;
+  /** A word in each cell, with what the bar says to a screen reader: a count's numbers ({@link CountBar}). */
+  readonly labels?: { readonly cells: readonly string[]; readonly name: string };
 }
 
 /** Past this many ticks the cells join into one continuous track, so a long cycle does not read as hatching. */
@@ -23,7 +26,7 @@ const DENSE_CELLS = 24;
  * nothing re-renders per frame. Training motion always animates: like the pointer and the step arrow,
  * the glide does not read the reduced-motion setting, since it is the lesson's timing.
  */
-export function CycleBar({ cycle, prompt, verdict, running, tickMs }: CycleBarProps) {
+export function CycleBar({ cycle, prompt, verdict, running, tickMs, labels }: CycleBarProps) {
   const fillRef = useRef<HTMLSpanElement>(null);
   const headRef = useRef<HTMLSpanElement>(null);
   const length = Math.max(cycle.length, 1);
@@ -59,28 +62,87 @@ export function CycleBar({ cycle, prompt, verdict, running, tickMs }: CycleBarPr
       data-repeating={cycle.repeating ? 'true' : 'false'}
       data-dense={length > DENSE_CELLS ? 'true' : undefined}
       data-verdict={verdict ?? undefined}
+      data-labeled={labels === undefined ? undefined : 'true'}
       role="img"
-      aria-label={`Tick ${offset} of ${length}${cycle.beats.length > 0 ? `, ${cycle.beats.length} decision ${cycle.beats.length === 1 ? 'beat' : 'beats'}` : ''}`}
+      aria-label={
+        labels?.name ??
+        `Tick ${offset} of ${length}${cycle.beats.length > 0 ? `, ${cycle.beats.length} decision ${cycle.beats.length === 1 ? 'beat' : 'beats'}` : ''}`
+      }
     >
-      <span className="ts-bar__cells" aria-hidden="true">
-        {Array.from({ length }, (_, index) => {
-          const beat = beatCells.get(index);
-          const state = index < offset ? 'past' : index === offset ? 'current' : 'ahead';
-          return (
-            <span
-              // biome-ignore lint/suspicious/noArrayIndexKey: cells are tick positions, fixed for the cycle.
-              key={index}
-              className="ts-bar__cell"
-              data-state={state}
-              data-beat={beat ? (nowCell === index ? 'now' : 'beat') : undefined}
-            />
-          );
-        })}
-      </span>
-      <span className="ts-bar__glide" aria-hidden="true">
-        <span ref={fillRef} className="ts-bar__fill" />
-        <span ref={headRef} className="ts-bar__head" />
-      </span>
+      {!labels && cycle.beats.length > 0 && (
+        <span className="ts-bar__legend" aria-hidden="true">
+          Clicks
+        </span>
+      )}
+      <div className="ts-bar__track">
+        <span className="ts-bar__cells" aria-hidden="true">
+          {Array.from({ length }, (_, index) => {
+            const beat = beatCells.get(index);
+            const state = index < offset ? 'past' : index === offset ? 'current' : 'ahead';
+            return (
+              <span
+                // biome-ignore lint/suspicious/noArrayIndexKey: cells are tick positions, fixed for the cycle.
+                key={index}
+                className="ts-bar__cell"
+                data-state={state}
+                data-beat={beat ? (nowCell === index ? 'now' : 'beat') : undefined}
+              >
+                {labels?.cells[index]}
+              </span>
+            );
+          })}
+        </span>
+        <span className="ts-bar__glide" aria-hidden="true">
+          <span ref={fillRef} className="ts-bar__fill" />
+          <span ref={headRef} className="ts-bar__head" />
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A lesson's count as the same bar, one numbered cell a count: the one to click on is the bar's decision
+ * beat, and the last says what happens on it. The view's count is the fight's own; nothing is timed here
+ * but the glide to the next tick.
+ */
+export function CountBar({
+  now,
+  of,
+  beat: { clickOn, acts },
+  running,
+  tickMs,
+}: {
+  /** The number the count is on (`countNumber`). */
+  readonly now: number;
+  /** Its last number. */
+  readonly of: number;
+  readonly beat: CountBeat;
+  readonly running: boolean;
+  readonly tickMs: number;
+}) {
+  const word = (each: number) => (each === clickOn ? `${each} Click` : each === of ? `${each} ${acts}` : `${each}`);
+  return (
+    <div className="ts-rhythm">
+      <CycleBar
+        cycle={{
+          sectionId: 'count',
+          number: 1,
+          offset: now - 1,
+          length: of,
+          beats: [{ offset: clickOn, prompt: 'Click' }],
+          repeating: true,
+          decided: false,
+        }}
+        prompt={{ text: 'Click', offset: clickOn, now: now === clickOn }}
+        verdict={null}
+        running={running}
+        tickMs={tickMs}
+        labels={{
+          cells: Array.from({ length: of }, (_, index) => word(index + 1)),
+          name: `Count ${now} of ${of}. Click on ${clickOn}. ${acts} on ${of}.`,
+        }}
+      />
     </div>
   );
 }

@@ -161,6 +161,8 @@ describe('spotlight progress saved under other content', () => {
     ['main', 'vt2sbw', 11],
     ['advanced', '19j7fiv', 6],
     ['plugins', '1pr2ftd', 20],
+    ['main', '1sjc8ml', 10], // Quick search before the first fight
+    ['advanced', '197gltb', 4], // Finished
   ])("starts %s over from a place saved in the tour's earlier steps", (id, signature, lastStep) => {
     const completedSteps = Array.from({ length: lastStep + 1 }, (_, index) => index);
     writeProgress({ [id]: { lastStep, completed: false, completedSteps, contentSignature: signature } });
@@ -172,6 +174,8 @@ describe('spotlight progress saved under other content', () => {
     ['main', 'vt2sbw'],
     ['advanced', '19j7fiv'],
     ['plugins', '1pr2ftd'],
+    ['main', '1sjc8ml'],
+    ['advanced', '197gltb'],
   ])("keeps %s finished when it was finished under the tour's earlier steps", (id, signature) => {
     writeProgress({
       [id]: { lastStep: 3, completed: true, completedSteps: [0, 1, 2, 3], contentSignature: signature },

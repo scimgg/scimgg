@@ -51,7 +51,7 @@ export default controls(stepOut, [
     name: 'stays back and casts with the staff',
     variation: SHADOW,
     take: casting,
-    failsOn: { sectionId: 'opening', evidence: 'melee hit on Yama', kind: 'outcome', cycle: 1, tick: 85 },
+    failsOn: { sectionId: 'opening', evidence: 'melee attack on Yama', kind: 'outcome', cycle: 1, tick: 85 },
   },
   {
     // His first attack starts on tick 5, at a learner still out of melee range, and lands on tick 8.

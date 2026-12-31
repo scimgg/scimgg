@@ -1,7 +1,8 @@
+import type { NextStep } from '../components/trainingCourses';
 import { OSRS_TICK_MS } from '../types/simulation';
 import type { Authoring, TakeRecorder } from './authoring';
 import { canonicalJson } from './canonicalJson';
-import { railNote } from './components/stripModel';
+import { railNote, unrecordedReason } from './components/stripModel';
 import {
   clickedName,
   exampleTake,
@@ -26,7 +27,7 @@ import {
   type WaitingInputs,
 } from './guided';
 import { type HelpToggle, type HelpToggles, loadHelpToggles, saveHelpToggles } from './help';
-import type { HostEvent, IntentDecision, LearnerIntent, TrainingHost } from './host';
+import type { ClockPace, HostEvent, IntentDecision, LearnerInputPolicy, LearnerIntent, TrainingHost } from './host';
 import {
   type CyclePosition,
   type CycleResult,
@@ -37,20 +38,25 @@ import {
   type Slip,
   TechJudge,
 } from './judge';
-import type {
-  AuthoredInput,
-  Comparability,
-  Decision,
-  OffsetInput,
-  Sample,
-  Tech,
-  Tile,
-  Verdict,
-  WorldContext,
+import {
+  type ActiveSetupFilter,
+  type Comparability,
+  type Decision,
+  EVERY_SETUP,
+  type LapCheck,
+  type LapPlace,
+  type LessonMarkers,
+  type OffsetInput,
+  type Sample,
+  type TakeInput,
+  type Tech,
+  type Tile,
+  type Verdict,
+  type WorldContext,
 } from './model';
 import type { ActorFrame, ExampleCycle, Performance } from './performance';
 import { lastOf, type PointerCue, pointerCues } from './pointer';
-import { loadTechProgress, recordSoloVerdict, type TechProgress } from './progress';
+import { hasRecordedAttempt, loadTechProgress, recordSoloVerdict, type TechProgress } from './progress';
 import { MIN_READ_TICKS, readingTicks } from './reading';
 import {
   type AuthoredTake,
@@ -60,12 +66,16 @@ import {
   type CountView,
   type CycleReportView,
   type CycleView,
-  cycleName,
+  checkView,
+  cleanWords,
   deepFreeze,
   drillRepeats,
   type ErrorView,
   type GuidedView,
+  guidedTarget,
   judgedUnit,
+  lapView,
+  type MissHelp,
   missWords,
   type NoteView,
   type ObjectMarkView,
@@ -76,6 +86,7 @@ import {
   RECEIPT_SLIPS,
   RECENT_RESULTS,
   REFERENCE_LEAD,
+  type ReceiptAids,
   type RecentResult,
   type ResultReceipt,
   type ReviewAnchor,
@@ -84,15 +95,29 @@ import {
   type SlipView,
   type StepMarkView,
   sectionNamesOf,
+  studyView,
   type TrainingMode,
   type TrainingPhase,
   type TrainingSessionView,
   type TransportView,
   type VariationView,
   type VerdictView,
+  type WatchView,
 } from './sessionView';
 import { Spoken } from './spoken';
-import { techVariation, variationName, variationsOf, worldContextOf } from './tech';
+import {
+  type CaseTell,
+  caseTell,
+  launchWorlds,
+  markersOf,
+  resolvedTeaching,
+  TrainingError,
+  techVariation,
+  variationName,
+  variationsOf,
+  watchOpensOn,
+  worldContextOf,
+} from './tech';
 import { tipForCheck, tipForDecision } from './tips';
 import { type ExampleTrack, GHOST_LEAD_TICKS, type TrackAlignment } from './track';
 
@@ -109,7 +134,10 @@ export type TrainingControls = Pick<
   | 'solo'
   | 'guided'
   | 'watch'
+  | 'openExample'
   | 'review'
+  | 'closeReview'
+  | 'retryUnaided'
   | 'canReview'
   | 'play'
   | 'pause'
@@ -123,24 +151,24 @@ export type TrainingControls = Pick<
 /** Recording a take by playing: see `TrainingSession.record`. */
 export type AuthoringControls = Pick<TrainingSession, 'record' | 'stopRecording' | 'discardRecording'>;
 
-/** How long a preview holds the demonstration's end before playing it again. */
-export const PREVIEW_HOLD_MS = 1200;
-
 /**
- * How long a verdict shows before the session re-arms the situation. After a miss it is longer when
- * the reason takes longer to read: see {@link rearmDelayMs}.
+ * The usual pause before the session sets the situation up again, where nothing waits to be read. A
+ * Drill's result stays longer: see {@link resultWaitMs}.
  */
 export const REARM_DELAY_MS = 1500;
 
 /**
- * How long a Drill waits before its next attempt after one that ended on `miss` (null: it ended
- * clean): the reading time of everything the miss shows (`missWords`: the lead, the reason and its
- * tip; `readingTicks`, at the normal tick length), never less than {@link REARM_DELAY_MS}. A restart
- * is never made to wait.
+ * How long a Drill shows a result before its next attempt: the reading time of `words`, everything the
+ * result shows (`readingTicks`, at the normal tick length), clean or missed alike. A restart is never
+ * made to wait.
  */
-export function rearmDelayMs(miss: Pick<SlipView, 'reason' | 'tip'> | null): number {
-  if (miss === null) return REARM_DELAY_MS;
-  return Math.max(REARM_DELAY_MS, readingTicks(missWords(miss)) * OSRS_TICK_MS);
+export function resultWaitMs(words: string): number {
+  return readingTicks(words) * OSRS_TICK_MS;
+}
+
+/** The wait after an attempt that ended on `miss`, for the lead, the reason and its tip (`missWords`). */
+export function rearmDelayMs(miss: Pick<SlipView, 'reason' | 'tip'>): number {
+  return resultWaitMs(missWords(miss));
 }
 
 /**
@@ -173,6 +201,11 @@ function sameAlignment(a: TrackAlignment, b: TrackAlignment): boolean {
   );
 }
 
+/** Frame `index` kept within `count` frames, never past the first or the last. */
+function clampFrame(index: number, count: number): number {
+  return Math.min(Math.max(index, 0), Math.max(count - 1, 0));
+}
+
 /** The most learner frames kept for Review: a minute of play. */
 export const REVIEW_FRAME_LIMIT = 100;
 
@@ -190,6 +223,10 @@ interface Captured<Frame> {
   readonly alignment: TrackAlignment;
   /** The lesson's count as it ran on this sample (`TrainingSessionView.count`). */
   readonly count: CountView | null;
+  /** Where the learner was in the lesson's lap on this sample (`Tech.lap`). */
+  readonly place: LapPlace | null;
+  /** How the lap stood by this sample, where the lesson reads it (`Tech.check`). */
+  readonly check: LapCheck | null;
 }
 
 /** Where the demonstration stood on a frame: what the cue, cycle and prompt show while it is displayed. */
@@ -216,19 +253,36 @@ interface Run {
   fight: 'paused' | 'playing' | 'ended';
   /** The player took it back (`keepFighting`): what follows, its end included, is not the attempt's. */
   continued: boolean;
+  /** The lesson's lap, followed from this run's seek (`LapSign.follow`); null for a lesson that has none. */
+  readonly follow: ((sample: Sample) => LapPlace) | null;
+  /** Where the learner is in it on the latest sample. */
+  place: LapPlace | null;
+  /** The same for the lesson's reading of the lap (`LapReading.follow`). */
+  readonly followCheck: ((sample: Sample) => LapCheck) | null;
+  check: LapCheck | null;
   update: JudgeUpdate | null;
   /** The lesson's count running on the latest sample (`TrainingSessionView.count`). */
   count: CountView | null;
   /** Each opened cycle's start tick, by `sectionId:cycle`, for Review's range. */
   readonly starts: Map<string, number>;
+  /** Watch: the first cycle the demonstration opened, which its cycle study is aligned on. */
+  firstCycle: CyclePosition | null;
   /** A one-shot attempt reviews its first failure. */
   anchored: boolean;
   /** Solo: the ghost was on at some point of the attempt (a one-shot Tech's unit) before its result was final. */
   assisted: boolean;
   /** The judge's last `final`: the attempt's result can no longer change. */
   final: boolean;
+  /** Solo: by when the fight shows which case of the lesson it is; null where nothing says so. */
+  readonly caseTell: CaseTell | null;
+  /** Solo: it has. */
+  caseShown: boolean;
   /** Solo: the cycles the ghost was on in, by `sectionId:cycle` (open-ended practice's units). */
   readonly assistedCycles: Set<string>;
+  /** Solo: which aids made the one-shot attempt {@link assisted}; null while none has. */
+  aids: ReceiptAids | null;
+  /** Solo: which aids made each cycle of {@link assistedCycles} assisted, by the same key. */
+  readonly cycleAids: Map<string, ReceiptAids>;
   /** Solo: a cycle of this run has settled its report, so `reports` holds this run's. */
   reported: boolean;
   /** Solo: the distinct slips each cycle showed, by `sectionId:cycle`, for its receipt. */
@@ -257,7 +311,7 @@ function isObjectMark(mark: MarkView): mark is ObjectMarkView {
 
 /** Guided's hold on the current run. */
 interface Guide {
-  /** The beat held on, and the answer staged so far. */
+  /** The beat held on, or asked for while the fight runs on (`OffsetInput.flow`), and the answer staged so far. */
   hold: BeatAnswer | null;
   /** The beat just answered, whose inputs land on the next tick: a repeat of them is ignored until then. */
   answered: BeatAnswer | null;
@@ -287,6 +341,50 @@ interface Transport {
 
 type Failure = Extract<Decision, { passed: false }>;
 
+/** The modes the session runs in; Review opens over one of them. */
+type HeldMode = Exclude<TrainingMode, 'review'>;
+
+/** A unit played with no aid on. */
+const NO_AIDS: ReceiptAids = Object.freeze({ ghost: false, stepMarkers: false });
+
+/** The aids of `before` and `on` together: each that was on at either time. */
+function withAids(before: ReceiptAids | null, on: ReceiptAids): ReceiptAids {
+  return { ghost: (before?.ghost ?? false) || on.ghost, stepMarkers: (before?.stepMarkers ?? false) || on.stepMarkers };
+}
+
+/** A session timer: stopped while Review holds the session, and started again in full once it closes. */
+interface SessionTimer {
+  readonly delayMs: number;
+  readonly task: () => void;
+  /** The host timer counting it down; null while Review holds it. */
+  cancel: (() => void) | null;
+}
+
+/**
+ * Review open over whatever the session was doing (`review`): the kept miss's frames shown on their
+ * own playhead, while the attempt underneath is held as it stood (`closeReview`).
+ */
+interface ReviewHold {
+  readonly transport: Transport;
+  /** The playback timer stepping {@link transport}, while it plays. */
+  playback: (() => void) | null;
+}
+
+/**
+ * The lesson's place in its course, as whoever starts it knows it (`useTraining`); a session without
+ * one (a test's, a tour's) records no path and suggests nothing.
+ */
+export interface PracticeLinks {
+  /**
+   * The learner deliberately started Guided or a Drill of this lesson and its setup succeeded: it
+   * records the lesson's practice path (`recordPracticeStart`) when it is on one. Called once per
+   * session, never for Watch, a preview, a recording or a retry.
+   */
+  readonly started: () => void;
+  /** The course's next step (`nextStep`) as progress stands now. */
+  readonly next: () => NextStep | null;
+}
+
 /** A finished recording's result, kept until it is discarded or another recording starts. */
 interface Authored {
   readonly state: 'idle' | 'done';
@@ -306,11 +404,13 @@ interface Span {
 
 /**
  * One learner's time with one Tech, over the mounted fight through a {@link TrainingHost}. Modes:
- * Solo (judged attempts), Watch (the take played on the learner's character, never scored) and
- * Review (the learner's own frames of the latest miss). Any mode can be entered at any time.
+ * Solo (judged attempts), Guided and Watch (the take played on the learner's character, never
+ * scored: replayed quietly in full first, then shown from its opening). Review (the learner's own
+ * frames of the latest miss) opens over any of them and holds it, returning to it as it was
+ * (`review`, `closeReview`). Any mode can be entered at any time.
  *
  * - Solo prepares the situation and waits in `ready` until the learner starts. From then on nothing
- *   waits: a one-shot Tech shows its verdict for {@link REARM_DELAY_MS} and re-arms through the
+ *   waits: a one-shot Tech shows its verdict for as long as it takes to read and re-arms through the
  *   baseline; an open-ended Tech runs the judge's practice mode through passes and misses. A miss
  *   never pauses and never opens Review.
  * - Units are counted, and progress written, only in Solo: each closed cycle with a verdict in
@@ -337,16 +437,54 @@ export class TrainingSession<Frame = unknown> {
   /** The example's performer for `tech`'s world. */
   private performer: Performer;
   private readonly pickVariation: (count: number) => number;
-  /** The world Watch shows next: each viewing shows the next one. */
-  private watchNext = 0;
+  /**
+   * The worlds this session may play, by index in the lesson's variations: every one, or the launch's
+   * setup filter's (`launchWorlds`), fixed for the session's life. Watch shows one of them; Solo and
+   * Guided pick among those {@link dealt}. Review and a recording keep their exact world.
+   */
+  private readonly worlds: readonly number[];
+  /** The learner asked for every setup mixed (`EVERY_SETUP`): see {@link dealt}. */
+  private readonly mixesSetups: boolean;
+  /** The static markers of the world `tech` is (`TrainingSessionView.markers`), one object per world. */
+  private shownMarkers: LessonMarkers;
+  /** See `TrainingSessionView.practiceRuleDue`. */
+  private practiceRuleDue: boolean;
+  /**
+   * The world Watch shows, by index: the one it opens on (`watchOpensOn`), or the example the learner was
+   * shown before this session, until a caller asks for another (`openExample`, `watch`). Replay and a
+   * return to Watch keep it; nothing rotates it. Solo and Guided play its setup ({@link dealt}).
+   */
+  private watchWorld = 0;
   private snapshot: TrainingSessionView;
   private generation = 0;
-  private mode: TrainingMode = 'solo';
+  /** What the session is doing; Review is a hold over it (`reviewHold`), never a mode of its own. */
+  private mode: HeldMode = 'solo';
   private phase: TrainingPhase = 'preparing';
   private exited = false;
   /** Preparations run one after another, so host calls never overlap. */
   private preparations: Promise<void> = Promise.resolve();
-  private readonly timers = new Set<() => void>();
+  /** Re-arms, ending holds and the like: suspended while Review holds the session. */
+  private readonly timers = new Set<SessionTimer>();
+  /** Review open over the session; null otherwise. See {@link review}. */
+  private reviewHold: ReviewHold | null = null;
+  /**
+   * What the session last asked of the host's clock (null: held), learner input and display (null:
+   * the live fight). Under a Review hold it is only kept, and applied once Review closes.
+   */
+  private readonly asked: { clock: ClockPace | null; input: LearnerInputPolicy; shown: Frame | null } = {
+    clock: null,
+    input: 'blocked',
+    shown: null,
+  };
+  /** See {@link PracticeLinks}; whether this session has reported its deliberate start. */
+  private readonly practice: PracticeLinks | null;
+  private practiceStarted = false;
+  /** See `TrainingSessionView.next`. */
+  private next: NextStep | null = null;
+  /** See `TrainingSessionView.latestJudged`. */
+  private latestJudged: ResultReceipt | null = null;
+  /** Guided runs begun in this session: `TrainingSessionView.runningAttempt` in Guided. */
+  private guidedRuns = 0;
   private performance: Performance | null = null;
   private exampleBroken = false;
   /** Where Solo's prepared situation stopped, while `ready`. */
@@ -355,14 +493,29 @@ export class TrainingSession<Frame = unknown> {
   private started = false;
   private run: Run | null = null;
   private soloFrames: Captured<Frame>[] = [];
-  /** Watch's playhead: the frames captured so far, the newest of which (the frontier) is the live fight. */
+  /**
+   * Watch's whole demonstration, replayed quietly before it is shown (`replayWatch`): frame 0 is the
+   * held opening, the seek's last sample; the last is its held ending. Empty outside a ready Watch.
+   */
   private watchFrames: WatchFrame<Frame>[] = [];
-  /** The demonstration has finished (its judge is done or the fight ended): the frontier never moves again. */
-  private watchFinished = false;
-  /** Watch's cursor follows the frontier with the clock running. */
+  /** The step and object markers of every tell of {@link watchFrames}; the scene shows each on its own ticks. */
+  private watchMarks: readonly MarkView[] = [];
+  /** The tick of the sample the cycle study's offset 0 is (`CycleStudy`); null without a study or a cycle. */
+  private studyStartTick: number | null = null;
+  /**
+   * The frame of {@link watchFrames} the live engine stands on, with the Watch run's judge observed
+   * through it; null while it stands on none (a replay to play from is being set up).
+   */
+  private liveAt: number | null = null;
+  /** The example's inputs for the tick after {@link liveAt}, not yet fed: fed when the clock is released. */
+  private pendingInputs: readonly TakeInput[] | null = null;
+  /** Watch's cursor follows the live fight with the clock running. */
   private following = false;
+  /** Watch rests on its opening as it was prepared: nothing played, stepped or sought since. */
+  private atOpening = false;
+  /** Watch plays once its preparation is done (`watch`), rather than rest on its opening (`openExample`). */
+  private playOnReady = false;
   private transport: Transport | null = null;
-  private stepping = false;
   private reviewable: {
     readonly anchor: ReviewAnchor;
     /** The run and (in open-ended practice) the cycle whose miss it is, to pair it with its receipt. */
@@ -468,7 +621,9 @@ export class TrainingSession<Frame = unknown> {
     options: {
       readonly authoring?: Authoring;
       /**
-       * Which of `count` worlds a Solo or Guided attempt plays, as an index; each attempt asks anew.
+       * Which of the `count` worlds a Solo or Guided attempt may deal it plays, as an index among them
+       * (those on the example's setup, or every one the launch keeps under `EVERY_SETUP`); each attempt
+       * asks anew.
        * Default: a uniform pick from the platform's crypto source, never the engine's randomness.
        */
       readonly pickVariation?: (count: number) => number;
@@ -478,23 +633,60 @@ export class TrainingSession<Frame = unknown> {
        */
       readonly start?: boolean;
       /**
-       * Watch only: a preview, for a menu showing the lesson beside the fight. The demonstration
-       * loops: played to its end, held {@link PREVIEW_HOLD_MS}, played again (the next world in turn).
-       * Like any Watch it scores, counts and stores nothing.
+       * Watch only: a preview, for a menu showing the lesson beside the fight. It opens and plays as
+       * `watch` says, like any Watch (a deliberate Play by default), and never loops. Like any Watch it
+       * scores, counts and stores nothing.
        */
       readonly preview?: boolean;
+      /**
+       * Watch only: `play` (the default) opens the example and plays it ({@link watch}); `open` rests
+       * on its held opening and never plays until asked ({@link openExample}).
+       */
+      readonly watch?: 'open' | 'play';
+      /**
+       * Watch with `watch: 'open'` only: restores a paused example, held paused on this frame instead of
+       * on the opening ({@link openExample}).
+       */
+      readonly resumeAt?: number;
+      /**
+       * The example's world, by index in the lesson's variations, one `filter` keeps. Watch shows it;
+       * Solo and Guided play its setup, never told which of that setup's worlds it was. Absent, the one
+       * Watch opens on among those kept (`watchOpensOn`).
+       */
+      readonly variation?: number;
+      /**
+       * The course's setup filter, as the launch snapshotted it: every attempt, re-arm and retry picks
+       * among its worlds only, and Watch shows one of them. `EVERY_SETUP` mixes every setup; absent,
+       * attempts keep to the example's. A filter the lesson's encounter does not declare, or one none of
+       * its worlds is on, refuses the session (it throws).
+       */
+      readonly filter?: ActiveSetupFilter;
       /**
        * The Tech this lesson builds on (`buildsOn`), whose decisions the learner has met: the example's
        * figure says this lesson's new decisions in preference to them (`spokenLines`). Whoever starts
        * the lesson finds it in the catalog it lists lessons from (`useTraining`); absent or null, none.
        */
       readonly builtOn?: Tech | null;
+      /** The lesson's place in its course: see {@link PracticeLinks}. Absent, none. */
+      readonly practice?: PracticeLinks;
     } = {},
   ) {
+    this.worlds = launchWorlds(lesson, options.filter);
+    const kept = this.worlds.map((index) => ({ index, watchFirst: lesson.variations?.[index]?.watchFirst }));
+    this.watchWorld = watchOpensOn(kept)?.index ?? 0;
+    this.mixesSetups = options.filter?.choice === EVERY_SETUP;
+    if (options.variation !== undefined) {
+      this.assertKept(options.variation);
+      this.watchWorld = options.variation;
+    }
     this.authoring = options.authoring;
     this.preview = options.preview === true;
     this.pickVariation = options.pickVariation ?? randomVariation;
-    this.tech = variationsOf(lesson)[0];
+    this.tech = variationsOf(lesson)[this.worlds[0]];
+    this.shownMarkers = markersOf(this.tech);
+    this.practiceRuleDue = !hasRecordedAttempt();
+    this.practice = options.practice ?? null;
+    this.next = this.practice?.next() ?? null;
     this.openEnded = practicesOpenEnded(lesson);
     this.builtOn = options.builtOn ?? null;
     this.sectionNames = sectionNamesOf(lesson);
@@ -505,8 +697,10 @@ export class TrainingSession<Frame = unknown> {
     this.help = loadHelpToggles();
     this.unsubscribeHost = host.subscribe((event) => this.onHostEvent(event));
     this.snapshot = this.build();
-    if (mode === 'watch') this.watch();
-    else if (options.start === true) this.startIn(mode);
+    if (mode === 'watch') {
+      if (options.watch === 'open') this.openExample(options.variation, options.resumeAt);
+      else this.watch(options.variation);
+    } else if (options.start === true) this.startIn(mode);
     else if (mode === 'guided') this.guided();
     else this.solo();
   }
@@ -523,6 +717,11 @@ export class TrainingSession<Frame = unknown> {
    * same object until something in it changes. Null until the example has been performed.
    */
   readonly getExampleTrack = (): ExampleTrack | null => this.track;
+
+  /** The world the example shows, by index in the lesson's variations: Solo and Guided play its setup. */
+  get exampleWorld(): number {
+    return this.watchWorld;
+  }
 
   /** Switches to Solo from a fresh ready state. */
   solo(): void {
@@ -553,6 +752,7 @@ export class TrainingSession<Frame = unknown> {
   /** Starts the first Solo or Guided attempt from `ready`. */
   start(): void {
     if (this.exited || this.phase !== 'ready' || this.boundary === null) return;
+    this.closeReview();
     const { mode } = this;
     if (mode !== 'solo' && mode !== 'guided') return;
     if (this.performance === null) {
@@ -571,12 +771,16 @@ export class TrainingSession<Frame = unknown> {
   /**
    * Restarts what the learner is doing. Solo and Guided re-arm now, also mid-preparation (which it
    * supersedes): straight to a live attempt once one was started, otherwise (and after an error) to
-   * `ready`. Watch plays the demonstration again from the start. Review has nothing to restart.
+   * `ready`. Watch plays the same world again from the start ({@link replay}). Review has nothing to
+   * restart.
    */
   restart(): void {
-    if (this.exited || this.mode === 'review') return;
-    if (this.mode === 'watch') this.watch();
-    else if (!this.started || this.phase === 'error') this.readyIn(this.mode);
+    // Review restarts nothing: it holds the attempt Back returns to.
+    if (this.exited || this.reviewHold !== null) return;
+    if (this.mode === 'watch') {
+      if (this.transport === null) this.openWatch(this.watchWorld, true);
+      else this.replayDemonstration();
+    } else if (!this.started || this.phase === 'error') this.readyIn(this.mode);
     else this.rearm();
   }
 
@@ -586,15 +790,66 @@ export class TrainingSession<Frame = unknown> {
     if (this.exited || run === null || this.snapshot.attemptEnd?.fight !== 'paused') return;
     run.fight = 'playing';
     run.continued = true;
-    this.host.setLearnerInput('allowed');
-    this.host.releaseClock('player');
+    this.setLearnerInput('allowed');
+    this.releaseClock('player');
     this.publish();
   }
 
-  /** Shows the demonstration from the situation, learner input blocked. */
-  watch(): void {
+  /**
+   * Watch's deliberate Play, learner input blocked throughout. From another mode, an error or a
+   * Watch of another world: Watch on world `variation` (absent: the one Watch shows, at first the one
+   * it opens on, `watchOpensOn`), its held opening shown while it is prepared, then played. In a Watch being
+   * prepared, it plays once ready; resting on its opening or paused, it plays from the frame shown;
+   * ended, it plays the same world again from the start.
+   */
+  watch(variation?: number): void {
     if (this.exited || this.exampleBroken) return;
-    this.prepare('watch', (boundary) => this.beginWatch(boundary));
+    const world = variation ?? this.watchWorld;
+    this.assertKept(world);
+    // A deliberate Play: Review gives way to it.
+    this.closeReview();
+    if (this.mode !== 'watch' || this.phase === 'error' || world !== this.watchWorld) {
+      this.openWatch(world, true);
+      return;
+    }
+    if (this.transport === null) {
+      this.playOnReady = true;
+      return;
+    }
+    if (this.transport.ended) this.replayDemonstration();
+    else this.playWatch();
+  }
+
+  /**
+   * Opens Watch on world `variation` (absent: the one Watch shows, at first the one it opens on,
+   * `watchOpensOn`) and rests on its held opening: the demonstration is replayed quietly to its end for
+   * the transport, then the fight is set on its opening, the clock held and nothing fed. Only the
+   * learner's Play ({@link watch}, {@link play}) moves it. Also from Watch itself, which it opens afresh.
+   *
+   * With `position`, it restores a paused example there instead: the fight is reconstructed quietly
+   * to that frame, as Play from a seek is, and only that frame is shown, paused (`watch.state`
+   * `paused`), with its cue and markers. Nothing is heard, clicked, said, judged or stored on the way.
+   * A position the demonstration has no paused frame for (out of range, or its last, the held ending)
+   * or a reconstruction that does not land on it falls back to the held opening.
+   */
+  openExample(variation?: number, position?: number): void {
+    if (this.exited || this.exampleBroken) return;
+    const world = variation ?? this.watchWorld;
+    this.assertKept(world);
+    this.openWatch(world, false, position ?? null);
+  }
+
+  /** Refuses (throws) a world this session's filter does not keep, or no world of the lesson at all. */
+  private assertKept(world: number): void {
+    techVariation(this.lesson, world);
+    if (!this.worlds.includes(world)) {
+      throw new TrainingError(
+        this.lesson.id,
+        'Watch',
+        `expected one of the launch filter's worlds ${this.worlds.join(', ')}, got ${world}`,
+        'the caller: a world the filter excludes is not shown',
+      );
+    }
   }
 
   /**
@@ -612,89 +867,176 @@ export class TrainingSession<Frame = unknown> {
   /**
    * Opens Review on the most recent miss, in the world it was played in; a no-op when there is none.
    * With `receiptId`, only on that receipt's miss ({@link canReview}), never on another.
+   *
+   * Review holds whatever the session was doing, never ending it: the clock stopped, learner input
+   * blocked, timers stopped where they stood (a re-arm's wait starts again in full afterwards), and
+   * the run, its judge, the world and any preparation under way kept. Nothing is counted, picked or
+   * restarted. The kept frames play on Review's own playhead over the held fight; {@link closeReview}
+   * returns to the same attempt. Opened again while open, it plays from the start.
    */
   review(receiptId?: number): void {
     const reviewable = this.reviewable;
     if (this.exited || reviewable === null) return;
     if (receiptId !== undefined && !this.canReview(receiptId)) return;
-    const generation = this.supersede('review');
-    this.enterWorld(reviewable.world);
-    this.performance = reviewable.performance;
-    this.phase = 'reviewing';
-    this.transport = { position: 0, playing: true, ended: false };
-    this.showFrame(0);
-    this.schedulePlayback(generation);
+    let hold = this.reviewHold;
+    if (hold === null) {
+      for (const timer of this.timers) {
+        timer.cancel?.();
+        timer.cancel = null;
+      }
+      this.host.holdClock();
+      this.host.setLearnerInput('blocked');
+      hold = this.reviewHold = { transport: { position: 0, playing: false, ended: false }, playback: null };
+    }
+    this.stopReviewPlayback(hold);
+    this.trackAttempt += 1;
+    this.showReviewFrame(0);
+    this.playReview(hold);
     this.publish();
   }
 
+  /**
+   * Closes Review and returns to what it held, as it was: the same attempt, world, judge position and
+   * mode, the learner's input and the clock as the session had them, and every held timer started
+   * again. A no-op when Review is not open.
+   */
+  closeReview(): void {
+    if (this.exited || this.reviewHold === null) return;
+    this.dropReview();
+    const { clock, input, shown } = this.asked;
+    if (shown === null) this.host.presentLive();
+    else this.host.presentFrame(shown);
+    this.host.setLearnerInput(input);
+    if (clock !== null) this.host.releaseClock(clock);
+    for (const timer of this.timers) if (timer.cancel === null) this.startTimer(timer);
+    this.trackAttempt += 1;
+    this.publish();
+  }
+
+  /** Ends Review's hold without applying anything to the host: whatever comes next sets it. */
+  private dropReview(): void {
+    const hold = this.reviewHold;
+    if (hold === null) return;
+    this.stopReviewPlayback(hold);
+    this.reviewHold = null;
+  }
+
+  /**
+   * Retry with both aids off: the ghost and the drill's step markers are turned off (and stay off,
+   * as any toggle does), then exactly one new Drill attempt starts on a world the launch's filter
+   * keeps, as {@link startDrill} starts one. The unit in progress keeps the status it had.
+   */
+  retryUnaided(): void {
+    if (this.exited) return;
+    this.setHelp('ghost', false);
+    this.setHelp('drillStepMarkers', false);
+    this.startDrill();
+  }
+
   play(): void {
+    if (this.exited) return;
+    const hold = this.reviewHold;
+    if (hold !== null) {
+      if (hold.transport.playing) return;
+      if (hold.transport.ended) this.showReviewFrame(0);
+      this.playReview(hold);
+      this.publish();
+      return;
+    }
+    this.playWatch();
+  }
+
+  /** Watch plays on: from another frame than the engine stands on, replayed there quietly first. */
+  private playWatch(): void {
     const transport = this.transport;
     if (this.exited || transport === null) return;
-    if (this.mode === 'review') {
-      if (transport.playing) return;
-      if (transport.ended) this.showFrame(0);
-      transport.playing = true;
-      transport.ended = false;
-      this.schedulePlayback(this.generation);
-    } else {
-      if (transport.ended) {
-        this.watch();
-        return;
-      }
-      if (transport.playing) return;
-      this.halt();
-      transport.playing = true;
-      this.phase = 'watching';
-      // Captured frames play from the cursor; only an unfinished frontier extends the fight live.
-      if (transport.position < this.watchFrames.length - 1) this.schedulePlayback(this.generation);
-      else this.followLive();
+    // Every frame is there already: the live fight plays on from the one shown, at the normal tick,
+    // set there quietly first when it stands on another.
+    if (transport.ended) {
+      this.replayDemonstration();
+      return;
     }
+    if (transport.playing) return;
+    this.halt();
+    this.atOpening = false;
+    transport.playing = true;
+    this.phase = 'watching';
+    if (this.liveAt === transport.position) this.followLive();
+    else this.playFrom(transport.position);
     this.publish();
   }
 
   pause(): void {
-    if (this.exited || this.transport === null) return;
-    this.halt();
-    this.publish();
-  }
-
-  /** One frame back or forward. In Watch, a step forward from the newest frame plays one more tick. */
-  step(delta: -1 | 1): void {
-    const transport = this.transport;
-    if (this.exited || transport === null) return;
-    this.halt();
-    const last = this.frames().length - 1;
-    if (delta === 1 && this.mode === 'watch' && transport.position >= last) {
-      if (!this.watchFinished) {
-        this.stepping = true;
-        this.host.presentLive();
-        this.host.releaseClock('self');
-      }
-    } else {
-      this.showFrame(Math.min(Math.max(transport.position + delta, 0), Math.max(last, 0)));
-    }
-    this.publish();
-  }
-
-  /** Shows frame `position`, paused. */
-  seek(position: number): void {
-    const transport = this.transport;
-    if (this.exited || transport === null) return;
-    this.halt();
-    this.showFrame(Math.min(Math.max(Math.round(position), 0), Math.max(this.frames().length - 1, 0)));
-    this.publish();
-  }
-
-  /** Plays Watch or Review again from the start. */
-  replay(): void {
-    if (this.exited || this.transport === null) return;
-    if (this.mode === 'watch') {
-      this.watch();
+    if (this.exited) return;
+    if (this.reviewHold !== null) {
+      this.stopReviewPlayback(this.reviewHold);
+      this.publish();
       return;
     }
+    if (this.transport === null) return;
     this.halt();
+    this.publish();
+  }
+
+  /** One frame back or forward, paused, never past the first or the last. */
+  step(delta: -1 | 1): void {
+    if (this.exited) return;
+    const hold = this.reviewHold;
+    if (hold !== null) {
+      this.stopReviewPlayback(hold);
+      this.showReviewFrame(clampFrame(hold.transport.position + delta, this.reviewFrames().length));
+      this.publish();
+      return;
+    }
+    const transport = this.transport;
+    if (transport === null) return;
+    this.halt();
+    this.atOpening = false;
+    this.showFrame(clampFrame(transport.position + delta, this.watchFrames.length));
+    this.publish();
+  }
+
+  /** Shows frame `position`, paused: in Watch the first is a paused frame, the last the held ending. */
+  seek(position: number): void {
+    if (this.exited) return;
+    const hold = this.reviewHold;
+    if (hold !== null) {
+      this.stopReviewPlayback(hold);
+      this.showReviewFrame(clampFrame(Math.round(position), this.reviewFrames().length));
+      this.publish();
+      return;
+    }
+    const transport = this.transport;
+    if (transport === null) return;
+    this.halt();
+    this.atOpening = false;
+    this.showFrame(clampFrame(Math.round(position), this.watchFrames.length));
+    this.publish();
+  }
+
+  /** Plays Watch or Review again from the start: Watch the same world, nothing picked anew. */
+  replay(): void {
+    if (this.exited) return;
+    const hold = this.reviewHold;
+    if (hold !== null) {
+      this.stopReviewPlayback(hold);
+      this.showReviewFrame(0);
+      if (this.reviewFrames().length > 1) this.playReview(hold);
+      this.publish();
+      return;
+    }
+    this.replayDemonstration();
+  }
+
+  /** Watch from its first frame again, played. */
+  private replayDemonstration(): void {
+    if (this.transport === null) return;
+    this.halt();
+    this.atOpening = false;
     this.showFrame(0);
-    this.play();
+    // A demonstration of one frame has nothing to play.
+    if (this.watchFrames.length > 1) this.playWatch();
+    else this.publish();
   }
 
   setHelp(toggle: HelpToggle, on: boolean): void {
@@ -748,12 +1090,13 @@ export class TrainingSession<Frame = unknown> {
     if (this.exited) return;
     this.exited = true;
     this.generation += 1;
+    this.dropReview();
     this.cancelTimers();
     this.closeRun();
     this.endGuide();
     this.transport = null;
     this.unsubscribeHost();
-    this.host.presentLive();
+    this.presentLive();
     this.host.leave();
     this.publish();
     this.listeners.clear();
@@ -792,82 +1135,128 @@ export class TrainingSession<Frame = unknown> {
     }
   }
 
-  private prepare(mode: TrainingMode, then: (boundary: SeekBoundary) => void, steps: PreparationSteps = {}): void {
+  private prepare(mode: 'solo' | 'guided', then: (boundary: SeekBoundary) => void, steps: PreparationSteps = {}): void {
     const generation = this.supersede(mode);
-    this.enterWorld(this.worldFor(mode, steps));
+    this.enterWorld(this.worldFor(steps));
     this.recording = steps.recording === true;
     this.phase = 'preparing';
     this.publish();
+    this.queue(generation, async (stale) => {
+      if (steps.example !== false && !(await this.performed(stale))) return;
+      steps.rehearse?.();
+      const boundary = await this.host.prepare(this.tech);
+      if (stale()) return;
+      then(boundary);
+      if (steps.recording !== true) this.startedPractice();
+    });
+  }
+
+  /**
+   * A Guided or Drill setup succeeded: the first in this session is the learner's deliberate start of
+   * the lesson, which selects its practice path (`PracticeLinks.started`). Later ones (retries, re-arms,
+   * switching between the two) select nothing more.
+   */
+  private startedPractice(): void {
+    if (this.practiceStarted || this.practice === null) return;
+    this.practiceStarted = true;
+    this.practice.started();
+    this.next = this.practice.next();
+    this.publish();
+  }
+
+  /**
+   * Runs `work` once the current dispatch has unwound, after every preparation queued before it, so
+   * host calls never overlap; unless generation `generation` is over by then. A failure of `work` is
+   * a setup failure, unless something newer superseded it meanwhile.
+   */
+  private queue(generation: number, work: (stale: () => boolean) => Promise<void>): void {
     const stale = (): boolean => generation !== this.generation;
     this.host.defer(() => {
       if (stale()) return;
       this.preparations = this.preparations.then(async () => {
         if (stale()) return;
-        if (steps.example !== false && this.performance === null) {
-          try {
-            const performance = await this.host.performance(this.tech);
-            if (stale()) return;
-            this.performance = performance;
-            this.trackAttempt += 1;
-            // An earlier failure was transient: the example is there to watch again.
-            this.exampleBroken = false;
-          } catch (error) {
-            if (stale()) return;
-            // The example could not be performed: there is nothing to watch either.
-            this.exampleBroken = true;
-            this.fail(SETUP_FAILED, error);
-            return;
-          }
-        }
         try {
-          steps.rehearse?.();
-          const boundary = await this.host.prepare(this.tech);
-          if (stale()) return;
-          then(boundary);
+          await work(stale);
         } catch (error) {
-          if (stale()) return;
-          this.fail(SETUP_FAILED, error);
+          if (!stale()) this.fail(SETUP_FAILED, error);
         }
       });
     });
   }
 
-  /**
-   * The world a preparation plays: the author's choice for a recording, the next in turn for Watch,
-   * and a fresh pick for every Solo or Guided attempt, so the previous attempts never tell which.
-   */
-  private worldFor(mode: TrainingMode, steps: PreparationSteps): Tech {
-    const worlds = variationsOf(this.lesson);
-    if (worlds.length === 1) return worlds[0];
-    if (steps.world !== undefined) return techVariation(this.lesson, steps.world);
-    if (mode === 'watch') {
-      const shown = this.watchNext;
-      this.watchNext = (shown + 1) % worlds.length;
-      return worlds[shown];
+  /** The example's performance for the world played, pre-rolled once; false when stale or it failed. */
+  private async performed(stale: () => boolean): Promise<boolean> {
+    if (this.performance !== null) return true;
+    try {
+      const performance = await this.host.performance(this.tech);
+      if (stale()) return false;
+      this.performance = performance;
+      this.trackAttempt += 1;
+      // An earlier failure was transient: the example is there to watch again.
+      this.exampleBroken = false;
+      return true;
+    } catch (error) {
+      if (stale()) return false;
+      // The example could not be performed: there is nothing to watch either.
+      this.exampleBroken = true;
+      this.fail(SETUP_FAILED, error);
+      return false;
     }
+  }
+
+  /**
+   * The world a Solo, Guided or recording preparation plays: the author's choice for a recording,
+   * and a fresh pick among those {@link dealt} for every Solo or Guided attempt, so the previous
+   * attempts never tell which. Watch shows its own world (`watchWorld`).
+   */
+  private worldFor(steps: PreparationSteps): Tech {
+    if (steps.world !== undefined) return techVariation(this.lesson, steps.world);
+    const worlds = this.dealt();
+    if (worlds.length === 1) return techVariation(this.lesson, worlds[0]);
     const picked = this.pickVariation(worlds.length);
     if (!Number.isInteger(picked) || picked < 0 || picked >= worlds.length) {
       throw new RangeError(`pickVariation returned ${picked} for ${worlds.length} variations`);
     }
-    return worlds[picked];
+    // Picked among the worlds dealt, played as the lesson's own world of that index.
+    return techVariation(this.lesson, worlds[picked]);
+  }
+
+  /**
+   * The worlds a Solo or Guided attempt picks among: those kept on the setup of the example the learner
+   * was shown (`watchWorld`), so they practice what they just saw, or every setup kept once they asked
+   * for them mixed; always in the example's arrangement (`Variation.arrangement`), which mixing the setups
+   * leaves alone. Only those follow the example: the outcomes dealt on them, which the learner must read,
+   * are all still in. A lesson with neither deals every world.
+   */
+  private dealt(): readonly number[] {
+    const { variations } = this.lesson;
+    if (variations === undefined) return this.worlds;
+    const { setup, arrangement } = variations[this.watchWorld];
+    return this.worlds.filter(
+      (index) =>
+        variations[index].arrangement === arrangement && (this.mixesSetups || variations[index].setup === setup),
+    );
   }
 
   /** Plays `world` from now: its example is performed afresh when it is another world. */
   private enterWorld(world: Tech): void {
     if (world === this.tech) return;
     this.tech = world;
+    this.shownMarkers = markersOf(world);
     this.performance = null;
     this.performer = scriptedPerformer(exampleTake(world), world);
   }
 
   /** Ends whatever ran: a new generation, the clock held, learner input blocked and the live view shown. */
-  private supersede(mode: TrainingMode): number {
+  private supersede(mode: HeldMode): number {
     // A recording left any way but its own end or stop is discarded.
     if (import.meta.env.DEV && this.recorder !== null) {
       this.recorder = null;
       this.authored = NOTHING_AUTHORED;
     }
     this.recording = false;
+    // Anything that starts afresh closes Review: the hold had nothing left to return to.
+    this.dropReview();
     this.generation += 1;
     this.trackAttempt += 1;
     this.cancelTimers();
@@ -878,18 +1267,23 @@ export class TrainingSession<Frame = unknown> {
     this.mode = mode;
     this.boundary = null;
     this.transport = null;
-    this.stepping = false;
     this.following = false;
-    this.watchFinished = false;
+    this.watchFrames = [];
+    this.watchMarks = [];
+    this.studyStartTick = null;
+    this.liveAt = null;
+    this.pendingInputs = null;
+    this.atOpening = false;
+    this.playOnReady = false;
     this.error = null;
     this.ending = null;
     this.guidedPlayedThrough = false;
     this.notes.clear();
     this.misses.clear();
     this.explanation = null;
-    this.host.holdClock();
-    this.host.setLearnerInput('blocked');
-    this.host.presentLive();
+    this.holdClock();
+    this.setLearnerInput('blocked');
+    this.presentLive();
     return this.generation;
   }
 
@@ -904,6 +1298,7 @@ export class TrainingSession<Frame = unknown> {
     this.ending = null;
     this.guidedPlayedThrough = false;
     if (kind === 'solo') this.soloFrames = [];
+    else this.guidedRuns += 1;
     this.guide =
       kind === 'guided'
         ? {
@@ -927,10 +1322,10 @@ export class TrainingSession<Frame = unknown> {
     this.anchorAtSeek(boundary);
     this.phase = 'live';
     this.markAssisted(this.run);
-    this.host.presentLive();
-    this.host.setLearnerInput('allowed');
+    this.presentLive();
+    this.setLearnerInput('allowed');
     // Solo and Guided advance as the player's own play does: their auto-advance, or their stepping.
-    this.host.releaseClock('player');
+    this.releaseClock('player');
     this.publish();
   }
 
@@ -947,8 +1342,8 @@ export class TrainingSession<Frame = unknown> {
     this.recorder = recorder;
     this.anchorAtSeek(boundary);
     this.phase = 'live';
-    this.host.presentLive();
-    this.host.setLearnerInput({
+    this.presentLive();
+    this.setLearnerInput({
       decide: () => 'pass',
       // Before the advance it lands on: the judge's position is that advance's cycle.
       applied: (intent, beforeTick) => {
@@ -956,7 +1351,7 @@ export class TrainingSession<Frame = unknown> {
           recorder.applied(intent, beforeTick, run.judge.position, run.judge.spawns);
       },
     });
-    this.host.releaseClock('player');
+    this.releaseClock('player');
     this.publish();
   }
 
@@ -998,31 +1393,235 @@ export class TrainingSession<Frame = unknown> {
     if (update.done) this.finishRecording(run);
   }
 
-  private beginWatch(boundary: SeekBoundary): void {
-    this.generation += 1;
-    this.trackAttempt += 1;
-    this.anchorAtSeek(boundary);
-    const run = this.newRun('watch', boundary);
-    this.run = run;
-    this.watchFrames = [];
-    this.watchFinished = false;
-    this.following = true;
-    this.transport = { position: 0, playing: true, ended: false };
-    this.phase = 'watching';
-    this.host.feed(
-      this.performer({
-        sample: boundary.sample,
-        position: run.judge.position,
-        spawns: run.judge.spawns,
-        nextTick: boundary.sample.tick + 1,
-      }),
-    );
-    this.host.releaseClock('self');
+  /**
+   * Watch on world `world`: the demonstration replayed quietly to its end for the transport
+   * ({@link replayWatch}), then the fight set on its opening and held there, nothing fed. With
+   * `play`, it plays once ready (unless something newer came first).
+   */
+  private openWatch(world: number, play: boolean, resumeAt: number | null = null): void {
+    if (this.exited || this.exampleBroken) return;
+    const tech = techVariation(this.lesson, world);
+    const generation = this.supersede('watch');
+    this.watchWorld = world;
+    this.enterWorld(tech);
+    this.playOnReady = play;
+    this.phase = 'preparing';
     this.publish();
+    this.queue(generation, async (stale) => {
+      if (!(await this.performed(stale))) return;
+      const demonstration = await this.replayWatch(generation, null);
+      if (stale()) return;
+      // The fight back on its opening, as a live Watch starts from it.
+      const boundary = await this.host.prepare(this.tech);
+      if (stale()) return;
+      const run = this.newRun('watch', boundary);
+      this.anchorAtSeek(boundary);
+      this.run = run;
+      this.watchFrames = demonstration.frames;
+      this.watchMarks = demonstration.run.marks;
+      const first = demonstration.run.firstCycle;
+      this.studyStartTick =
+        first === null || this.tech.study === undefined
+          ? null
+          : first.startTick - (this.tech.study.clipStartOffset ?? 0);
+      this.liveAt = 0;
+      this.pendingInputs = this.watchInputs(run, boundary.sample);
+      this.transport = { position: 0, playing: false, ended: this.watchFrames.length <= 1 };
+      this.phase = 'paused';
+      if (resumeAt !== null && (await this.resumeWatch(generation, resumeAt))) {
+        if (stale()) return;
+        this.publish();
+        return;
+      }
+      if (stale()) return;
+      this.atOpening = true;
+      this.presentLive();
+      this.publish();
+      if (this.playOnReady) this.playWatch();
+    });
+  }
+
+  /**
+   * Restores Watch, ready on its opening, paused on frame `position`: the fight reconstructed quietly
+   * there ({@link replayWatch}) and followed from it, as Play from a seek is, so the live fight stands on
+   * it with its next inputs pending. False, leaving the opening as it is, for a position with no paused
+   * frame (the held ending, or out of range), a reconstruction that does not land on it, or a stale
+   * generation.
+   */
+  private async resumeWatch(generation: number, position: number): Promise<boolean> {
+    const last = this.watchFrames.length - 1;
+    if (!Number.isInteger(position) || position < 0 || position >= last) return false;
+    if (position > 0) {
+      let replayed: Awaited<ReturnType<TrainingSession['replayWatch']>> | null;
+      // As in `playFrom`: the engine stands on no frame of the transport until the replay lands.
+      this.liveAt = null;
+      try {
+        replayed = await this.replayWatch(generation, position);
+      } catch {
+        replayed = null;
+      }
+      if (generation !== this.generation) return false;
+      if (replayed === null || replayed.boundary.sample.tick !== this.watchFrames[position].tick) {
+        // The engine stands on no frame now: set on the opening again, which the fallback shows.
+        const boundary = await this.host.prepare(this.tech);
+        if (generation !== this.generation) return false;
+        this.run = this.newRun('watch', boundary);
+        this.anchorAtSeek(boundary);
+        this.pendingInputs = this.watchInputs(this.run, boundary.sample);
+        this.liveAt = 0;
+        return false;
+      }
+      this.run = replayed.run;
+      this.liveAt = position;
+      this.pendingInputs = this.watchInputs(replayed.run, replayed.boundary.sample);
+    }
+    this.atOpening = false;
+    this.showFrame(position);
+    return true;
+  }
+
+  /**
+   * The quiet reconstruction every Watch position comes from: the world's situation applied again
+   * from tick zero (`TrainingHost.reconstruct`), its example played on each sample as live Watch
+   * plays it, a fresh judge observing, until frame `stopAt` (0: the opening) or, with null, the
+   * demonstration's end, every frame and marker kept. Nothing is shown, heard or scored meanwhile;
+   * the engine is left on the last frame replayed. Stale once generation `generation` is over: it
+   * stops early, and the caller drops it.
+   */
+  private async replayWatch(
+    generation: number,
+    stopAt: number | null,
+  ): Promise<{ readonly run: Run; readonly frames: WatchFrame<Frame>[]; readonly boundary: SeekBoundary }> {
+    // Assigned in the callback: declared wide, so the checks after it are not narrowed away.
+    let run = null as Run | null;
+    const frames: WatchFrame<Frame>[] = [];
+    let index = -1;
+    let endTick: number | null = null;
+    const boundary = await this.host.reconstruct(this.tech, (sample, frame) => {
+      if (generation !== this.generation) return null;
+      index += 1;
+      if (run === null) {
+        run = this.newRun('watch', { sample, walkTarget: sample.walkTarget });
+        if (stopAt === null) this.anchorAtSeek({ sample, walkTarget: null });
+      } else this.observeWatch(run, sample, stopAt === null);
+      if (stopAt === null) frames.push(this.watchFrameOf(run, sample.tick, frame()));
+      else if (index >= stopAt) return null;
+      if (run.judge.done) {
+        endTick ??= Math.max(sample.tick, this.continuationEnd(run));
+        if (sample.tick >= endTick) return null;
+      }
+      return this.watchInputs(run, sample);
+    });
+    if (run === null) throw new Error('The demonstration was not replayed.');
+    return { run, frames, boundary };
+  }
+
+  /** One committed sample of a Watch run: judged, its first cycle kept, and (`marks`) its markers found. */
+  private observeWatch(run: Run, sample: Sample, marks: boolean): void {
+    const update = run.judge.observe(sample);
+    run.lastTick = sample.tick;
+    run.count = this.countOn(sample, run.count);
+    run.place = run.follow?.(sample) ?? null;
+    run.check = run.followCheck?.(sample) ?? null;
+    run.update = update;
+    run.final = update.final;
+    if (marks) this.observeStepMarks(run, sample);
+    if (update.opened) {
+      run.starts.set(spanKey(update.opened.sectionId, update.opened.cycle), update.opened.startTick);
+      run.firstCycle ??= update.opened;
+    }
+  }
+
+  private watchFrameOf(run: Run, tick: number, frame: Frame): WatchFrame<Frame> {
+    return {
+      tick,
+      frame,
+      entry: run.judge.entry,
+      diverged: null,
+      reference: false,
+      alignment: this.anchor,
+      count: run.count,
+      place: run.place,
+      check: run.check,
+      cue: this.cueOf(run),
+    };
+  }
+
+  /**
+   * The example's inputs for the tick after `sample` of a Watch run: its own take while the judge
+   * plays, then the study's continuation ({@link continuationOf}); null once there is nothing more.
+   */
+  private watchInputs(run: Run, sample: Sample): readonly TakeInput[] | null {
+    const nextTick = sample.tick + 1;
+    if (!run.judge.done) {
+      return this.performer({ sample, position: run.judge.position, spawns: run.judge.spawns, nextTick });
+    }
+    const next = this.continuationOf(run);
+    return next === null ? null : this.performer({ sample, position: next, spawns: {}, nextTick });
+  }
+
+  /**
+   * Where a Watch goes on past its judged end, to show the cycle study's marks beyond it (the next
+   * cycle's first action): the first cycle's own example again, `CycleStudy.lengthTicks` after it
+   * started, as the fight repeats it. Only for a study of the section's whole cycle (no clip) whose
+   * example clicks nothing the next cycle would have to produce; null otherwise. Watch alone plays it:
+   * the judge, Guided and Drill never see it.
+   */
+  private continuationOf(run: Run): CyclePosition | null {
+    const { study } = this.tech;
+    const first = run.firstCycle;
+    if (study === undefined || first === null || (study.clipStartOffset ?? 0) !== 0) return null;
+    if (this.span(first.sectionId).example.some(({ input }) => input.kind === 'spawned')) return null;
+    return {
+      sectionId: first.sectionId,
+      cycle: first.cycle + 1,
+      startTick: first.startTick + study.lengthTicks,
+      decided: false,
+    };
+  }
+
+  /** The last tick a Watch run's continuation plays to: its study's last mark; -Infinity without one. */
+  private continuationEnd(run: Run): number {
+    const next = this.continuationOf(run);
+    const { study } = this.tech;
+    if (next === null || study === undefined || run.firstCycle === null) return Number.NEGATIVE_INFINITY;
+    return run.firstCycle.startTick + Math.max(...study.marks.map((mark) => mark.offset));
+  }
+
+  /**
+   * Plays Watch from frame `position`, where the live engine does not stand: the fight replayed
+   * quietly to it ({@link replayWatch}) while the frame is shown, then played on live from there.
+   * Anything newer (a pause, a seek, a switch) drops it.
+   */
+  private playFrom(position: number): void {
+    this.generation += 1;
+    const { generation } = this;
+    this.cancelTimers();
+    this.run = null;
+    this.liveAt = null;
+    this.pendingInputs = null;
+    this.holdClock();
+    this.presentFrame(this.watchFrames[position].frame);
+    this.queue(generation, async (stale) => {
+      const replayed = await this.replayWatch(generation, position);
+      if (stale()) return;
+      const reached = replayed.boundary.sample.tick;
+      if (reached !== this.watchFrames[position].tick) {
+        throw new Error(`Watch's replay stopped on tick ${reached}, not on frame ${position}'s.`);
+      }
+      this.run = replayed.run;
+      this.liveAt = position;
+      this.pendingInputs = this.watchInputs(replayed.run, replayed.boundary.sample);
+      this.followLive();
+      this.publish();
+    });
   }
 
   private newRun(kind: Run['kind'], boundary: SeekBoundary): Run {
     const seekTick = boundary.sample.tick;
+    const { variation } = this.tech;
+    const follow = this.tech.lap?.follow() ?? null;
+    const followCheck = this.tech.check?.follow() ?? null;
     return {
       kind,
       generation: this.generation,
@@ -1033,13 +1632,22 @@ export class TrainingSession<Frame = unknown> {
       lastTick: seekTick,
       fight: 'paused',
       continued: false,
+      follow,
+      place: follow?.(boundary.sample) ?? null,
+      followCheck,
+      check: followCheck?.(boundary.sample) ?? null,
       update: null,
       count: this.countOn(boundary.sample, null),
       starts: new Map(),
+      firstCycle: null,
       anchored: false,
       assisted: false,
       final: false,
+      caseTell: kind === 'solo' && variation !== undefined ? caseTell(this.lesson, variation) : null,
+      caseShown: false,
       assistedCycles: new Set(),
+      aids: null,
+      cycleAids: new Map(),
       reported: false,
       slips: new Map(),
       cycleReports: [],
@@ -1094,24 +1702,31 @@ export class TrainingSession<Frame = unknown> {
       return;
     }
     if (run.kind === 'record' && this.recorder === null) return;
+    if (run.kind === 'watch') {
+      this.onWatchEvent(run, event);
+      return;
+    }
     let update: JudgeUpdate;
     if (event.type === 'tick') {
       this.notes.turn(event.sample.tick);
       this.misses.turn(event.sample.tick);
-      const frame = run.kind === 'guided' || run.kind === 'record' ? null : this.host.captureFrame();
+      const frame = run.kind === 'solo' ? this.host.captureFrame() : null;
       // The cycle this sample belongs to was played with the ghost on.
       this.markAssisted(run);
       update = run.judge.observe(event.sample);
       run.lastTick = event.sample.tick;
       run.count = this.countOn(event.sample, run.count);
+      run.place = run.follow?.(event.sample) ?? null;
+      run.check = run.followCheck?.(event.sample) ?? null;
       run.update = update;
       run.final = update.final;
       // Before the mode's own handling, so a miss on a read tick keeps where the learner stood for Review.
-      if (run.kind === 'solo' || run.kind === 'watch') this.observeStepMarks(run, event.sample);
+      if (run.kind === 'solo') this.observeStepMarks(run, event.sample);
+      if (run.kind === 'solo') this.observeCase(run);
       if (run.kind === 'record') this.recorder!.observe(event.sample, update);
-      if (run.kind !== 'watch') this.followWorld(update, event.sample, run.judge.position);
+      this.followWorld(update, event.sample, run.judge.position);
       if (frame !== null) {
-        const captured = {
+        this.soloFrames.push({
           tick: event.sample.tick,
           frame,
           entry: run.judge.entry,
@@ -1119,13 +1734,10 @@ export class TrainingSession<Frame = unknown> {
           reference: this.liveReference(),
           alignment: this.liveAlignment(),
           count: run.count,
-        };
-        if (run.kind === 'solo') {
-          this.soloFrames.push(captured);
-          if (this.soloFrames.length > REVIEW_FRAME_LIMIT) this.soloFrames.shift();
-        } else {
-          this.watchFrames.push({ ...captured, cue: this.cueOf(run) });
-        }
+          place: run.place,
+          check: run.check,
+        });
+        if (this.soloFrames.length > REVIEW_FRAME_LIMIT) this.soloFrames.shift();
       }
       // A cycle opened on this sample is played from here.
       this.markAssisted(run);
@@ -1137,22 +1749,42 @@ export class TrainingSession<Frame = unknown> {
     if (update.opened) run.starts.set(spanKey(update.opened.sectionId, update.opened.cycle), update.opened.startTick);
     if (run.kind === 'solo') this.onSoloUpdate(run, update);
     else if (run.kind === 'guided') this.onGuidedUpdate(run, update, event);
-    else if (run.kind === 'record') this.onRecordUpdate(run, update);
-    else this.onWatchUpdate(run, update, event);
+    else this.onRecordUpdate(run, update);
+  }
+
+  /** Whether the fight has by now shown which case of the lesson this attempt is; it stays shown. */
+  private observeCase(run: Run): void {
+    const tell = run.caseTell;
+    if (run.caseShown || tell === null) return;
+    const { position } = run.judge;
+    if (tell === 'takeover' || position === null) {
+      run.caseShown = tell === 'takeover';
+      return;
+    }
+    const spans = ['entry', ...this.tech.sections.map((section) => section.id)];
+    const past = spans.indexOf(position.sectionId) - spans.indexOf(tell.spanId);
+    run.caseShown = past > 0 || (past === 0 && run.lastTick >= position.startTick + tell.offset);
   }
 
   /** The count running on `sample`: a new one where it starts, else `running` until its last number. */
   private countOn(sample: Sample, running: CountView | null): CountView | null {
     const { count } = this.tech;
     if (count === undefined) return null;
-    if (count.starts(sample)) return { startTick: sample.tick, length: count.length };
+    const starts = count.starts(sample);
+    if (starts === null) return null;
+    if (starts !== false) {
+      const startTick = sample.tick - (starts === true ? 1 : starts) + 1;
+      if (running?.startTick === startTick) return running;
+      return { startTick, length: count.length, ...(count.beat && { beat: count.beat }) };
+    }
     return running !== null && sample.tick < running.startTick + running.length ? running : null;
   }
 
   /** The count of what is on screen: the displayed frame's, or the live fight's until the lesson is done with it. */
   private shownCount(shown: Captured<Frame> | undefined): CountView | null | undefined {
-    if (this.tech.count === undefined || this.exited || this.phase === 'error') return undefined;
-    if (this.awaitsRestart() || this.handedOver()) return undefined;
+    if (this.tech.count === undefined || this.exited) return undefined;
+    if (this.reviewHold !== null) return shown?.count ?? null;
+    if (this.phase === 'error' || this.awaitsRestart() || this.handedOver()) return undefined;
     return (shown ?? this.run)?.count ?? null;
   }
 
@@ -1334,7 +1966,7 @@ export class TrainingSession<Frame = unknown> {
 
   /**
    * The marker of a beat's ground click with an aim, or of its click on a scenery object or Take of a
-   * pile; null for any other beat. The tile is the one the click was held for (`BeatInput.aim.mark`,
+   * pile; null for any other beat, and for an aim at a whole area (`GroundClickAim.area`). The tile is the one the click was held for (`BeatInput.aim.mark`,
    * resolved with the hold on its tell): a tile whose plain click the hold takes. Never searched for a
    * second time here. An object's or a pile's marker shows from its tell through the tick the click
    * lands; a pile's on the tile it lay on on the tell (`BeatInput.pile`).
@@ -1342,7 +1974,9 @@ export class TrainingSession<Frame = unknown> {
   private stepMarkOf(beat: Beat | null, generation: number): MarkView | null {
     if (beat === null) return null;
     // The beat's one ground click with an aim, whatever else it holds for beside it.
-    const mark = beat.required.find((input) => input.aim !== undefined)?.aim?.mark ?? null;
+    const aim = beat.required.find((input) => input.aim !== undefined)?.aim;
+    if (aim?.aimed.area === true) return null;
+    const mark = aim?.mark ?? null;
     if (mark !== null) return { id: `${generation}:${mark.tellTick}`, ...mark, stood: null };
     // An object click or a Take changes the player's path, so neither is held with an aimed ground click.
     const timing = { id: `${generation}:${beat.tick}`, tellTick: beat.tick, readTick: beat.tick + 1 };
@@ -1408,13 +2042,14 @@ export class TrainingSession<Frame = unknown> {
   private stepMarksView(): readonly MarkView[] | null {
     if (this.recording) return null;
     const run = this.run;
+    if (this.reviewHold !== null) {
+      return this.help.stepMarkers && this.reviewable !== null ? this.reviewable.marks : null;
+    }
     switch (this.mode) {
       case 'watch':
-        return this.help.stepMarkers && run?.kind === 'watch' ? run.marks : null;
-      case 'review':
-        return this.help.stepMarkers && this.reviewable !== null ? this.reviewable.marks : null;
+        return this.help.stepMarkers && this.transport !== null ? this.watchMarks : null;
       case 'guided': {
-        const mark = this.phase === 'holding' ? (this.guide?.stepMark ?? null) : null;
+        const mark = this.guide?.hold ? this.guide.stepMark : null;
         return this.help.stepMarkers && mark !== null ? [mark] : null;
       }
       case 'solo':
@@ -1449,12 +2084,17 @@ export class TrainingSession<Frame = unknown> {
   /** Marks the run's unit in progress as assisted, while an assisting help is on in a drill and the unit is open. */
   private markAssisted(run: Run | null): void {
     if (!this.assisting() || run === null || run.kind !== 'solo' || !this.unitOpen(run)) return;
+    const on: ReceiptAids = { ghost: this.help.ghost, stepMarkers: this.help.drillStepMarkers };
     if (!this.openEnded) {
       run.assisted = true;
+      run.aids = withAids(run.aids, on);
       return;
     }
     const position = run.judge.position;
-    if (position !== null) run.assistedCycles.add(spanKey(position.sectionId, position.cycle));
+    if (position === null) return;
+    const key = spanKey(position.sectionId, position.cycle);
+    run.assistedCycles.add(key);
+    run.cycleAids.set(key, withAids(run.cycleAids.get(key) ?? null, on));
   }
 
   /**
@@ -1476,7 +2116,12 @@ export class TrainingSession<Frame = unknown> {
     // The answer tick has landed: the learner's input is theirs again.
     if (guide.answered !== null) {
       guide.answered = null;
-      this.host.setLearnerInput('allowed');
+      this.setLearnerInput('allowed');
+    }
+    // Asked while the fight ran on, and let wait for this tell (`tickDue`): decided again below.
+    if (guide.hold !== null) {
+      guide.hold = null;
+      this.setLearnerInput('allowed');
     }
     // A miss or a reminder is said, never held for: every later decision is held as before. The miss
     // wins a sample both fall on.
@@ -1522,30 +2167,30 @@ export class TrainingSession<Frame = unknown> {
     if (tell.unresolved !== null) {
       // The learner's fight did not produce the NPC the example clicks here: this decision cannot be held.
       const { spawned } = tell.unresolved.target;
-      const produced = run.judge.spawns[spawned]?.length ?? 0;
-      this.say(
-        'unguided',
-        `The example clicks ${this.exampleClick(tell.unresolved)} ${this.cycleWords(position)} here, but your fight has produced ${produced}, so Guided does not hold it.`,
-        event.sample.tick,
-      );
+      const name = this.tech.spawns?.[spawned]?.name ?? 'target';
+      this.say('unguided', `The next ${name} hasn't appeared, so Guided is skipping this step.`, event.sample.tick);
       return;
     }
     guide.waiting = tell.waiting;
     // A tell with nothing of the example's on it, on which what waits is still waiting: nothing to say.
     if (!tell.decided) return;
-    guide.skipped = skippedView(where.tick, tell.skipped);
+    // Already done, where nothing would have been held for: the learner is ahead, and needs no word of it.
+    const silent = ({ input, applicability }: SkippedInput) =>
+      input.authored.flow === true && applicability.kind === 'satisfied';
+    guide.skipped = skippedView(
+      where.tick,
+      tell.skipped.filter((each) => !silent(each)),
+    );
     guide.told = { tick: where.tick, prompt: tell.prompt };
     if (tell.unclickable !== null) {
       // A held clock cannot make an NPC clickable: the beat is not held on one the learner cannot click.
       const { input, why } = tell.unclickable;
-      this.say(
-        'unguided',
-        `The example clicks ${this.exampleClick(input.authored.input)} ${this.cycleWords(position)} here, but ${unclickableText(why, clickedName(input.authored.input, this.tech))}, so Guided does not hold it.`,
-        event.sample.tick,
-      );
+      const target =
+        input.authored.input.kind === 'spawned' ? clickedName(input.authored.input, this.tech) : 'that target';
+      this.say('unguided', `Guided skipped this step because ${unclickableText(why, target)}.`, event.sample.tick);
       return;
     }
-    if (tell.held !== null) this.holdOn(tell.held);
+    if (tell.held !== null) this.ask(tell.held);
   }
 
   /** Says a note from `tick`, for as long as it takes to read and never over one still being read (`Spoken`). */
@@ -1574,19 +2219,6 @@ export class TrainingSession<Frame = unknown> {
     return failureView(failure);
   }
 
-  /** A cycle in Guided's words: "of this cycle", or by the section's name ("in Cycle 2"). */
-  private cycleWords(position: { readonly sectionId: string; readonly cycle: number }): string {
-    const cycle = cycleName(this.sectionNames, position.sectionId, position.cycle);
-    return cycle === null ? 'of this cycle' : `in ${cycle}`;
-  }
-
-  /** What an example input clicks, for Guided's words: "marker 2" for a cycle-produced NPC, else its id. */
-  private exampleClick(input: AuthoredInput): string {
-    if (input.kind !== 'spawned') return clickedName(input, this.tech);
-    const { spawned, index } = input.target;
-    return `${this.tech.spawns?.[spawned]?.name ?? spawned} ${index + 1}`;
-  }
-
   /** The guided cycle's order: the same while the cycle lasts, the example's own in a new one. */
   private cycleOrder(guide: Guide, sectionId: string, cycle: number): NonNullable<Guide['order']> {
     if (guide.order?.sectionId !== sectionId || guide.order.cycle !== cycle) {
@@ -1596,28 +2228,60 @@ export class TrainingSession<Frame = unknown> {
   }
 
   /**
-   * For drivers and contract tests: the inputs the current hold still waits for, in the order it
+   * For drivers and contract tests: the inputs Guided asks for now, held or with the fight running on, in the order it
    * takes them, as the learner's fight has them (the binding's `instead` input, the learner's own
-   * NPC of the cycle, an aimed ground click with its aim). Null when nothing is held. Read-only: an
+   * NPC of the cycle, an aimed ground click with its aim). Null when nothing is asked. Read-only: an
    * answer is still the learner's intent, through the host.
    */
   getHeldInputs(): readonly BeatInput[] | null {
-    const hold = this.phase === 'holding' ? (this.guide?.hold ?? null) : null;
+    const hold = this.guide?.hold ?? null;
     return hold === null ? null : hold.beat.required.slice(hold.next);
   }
 
-  /** Holds the fight on `beat`'s tell sample until the learner answers it with the real control. */
-  private holdOn(beat: Beat): void {
+  /**
+   * Asks for `beat` on its tell sample, to be answered with the real control: the fight held until it is,
+   * or, for a beat the fight runs on through (`OffsetInput.flow`), only from just before its tick
+   * ({@link tickDue}).
+   */
+  private ask(beat: Beat): void {
     const guide = this.guide!;
     const answer: BeatAnswer = { beat, staged: [], next: 0 };
     guide.hold = answer;
     guide.wrong = null;
     guide.stepMark = this.stepMarkOf(beat, this.generation);
-    this.host.holdClock();
+    if (!flows(beat)) this.holdFight();
+    const generation = this.generation;
+    this.setLearnerInput({
+      decide: (intent) => this.decide(generation, answer, intent),
+      tickDue: () => this.tickDue(generation, answer),
+    });
+  }
+
+  private holdFight(): void {
+    this.holdClock();
     this.setAudioSuspended(true);
     this.phase = 'holding';
-    const generation = this.generation;
-    this.host.setLearnerInput({ decide: (intent) => this.decide(generation, answer, intent) });
+  }
+
+  /**
+   * A tick is about to run while `answer`'s beat may still be asked for. Answered, it runs. Where a click a
+   * tick later still answers (`GroundClickAim.canWait`), it runs too, and the beat waits for the next tell.
+   * Otherwise it is now or too late: the fight is held for it, as for any other beat.
+   */
+  private tickDue(generation: number, answer: BeatAnswer): boolean {
+    const guide = this.guide;
+    if (this.exited || generation !== this.generation || guide === null || guide.hold !== answer) return true;
+    const { beat, staged } = answer;
+    const [only, ...more] = beat.required;
+    if (staged.length === 0 && more.length === 0 && only.aim?.aimed.canWait?.() === true) {
+      const { aim: _aim, ...asked } = only;
+      const { sectionId, cycle } = beat;
+      guide.waiting = { sectionId, cycle, inputs: [...(guide.waiting?.inputs ?? []), asked] };
+      return true;
+    }
+    this.holdFight();
+    this.publish();
+    return false;
   }
 
   /** The gate's decision for one learner intent while Guided holds on (or has just answered) a beat. */
@@ -1649,15 +2313,17 @@ export class TrainingSession<Frame = unknown> {
       guide.wrong = null;
       this.say(
         'unguided',
-        `Guided cannot judge this step any more (${response.reason}), so your click stands as you made it.`,
+        `Guided can't check this step (${response.reason}). Your click still goes through.`,
         beat.tick,
       );
+      const held = this.phase === 'holding';
       this.phase = 'live';
       this.host.defer(() => {
         if (generation !== this.generation) return;
-        this.host.setLearnerInput('allowed');
+        this.setLearnerInput('allowed');
+        if (!held) return;
         this.setAudioSuspended(false);
-        this.host.releaseClock('player');
+        this.releaseClock('player');
       });
       this.publish();
       return 'pass';
@@ -1665,17 +2331,20 @@ export class TrainingSession<Frame = unknown> {
     // A step taken: the last explanation no longer applies, and the marker is the hold's as it now stands
     // (a run-orb click staged before an aimed click moves it: `respond`).
     guide.wrong = null;
+    if (response.costs !== undefined) this.say('reminder', response.costs, beat.tick);
     if (!response.complete) guide.stepMark = this.stepMarkOf(answer.beat, generation);
     if (response.complete) {
       guide.hold = null;
       guide.answered = answer;
+      const held = this.phase === 'holding';
       this.phase = 'live';
-      // After the host has staged this intent: then the fight goes on to the answer tick.
-      this.host.defer(() => {
-        if (generation !== this.generation || this.guide?.answered !== answer) return;
-        this.setAudioSuspended(false);
-        this.host.releaseClock('player');
-      });
+      // After the host has staged this intent: then a held fight goes on to the answer tick.
+      if (held)
+        this.host.defer(() => {
+          if (generation !== this.generation || this.guide?.answered !== answer) return;
+          this.setAudioSuspended(false);
+          this.releaseClock('player');
+        });
     }
     this.publish();
     return 'accept';
@@ -1700,7 +2369,9 @@ export class TrainingSession<Frame = unknown> {
     const slip = update.slip === null ? null : this.slipView(update.slip);
     if (slip !== null) {
       keepSlip(run, slip);
-      this.misses.say({ ...slip }, update.tick);
+      const { name: evidence, sectionId: section } = slip;
+      const help = this.openEnded ? { help: this.missHelp(run, { evidence, section, reports: [] }) } : {};
+      this.misses.say({ ...slip, ...help }, update.tick);
     }
     const closes = (key: { readonly sectionId: string; readonly cycle: number }) =>
       update.closed.some((closed) => closed.sectionId === key.sectionId && closed.cycle === key.cycle);
@@ -1716,7 +2387,11 @@ export class TrainingSession<Frame = unknown> {
     if (this.openEnded) {
       for (const closed of update.closed) {
         if (closed.verdict !== null) {
-          this.countUnit(closed.verdict.passed, this.unitAssisted(run, closed.sectionId, closed.cycle));
+          this.countUnit(
+            closed.verdict.passed,
+            this.unitAssisted(run, closed.sectionId, closed.cycle),
+            closed.verdict.passed ? null : closed.verdict.reason,
+          );
           this.fileCycle(run, closed, this.units);
         } else {
           // Closed by the fight itself (a stop goes through `closeRun`): interrupted, no verdict.
@@ -1738,40 +2413,7 @@ export class TrainingSession<Frame = unknown> {
       };
     }
     if (!update.done) return;
-    if (!this.openEnded) {
-      const { verdict } = run.judge.result();
-      this.countUnit(verdict.passed, run.assisted);
-      this.fileReceipt(
-        run,
-        {
-          unit: this.units,
-          mode: 'solo',
-          outcome: verdict.passed ? 'clean' : 'miss',
-          sectionId: null,
-          cycle: null,
-          tick: update.tick,
-          assisted: run.assisted,
-          evidence: verdict.passed ? null : verdict.evidence,
-          reason: verdict.passed ? null : verdict.reason,
-          tip: verdict.passed ? null : this.tipFor(verdict.evidence, verdict.untipped),
-          slips: [...run.slips.values()].flat().slice(0, RECEIPT_SLIPS),
-          reports: [...run.cycleReports],
-        },
-        null,
-        verdict.passed ? null : verdict.sectionId,
-      );
-      if (!verdict.passed) this.lastVerdict = this.failed(verdict);
-      else {
-        this.lastVerdict = {
-          passed: true,
-          tick: verdict.tick,
-          sectionId: null,
-          cycle: null,
-          evidence: null,
-          reason: null,
-        };
-      }
-    }
+    if (!this.openEnded) this.settleAttempt(run, update.tick);
     const { ending, cycles } = run.judge.result();
     this.ending = ending ?? null;
     if (this.ending !== null) this.fileEnding(filed, 'solo', update.tick, this.ending);
@@ -1779,8 +2421,8 @@ export class TrainingSession<Frame = unknown> {
     if (this.ending !== null && this.openEnded && !cycles.some((cycle) => cycle.verdict !== null)) {
       this.lastVerdict = null;
     }
-    // The fight runs on while the verdict shows; then the situation is applied again. A miss stays
-    // said until then, and the wait is long enough to read it; a restart cuts it short.
+    // The fight runs on while the verdict shows; then the situation is applied again. The result stays
+    // until then, and the wait is long enough to read it; a restart cuts it short.
     this.phase = 'verdict';
     const miss = this.lastVerdict !== null && !this.lastVerdict.passed ? this.lastVerdict : null;
     // What the miss shows: its reason and the tip of the check it was, the text the wait is timed by.
@@ -1800,8 +2442,20 @@ export class TrainingSession<Frame = unknown> {
       this.holdAtEnd(run.generation);
       return;
     }
-    this.verdictWaitMs = rearmDelayMs(shown);
+    this.verdictWaitMs = shown === null ? resultWaitMs(this.cleanResultWords()) : rearmDelayMs(shown);
     this.scheduleRearm(run.generation, undefined, this.verdictWaitMs);
+  }
+
+  /** The words of the clean result showing now (`cleanWords`): what an assisted one shows offers no next lesson. */
+  private cleanResultWords(): string {
+    const receipt = this.latestJudged;
+    const assisted = receipt?.assisted === true;
+    return cleanWords({
+      title: this.lesson.title,
+      unrecorded: assisted ? unrecordedReason(receipt) : null,
+      ending: this.ending,
+      next: assisted ? null : (this.next?.title ?? null),
+    });
   }
 
   /**
@@ -1831,8 +2485,8 @@ export class TrainingSession<Frame = unknown> {
   private holdAtEnd(generation: number): void {
     const hold = (): void => {
       if (this.exited || generation !== this.generation) return;
-      this.host.holdClock();
-      this.host.setLearnerInput('blocked');
+      this.holdClock();
+      this.setLearnerInput('blocked');
     };
     if (this.ending === null) hold();
     else this.scheduleRearm(generation, hold);
@@ -1866,86 +2520,181 @@ export class TrainingSession<Frame = unknown> {
 
   /** Re-arms the situation after `delayMs`, unless something newer happened first. */
   private scheduleRearm(generation: number, then: () => void = () => this.rearm(), delayMs = REARM_DELAY_MS): void {
-    const cancel = this.host.setTimer(delayMs, () => {
-      this.timers.delete(cancel);
+    this.setTimer(delayMs, () => {
       if (generation !== this.generation) return;
       this.host.defer(() => {
-        if (generation === this.generation) then();
+        if (generation !== this.generation) return;
+        // Due while Review holds the session: it waits, held like any timer, for Review to close.
+        if (this.reviewHold !== null) this.timers.add({ delayMs: 0, task: then, cancel: null });
+        else then();
       });
     });
-    this.timers.add(cancel);
   }
 
-  private onWatchUpdate(run: Run, update: JudgeUpdate, event: HostEvent): void {
-    const transport = this.transport!;
-    const frontier = Math.max(0, this.watchFrames.length - 1);
-    // A tick still in flight after a pause or scrub does not move what is shown.
-    if (this.following || this.stepping) transport.position = frontier;
-    if (update.done || event.type === 'fight-ended') {
-      this.host.holdClock();
-      this.stepping = false;
-      this.following = false;
-      this.watchFinished = true;
-      transport.playing = false;
-      transport.ended = transport.position >= frontier;
-      this.phase = 'paused';
-      // A preview loops: no ending to hand over, the demonstration again after a moment.
-      if (this.preview) {
-        const { generation } = this;
-        const cancel = this.host.setTimer(PREVIEW_HOLD_MS, () => {
-          this.timers.delete(cancel);
-          if (generation !== this.generation) return;
-          this.host.defer(() => {
-            if (generation === this.generation) this.watch();
-          });
-        });
-        this.timers.add(cancel);
+  /** Runs `task` after `delayMs`; a timer of the session's own, held while Review is open (see {@link review}). */
+  private setTimer(delayMs: number, task: () => void): void {
+    const timer: SessionTimer = { delayMs, task, cancel: null };
+    this.timers.add(timer);
+    if (this.reviewHold === null) this.startTimer(timer);
+  }
+
+  private startTimer(timer: SessionTimer): void {
+    timer.cancel = this.host.setTimer(timer.delayMs, () => {
+      this.timers.delete(timer);
+      timer.task();
+    });
+  }
+
+  /**
+   * A live tick of Watch: the engine moves on to the next of the frames already replayed (a mismatch
+   * is an internal error, never papered over). Followed, the cursor moves with it and the example's
+   * next inputs are fed; on the last frame the fight is held there, the held ending. A tick still in
+   * flight after a pause or a seek does not move what is shown.
+   */
+  private onWatchEvent(run: Run, event: HostEvent): void {
+    const transport = this.transport;
+    if (transport === null || this.liveAt === null) return;
+    const last = this.watchFrames.length - 1;
+    let ended = event.type === 'fight-ended' || this.liveAt >= last;
+    if (event.type === 'tick' && !ended) {
+      this.observeWatch(run, event.sample, false);
+      this.liveAt += 1;
+      if (this.watchFrames[this.liveAt].tick !== event.sample.tick) {
+        throw new Error(`Watch's fight reached tick ${event.sample.tick}, not frame ${this.liveAt}'s.`);
+      }
+      ended = this.liveAt >= last;
+      this.pendingInputs = ended ? null : this.watchInputs(run, event.sample);
+    }
+    if (this.following) transport.position = this.liveAt;
+    else this.showFrame(transport.position);
+    if (ended) {
+      this.holdClock();
+      if (this.following) {
+        this.following = false;
+        transport.playing = false;
+        transport.ended = transport.position >= last;
+        this.phase = 'paused';
       }
       return;
     }
-    if (event.type === 'tick') {
-      this.host.feed(
-        this.performer({
-          sample: event.sample,
-          position: run.judge.position,
-          spawns: run.judge.spawns,
-          nextTick: event.sample.tick + 1,
-        }),
-      );
-    }
-    if (this.stepping) {
-      this.stepping = false;
-      this.host.holdClock();
+    if (this.following && this.pendingInputs !== null) {
+      this.host.feed(this.pendingInputs);
+      this.pendingInputs = null;
     }
   }
 
   /**
    * Drops the run. A live open-ended Solo run is stopped first, so the cycles it already decided
    * count once, as they would have when they closed; an undecided cycle is interrupted, not scored.
-   * A one-shot attempt counts only when it finishes, so stopping one scores nothing.
+   * A one-shot attempt counts once its verdict is final: stopped after that, it is settled as at its
+   * end; stopped before, it scores nothing. So a judged unit is recorded however the run is left
+   * (a switch, a new start, exit, or Review giving way to one), and only once.
    */
   private closeRun(): void {
     const run = this.run;
     this.run = null;
-    if (run === null || run.kind !== 'solo' || !this.openEnded || run.judge.done) return;
+    if (run === null || run.kind !== 'solo' || run.judge.done) return;
+    if (!this.openEnded) {
+      // A one-shot attempt whose verdict can no longer change (a miss already recorded, or its last
+      // cycle passed) is judged, however it is left: settled now, as at its end. Before that, stopping
+      // it settles nothing.
+      if (!run.final) return;
+      this.keepReports(run, run.judge.stop().closed);
+      this.settleAttempt(run, run.lastTick);
+      return;
+    }
     const { closed: stopped } = run.judge.stop();
     this.keepReports(run, stopped);
     for (const closed of stopped) {
       // An undecided cycle the learner left settles nothing.
       if (closed.verdict !== null) {
-        this.countUnit(closed.verdict.passed, this.unitAssisted(run, closed.sectionId, closed.cycle));
+        this.countUnit(
+          closed.verdict.passed,
+          this.unitAssisted(run, closed.sectionId, closed.cycle),
+          closed.verdict.passed ? null : closed.verdict.reason,
+        );
         this.fileCycle(run, closed, this.units);
       }
     }
   }
 
+  /** A finished one-shot attempt's unit: counted, its receipt filed and its verdict shown. */
+  private settleAttempt(run: Run, tick: number): void {
+    const { verdict, interrupted } = run.judge.result();
+    if (interrupted) {
+      this.fileInterrupted(run, tick);
+      return;
+    }
+    this.countUnit(verdict.passed, run.assisted, verdict.passed ? null : verdict.reason);
+    this.fileReceipt(
+      run,
+      {
+        unit: this.units,
+        mode: 'solo',
+        outcome: verdict.passed ? 'clean' : 'miss',
+        sectionId: null,
+        cycle: null,
+        tick,
+        assisted: run.assisted,
+        aids: run.aids ?? NO_AIDS,
+        evidence: verdict.passed ? null : verdict.evidence,
+        reason: verdict.passed ? null : verdict.reason,
+        tip: verdict.passed ? null : this.tipFor(verdict.evidence, verdict.untipped),
+        slips: [...run.slips.values()].flat().slice(0, RECEIPT_SLIPS),
+        reports: [...run.cycleReports],
+      },
+      null,
+      verdict.passed ? null : verdict.sectionId,
+    );
+    if (!verdict.passed) this.lastVerdict = this.failed(verdict);
+    else {
+      this.lastVerdict = {
+        passed: true,
+        tick: verdict.tick,
+        sectionId: null,
+        cycle: null,
+        evidence: null,
+        reason: null,
+      };
+    }
+  }
+
+  /** A one-shot attempt the fight cut short (`endsWhen`) before it was decided: filed, counted as nothing. */
+  private fileInterrupted(run: Run, tick: number): void {
+    this.fileReceipt(run, {
+      unit: null,
+      mode: 'solo',
+      outcome: 'interrupted',
+      sectionId: null,
+      cycle: null,
+      tick,
+      assisted: false,
+      aids: run.aids ?? NO_AIDS,
+      evidence: null,
+      reason: null,
+      tip: null,
+      slips: [],
+      reports: [],
+    });
+    // It says only the ending, not an earlier attempt's verdict.
+    this.lastVerdict = null;
+  }
+
   /** One judged Solo unit: in the session's recent results either way, stored only when unassisted. */
-  private countUnit(passed: boolean, assisted: boolean): void {
+  private countUnit(passed: boolean, assisted: boolean, reason: string | null): void {
     this.units += 1;
     this.recent.push(assisted ? { id: this.units, passed, assisted: true } : { id: this.units, passed });
     if (this.recent.length > RECENT_RESULTS) this.recent.shift();
+    // An assisted unit stays in the session's results, explained there; it never reaches progress.
     if (assisted) return;
-    this.progress = recordSoloVerdict({ techId: this.tech.id, goalVersion: this.tech.goalVersion, passed });
+    this.practiceRuleDue = false;
+    this.progress = recordSoloVerdict({
+      techId: this.tech.id,
+      goalVersion: this.tech.goalVersion,
+      passed,
+      ...(passed || reason === null ? {} : { reason }),
+    });
+    this.next = this.practice?.next() ?? null;
   }
 
   /**
@@ -1960,6 +2709,7 @@ export class TrainingSession<Frame = unknown> {
     run.starts.delete(key);
     run.slips.delete(key);
     run.assistedCycles.delete(key);
+    run.cycleAids.delete(key);
     const read = run.marks.filter((mark) => mark.readTick < tick);
     if (read.length === 0) return;
     for (const mark of read) run.stood.delete(mark.id);
@@ -1978,12 +2728,25 @@ export class TrainingSession<Frame = unknown> {
       cycle,
       tick: run.lastTick,
       assisted: unit !== null && this.unitAssisted(run, sectionId, cycle),
+      aids: run.cycleAids.get(key) ?? NO_AIDS,
       evidence: verdict === null || verdict.passed ? null : verdict.evidence,
       reason: verdict === null || verdict.passed ? null : verdict.reason,
       tip: verdict === null || verdict.passed ? null : this.tipFor(verdict.evidence, verdict.untipped),
       slips: [...(run.slips.get(key) ?? [])],
       reports: closed.report === null ? [] : [{ sectionId, cycle, ...closed.report }],
     });
+  }
+
+  /** Where a miss can go next, from what it missed and the world it was made in. */
+  private missHelp(run: Run | null, miss: Parameters<typeof practiceRefsFor>[2]): MissHelp {
+    const { setup, variation } = this.tech;
+    return {
+      practice: practiceRefsFor(this.practiceRefs, this.lesson.id, miss, setup),
+      ...(setup === undefined ? {} : { setup }),
+      ...(run?.caseShown && variation !== undefined
+        ? { matching: { variation, recovery: this.lesson.recovery === true } }
+        : {}),
+    };
   }
 
   /** Adds a receipt, pairing a miss with Review's anchor when it is that miss. */
@@ -1996,20 +2759,16 @@ export class TrainingSession<Frame = unknown> {
   ): void {
     this.receiptCount += 1;
     // What a miss missed, from what it settled with: its verdict's evidence first, then its reports.
-    const practice =
+    const help =
       entry.outcome === 'miss'
-        ? practiceRefsFor(this.practiceRefs, this.lesson.id, {
-            evidence: entry.evidence,
-            section: evidenceSection,
-            reports: entry.reports,
-          })
-        : [];
+        ? this.missHelp(run, { evidence: entry.evidence, section: evidenceSection, reports: entry.reports })
+        : { practice: [] };
     const receipt: ResultReceipt = deepFreeze({
       id: this.receiptCount,
       techId: this.lesson.id,
       ...entry,
       ending,
-      practice,
+      ...help,
     });
     const reviewable = this.reviewable;
     if (
@@ -2023,6 +2782,7 @@ export class TrainingSession<Frame = unknown> {
       reviewable.receiptId = receipt.id;
     }
     this.receipts = Object.freeze([...this.receipts, receipt].slice(-RECEIPT_LIMIT));
+    if (receipt.outcome === 'clean' || receipt.outcome === 'miss') this.latestJudged = receipt;
   }
 
   /**
@@ -2032,7 +2792,9 @@ export class TrainingSession<Frame = unknown> {
   private fileEnding(filed: number, mode: 'solo' | 'guided', tick: number, ending: string): void {
     const last = this.receiptCount > filed ? this.receipts.at(-1) : undefined;
     if (last !== undefined) {
-      this.receipts = Object.freeze([...this.receipts.slice(0, -1), deepFreeze({ ...last, ending })]);
+      const ended = deepFreeze({ ...last, ending });
+      this.receipts = Object.freeze([...this.receipts.slice(0, -1), ended]);
+      if (this.latestJudged?.id === last.id) this.latestJudged = ended;
       return;
     }
     this.fileReceipt(
@@ -2087,73 +2849,119 @@ export class TrainingSession<Frame = unknown> {
   private halt(): void {
     const transport = this.transport;
     if (transport === null) return;
+    // Only ever Watch's playhead: Review's has its own (`stopReviewPlayback`).
     transport.playing = false;
     this.cancelTimers();
     if (this.mode === 'watch') {
-      if (this.following || this.stepping) this.host.holdClock();
+      if (this.following) this.holdClock();
       this.following = false;
-      this.stepping = false;
+      // A replay to play from that has not reached its frame yet is dropped: the engine stands on no frame.
+      if (this.liveAt === null) this.generation += 1;
       this.phase = 'paused';
     }
   }
 
-  private frames(): readonly Captured<Frame>[] {
-    return this.mode === 'review' ? (this.reviewable?.frames ?? []) : this.watchFrames;
+  /** The kept miss's frames, which Review plays. */
+  private reviewFrames(): readonly Captured<Frame>[] {
+    return this.reviewable?.frames ?? [];
   }
 
   /**
-   * Moves the cursor to frame `index` and shows it. In Watch the frontier (the newest frame) is the
-   * live fight itself, and the cursor is at the end only once the demonstration has finished there.
+   * Moves Watch's cursor to frame `index` and shows it: the live fight where the engine stands on
+   * that frame (so the whole interface shows it), else the captured frame.
    */
   private showFrame(index: number): void {
     const transport = this.transport!;
-    const frames = this.frames();
+    const frames = this.watchFrames;
     transport.position = index;
     if (frames.length === 0) return;
-    const last = index === frames.length - 1;
-    if (this.mode === 'watch') {
-      transport.ended = last && this.watchFinished;
-      if (last) this.host.presentLive();
-      else this.host.presentFrame(frames[index].frame);
-      return;
-    }
-    transport.ended = last;
+    transport.ended = index === frames.length - 1;
+    if (index === this.liveAt) this.presentLive();
+    else this.presentFrame(frames[index].frame);
+  }
+
+  /** Moves Review's cursor to frame `index` and shows that frame over the held fight. */
+  private showReviewFrame(index: number): void {
+    const transport = this.reviewHold!.transport;
+    const frames = this.reviewFrames();
+    transport.position = index;
+    if (frames.length === 0) return;
+    transport.ended = index === frames.length - 1;
     this.host.presentFrame(frames[index].frame);
   }
 
-  /** Watch plays on from the frontier: the live fight, the clock running, the cursor following it. */
+  /** Watch plays on live from the frame the engine stands on: its inputs fed, the clock running by itself. */
   private followLive(): void {
     const transport = this.transport!;
-    transport.position = Math.max(0, this.watchFrames.length - 1);
-    this.host.presentLive();
+    transport.position = this.liveAt!;
+    this.presentLive();
     this.following = true;
-    this.host.releaseClock('self');
+    if (this.pendingInputs !== null) {
+      this.host.feed(this.pendingInputs);
+      this.pendingInputs = null;
+    }
+    this.releaseClock('self');
   }
 
-  private schedulePlayback(generation: number): void {
-    const cancel = this.host.setTimer(OSRS_TICK_MS, () => {
-      this.timers.delete(cancel);
-      const transport = this.transport;
-      if (generation !== this.generation || transport === null || !transport.playing) return;
-      const last = this.frames().length - 1;
-      if (transport.position < last) this.showFrame(transport.position + 1);
-      if (transport.position < last) {
-        this.schedulePlayback(generation);
-      } else if (this.mode === 'watch' && !this.watchFinished) {
-        this.followLive();
-      } else {
-        transport.playing = false;
-        transport.ended = true;
-        if (this.mode === 'watch') this.phase = 'paused';
-      }
-      this.publish();
-    });
-    this.timers.add(cancel);
+  /** Review plays its captured frames, one a tick, from the frame shown; Watch plays the live fight instead. */
+  private playReview(hold: ReviewHold): void {
+    const { transport } = hold;
+    transport.playing = true;
+    transport.ended = false;
+    const next = (): void => {
+      hold.playback = this.host.setTimer(OSRS_TICK_MS, () => {
+        hold.playback = null;
+        if (this.reviewHold !== hold || !transport.playing) return;
+        const last = this.reviewFrames().length - 1;
+        if (transport.position < last) this.showReviewFrame(transport.position + 1);
+        if (transport.position < last) next();
+        else {
+          transport.playing = false;
+          transport.ended = true;
+        }
+        this.publish();
+      });
+    };
+    next();
   }
 
+  private stopReviewPlayback(hold: ReviewHold): void {
+    hold.transport.playing = false;
+    hold.playback?.();
+    hold.playback = null;
+  }
+
+  /** Cancels the session's timers; Review's playback is its own (`dropReview`). */
   private cancelTimers(): void {
-    for (const cancel of this.timers) cancel();
+    for (const timer of this.timers) timer.cancel?.();
     this.timers.clear();
+  }
+
+  // The host's clock, learner input and display, as the session asks for them: applied at once,
+  // except under a Review hold, which keeps them for `closeReview` to apply.
+  private holdClock(): void {
+    this.asked.clock = null;
+    if (this.reviewHold === null) this.host.holdClock();
+  }
+
+  private releaseClock(pace: ClockPace): void {
+    this.asked.clock = pace;
+    if (this.reviewHold === null) this.host.releaseClock(pace);
+  }
+
+  private setLearnerInput(policy: LearnerInputPolicy): void {
+    this.asked.input = policy;
+    if (this.reviewHold === null) this.host.setLearnerInput(policy);
+  }
+
+  private presentLive(): void {
+    this.asked.shown = null;
+    if (this.reviewHold === null) this.host.presentLive();
+  }
+
+  private presentFrame(frame: Frame): void {
+    this.asked.shown = frame;
+    if (this.reviewHold === null) this.host.presentFrame(frame);
   }
 
   private publish(): void {
@@ -2164,7 +2972,10 @@ export class TrainingSession<Frame = unknown> {
 
   /** The example track: a new object only when something in it changed. */
   private refreshTrack(): void {
-    const performance = this.performance;
+    // Review shows the example of the world its miss was played in, beside its frames.
+    const reviewed = this.reviewHold === null ? null : this.reviewable;
+    const performance = reviewed === null ? this.performance : reviewed.performance;
+    const world = reviewed === null ? this.tech : reviewed.world;
     if (performance === null) {
       this.track = null;
       this.trackKey = '';
@@ -2174,13 +2985,13 @@ export class TrainingSession<Frame = unknown> {
     const alignment = this.shownAlignment();
     // The help toggles stand while a take is recorded, but the old example shows nothing of itself.
     const ghost =
-      !this.recording && this.help.ghost && (this.mode === 'solo' || this.mode === 'guided' || this.mode === 'review');
-    const pointer = !this.recording && this.help.pointer && this.mode === 'watch';
+      !this.recording && this.help.ghost && (reviewed !== null || this.mode === 'solo' || this.mode === 'guided');
+    const pointer = !this.recording && this.help.pointer && reviewed === null && this.mode === 'watch';
     const reference = reason !== null && this.shownReference();
     const key = canonicalJson({ attempt: this.trackAttempt, alignment, reason, reference, ghost, pointer });
     if (this.track !== null && key === this.trackKey) return;
     if (this.cues?.performance !== performance) {
-      this.cues = { performance, cues: pointerCues(this.tech, performance, this.builtOn) };
+      this.cues = { performance, cues: pointerCues(world, performance, this.builtOn) };
     }
     this.trackKey = key;
     this.track = Object.freeze({
@@ -2199,41 +3010,48 @@ export class TrainingSession<Frame = unknown> {
 
   /** Why the example does not match what is shown: the live run's world, or Review's frame. Watch shows the example itself. */
   private shownDivergence(): string | null {
+    if (this.reviewHold !== null) return this.reviewedFrame()?.diverged ?? null;
     if (this.mode === 'watch') return null;
-    if (this.mode === 'review') return this.reviewedFrame()?.diverged ?? null;
     return this.liveDivergence();
   }
 
   /** The example shown is a reference only (with {@link shownDivergence}'s reason): live, or as Review's frame was. */
   private shownReference(): boolean {
+    if (this.reviewHold !== null) return this.reviewedFrame()?.reference === true;
     if (this.mode === 'watch') return false;
-    if (this.mode === 'review') return this.reviewedFrame()?.reference === true;
     return this.liveReference();
   }
 
   /** Where the example stands for what is shown: the live run's, Review's frame's as it was live, or Watch's own. */
   private shownAlignment(): TrackAlignment {
-    if (this.mode === 'review') return this.reviewedFrame()?.alignment ?? this.reviewable?.alignment ?? this.anchor;
+    if (this.reviewHold !== null) {
+      return this.reviewedFrame()?.alignment ?? this.reviewable?.alignment ?? this.anchor;
+    }
     if (this.mode === 'watch') return this.anchor;
     return this.liveAlignment();
   }
 
   private reviewedFrame(): Captured<Frame> | undefined {
-    return this.transport === null ? undefined : this.reviewable?.frames[this.transport.position];
+    const hold = this.reviewHold;
+    return hold === null ? undefined : this.reviewable?.frames[hold.transport.position];
   }
 
   private build(): TrainingSessionView {
-    const { tech } = this;
-    const run = this.run;
-    const transport = this.transport;
-    const frames = this.frames();
+    // Review shows its own frames, in the world they were played in, over the attempt it holds: the
+    // view is Review's alone, and the held attempt reads as it did once Review closes.
+    const hold = this.reviewHold;
+    const reviewed = hold === null ? null : this.reviewable;
+    const tech = reviewed === null ? this.tech : reviewed.world;
+    const mode: TrainingMode = hold === null ? this.mode : 'review';
+    const phase: TrainingPhase = hold === null ? this.phase : 'reviewing';
+    const run = hold === null ? this.run : null;
+    const transport = hold === null ? this.transport : hold.transport;
+    const frames = hold === null ? this.watchFrames : this.reviewFrames();
     const shown = transport === null ? undefined : frames[transport.position];
     // Watch shows the demonstration as it stood on the frame displayed; otherwise the live judge.
-    const shownCue = this.mode === 'watch' && shown !== undefined ? this.watchFrames[transport!.position].cue : null;
+    const shownCue = mode === 'watch' && shown !== undefined ? this.watchFrames[transport!.position].cue : null;
     const live =
-      run !== null &&
-      run.update?.done !== true &&
-      (this.phase === 'live' || this.phase === 'holding' || run.kind === 'watch');
+      run !== null && run.update?.done !== true && (phase === 'live' || phase === 'holding' || run.kind === 'watch');
     const judging = shownCue !== null ? shownCue.spanId !== null : live;
     const position = shownCue !== null ? shownCue.position : live ? run!.judge.position : null;
     const spanId =
@@ -2273,11 +3091,11 @@ export class TrainingSession<Frame = unknown> {
         if (said.prompt !== null) prompt = { text: said.prompt, offset: offset + 1, now: true };
         else if (prompt?.now) prompt = null;
       }
-    } else if (span !== null || this.phase === 'ready') {
+    } else if (span !== null || phase === 'ready') {
       // Waiting for a start: the first beat is coming, none is on this sample. A drill names it only
       // when every world would, so the prompt never tells which world was picked.
       const waitingId = spanId ?? this.firstSpanId();
-      const first = firstBeat(this.tech, waitingId);
+      const first = firstBeat(tech, waitingId);
       const told =
         this.variationShown() ||
         variationsOf(this.lesson).every((world) => sameBeat(firstBeat(world, waitingId), first));
@@ -2289,9 +3107,9 @@ export class TrainingSession<Frame = unknown> {
         ? null
         : {
             position: transport.position,
+            // Watch has every frame before it shows the first, Review its miss's.
             captured: frames.length,
-            length:
-              this.mode === 'watch' ? Math.max(this.performance?.frames.length ?? 0, frames.length) : frames.length,
+            length: frames.length,
             playing: transport.playing,
             ended: transport.ended,
           };
@@ -2316,11 +3134,11 @@ export class TrainingSession<Frame = unknown> {
         }),
       techId: tech.id,
       title: tech.title,
-      mode: this.mode,
-      phase: this.phase,
+      mode: mode,
+      phase: phase,
       actions: {
-        start: !this.exited && this.phase === 'ready',
-        restart: !this.exited && (this.mode === 'solo' || this.mode === 'guided'),
+        start: !this.exited && phase === 'ready',
+        restart: !this.exited && (mode === 'solo' || mode === 'guided'),
         solo: !this.exited,
         guided: !this.exited,
         watch: !this.exited && !this.exampleBroken,
@@ -2329,14 +3147,15 @@ export class TrainingSession<Frame = unknown> {
       },
       prompt,
       lastVerdict: this.lastVerdict,
-      ending: this.ending,
+      // Review's view says nothing of the attempt it holds: that comes back with it.
+      ending: hold === null ? this.ending : null,
       preview: this.preview,
       ...this.markViews(),
-      slip: this.mode === 'solo' && this.run?.kind === 'solo' && this.phase === 'live' ? this.slip : null,
-      note: this.notes.line,
-      missed: run?.kind === 'solo' && (live || this.phase === 'verdict') ? this.misses.line : null,
-      verdictWaitMs: this.mode === 'solo' && this.phase === 'verdict' ? this.verdictWaitMs : null,
-      awaitsRestart: this.awaitsRestart(),
+      slip: mode === 'solo' && this.run?.kind === 'solo' && phase === 'live' ? this.slip : null,
+      note: hold === null ? this.notes.line : null,
+      missed: run?.kind === 'solo' && (live || phase === 'verdict') ? this.misses.line : null,
+      verdictWaitMs: mode === 'solo' && phase === 'verdict' ? this.verdictWaitMs : null,
+      awaitsRestart: hold === null && this.awaitsRestart(),
       drillRepeats: !this.restsAtEnd,
       reports: this.reports,
       stats: {
@@ -2348,6 +3167,8 @@ export class TrainingSession<Frame = unknown> {
       receipts: this.receipts,
       reviewableReceipt: this.reviewableReceipt(),
       cycle,
+      lap: lapView(tech, phase, shown === undefined ? (live ? run!.place : null) : shown.place),
+      check: checkView(tech, phase, shown === undefined ? (live ? run!.check : null) : shown.check),
       waitingFor: judging && position === null && span !== null ? span.startName : null,
       // A displayed frame shows its own; only the live fight reads the judge.
       entry: shown !== undefined ? shown.entry : tech.entry ? (run?.judge.entry ?? 'finding') : null,
@@ -2358,9 +3179,10 @@ export class TrainingSession<Frame = unknown> {
       tick: shown?.tick ?? run?.lastTick ?? null,
       count: this.shownCount(shown),
       guided:
-        this.mode === 'guided'
+        mode === 'guided'
           ? {
-              ...guidedView(this.guide, this.lesson),
+              ...guidedView(this.guide, this.lesson, phase === 'holding'),
+              flow: live && phase === 'live' ? flowView(this.guide, prompt, span?.example ?? []) : null,
               playedThrough: this.guidedPlayedThrough,
               handedOver: this.handedOver(),
             }
@@ -2371,17 +3193,26 @@ export class TrainingSession<Frame = unknown> {
         return this.shownReference() ? { reason, reference: true as const } : { reason };
       })(),
       referenceNote: null,
-      assisted: this.mode === 'solo' && !this.recording && this.shownAssisted(run),
+      assisted: mode === 'solo' && !this.recording && this.shownAssisted(run),
       tickMs: OSRS_TICK_MS,
       authoring: this.authoringView(),
       variation: this.variationShown() ? this.variationView() : null,
       sectionNames: this.sectionNames,
+      watch: mode === 'watch' ? this.watchView(shown?.tick ?? null) : null,
+      // Before the fight shows which world it deals, a drill says only what the lesson says of all.
+      practiceTeaching: mode === 'solo' || mode === 'guided' ? (this.lesson.teaching ?? null) : null,
+      markers: reviewed === null ? this.shownMarkers : markersOf(reviewed.world),
+      practiceRuleDue: this.practiceRuleDue,
+      latestJudged: this.latestJudged,
+      next: this.next,
+      runningAttempt: hold === null ? this.runningAttempt() : null,
+      reviewReturn: hold === null ? null : { attempt: this.returnAttempt(), mode: this.mode },
     };
     const reference =
       live && (run.kind === 'solo' || run.kind === 'guided') && this.help.ghost && this.liveReference()
         ? this.matched!.reason
         : null;
-    return { ...view, referenceNote: this.explained(view, reference) };
+    return { ...view, referenceNote: hold === null ? this.explained(view, reference) : null };
   }
 
   /**
@@ -2416,15 +3247,64 @@ export class TrainingSession<Frame = unknown> {
     return explanation.reason;
   }
 
+  /** Watch beside its transport (`WatchView`), with the frame of tick `shownTick` shown (null: none yet). */
+  private watchView(shownTick: number | null): WatchView {
+    const transport = this.transport;
+    const state: WatchView['state'] =
+      transport === null || (this.atOpening && !transport.playing)
+        ? 'opening'
+        : transport.playing
+          ? 'playing'
+          : transport.ended
+            ? 'ended'
+            : 'paused';
+    const { study } = this.tech;
+    return {
+      state,
+      variation: this.watchWorld,
+      teaching: resolvedTeaching(this.lesson, this.watchWorld),
+      study:
+        study === undefined
+          ? null
+          : studyView(study, this.watchFrames, transport === null ? null : this.studyStartTick, shownTick),
+    };
+  }
+
   /** Watch says which world it shows, Review which was played, a recording which it records; a drill never says. */
   private variationShown(): boolean {
-    return this.mode === 'watch' || this.mode === 'review' || this.recording;
+    return this.reviewHold !== null || this.mode === 'watch' || this.recording;
   }
 
   private variationView(): VariationView | null {
-    const name = variationName(this.tech);
+    const world = this.reviewHold !== null && this.reviewable !== null ? this.reviewable.world : this.tech;
+    const name = variationName(world);
     const count = this.lesson.variations?.length ?? 0;
-    return name === null ? null : { name, index: this.tech.variation ?? 0, count };
+    return name === null ? null : { name, index: world.variation ?? 0, count };
+  }
+
+  /**
+   * The unit running now (`TrainingSessionView.runningAttempt`): a live Drill's next judged unit, as
+   * its receipt will number it, or the Guided run under way; null otherwise.
+   */
+  private runningAttempt(): number | null {
+    const run = this.run;
+    if (run === null) return null;
+    if (run.kind === 'solo' && this.mode === 'solo' && this.phase === 'live') return this.units + 1;
+    if (run.kind === 'guided' && this.guide?.done === false) return this.guidedRuns;
+    return null;
+  }
+
+  /**
+   * The attempt Review's Back returns to (`TrainingSessionView.reviewReturn`): the one running; at a
+   * Drill's verdict the one just settled; in Guided the run held, or the next once none is; anywhere
+   * else (a Drill being set up or ready, Watch, an error) the Drill attempt that would come next.
+   */
+  private returnAttempt(): number {
+    const running = this.runningAttempt();
+    if (running !== null) return running;
+    if (this.mode === 'guided') return this.run?.kind === 'guided' ? this.guidedRuns : this.guidedRuns + 1;
+    if (this.mode === 'solo' && this.phase === 'verdict') return this.units;
+    return this.units + 1;
   }
 
   private authoringView(): AuthoringView | null {
@@ -2496,13 +3376,30 @@ interface PreparationSteps {
   readonly rehearse?: () => void;
 }
 
-function guidedView(guide: Guide | null, lesson: Tech): GuidedView {
+/** A beat Guided asks for while the fight runs on: every decision of it says so (`OffsetInput.flow`). */
+function flows(beat: Beat): boolean {
+  return beat.required.every((input) => input.authored.flow === true);
+}
+
+/** What Guided asks for, or will next, while the fight runs on; null where it will hold instead, or asks nothing. */
+function flowView(guide: Guide | null, prompt: PromptView | null, example: readonly OffsetInput[]): GuidedView['flow'] {
+  if (guide === null || prompt === null || guide.done) return null;
+  const now = guide.hold !== null;
+  if (now ? !flows(guide.hold!.beat) : prompt.now || !nextFlows(example, prompt.offset)) return null;
+  return { text: prompt.text, now, wrong: now ? guide.wrong : null };
+}
+const nextFlows = (example: readonly OffsetInput[], offset: number) =>
+  example.every((input) => input.beforeOffset !== offset || input.decision === undefined || input.flow === true);
+
+function guidedView(guide: Guide | null, lesson: Tech, holding: boolean): GuidedView {
   if (guide === null) return { state: 'between', hold: null, skipped: null };
-  const answer = guide.hold;
+  const answer = holding ? guide.hold : null;
   const state = answer !== null ? 'holding' : guide.done ? 'done' : 'between';
   const { skipped } = guide;
   if (answer === null) return { state, hold: null, skipped };
   const { beat } = answer;
+  // The input still to answer, as the learner's fight has it (an `instead` input included).
+  const next = beat.required[answer.next] ?? beat.required[0];
   return {
     state,
     skipped,
@@ -2516,7 +3413,8 @@ function guidedView(guide: Guide | null, lesson: Tech): GuidedView {
       wrong: guide.wrong,
       // By the example's own prompt for the decision, whatever the hold words it as; none where the
       // aim says the tip is not true of where the learner stands.
-      tip: holdTip(lesson, beat.required[answer.next] ?? beat.required[0]),
+      tip: holdTip(lesson, next),
+      target: guidedTarget(next.input, next.style),
     },
   };
 }

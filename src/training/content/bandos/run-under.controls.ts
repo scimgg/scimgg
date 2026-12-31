@@ -39,7 +39,7 @@ export default controls(runUnder, [
   {
     name: 'does not shoot from the first A tile',
     take: take('crossing', changed(own, shotOf(1), null, 'shot')),
-    failsOn: { sectionId: 'crossing', evidence: 'shot from the first A tile', kind: 'outcome', tick: at(shotOf(1)) },
+    failsOn: { sectionId: 'crossing', evidence: STOPS[1].shot, kind: 'outcome', tick: at(shotOf(1)) },
   },
   {
     name: 'Guided takes the altar',

@@ -67,7 +67,7 @@ export function crashStepControls(
       check('staying put', first.from, { refused: /^You would still be on the line/ }),
       rule === 'perfect'
         ? check('two tiles across', plus(first.to, across), {
-            refused: /^Not a perfect dodge\. Only the tile exactly one step to the side/,
+            refused: /^For a perfect dodge, step exactly one tile to the side of the center fireball\.$/,
           })
         : check('two tiles across', plus(first.to, across), 'accepted'),
     ];

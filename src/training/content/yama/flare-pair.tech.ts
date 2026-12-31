@@ -29,7 +29,7 @@ const OPENER = 'range';
 const [firstFlare, otherFlare, backOnYama] = phase3.flareClicks(0);
 const example: OffsetInput[] = [
   decision(
-    'Flares: Mark of Darkness.',
+    'Cast Mark of Darkness now.',
     beforeOffset(1, phase3.markOfDarkness),
     'Mark of Darkness for one-shot flares.',
   ),
@@ -41,11 +41,17 @@ const example: OffsetInput[] = [
 
 export default tech({
   id: 'yama-flare-pair',
-  title: 'One cast per flare',
+  title: 'Kill each flare in one cast',
   goalVersion: 4,
   purpose: 'drill',
   topic: 'Void flares',
   about: 'Kill both void flares with one cast each.',
+  teaching: {
+    opening: 'A void flare hurts you and heals Yama if it explodes.',
+    focus: 'Cast Mark of Darkness. Attack either flare, then click the other as soon as your spell leaves.',
+    ending: 'With this gear and Mark of Darkness, one cast killed each flare.',
+  },
+  aliases: ['Spellbook', 'void flares', 'Mark of Darkness'],
   evidence: [
     'docs/encounters/yama-facts-spec.md#1-shared-sigil-baseline',
     'src/npcs/yama/voidFlare.ts',

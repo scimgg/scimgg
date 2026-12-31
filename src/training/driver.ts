@@ -6,6 +6,7 @@ import type { SimulationEngine } from '../core/SimulationEngine';
 import { cloneCombatSupplies } from '../types/encounterLoadout';
 import type { Inventory } from '../types/inventory';
 import { canonicalJson } from './canonicalJson';
+import type { Reconstruction } from './host';
 import {
   type CyclePosition,
   type CycleSpawns,
@@ -268,6 +269,24 @@ export class TrainingDriver {
   /** Advances one tick; null when the engine did not advance (a death or the fight's end). */
   advance(): Sample | null {
     return this.player.advance(this.standingOn) ? this.sampleNow() : null;
+  }
+
+  /**
+   * `TrainingHost.reconstruct`'s routine: the situation applied, then `play` asked on the seek's last
+   * sample and after every advance, its inputs applied before the next, until it stops or the engine
+   * does. `frame` captures the display frame of the tick the engine is on. Publishes nothing.
+   */
+  reconstruct<Frame>(tech: Tech, play: Reconstruction<Frame>, frame: () => Frame): SeekBoundary {
+    let { sample } = this.applySituation(tech);
+    let inputs = play(sample, frame);
+    while (inputs !== null) {
+      for (const input of inputs) this.apply(input);
+      const next = this.advance();
+      if (next === null) break;
+      sample = next;
+      inputs = play(sample, frame);
+    }
+    return { sample, walkTarget: this.player.walkTarget };
   }
 
   private sampleNow(): Sample {

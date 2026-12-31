@@ -23,11 +23,16 @@ const STEPS = [0, 1, 2, 3, 4, 5];
 export default tech({
   id: 'bandos-door-altar-lap',
   title: 'Run a full door-altar lap',
-  goalVersion: 1,
+  goalVersion: 2,
   purpose: 'method',
   topic: 'Door-altar',
-  about: 'Run one lap, shooting every four ticks, then get the first shot of the next.',
+  about: 'Shoot every four ticks for a full lap, then take the first shot of the next lap.',
   buildsOn: 'bandos-run-under',
+  teaching: {
+    opening: 'Your bow is set to Rapid.',
+    focus: 'Shoot every four ticks as you run. At each end, shoot before you click the altar or door.',
+    ending: 'You got back to the altar side ready to shoot again. That starts the next lap.',
+  },
   evidence: [...DOOR_ALTAR_EVIDENCE],
   situation: bandos.situation({ sergeants: false, ...LAP_SEEDS, throughTick: APPEARS_ON - 4 }),
   places: ROW_TILES,

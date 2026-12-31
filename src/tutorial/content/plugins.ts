@@ -62,7 +62,7 @@ const STEPS: SpotlightStep[] = [
     element: pluginsOpenTarget,
     popover: {
       title: 'Plugins',
-      description: "Plugins add overlays and tools, modeled on RuneLite's.",
+      description: 'Plugins add overlays and tools like the ones in RuneLite.',
       side: 'left',
       align: 'start',
     },
@@ -79,8 +79,8 @@ const STEPS: SpotlightStep[] = [
     popover: {
       title: 'How plugins work',
       description:
-        'Each row is one plugin. Its switch turns it on; the arrow beside its name opens it.<br><br>' +
-        'Changes save as you make them. The <b>magnifier</b> searches every plugin and setting.',
+        'The switch turns a plugin on or off. The arrow opens its options. Changes save automatically.<br><br>' +
+        'The <b>magnifier</b> searches both plugins and settings.',
       side: 'left',
       align: 'start',
     },
@@ -94,9 +94,7 @@ const STEPS: SpotlightStep[] = [
     element: () => pluginRow(EXAMPLE_PLUGIN.label),
     popover: {
       title: 'Inside a plugin',
-      description:
-        `This is <b>${EXAMPLE_PLUGIN.label}</b>, opened. The first line says what the plugin does; ` +
-        'its options follow.',
+      description: `<b>${EXAMPLE_PLUGIN.label}</b> has a description at the top and settings below.`,
       side: 'left',
       align: 'center',
     },
@@ -111,7 +109,7 @@ const STEPS: SpotlightStep[] = [
     element: () => document.querySelector('.plugins-overlay'),
     popover: {
       title: 'Close Plugins',
-      description: `That is the whole panel. Close it with the ${CLOSE_GLYPH} at its top.`,
+      description: `The ${CLOSE_GLYPH} at the top closes the panel.`,
       side: 'left',
       align: 'start',
     },
@@ -130,6 +128,6 @@ const STEPS: SpotlightStep[] = [
 export const pluginsTutorial: Tutorial = {
   id: 'plugins',
   title: 'Plugins',
-  description: 'How the Plugins panel works: switches, opening a plugin, and where it says what each one does.',
+  description: 'How to find plugins and change their settings.',
   steps: STEPS,
 };

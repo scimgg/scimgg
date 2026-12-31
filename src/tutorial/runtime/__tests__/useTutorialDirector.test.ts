@@ -10,7 +10,7 @@ import { type UseTutorialDirectorParams, useTutorialDirector } from '../useTutor
 afterEach(() => {
   cleanup();
   localStorage.clear();
-  for (const node of document.querySelectorAll('.driver-popover, .driver-overlay')) node.remove();
+  for (const node of document.querySelectorAll('.driver-popover, .driver-overlay, [data-tab="prayer"]')) node.remove();
 });
 
 function params(onStart: () => void) {
@@ -97,8 +97,12 @@ describe('useTutorialDirector runner arbitration', () => {
     act(() => result.current.exitTutorial());
 
     // A finished tour stays finished, and replays from its first step.
+    const prayer = document.createElement('button');
+    prayer.dataset.tab = 'prayer';
+    document.body.append(prayer);
     expect(() => act(() => result.current.startTutorial('advanced'))).not.toThrow();
     expect(result.current).toMatchObject({ isActive: true, activeTutorialId: 'advanced' });
+    expect(document.querySelector('.driver-popover-title')?.textContent).toBe('Prayers and spells');
     act(() => result.current.exitTutorial());
     expect(JSON.parse(localStorage.getItem(TUTORIAL_PROGRESS_KEY) ?? '{}').advanced).toMatchObject({ completed: true });
   });

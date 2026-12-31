@@ -19,11 +19,11 @@ type WalkInput = Extract<TakeInput, { readonly kind: 'walk' }>;
  */
 export const GROUND_CLICK_REACH = 4;
 
-/** Every tile within {@link GROUND_CLICK_REACH} of `from`, `from` itself excluded, nearest first. */
-export function tilesWithinReach(from: Tile): Tile[] {
+/** Every tile within `reach` of `from`, `from` itself excluded, nearest first. */
+export function tilesWithinReach(from: Tile, reach = GROUND_CLICK_REACH): Tile[] {
   const tiles: Tile[] = [];
-  for (let dx = -GROUND_CLICK_REACH; dx <= GROUND_CLICK_REACH; dx++) {
-    for (let dy = -GROUND_CLICK_REACH; dy <= GROUND_CLICK_REACH; dy++) {
+  for (let dx = -reach; dx <= reach; dx++) {
+    for (let dy = -reach; dy <= reach; dy++) {
       if (dx !== 0 || dy !== 0) tiles.push([from[0] + dx, from[1] + dy]);
     }
   }
@@ -35,17 +35,26 @@ export function tileDistance(a: Tile, b: Tile): number {
   return Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]));
 }
 
+/** How good an answer a click is: free of any cost, at one (`GroundClickAnswer.costs`), or one a roll decides (`unsure`). Less is better. */
+export type Cost = 0 | 1 | 2;
+const FREE: Cost = 0;
+const COSTS: Cost = 1;
+const UNSURE: Cost = 2;
+
 /** The projected move of a click and whether the aim takes it; null when it cannot be projected or judged. */
 function judged(
   facts: MoveFacts,
   aim: GroundClickAim,
   click: { readonly to: Tile; readonly ctrl?: boolean },
   before: readonly TakeInput[],
-): { readonly move: ProjectedMove; readonly accepted: boolean } | null {
+): { readonly move: ProjectedMove; readonly accepted: boolean; readonly costs: Cost } | null {
   try {
     const move = projectGroundClick(facts, click, before, aim.readsThrough);
     if ('unknown' in move) return null;
-    return { move, accepted: aim.answeredBy(move).accepted };
+    const answer = aim.answeredBy(move);
+    if (!answer.accepted) return { move, accepted: false, costs: FREE };
+    const costs = answer.costs !== undefined || aim.runsInto?.(move) !== undefined ? COSTS : FREE;
+    return { move, accepted: true, costs: answer.unsure === true ? UNSURE : costs };
   } catch {
     // A binding fault judges nothing here; Guided reports its own on the hold.
     return null;
@@ -61,18 +70,29 @@ function readTickOf(aim: GroundClickAim, move: ProjectedMove): number {
 }
 
 /**
- * Whether the aim already takes the learner with no click at all: standing where they are, or
- * carrying on along the walk they are on (`projectNoInput`). Not the same as a click on the tile
- * they stand on, which stops a walk; and never so where the tell does not determine where they go.
+ * What making no input answers the aim with, at what cost, and that cost in words, or null
+ * when it does not: standing where they are, or carrying on along the walk they are on (`projectNoInput`).
  */
-export function answeredWithNoInput(facts: MoveFacts, aim: GroundClickAim): boolean {
+export function noInputAnswer(
+  facts: MoveFacts,
+  aim: GroundClickAim,
+): { readonly costs: Cost; readonly says?: string } | null {
   try {
     const move = projectNoInput(facts, aim.readsThrough);
-    return !('unknown' in move) && aim.answeredBy(move).accepted;
+    if ('unknown' in move) return null;
+    const answer = aim.answeredBy(move);
+    if (!answer.accepted) return null;
+    if (answer.costs === undefined) return { costs: FREE };
+    return { costs: answer.unsure === true ? UNSURE : COSTS, says: answer.costs };
   } catch {
     // A binding fault judges nothing here; Guided reports its own on the hold.
-    return false;
+    return null;
   }
+}
+
+/** Whether the aim already takes the learner with no click at all ({@link noInputAnswer}). */
+export function answeredWithNoInput(facts: MoveFacts, aim: GroundClickAim): boolean {
+  return noInputAnswer(facts, aim) !== null;
 }
 
 /** A tile within reach that a ground click answers from the tell. */
@@ -91,7 +111,7 @@ export interface AnsweringTile {
  * (a step back from which the next wave must be answerable).
  */
 export function someTileAnswers(facts: MoveFacts, aim: GroundClickAim): boolean {
-  return tilesWithinReach(facts.from).some((tile) => answeringTile(facts, aim, tile) !== null);
+  return tilesWithinReach(facts.from, aim.reach).some((tile) => answeringTile(facts, aim, tile) !== null);
 }
 
 /**
@@ -104,12 +124,12 @@ export function plainClick(
   aim: GroundClickAim,
   tile: Tile,
   before: readonly TakeInput[] = [],
-): { readonly readTick: number; readonly reached: boolean } | null {
+): { readonly readTick: number; readonly reached: boolean; readonly costs: Cost } | null {
   const result = judged(facts, aim, { to: tile }, before);
   if (result === null || !result.accepted) return null;
   const readTick = readTickOf(aim, result.move);
   const [x, y] = result.move.at(readTick);
-  return { readTick, reached: x === tile[0] && y === tile[1] };
+  return { readTick, reached: x === tile[0] && y === tile[1], costs: result.costs };
 }
 
 /** How a click on `tile` answers from the tell, if it does. */
@@ -143,10 +163,13 @@ export function exampleStep(
 ): ExampleStep | null {
   const ctrl = example.ctrl === true ? { ctrl: true } : {};
   const result = judged(facts, aim, { to: example.to, ...ctrl }, before);
-  if (result === null || !result.accepted) return null;
+  // A click with a cost is the last resort of `stepFrom`, wherever the learner stands.
+  if (result === null || !result.accepted || result.costs !== FREE) return null;
   const readTick = readTickOf(aim, result.move);
   const [x, y] = result.move.at(readTick);
-  if (example.ctrl !== true && sameTile([x, y], example.to)) return { tellTick: facts.tick, readTick, step: [x, y] };
+  if (example.ctrl !== true && (aim.cutShort === true || sameTile([x, y], example.to))) {
+    return { tellTick: facts.tick, readTick, step: example.to };
+  }
   const plain = plainClick(facts, aim, [x, y], before);
   return plain === null ? null : { tellTick: facts.tick, readTick: plain.readTick, step: [x, y] };
 }
@@ -190,12 +213,16 @@ export function stepMark(
  *
  * 1. one of the tiles the aim teaches (`GroundClickAim.marks`: the step the lesson teaches against
  *    this mechanic as the learner's fight shows it), if its click answers and stands them on it by
- *    the read tick; of two, the one nearest `landing`;
+ *    the read tick (or whenever it answers, where the next click cuts the run short: `cutShort`); of two,
+ *    the one nearest `landing`;
  * 2. else the answering tile nearest the learner that the click stands them on by the read tick: the
  *    least move that answers;
  * 3. else the nearest tile whose click answers although they are still on their way at the read
  *    tick (a run through), and last the example's own click (`example`) where that answers from
  *    here: the tile to click, then, rather than where they will stand.
+ *
+ * A tile whose click answers at a cost (`GroundClickAnswer.costs`, `GroundClickAim.runsInto`) is marked only when none of these
+ * finds one without: then the same order again, taking those too, and one a roll decides (`unsure`) last.
  *
  * A learner on the move (`MoveFacts.onward`) can also click the tile they are on, which stops them:
  * it is the least move of all, and marked like any other where it answers. For one standing it is
@@ -216,13 +243,29 @@ export function stepFrom(
   stood: Tile = landing,
   before: readonly TakeInput[] = [],
 ): ExampleStep | null {
-  const first = (tiles: readonly Tile[], key: (tile: Tile) => number[], reached: boolean): ExampleStep | null => {
+  /** Each tile's answer, projected once however many of the orders below ask for it. */
+  const answers = new Map<string, ReturnType<typeof plainClick>>();
+  const answerOf = (tile: Tile) => {
+    const key = `${tile}`;
+    let answer = answers.get(key);
+    if (answer === undefined) {
+      answer = plainClick(facts, aim, tile, before);
+      answers.set(key, answer);
+    }
+    return answer;
+  };
+  const first = (
+    tiles: readonly Tile[],
+    key: (tile: Tile) => number[],
+    reached: boolean,
+    most: Cost,
+  ): ExampleStep | null => {
     const order = tiles
       .map((tile) => ({ tile, key: key(tile) }))
       .sort((a, b) => (sortsBefore(a.key, b.key) ? -1 : sortsBefore(b.key, a.key) ? 1 : 0));
     for (const { tile } of order) {
-      const answer = plainClick(facts, aim, tile, before);
-      if (answer !== null && (answer.reached || !reached)) {
+      const answer = answerOf(tile);
+      if (answer !== null && (answer.reached || !reached) && answer.costs <= most) {
         return { tellTick: facts.tick, readTick: answer.readTick, step: tile };
       }
     }
@@ -244,13 +287,14 @@ export function stepFrom(
     tile[0],
     tile[1],
   ];
-  const within = standing ? tilesWithinReach(facts.from) : [facts.from, ...tilesWithinReach(facts.from)];
-  return (
-    first(taught, towardLanding, true) ??
-    first(within, leastMove, true) ??
-    first(within, leastMove, false) ??
-    (example === undefined || example.ctrl === true ? null : first([example.to], leastMove, false))
-  );
+  const near = tilesWithinReach(facts.from, aim.reach);
+  const within = standing ? near : [facts.from, ...near];
+  const search = (most: Cost) =>
+    first(taught, towardLanding, aim.cutShort !== true, most) ??
+    first(within, leastMove, true, most) ??
+    first(within, leastMove, false, most) ??
+    (example === undefined || example.ctrl === true ? null : first([example.to], leastMove, false, most));
+  return search(FREE) ?? search(COSTS) ?? search(UNSURE);
 }
 
 function sameTile(a: Tile, b: Tile): boolean {

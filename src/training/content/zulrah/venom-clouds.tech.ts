@@ -23,6 +23,15 @@ export default tech({
   topic: 'Venom clouds',
   // "Ghost" and "Visual aids" are the strip's own labels (`HELP_LABELS`, `TrainingStrip`).
   about: 'Get to the west side without touching a cloud. Try the Ghost under Visual aids.',
+  // The seek ends a tick before rotation 2's blue middle phase dives; Zulrah's attacks are off, so
+  // nothing is said of what blue or red did before it.
+  teaching: {
+    opening: 'Venom clouds will cover the northeast tip.',
+    focus:
+      'Watch blue Zulrah dive in the middle. When green surfaces in the west, run around the bottom of the island.',
+    ending: 'Leaving as green surfaced let you cross before the clouds landed.',
+  },
+  aliases: ['venom', 'clouds', 'crossing'],
   evidence: [
     'docs/encounters/zulrah-facts-spec.md#mechanics',
     'docs/encounters/zulrah-facts-spec.md#measured-in-the-captures',

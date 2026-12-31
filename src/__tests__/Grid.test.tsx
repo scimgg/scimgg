@@ -478,6 +478,54 @@ describe('Grid', () => {
     expect(view()).toEqual({ yaw: waves.yaw, pitch: waves.pitch, fovScale: waves.zoom ?? OSRS_DEFAULT_FOV_SCALE });
   });
 
+  it('opens a lesson on its own view though its tick is not the first, and keeps the player’s on the same view', () => {
+    const inferno = { ...gridProps, rendererType: 'webgl' as const, encounterKind: 'inferno' };
+    const at = (currentTick: number, infernoStartWave: string): SimulationState => ({
+      ...mockState,
+      currentTick,
+      mechanicsConfig: { ...mockState.mechanicsConfig, infernoStartWave },
+    });
+    /** The world a lesson set up, published with its state. */
+    const opened = (wave: string) => {
+      const simulationState = at(18, wave);
+      const { encounter, mechanicsConfig } = simulationState;
+      return { simulationState, lessonOpening: { encounter, mechanicsConfig } };
+    };
+    const { rerender } = render(<Grid {...inferno} simulationState={at(10, '30')} />);
+    const projection = viewportProps.current?.projection3D;
+    if (!projection) throw new Error('Expected the 3D viewport props');
+    const view = () => {
+      const { yaw, pitch, fovScale } = projection.getCameraState();
+      return { yaw, pitch, fovScale };
+    };
+    const openingView = (infernoStartWave: string) => {
+      const { yaw, pitch, zoom } = encounterDefaultCamera('inferno', { infernoStartWave });
+      return { yaw, pitch, fovScale: zoom ?? OSRS_DEFAULT_FOV_SCALE };
+    };
+    projection.updateCamera({ yaw: 77, pitch: -40, fovScale: 300 });
+    const own = view();
+
+    // The same view: the player's camera carries over, into the lesson and through its retries.
+    rerender(<Grid {...inferno} {...opened('30')} />);
+    rerender(<Grid {...inferno} {...opened('30')} />);
+    expect(view()).toEqual(own);
+    // Another view, on the same late tick.
+    const zuk = opened('69');
+    rerender(<Grid {...inferno} {...zuk} />);
+    expect(view()).toEqual(openingView('69'));
+    projection.updateCamera({ yaw: 33 });
+    const turned = view();
+    // The same opening again is no new one, whatever tick is shown beside it.
+    rerender(<Grid {...inferno} {...zuk} simulationState={at(25, '69')} />);
+    rerender(<Grid {...inferno} {...zuk} simulationState={at(19, '69')} />);
+    expect(view()).toEqual(turned);
+    // The fight shown moved to another view since, and back: the next opening is aimed at afresh.
+    rerender(<Grid {...inferno} {...zuk} simulationState={at(30, '30')} />);
+    expect(view()).toEqual(turned);
+    rerender(<Grid {...inferno} {...opened('69')} />);
+    expect(view()).toEqual(openingView('69'));
+  });
+
   it('opens a Retry Wave made during the wave 68 to 69 cutscene on wave 69’s view, not the cutscene’s leftovers', () => {
     const inferno = { ...gridProps, rendererType: 'webgl' as const, encounterKind: 'inferno' };
     const at = (currentTick: number, infernoStartWave: string): SimulationState => ({

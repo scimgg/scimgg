@@ -149,7 +149,9 @@ export function followGuided(
         marked: aim.mark!.step,
         refuses: (to) => {
           const answer = aim.answer({ kind: 'walk', to }, []);
-          return 'declined' in answer ? answer.declined : answer.accepted ? null : answer.reason;
+          if ('declined' in answer) return answer.declined;
+          if ('unknown' in answer) return answer.unknown;
+          return answer.accepted ? null : answer.reason;
         },
       };
       holds.push(hold);

@@ -101,8 +101,8 @@ beforeEach(() => {
 });
 afterEach(() => restoreArena());
 
-const WAVE_PROMPT = 'Wave: step into it.';
-const RETURN_PROMPT = 'Back to your tile.';
+const WAVE_PROMPT = 'Step into the wave.';
+const RETURN_PROMPT = 'Return to your tile.';
 
 /** A wave step of the example: its section, offset and the tick of its tell. */
 interface WaveStep {
@@ -504,17 +504,16 @@ describe('the wave step a learner meets in Guided', () => {
     });
   });
 
-  it('where a click cannot be projected, refuses that click with why; on a held walk, does not hold', () => {
+  it('where a click cannot be projected, takes it for the fight to decide; on a held walk, does not hold', () => {
     const { tell } = play(world, step.tell, null);
     const low = { ...tell, state: { ...tell.state, runEnergy: { energy: 0 } } } as Sample;
     const far = walk([tell.state.playerPosition[0], tell.state.playerPosition[1] - 8]);
     // Still held: a step within reach clears the wave without running.
     const { held, response } = guided(low, far);
     expect(held).not.toBeNull();
-    expect(response).toMatchObject({ kind: 'wrong' });
-    expect(response?.kind === 'wrong' ? response.explanation : '').toContain(
-      'Guided cannot tell where that click takes you',
-    );
+    // Energy could run out on the way, so nothing says it fails. It is never the tile marked.
+    expect(response).toEqual({ kind: 'stage', complete: true });
+    expect(held!.required[0].aim!.mark!.step).not.toEqual(far.kind === 'walk' ? far.to : null);
     expect(guided(low, walk(step.to)).response).toEqual({ kind: 'stage', complete: true });
     const stuck = guided({ ...tell, walkHeld: true }, walk(step.to));
     expect(stuck.held).toBeNull();

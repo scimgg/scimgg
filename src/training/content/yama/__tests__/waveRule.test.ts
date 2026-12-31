@@ -600,9 +600,9 @@ const NEIGHBORS: readonly (readonly [number, number])[] = [
  */
 describe('why a wave hit: the timing, or where the learner stood', () => {
   // The timing is what the waves tip answers; where they stood is not, so that reason declines the tip.
-  const TIMING: MissReason = { reason: 'A shadow wave hit you. At two tiles away it is too late.' };
+  const TIMING: MissReason = { reason: 'A shadow wave hit you. Move sooner. Two tiles away is too late.' };
   const PLACE: MissReason = {
-    reason: 'A shadow wave hit you. Stand on the middle tile, where its two arms cross: one step works there.',
+    reason: 'A shadow wave hit you. Stand where its two arms cross so you can skip it in one step.',
     untipped: true,
   };
   const [check] = shadowWaves.sections[0].goal.expect;

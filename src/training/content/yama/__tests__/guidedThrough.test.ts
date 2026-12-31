@@ -104,8 +104,8 @@ describe('Guided, clicking Yama only when a hold asks', () => {
   }
 });
 
-const WAVE_PROMPT = 'Wave: step into it.';
-const RETURN_PROMPT = 'Back to your tile.';
+const WAVE_PROMPT = 'Step into the wave.';
+const RETURN_PROMPT = 'Return to your tile.';
 const BACK_PROMPT = 'Attack Yama again.';
 
 /** Whether the example's decision at `offset` of `sectionId` is a step back before a following wave. */
@@ -135,7 +135,7 @@ describe('the step back after a wave, as the wave lessons author it', () => {
             // The walk straight after a wave step, home: the step back. After a wave inside a burst
             // the next walk is a Shadow Crash step instead, and the crash steps lead home.
             if (input.decision !== WAVE_PROMPT || back === undefined) return;
-            if (/^Fireballs /.test(back.decision ?? '')) return;
+            if (/^(?:Fireballs|Diagonal fireballs)\b/.test(back.decision ?? '')) return;
             expect(back.input).toEqual(walkTo(HOME));
             const waveFollows = walks.slice(index + 2).some((later) => later.decision === WAVE_PROMPT);
             expect(back.decision, `${world.id} ${section.id} +${back.beforeOffset}`).toBe(
@@ -325,7 +325,7 @@ function playGuided(
     const here = example(hold.sectionId).filter((each) => each.beforeOffset === hold.offset);
     for (const step of hold.steps) {
       if (here.some((input) => input.decision === step.text)) continue;
-      if (step.text !== 'Other flare: attack it.' && step.text !== BACK_PROMPT) continue;
+      if (step.text !== 'Attack the other flare.' && step.text !== BACK_PROMPT) continue;
       const waited = example(hold.sectionId)
         .filter((input) => input.decision === step.text && input.beforeOffset < hold.offset)
         .at(-1);

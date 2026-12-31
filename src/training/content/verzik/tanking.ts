@@ -48,6 +48,7 @@ const ROUTES = {
     ],
     tile: (): Tile => [32, 23],
     about: 'Keep her in place and get a swing in between every attack.',
+    focus: 'Count her attack as 1. Click under Verzik on 6, then click her again on 7.',
     tip: 'Her attack is 1. Click under on 6, Verzik on 7.',
   },
   away: {
@@ -56,19 +57,20 @@ const ROUTES = {
     says: [
       { step: 'First swing is tick 6. Step out.' },
       { step: 'Out on tick 6, Verzik on tick 7.' },
-      { step: "Out of reach, she can't choose melee." },
+      { step: "She can't melee you from there." },
       { step: 'Out on 7 is too late.' },
       { click: 'She follows, so leave room behind you.' },
     ],
     // She follows a tile at a time, so each step lands two tiles south of her.
     tile: (index: number): Tile => [32, 21 - index],
     about: 'Let her follow you and get a swing in between every attack.',
+    focus: 'Count her attack as 1. Click out of melee range on 6, then click Verzik on 7.',
     tip: 'Her attack is 1. Click out on 6, Verzik on 7.',
   },
 } satisfies Record<string, { says: readonly StepLines[]; [field: string]: unknown }>;
 
 export function tanking(route: keyof typeof ROUTES): Omit<Tech, 'goalVersion'> {
-  const { title, prompt, says, tile, about, tip } = ROUTES[route];
+  const { title, prompt, says, tile, about, focus, tip } = ROUTES[route];
   const avoided = avoidedFrom(route);
   const steps = ATTACKS.map((attack, index) => ({ at: attack - 1, input: walkTo(tile(index)) }));
   const example = steps.flatMap(({ at, input }, index) => {
@@ -101,6 +103,7 @@ export function tanking(route: keyof typeof ROUTES): Omit<Tech, 'goalVersion'> {
     topic: 'Tanking',
     pauseAfterAttempt: true,
     about,
+    teaching: { focus },
     evidence: [
       'docs/encounters/verzik-facts-spec.md#phase-3-tanking-lessons',
       'docs/encounters/verzik-facts-spec.md#basic-attacks-and-rotation',

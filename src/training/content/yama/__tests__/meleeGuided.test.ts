@@ -32,8 +32,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const STEP_OUT = 'Before he swings: step out of melee range.';
-const STEP_IN = 'Step in: attack Yama.';
+const STEP_OUT = 'Step out of melee range now.';
+const STEP_IN = 'Click Yama to step in.';
 
 /** What a hold's instruction asks for, read from its words and the marked tile alone. */
 function asked(instruction: string, view: TrainingSessionView): TakeInput {
@@ -196,9 +196,7 @@ describe('Step out of the swing, in Guided, following only the holds', () => {
         return walkTo(DIAGONAL);
       },
     });
-    expect(played.refusals).toEqual([
-      'You would still be in melee range when he picks his attack. Step at least one tile away from him.',
-    ]);
+    expect(played.refusals).toEqual(['That leaves you in melee range. Leave a tile between you and Yama.']);
     for (const cycle of CYCLES) expect(played.hits.get(cycle) ?? 0, cycle).toBeGreaterThan(0);
     expect(played.swings).toEqual([]);
     expect(played.notes).toEqual([]);

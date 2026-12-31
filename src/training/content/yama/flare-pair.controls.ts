@@ -40,11 +40,11 @@ export default controls(flarePair, [
     },
     passes: true,
   },
-  { name: 'no Mark of Darkness', take: moved(isMark, null), failsOn: fail('a flare took two casts', 68) },
+  { name: 'no Mark of Darkness', take: moved(isMark, null), failsOn: fail('a flare survived a cast', 68) },
   {
     name: 'Mark of Darkness after the first cast leaves',
     take: moved(isMark, 6),
-    failsOn: fail('a flare took two casts', 68),
+    failsOn: fail('a flare survived a cast', 68),
   },
   { name: 'Mark of Darkness on the tick before the first cast', take: moved(isMark, 5), passes: true },
   {

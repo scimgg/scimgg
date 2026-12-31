@@ -54,7 +54,7 @@ export default controls(venomClouds, [
       sectionId: 'crossing',
       offset: 1,
       click: walkTo([28, 62]),
-      expect: { refused: 'The clouds will land where that takes you.' },
+      expect: { refused: 'Clouds will land on that tile.' },
     },
   },
   {
@@ -64,7 +64,7 @@ export default controls(venomClouds, [
       sectionId: 'crossing',
       offset: 1,
       click: walkTo([33, 64]),
-      expect: { refused: 'The clouds' },
+      expect: { refused: 'Clouds will land on that tile.' },
     },
   },
 ]);

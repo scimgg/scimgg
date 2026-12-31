@@ -536,6 +536,22 @@ describe('NpcInstanceManager interpolation endpoints', () => {
     expect(manager.getVisualPosition('mob')).toEqual(expected);
   });
 
+  it('stands an NPC still on the tick that moved it when that tick is shown finished', () => {
+    const manager = new NpcInstanceManager();
+    registerType(manager, 9000, 1, 32);
+    const npc = {
+      ...makeSnapshot({ id: 'mob', npcTypeId: 9000, position: [12, 14], size: 1 }),
+      previousPosition: [11, 13] satisfies [number, number],
+    };
+
+    manager.syncInstances([npc], 1, 3000, 10, true);
+    expect(manager.getVisualPosition('mob')).toEqual([12, 14]);
+    expect(manager['movementByActorId'].get('mob')).toBe(false);
+
+    manager.syncInstances([npc], 1, 3000, 10);
+    expect(manager['movementByActorId'].get('mob')).toBe(true);
+  });
+
   it.each([0, 0.5, 1, undefined])('keeps a stationary NPC in place with fraction %s', (fraction) => {
     const manager = new NpcInstanceManager();
     registerType(manager, 9000, 1, 32);

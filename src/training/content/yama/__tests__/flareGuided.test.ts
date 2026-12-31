@@ -41,7 +41,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const FLARE_PROMPTS = ['Flare: attack it.', 'Other flare: attack it.'];
+const FLARE_PROMPTS = ['Attack either flare.', 'Attack the other flare.'];
 const BACK_PROMPT = 'Attack Yama again.';
 const BACK_ADVICE = 'Once both flares are dead, attack Yama again.';
 const YAMA_CLICK = JSON.stringify(phase3.attackYama);
@@ -141,7 +141,7 @@ describe.skipIf(!itemStatsAvailable())('the void flares in Guided, following onl
   it('with the example’s own timing, asks for the second flare on the tick the cast at the first leaves', async () => {
     const played = await playPair(flarePair, { late: 0, first: 0 });
     const next = secondFlareHold(played);
-    expect(next.text).toBe('Other flare: attack it.');
+    expect(next.text).toBe('Attack the other flare.');
     const [firstCast] = [...played.casts.values()][0];
     expect(firstCast).toBe(played.spawned + 5);
     expect(next.tick).toBe(firstCast);
@@ -224,7 +224,7 @@ describe.skipIf(!itemStatsAvailable())('the void flares in Guided, following onl
       });
       const step = {
         name: 'stopped attacking',
-        advice: 'A step cancels your attack. Click Yama again after each step.',
+        advice: 'Moving stops your attack. Click Yama again after each dodge.',
       };
       const flares = { name: 'stopped attacking after the flares', advice: BACK_ADVICE };
       // Before the first pair, a step was the cause; from the first cast at a flare on, never again.

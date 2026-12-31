@@ -32,6 +32,7 @@ import { countNumber, type ResultReceipt, type TrainingSessionView } from '../..
 import { attemptTickBound, sectionCycles, variationName, variationsOf, walkTo } from '../../tech';
 import { exampleTickAt } from '../../track';
 import { type FakeFrame, FakeHost } from '../fakeHost';
+import { inWorld } from '../sessionFixtures';
 import { engineFor, reliesOnItemStats } from '../testEngine';
 
 /**
@@ -97,6 +98,8 @@ export interface Row {
     readonly tip: string | null;
   } | null;
   /** The note's text when the rail renders it (`noteLine`). */
+  /** What Guided is asking for while the fight runs on, as the strip says it. */
+  readonly flowShown: string | null;
   readonly noteShown: string | null;
   /** `missLine(view)`: a Drill's miss as it happens. A view model; the rail does not draw it yet. */
   readonly missModel: string | null;
@@ -354,6 +357,7 @@ class Stage {
   private lastVerdict: TrainingSessionView['lastVerdict'] = null;
   private lastMissKey: string | null = null;
   private lastSkipKey: string | null = null;
+  private lastWatchKey: string | null = null;
   private readonly seenDecisions = new Set<string>();
 
   constructor(
@@ -366,7 +370,9 @@ class Stage {
     this.objects = getEncounterLocInteractions(lesson.situation.encounter);
     this.host = new FakeHost(engineFor(lesson, itemStats));
     this.session = new TrainingSession<FakeFrame>(lesson, this.host, mode, {
-      pickVariation: () => worldIndex,
+      ...inWorld(lesson, worldIndex),
+      // Watch rests on its opening until the learner plays it.
+      ...(mode === 'watch' ? { watch: 'open' as const } : {}),
       // As the app starts it: with the lesson it builds on, from the catalog.
       builtOn: TECHS.find((candidate) => candidate.id === lesson.buildsOn) ?? null,
     });
@@ -517,6 +523,13 @@ class Stage {
     }
     this.receiptsSeen = view.receipts.length;
     if (view.error !== null) notes.push(`error: ${view.error.message} (${view.error.detail})`);
+    // Watch's state and the cycle study's current mark, when either changes.
+    const study = view.watch?.study ?? null;
+    const mark = study?.current == null ? null : study.marks[study.current];
+    const watchKey =
+      view.watch == null ? null : `${view.watch.state}${mark === null ? '' : ` · mark ${mark.tag}: ${mark.label}`}`;
+    if (watchKey !== null && watchKey !== this.lastWatchKey) notes.push(`Watch ${watchKey}`);
+    this.lastWatchKey = watchKey;
     if (view.assisted) notes.push('assisted');
 
     const cycle = view.cycle;
@@ -554,6 +567,7 @@ class Stage {
               wrong: hold.wrong,
               tip: hold.tip ?? null,
             },
+      flowShown: view.guided?.flow?.now === true ? view.guided.flow.text : null,
       noteShown: shownNote === null ? null : shownNote.text,
       missModel: missText,
       skipModel: skipText,
@@ -736,16 +750,31 @@ const HOLDS_ONLY_TICKS = 260;
 export async function playWatch(lesson: Tech, worldIndex: number, itemStats: ObjTypeLoader | null): Promise<Run> {
   const stage = new Stage(lesson, worldIndex, 'watch', itemStats);
   await stage.host.settle();
-  for (let shown = 0; shown < worldIndex; shown++) {
-    stage.session.watch();
-    await stage.host.settle();
+  stage.capture('state', 'opens Watch: the held opening');
+  const opening = stage.view();
+  if (opening.watch?.state !== 'opening' || opening.watch.variation !== worldIndex) {
+    stage.problems.push(
+      `Watch did not open held on world ${worldIndex} (state ${opening.watch?.state}, world ${opening.watch?.variation})`,
+    );
   }
-  stage.capture('state', 'opens Watch');
+  if (stage.host.releases !== 0 || stage.host.fedLog.length > 0 || stage.host.tick()) {
+    stage.problems.push('the demonstration moved before Play was pressed');
+  }
+  stage.session.watch();
+  stage.capture('state', 'presses Play');
   const limit = attemptTickBound(stage.world) + SLACK_TICKS;
   for (let ran = 0; ran < limit && stage.host.tick(); ran++) stage.capture('tick');
-  if (stage.view().transport?.ended !== true) {
+  if (stage.view().watch?.state !== 'ended') {
     stage.problems.push(`the demonstration had not ended after ${limit} ticks (phase ${stage.view().phase})`);
   }
+  // The ending is held: however long it rests there, nothing plays it again.
+  const prepares = stage.host.prepares;
+  stage.host.elapse(60_000);
+  await stage.host.settle();
+  if (stage.host.prepares !== prepares || stage.host.tick() || stage.view().watch?.state !== 'ended') {
+    stage.problems.push('the demonstration did not rest on its ending');
+  }
+  stage.capture('state', 'rests on the held ending');
   // Every decision of the demonstration was made by the demonstrator.
   for (const seen of stage.decisions) seen.made = true;
   return stage.finish('watch', null, itemStats !== null);
@@ -839,6 +868,11 @@ export async function playLive(
       }
     }
     if (!host.tick()) {
+      // Guided held the tick back for what it was asking while the fight ran on: answer it next turn.
+      if (stage.view().phase === 'holding') {
+        stage.capture('state', made.join('; '));
+        continue;
+      }
       stage.problems.push(`the clock stopped at tick ${stage.view().tick} (phase ${stage.view().phase})`);
       break;
     }
@@ -849,9 +883,11 @@ export async function playLive(
   // What follows the end: the verdict's delay, then whatever the session sets up.
   const ended = stage.view().phase;
   if (ended === 'verdict' || stage.view().guided?.state === 'done') {
-    host.elapse(REARM_DELAY_MS);
+    // A result stays as long as it takes to read; Guided's end waits the usual pause.
+    const wait = stage.view().verdictWaitMs ?? REARM_DELAY_MS;
+    host.elapse(wait);
     await host.settle();
-    stage.capture('state', `${REARM_DELAY_MS} ms later`);
+    stage.capture('state', `${wait} ms later`);
   }
   return stage.finish(persona, skippedDecision, itemStats !== null);
 }

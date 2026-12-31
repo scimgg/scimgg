@@ -3,15 +3,18 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { MOBILE_UI_ATTRIBUTE } from '../../../components/ui/mobileSheet';
+import { PRAYER, TAB_ICONS } from '../../../resourcePack';
+import { PrayerType } from '../../../types/simulation';
+import { DEFAULT_HELP } from '../../help';
 import {
   type BeatView,
   type CycleView,
   fakeTrainingView,
+  type PracticeOffer,
   type RecentResult,
   type ResultReceipt,
   type TrainingSessionView,
 } from '../../sessionView';
-
 import { type TrainingControls, TrainingStrip } from '../TrainingStrip';
 
 // Generic copy only: the framework names no encounter (training/__tests__/dependencies.test.ts).
@@ -38,13 +41,16 @@ function controls(): MockControls {
   return {
     start: vi.fn(),
     startDrill: vi.fn(),
+    retryUnaided: vi.fn(),
+    closeReview: vi.fn(),
     startGuided: vi.fn(),
-    canReview: vi.fn(),
+    canReview: vi.fn(() => true),
     restart: vi.fn(),
     keepFighting: vi.fn(),
     solo: vi.fn(),
     guided: vi.fn(),
     watch: vi.fn(),
+    openExample: vi.fn(),
     review: vi.fn(),
     play: vi.fn(),
     pause: vi.fn(),
@@ -259,9 +265,62 @@ describe('Practice console', () => {
     const bar = strip().querySelector('.ts-bar') as HTMLElement;
     expect(bar).toHaveAttribute('data-repeating', 'true');
     expect(bar).toHaveAttribute('data-verdict', 'miss');
+    expect(bar).toHaveTextContent('Clicks');
     expect(bar.querySelectorAll('.ts-bar__cell')).toHaveLength(40);
     expect(bar.querySelectorAll('.ts-bar__cell[data-beat]')).toHaveLength(2);
     expect(bar.querySelectorAll('.ts-bar__cell[data-state="past"]')).toHaveLength(30);
+  });
+
+  describe('a lesson’s count', () => {
+    const count = (now: number) => ({
+      tick: now - 1,
+      count: { startTick: 0, length: 4, beat: { clickOn: 3, acts: 'Boss acts' } },
+    });
+    const cells = () => [...strip().querySelectorAll<HTMLElement>('.ts-bar__cell')];
+
+    it('numbers every tick, with the click’s and the action’s, in place of the cycle’s own bar', () => {
+      const { c, rerender } = mount(
+        fakeTrainingView({ phase: 'live', actions: LIVE_ACTIONS, cycle: rhythm(2, 10), ...count(2) }),
+      );
+      expect(strip().querySelectorAll('.ts-bar')).toHaveLength(1);
+      expect(strip().querySelector('.ts-bar__legend')).toBeNull();
+      expect(cells().map((cell) => cell.textContent)).toEqual(['1', '2', '3 Click', '4 Boss acts']);
+      expect(screen.getByRole('img', { name: 'Count 2 of 4. Click on 3. Boss acts on 4.' })).toBeVisible();
+      expect(cells().map((cell) => cell.dataset.state)).toEqual(['past', 'current', 'ahead', 'ahead']);
+      expect(cells()[2].dataset.beat).toBe('beat');
+      // Held on the click's tick, it stands still there.
+      rerender(
+        <TrainingStrip
+          onLessons={vi.fn()}
+          controls={c}
+          view={fakeTrainingView({ mode: 'guided', phase: 'holding', actions: LIVE_ACTIONS, ...count(3) })}
+        />,
+      );
+      expect(cells()[2].dataset.beat).toBe('now');
+      expect((strip().querySelector('.ts-bar__head') as HTMLElement).style.transition).toBe('none');
+    });
+
+    it('is shown while a Drill waits for its start, in Watch, and not once the learner turns the bar off', () => {
+      const waiting = { phase: 'live', actions: LIVE_ACTIONS, cycle: null, ...count(1) } as const;
+      const { c, rerender } = mount(fakeTrainingView(waiting));
+      expect(cells()).toHaveLength(4);
+      rerender(
+        <TrainingStrip
+          onLessons={vi.fn()}
+          controls={c}
+          view={fakeTrainingView({ ...waiting, help: { ...DEFAULT_HELP, rhythmBar: false } })}
+        />,
+      );
+      expect(cells()).toHaveLength(0);
+      rerender(
+        <TrainingStrip
+          onLessons={vi.fn()}
+          controls={c}
+          view={fakeTrainingView({ ...ALL_STATES.watching, ...count(4) })}
+        />,
+      );
+      expect(cells()[3].dataset.state).toBe('current');
+    });
   });
 
   it('glides the playhead toward the next tick from the published offset, and re-arms per snapshot', () => {
@@ -299,11 +358,10 @@ describe('Practice console', () => {
   it('holds the playhead still when the clock is not running', () => {
     mount(
       fakeTrainingView({
-        mode: 'watch',
-        phase: 'paused',
-        actions: WATCH_ACTIONS,
+        mode: 'guided',
+        phase: 'holding',
+        actions: LIVE_ACTIONS,
         cycle: rhythm(1, 10),
-        transport: { position: 10, captured: 11, length: 80, playing: false, ended: false },
       }),
     );
     const head = strip().querySelector('.ts-bar__head') as HTMLElement;
@@ -311,7 +369,7 @@ describe('Practice console', () => {
     expect(head.style.transition).toBe('none');
   });
 
-  it('scrubs to the frame under the pointer, within the captured frames', () => {
+  it('scrubs to the frame under the pointer, including beyond the initially captured frames in Watch', () => {
     const { c } = mount(ALL_STATES.watching);
     const slider = screen.getByRole('slider', { name: 'Playback position' });
     vi.spyOn(slider, 'getBoundingClientRect').mockReturnValue({
@@ -326,9 +384,9 @@ describe('Practice console', () => {
       toJSON: () => ({}),
     });
     fireEvent.pointerDown(slider, { button: 0, clientX: 110, pointerId: 1 });
-    // Past the captured frames: clamped to the newest one.
+    // Past the captured frames: the session materializes the requested frame.
     fireEvent.pointerDown(slider, { button: 0, clientX: 300, pointerId: 1 });
-    expect(c.seek.mock.calls).toEqual([[10], [40]]);
+    expect(c.seek.mock.calls).toEqual([[10], [199]]);
   });
 
   it('lists every help toggle with its state and changes only the one pressed', () => {
@@ -368,6 +426,93 @@ describe('Practice console', () => {
     expect(c.exit).toHaveBeenCalledTimes(1);
   });
 
+  describe('whether the lap is in step', () => {
+    type Check = NonNullable<TrainingSessionView['check']>;
+    const open: Check = { state: 'open', happened: 'Hit once', answer: null };
+    const line = () => document.querySelector('.ts-check');
+
+    it.each([
+      'watching',
+      'guidedHolding',
+      'drillReminder',
+      'review',
+    ])('says what happened and what to do in %s', (state) => {
+      mount({ ...ALL_STATES[state], check: { state: 'fix', happened: 'Hit twice', answer: 'Swing once.' } });
+      expect(line()).toHaveTextContent('Hit twice Swing once.');
+      expect(line()).toHaveAttribute('data-state', 'fix');
+    });
+
+    it('follows the fight, and is gone without a reading', () => {
+      const { rerender, c, onLessons } = mount(guided({ check: open }));
+      const show = (check: Check | null) =>
+        rerender(<TrainingStrip view={guided({ check })} controls={c} onLessons={onLessons} />);
+      expect(line()).toHaveTextContent(/^Hit once$/);
+      show({ ...open, state: 'good', answer: 'In the lap.' });
+      expect(line()).toHaveTextContent('Hit once In the lap.');
+      show(null);
+      expect(line()).toBeNull();
+    });
+  });
+
+  describe('a lap’s sign, and what Guided asks while the fight runs on', () => {
+    const lap: NonNullable<TrainingSessionView['lap']> = {
+      sign: 'TWO - ONE',
+      parts: [
+        { label: 'TWO', meaning: 'The second.', live: 'In the second.', casts: 3, done: 0 },
+        { label: 'ONE', meaning: 'The first.', live: 'In the first.', casts: 2, done: 2 },
+      ],
+      start: 1,
+      state: 'active',
+      current: 1,
+      next: 0,
+      reason: null,
+    };
+    it.each([
+      ['setup', 'Start at ONE.'],
+      ['active', 'Next: TWO'],
+      ['repeat', 'Back to ONE.'],
+    ] as const)('starts at the part played first and counts only that part’s confirmed casts: %s', (state, said) => {
+      mount(guided({ lap: { ...lap, state, next: state === 'repeat' ? null : 0 } }));
+      const line = screen.getByRole('region', { name: 'Cycle' });
+      expect([...line.querySelectorAll('.ts-lap__part')].map((cell) => cell.textContent)).toEqual(['ONE', 'TWO']);
+      expect(line.querySelector('[aria-current=step]')).toHaveTextContent('ONE');
+      expect(line.querySelectorAll('.ts-lap__casts i')).toHaveLength(2);
+      expect(line.querySelectorAll('[data-done]')).toHaveLength(2);
+      expect(line).toHaveTextContent(said);
+      expect(line).toHaveTextContent('Casts: 2 of 2');
+      expect(line).toHaveTextContent('In the first.');
+      if (state === 'repeat') expect(line).not.toHaveTextContent('Next:');
+    });
+
+    it('withdraws the position, count and next part when the lap is lost', () => {
+      mount(guided({ lap: { ...lap, state: 'off-track', current: null, next: null, reason: 'Your cast was late.' } }));
+      const line = screen.getByRole('region', { name: 'Cycle' });
+      expect(line.querySelector('[data-current]')).toBeNull();
+      expect(line).toHaveTextContent('Off track');
+      expect(line).toHaveTextContent('Your cast was late.');
+      expect(line).toHaveTextContent('Restart to try the cycle again.');
+      expect(line).not.toHaveTextContent(/Casts:|Next:|In the first/);
+    });
+
+    it('says the next input ahead, asks for it on its tick, and says why a wrong one was refused', () => {
+      const flow = (now: boolean, wrong: string | null = null) =>
+        guided({ lap, guided: { state: 'between', hold: null, flow: { text: 'Attack the hand.', now, wrong } } });
+      const { c, rerender } = mount(flow(false));
+      expect(strip()).toHaveTextContent('Next: Attack the hand.');
+      expect(strip()).not.toHaveTextContent('In the first.');
+      rerender(<TrainingStrip onLessons={vi.fn()} view={flow(true)} controls={c} />);
+      expect(strip()).toHaveTextContent('Now: Attack the hand.');
+      rerender(<TrainingStrip onLessons={vi.fn()} view={flow(true, WRONG)} controls={c} />);
+      expect(strip()).toHaveTextContent(`Now: ${WRONG}`);
+      // Held for, it is the hold that says it, once.
+      const held = flow(true);
+      const view = { ...held, phase: 'holding' as const, guided: { ...held.guided!, hold: HOLD } };
+      rerender(<TrainingStrip onLessons={vi.fn()} view={view} controls={c} />);
+      expect(strip()).toHaveTextContent(HOLD.prompt);
+      expect(strip()).not.toHaveTextContent('Attack the hand.');
+    });
+  });
+
   describe('error', () => {
     it('says what went wrong in plain words, retries, and keeps the detail behind a disclosure', () => {
       const { c } = mount(ALL_STATES.error);
@@ -375,40 +520,43 @@ describe('Practice console', () => {
       expect(screen.queryByText('tick 18: seek stopped on 17')).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'Details' }));
       expect(screen.getByText('tick 18: seek stopped on 17')).toBeInTheDocument();
-      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
       expect(c.restart).toHaveBeenCalledTimes(1);
     });
   });
 
   describe('the ghost and the assisted drill', () => {
-    it('says quietly that an assisted drill is not counted', () => {
+    it('names the active aid without repeating the scoring rule', () => {
       mount(ALL_STATES.assisted);
-      expect(screen.getByText('Ghost on · not counted')).toBeInTheDocument();
+      expect(screen.getByText('Ghost on')).toBeInTheDocument();
+      expect(strip()).not.toHaveTextContent(/not counted|Drill results count/);
     });
 
     it('still says so once the ghost is off for the rest of an assisted unit', () => {
       mount(fakeTrainingView({ phase: 'live', actions: LIVE_ACTIONS, assisted: true }));
-      expect(screen.getByText('Assisted · not counted')).toBeInTheDocument();
+      expect(screen.getByText('Assisted')).toBeInTheDocument();
     });
 
     it('tells the learner before they start', () => {
       mount(fakeTrainingView({ help: GHOST_ON, assisted: true }));
-      expect(screen.getByText('Ghost on · not counted')).toBeInTheDocument();
+      expect(screen.getByText('Ghost on')).toBeInTheDocument();
     });
 
     it('explains the recording consequence beside the drill aids before they are changed', () => {
       mount(ALL_STATES.assisted);
       fireEvent.click(screen.getByRole('button', { name: 'Visual aids' }));
-      expect(screen.getByRole('dialog')).toHaveTextContent("Drills with step markers or the ghost don't count.");
+      expect(screen.getByRole('dialog')).toHaveTextContent(
+        'Drill results count, even misses, unless you use the ghost or step markers.',
+      );
     });
 
     it('shows nothing assisted in a recorded drill or outside Drill', () => {
       const { unmount } = mount(ALL_STATES.cycleMiss);
-      expect(screen.queryByText(/not counted/)).toBeNull();
+      expect(screen.queryByText(/Assisted|Ghost on|Step markers on/)).toBeNull();
       unmount();
       // Guided is never recorded, so it carries no tag of its own.
       mount(guided({ help: GHOST_ON, assisted: true }));
-      expect(screen.queryByText(/not counted/)).toBeNull();
+      expect(screen.queryByText(/Assisted|Ghost on|Step markers on/)).toBeNull();
     });
   });
 
@@ -475,7 +623,7 @@ describe('Practice console', () => {
     Object.keys(ALL_STATES),
   )('%s shows the same choices, lesson navigation and exit without imposing a target', (state) => {
     mount(ALL_STATES[state]);
-    for (const name of ['Lessons', 'Exit lesson', 'Watch', 'Guided', 'Drill'])
+    for (const name of ['Lessons', 'Exit lesson', state === 'watching' ? 'Pause' : 'Watch', 'Guided', 'Drill'])
       expect(screen.getByRole('button', { name })).toBeVisible();
     expect(strip().querySelector('meter,progress')).toBeNull();
     expect(strip()).not.toHaveTextContent(/mastery|streak/i);
@@ -489,17 +637,66 @@ describe('Practice console', () => {
     expect(c.startDrill).toHaveBeenCalledOnce();
     click('Watch');
     expect(c.watch).toHaveBeenCalledOnce();
+    expect(c.openExample).not.toHaveBeenCalled();
   });
-  it('a finished demonstration still identifies Watch, and can replay or switch', () => {
+  it('holds the opening, plays directly, and keeps the same transport when paused back at zero', () => {
+    const view = ALL_STATES.watching;
+    const teaching = { opening: 'Start here.', focus: 'Watch the target.', ending: 'The attack missed.' };
+    const opening = fakeTrainingView({
+      ...view,
+      phase: 'paused',
+      transport: { ...view.transport!, position: 0, playing: false },
+      watch: { state: 'opening', teaching, variation: 0, study: null },
+    });
+    const { c, rerender } = mount(opening);
+    const slider = screen.getByRole('slider');
+    expect(screen.getByText(`${teaching.opening} ${teaching.focus}`)).toBeVisible();
+    for (const hint of ['Example', 'Pauses for clicks', 'Full speed']) {
+      expect(screen.getByText(hint)).toBeVisible();
+    }
+    expect(screen.getByText(teaching.ending)).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.queryByRole('button', { name: 'Watch' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Back one tick' })).toBeDisabled();
+    expect(c.watch).not.toHaveBeenCalled();
+    click('Play');
+    const zero = fakeTrainingView({ ...opening, watch: { ...opening.watch!, state: 'paused' } });
+    rerender(<TrainingStrip onLessons={vi.fn()} view={zero} controls={c} />);
+    expect(screen.getByRole('slider')).toBe(slider);
+    click('Forward one tick');
+    expect(c.step).toHaveBeenCalledWith(1);
+    click('Resume');
+    expect(c.watch.mock.calls).toEqual([[], []]);
+    expect(c.openExample).not.toHaveBeenCalled();
+  });
+  it('keeps the focus visible when a lesson has neither an opening nor an ending', () => {
+    const teaching = { focus: 'Watch the target.' };
+    const view = ALL_STATES.watching;
+    const opening = fakeTrainingView({
+      ...view,
+      watch: { state: 'opening', teaching, variation: 0, study: null },
+    });
+    const { c, rerender } = mount(opening);
+    const line = () => strip().querySelector('.ts-observation p[aria-hidden=false]');
+    expect(line()?.textContent).toBe(teaching.focus);
+    rerender(
+      <TrainingStrip
+        onLessons={vi.fn()}
+        controls={c}
+        view={{ ...opening, watch: { ...opening.watch!, state: 'ended' } }}
+      />,
+    );
+    expect(line()?.textContent).toBe(teaching.focus);
+    expect(screen.getByRole('button', { name: 'Replay' })).toBeVisible();
+  });
+  it('the held ending keeps the transport and offers Replay or a direct switch to Guided', () => {
     const watch = ALL_STATES.watching;
     const { c } = mount({ ...watch, transport: { ...watch.transport!, ended: true, playing: false } });
     expect(strip()).toHaveTextContent('Example finished');
-    expect(screen.getByRole('button', { name: 'Watch' })).toHaveAttribute('aria-pressed', 'true');
-    expect(strip()).toHaveTextContent('Play with pauses at each decision.');
-    click('Start Guided');
+    expect(screen.getByRole('slider')).toBeVisible();
+    click('Guided');
     expect(c.startGuided).toHaveBeenCalledOnce();
-    click('Watch again');
-    expect(c.play).toHaveBeenCalledOnce();
+    click('Replay');
+    expect(c.watch).toHaveBeenCalledOnce();
     expect(c.start).not.toHaveBeenCalled();
   });
   it('does not start another attempt after Review until Drill is explicitly chosen', () => {
@@ -541,6 +738,62 @@ describe('Practice console', () => {
     expect(strip().querySelector('[data-state=next]')).toHaveTextContent('Step to the marker.');
     expect(c.start).not.toHaveBeenCalled();
   });
+  it('points to the next unanswered input, keeps feedback, then drops the glyph when the step changes', () => {
+    const target = { kind: 'prayer', prayer: PrayerType.ProtectMagic } as const;
+    const steps = [
+      { text: 'Move first.', done: true },
+      { text: 'Switch prayer.', done: false },
+      { text: 'Attack again.', done: false },
+    ];
+    const hold = { ...HOLD, steps, target, wrong: WRONG, tip: ADVICE };
+    const view = guided({ phase: 'holding', guided: { state: 'holding', hold } });
+    const { c, rerender, onLessons } = mount(view);
+    const glyph = () => strip().querySelector('[data-state="next"] canvas');
+    expect(glyph()).toHaveAttribute('data-src', TAB_ICONS.prayer);
+    expect(strip().querySelector('[data-state="done"]')).toHaveTextContent('Move first.');
+    expect(strip().querySelector('[data-state="later"]')).toHaveTextContent('Attack again.');
+    rerender(<TrainingStrip controls={c} view={view} onLessons={onLessons} openTab="prayer" />);
+    expect(glyph()).toHaveAttribute('data-src', PRAYER.icon('protect_from_magic'));
+    expect(glyph()?.closest('button')).toBeNull();
+    expect(strip()).toHaveTextContent('Click Protect from Magic.');
+    expect(strip()).toHaveTextContent(WRONG);
+    expect(strip()).toHaveTextContent(ADVICE);
+    rerender(<TrainingStrip controls={c} view={ALL_STATES.guidedSteps} onLessons={onLessons} openTab="prayer" />);
+    expect(glyph()).toBeNull();
+    expect(strip().querySelector('[data-state="next"]')).toHaveTextContent('Step to the marker.');
+  });
+  it('points to the Combat tab, then to the attack style by its own button', () => {
+    const target = { kind: 'attack-style', name: 'Longrange', icon: 'powered_staff_longrange.png' } as const;
+    const prompt = 'Switch to Longrange.';
+    const hold = { ...HOLD, prompt, steps: [{ text: prompt, done: false }], target, tip: null };
+    const view = guided({ phase: 'holding', guided: { state: 'holding', hold } });
+    const { c, rerender, onLessons } = mount(view);
+    const glyph = () => strip().querySelector('.ts-target canvas');
+    expect(strip()).toHaveTextContent('Click the Combat tab.');
+    expect(strip()).toHaveTextContent(prompt);
+    expect(glyph()).toHaveAttribute('data-src', TAB_ICONS.combat);
+    // Another tab with controls of its own is not this one's.
+    rerender(<TrainingStrip controls={c} view={view} onLessons={onLessons} openTab="prayer" />);
+    expect(strip()).toHaveTextContent('Click the Combat tab.');
+    rerender(<TrainingStrip controls={c} view={view} onLessons={onLessons} openTab="combat" />);
+    expect(strip()).toHaveTextContent('Click Longrange.');
+    expect(glyph()).toHaveAttribute('data-src', '/assets/ui/combat-styles/powered_staff_longrange.png');
+    expect(glyph()?.closest('button')).toBeNull();
+  });
+  it.each(['guided', 'solo'] as const)('explains the two modes only before first practice in %s', (mode) => {
+    const rule = 'Guided pauses for your clicks. Drill runs without pauses.';
+    const setup = fakeTrainingView({ mode, phase: 'preparing', practiceRuleDue: true });
+    const { c, rerender, onLessons } = mount({ ...setup, practiceRuleDue: false });
+    expect(strip()).not.toHaveTextContent(rule);
+    for (const phase of ['preparing', 'ready'] as const) {
+      rerender(<TrainingStrip view={{ ...setup, phase }} controls={c} onLessons={onLessons} />);
+      expect(strip()).toHaveTextContent(rule);
+    }
+    for (const phase of ['live', 'holding', 'verdict', 'preparing'] as const) {
+      rerender(<TrainingStrip view={{ ...setup, phase }} controls={c} onLessons={onLessons} />);
+      expect(strip()).not.toHaveTextContent(rule);
+    }
+  });
   it.each([
     'guidedReminder',
     'drillReminder',
@@ -569,7 +822,7 @@ describe('Practice console', () => {
   });
   it('allows Drill once Guided finishes without ever counting Guided', () => {
     const { c } = mount(ALL_STATES.guidedDone);
-    expect(strip()).toHaveTextContent('Step markers in Visual aids');
+    expect(strip()).toHaveTextContent('Guided finished.');
     click('Start Drill');
     expect(c.startDrill).toHaveBeenCalledOnce();
     expect(strip()).not.toHaveTextContent('clean');
@@ -598,6 +851,67 @@ describe('Practice console', () => {
       ...extras,
     });
   }
+  it('separates the live number from the frozen receipt, including when a later interruption has no judgment', () => {
+    const interrupted = { ...miss, id: 2, unit: null, outcome: 'interrupted' as const, reason: null };
+    const view = run([miss, interrupted], { runningAttempt: 7, latestJudged: miss });
+    const { c, rerender } = mount(view);
+    click('Results, miss');
+    expect(strip()).toHaveTextContent('Attempt 7 running');
+    expect(strip()).toHaveTextContent('Last result: Attempt 1 missed.');
+    expect(strip()).toHaveTextContent(REASON);
+    expect(screen.queryByRole('button', { name: 'Review miss' })).toBeNull();
+    rerender(<TrainingStrip view={{ ...view, runningAttempt: null }} controls={c} onLessons={vi.fn()} />);
+    expect(strip()).not.toHaveTextContent(/running/);
+    rerender(<TrainingStrip view={{ ...view, runningAttempt: undefined }} controls={c} onLessons={vi.fn()} />);
+    expect(strip()).toHaveTextContent('Attempt 2 running');
+  });
+  it('keeps the last recorded result distinct from a later assisted judgment', () => {
+    const aided = { ...miss, assisted: true, reason: null, outcome: 'clean' as const, id: 2, unit: 2 };
+    mount(run([miss, aided], { runningAttempt: 3, latestJudged: aided, reviewableReceipt: miss.id }));
+    click('Results, clean');
+    expect(strip()).toHaveTextContent('Attempt 3 running');
+    expect(strip()).toHaveTextContent('Last result: Attempt 2 clean.');
+    expect(strip()).toHaveTextContent('Last counted: Attempt 1 missed.');
+    expect(screen.queryByRole('button', { name: 'Review miss' })).toBeNull();
+    click('Earlier');
+    expect(screen.getByRole('button', { name: 'Review miss' })).toBeVisible();
+    expect(strip()).not.toHaveTextContent('Last result:');
+  });
+  it('checks Review at render and again at dispatch, and omits Next without a destination handler', () => {
+    const view = run([miss], {
+      phase: 'verdict',
+      latestJudged: miss,
+      next: { techId: 'following', courseId: 'course', title: 'The following lesson', revisit: false },
+    });
+    const { c, rerender } = mount(view);
+    expect(screen.queryByRole('button', { name: /Next:/ })).toBeNull();
+    c.canReview.mockReturnValue(false);
+    click('Review miss');
+    expect(c.review).not.toHaveBeenCalled();
+    rerender(<TrainingStrip view={view} controls={c} onLessons={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: 'Review miss' })).toBeNull();
+    click('Results, miss');
+    expect(screen.queryByRole('button', { name: 'Review miss' })).toBeNull();
+  });
+  it.each([
+    [{ ghost: true, stepMarkers: false }, 'The ghost was on'],
+    [{ ghost: false, stepMarkers: true }, 'Step markers were on'],
+    [{ ghost: true, stepMarkers: true }, 'The ghost and step markers were on'],
+    [undefined, 'Aids were on'],
+  ] as const)('explains the aids in the receipt rather than the current toggles: %j', (aids, cause) => {
+    const aided = { ...miss, assisted: true, aids };
+    const { c } = mount(run([aided], { latestJudged: aided, phase: 'verdict' }));
+    expect(strip()).toHaveTextContent(`${cause}, so this Drill didn't count toward progress.`);
+    expect(screen.queryByRole('button', { name: /Next:/ })).toBeNull();
+    if (aids) {
+      click('Retry with aids');
+      if (aids.ghost) expect(c.setHelp).toHaveBeenCalledWith('ghost', true);
+      if (aids.stepMarkers) expect(c.setHelp).toHaveBeenCalledWith('drillStepMarkers', true);
+      expect(c.restart).toHaveBeenCalledOnce();
+    }
+    click('Retry unaided');
+    expect(c.retryUnaided).toHaveBeenCalledOnce();
+  });
   it('offers the fight only on the latest resting attempt, alongside review, and exits through the session', () => {
     const latest = { ...miss, id: 2, unit: 2 };
     const { c, destinations } = mount(run([miss, latest], { phase: 'verdict', awaitsRestart: true }));
@@ -647,7 +961,7 @@ describe('Practice console', () => {
       tick: 8,
       name: 'hit',
       reason: REASON,
-      tip: 'Four tiles away: click toward it.',
+      tip: 'From the middle, step toward the wave when it is four tiles away.',
     };
     const review = { ...missed, evidence: missed.name };
     const { c, rerender } = mount(run([], { missed, review }));
@@ -659,9 +973,13 @@ describe('Practice console', () => {
     );
     expect(screen.queryByRole('button', { name: 'Review miss' })).toBeNull();
     rerender(
-      <TrainingStrip onLessons={vi.fn()} controls={c} view={run([miss], { phase: 'verdict', missed, review })} />,
+      <TrainingStrip
+        onLessons={vi.fn()}
+        controls={c}
+        view={run([{ ...miss, tip: missed.tip }], { phase: 'verdict', missed, review })}
+      />,
     );
-    expect(strip()).toHaveTextContent('Repeats soon, or restart now.');
+    expect(strip()).toHaveTextContent('Next attempt starts soon.');
     expect(strip()).toHaveTextContent(missed.tip);
     c.canReview.mockReturnValue(true);
     click('Review miss');
@@ -698,7 +1016,7 @@ describe('Practice console', () => {
     expect(strip()).toHaveTextContent('You moved too late.');
     expect(strip()).toHaveTextContent('Move a tick earlier.');
     expect(strip()).toHaveTextContent('Swings 3');
-    expect(strip()).not.toHaveTextContent('Repeats soon');
+    expect(strip()).not.toHaveTextContent('Next attempt starts soon.');
     click('Try again');
     click('Keep fighting');
     click('Other lessons');
@@ -751,12 +1069,16 @@ describe('Practice console', () => {
     };
     expect(said({}).includes('Auto-repeat')).toBe(repeats);
     expect(said({ phase: 'preparing' }).includes('Auto-repeat')).toBe(repeats);
-    const offered = said({
-      mode: 'guided',
-      phase: 'ready',
-      guided: { state: 'done', hold: null, playedThrough: true },
-    });
-    expect(offered).toContain(
+    mount(
+      run([], {
+        drillRepeats: repeats,
+        mode: 'guided',
+        phase: 'ready',
+        guided: { state: 'done', hold: null, playedThrough: true },
+      }),
+    );
+    fireEvent.pointerEnter(screen.getByRole('button', { name: 'Drill' }), { pointerType: 'mouse' });
+    expect(document.body).toHaveTextContent(
       repeats ? 'Play at full speed. Repeats automatically.' : 'Play at full speed. Pause for results.',
     );
   });
@@ -769,12 +1091,12 @@ describe('Practice console', () => {
       }),
     );
     expect(strip()).toHaveTextContent('Clean.');
-    expect(strip()).toHaveTextContent('Repeats soon');
+    expect(strip()).toHaveTextContent('Next attempt starts soon.');
   });
 
   it('only offers Play again when the ending rests, and starts the next attempt on request', () => {
     const { c } = mount(run([], { phase: 'verdict', ending: 'The fight is over.', awaitsRestart: true }));
-    expect(strip()).not.toHaveTextContent('Repeats soon');
+    expect(strip()).not.toHaveTextContent('Next attempt starts soon.');
     click('Play again');
     expect(c.restart).toHaveBeenCalledTimes(1);
   });
@@ -792,7 +1114,7 @@ describe('Practice console', () => {
     expect(strip()).toHaveTextContent('The fight is over.');
     expect(strip().querySelector('.ts-bar')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Restart' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Start Drill' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Start Drill' })).toBeVisible();
     click('Play again');
     expect(c.restart).toHaveBeenCalledOnce();
   });
@@ -875,7 +1197,7 @@ describe('Practice console', () => {
       tick: 6,
       name: 'wave',
       reason: 'A shadow wave hit you.',
-      tip: 'Four tiles away: click toward it.',
+      tip: 'From the middle, step toward the wave when it is four tiles away.',
     };
     const second = {
       ...slip,
@@ -885,35 +1207,222 @@ describe('Practice console', () => {
     };
     mount(run([{ ...miss, reason: slip.reason, tip: slip.tip, slips: [slip, second] }]));
     click(/Results, miss/);
-    expect(screen.getByText(slip.reason).nextElementSibling).toHaveTextContent(slip.tip);
+    expect(screen.getByText(slip.tip).nextElementSibling).toHaveTextContent(slip.reason);
     click('Details');
     expect(screen.getAllByText(slip.tip)).toHaveLength(1);
     expect(screen.getByText(second.reason).nextElementSibling).toHaveTextContent(second.tip);
   });
   it('keeps the instruction above the tip only on the Guided hold that supplies it', () => {
     const v = ALL_STATES.guidedWrong;
-    const tip = 'Four tiles away: click toward it.';
+    const tip = 'From the middle, step toward the wave when it is four tiles away.';
     const { c, rerender } = mount({ ...v, guided: { ...v.guided!, hold: { ...v.guided!.hold!, tip } } });
     expect(screen.getByText(tip)).toBeVisible();
     rerender(<TrainingStrip onLessons={vi.fn()} controls={c} view={v} />);
     expect(screen.queryByText(tip)).toBeNull();
   });
   it('opens the offered lesson for reading without discarding the selected result', () => {
-    const open = vi.fn();
+    const practice = vi.fn();
     const v = run([miss]);
-    const offersFor = vi.fn(() => [{ techId: 'one', title: 'Dodge the fireballs', checks: ['hit'] }]);
+    const one: PracticeOffer = { techId: 'one', title: 'Dodge the fireballs', checks: ['hit'] };
+    const offersFor = vi.fn((): PracticeOffer[] => [one]);
     render(
-      <TrainingStrip onLessons={vi.fn()} controls={controls()} view={v} offersFor={offersFor} onOpenLesson={open} />,
+      <TrainingStrip onLessons={vi.fn()} controls={controls()} view={v} offersFor={offersFor} onPractice={practice} />,
     );
     click(/Results, miss/);
     expect(offersFor).toHaveBeenCalledWith(miss);
-    expect(open).not.toHaveBeenCalled();
+    expect(practice).not.toHaveBeenCalled();
     click('View lesson: Dodge the fireballs');
-    expect(open.mock.calls).toEqual([['one']]);
+    expect(practice.mock.calls).toEqual([[one]]);
     expect(screen.getByRole('dialog', { name: 'Results' })).toBeVisible();
-    click('About this lesson');
-    expect(open).toHaveBeenLastCalledWith(v.techId);
+    // Separate practice is in no list: the offer starts it, on the world it names.
+    const two = {
+      techId: 'two',
+      title: 'Move as the boss turns',
+      checks: ['hit'],
+      variation: 3,
+      unlisted: true,
+    } as const;
+    offersFor.mockReturnValue([two]);
+    click(/Results, miss/);
+    click(/Results, miss/);
+    click('Watch: Move as the boss turns');
+    expect(practice).toHaveBeenLastCalledWith(two);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
+  describe('after a miss', () => {
+    const offer = (techId: string, more: Partial<PracticeOffer> = {}): PracticeOffer => ({
+      techId,
+      title: `Practice ${techId}`,
+      checks: ['hit'],
+      ...more,
+    });
+    function missed(offers: PracticeOffer[], receipt: ResultReceipt = miss, view: Partial<TrainingSessionView> = {}) {
+      const c = controls();
+      const onPractice = vi.fn();
+      const shown = { ...run([receipt]), phase: 'verdict' as const, actions: LIVE_ACTIONS, ...view };
+      render(
+        <TrainingStrip
+          onLessons={vi.fn()}
+          controls={c}
+          view={shown}
+          offersFor={() => offers}
+          onPractice={onPractice}
+        />,
+      );
+      return { c, onPractice };
+    }
+
+    it.each([
+      ['listed', offer('one')],
+      ['unlisted', offer('two', { unlisted: true, variation: 3 })],
+    ] as const)('offers the one lesson that practices it, %s', (_, only) => {
+      const { onPractice, c } = missed([only]);
+      click(`Practice: ${only.title}`);
+      expect(onPractice.mock.calls).toEqual([[only]]);
+      expect(c.restart).not.toHaveBeenCalled();
+    });
+    it.each([
+      ['the way back in a recovery lesson', true, 'Show how to recover', 'Practice: Practice one'],
+      ['the practice in any other', false, 'Practice: Practice one', 'Show this case done right'],
+    ] as const)('shows one next step where it has both, %s, with the other in Results', (_, recovery, shown, other) => {
+      const both = { ...miss, matching: { variation: 2, recovery } };
+      const { c, onPractice } = missed([offer('one')], both);
+      expect(screen.queryByRole('button', { name: other })).toBeNull();
+      click(shown);
+      expect(c.openExample).toHaveBeenCalledTimes(recovery ? 1 : 0);
+      expect(onPractice).toHaveBeenCalledTimes(recovery ? 0 : 1);
+      click(/Results, miss/);
+      expect(screen.getByRole('button', { name: /^Show / })).toBeVisible();
+      expect(screen.getByRole('button', { name: 'View lesson: Practice one' })).toBeVisible();
+    });
+    it('shows the example where there is no one lesson to practice, and the practice where the case is not known', () => {
+      missed([offer('one'), offer('two')], { ...miss, matching: { variation: 2, recovery: false } });
+      expect(screen.getByRole('button', { name: 'Show this case done right' })).toBeVisible();
+      cleanup();
+      missed([offer('one')], miss);
+      expect(screen.getByRole('button', { name: 'Practice: Practice one' })).toBeVisible();
+    });
+    it('shows it on a miss the fight goes on from by the same rule, from what that miss carries', () => {
+      const missed = { tick: 7, sectionId: 'lane', cycle: 2, name: 'hit', reason: REASON };
+      const help = { practice: [], setup: 'west', matching: { variation: 4, recovery: false } };
+      const c = controls();
+      const onPractice = vi.fn();
+      const offersFor = vi.fn(() => [offer('one')]);
+      const props = { onLessons: vi.fn(), controls: c, offersFor, onPractice };
+      const { rerender } = render(<TrainingStrip {...props} view={run([], { missed: { ...missed, help } })} />);
+      expect(offersFor).toHaveBeenCalledWith(help);
+      click('Practice: Practice one');
+      expect(onPractice).toHaveBeenCalledOnce();
+      expect(screen.queryByRole('button', { name: /^Show / })).toBeNull();
+      const recovering = { ...help, matching: { variation: 4, recovery: true } };
+      rerender(<TrainingStrip {...props} view={run([], { missed: { ...missed, help: recovering } })} />);
+      expect(screen.queryByRole('button', { name: /^Practice: / })).toBeNull();
+      click('Show how to recover');
+      expect(c.openExample.mock.calls).toEqual([[4]]);
+      // A one-shot attempt still being played says nothing of it before its result.
+      rerender(<TrainingStrip {...props} view={run([], { missed })} />);
+      expect(screen.queryByRole('button', { name: /^(Practice: |Show )/ })).toBeNull();
+    });
+    it('leaves a choice of several to Results, and offers nothing where there is nothing', () => {
+      missed([offer('one'), offer('two')]);
+      expect(screen.queryByRole('button', { name: /^Practice: / })).toBeNull();
+      click(/Results, miss/);
+      expect(screen.getAllByRole('button', { name: /^View lesson: / })).toHaveLength(2);
+      cleanup();
+      missed([]);
+      expect(screen.queryByRole('button', { name: /^Practice: / })).toBeNull();
+    });
+    it('shows the example of a known case on the miss, in Results and in Review, and of no other', () => {
+      const known = { ...miss, matching: { variation: 2, recovery: false } };
+      const { c } = missed([], known);
+      click('Show this case done right');
+      expect(c.openExample.mock.calls).toEqual([[2]]);
+      click(/Results, miss/);
+      click('Show this case done right');
+      expect(c.openExample).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      cleanup();
+      const review = missed(
+        [],
+        { ...miss, matching: { variation: 1, recovery: true } },
+        {
+          mode: 'review',
+          phase: 'reviewing',
+          reviewReturn: { attempt: 1, mode: 'solo' },
+          reviewableReceipt: miss.id,
+        },
+      );
+      click('Show how to recover');
+      expect(review.c.openExample.mock.calls).toEqual([[1]]);
+      cleanup();
+      missed([]);
+      expect(screen.queryByRole('button', { name: /^Show / })).toBeNull();
+    });
+  });
+
+  describe('the way back from practice a miss offered', () => {
+    const back = { techId: 'lap', title: 'Run the full cycle', detail: 'West wall · Drill', label: 'Back to lesson' };
+    const MAIN = /^Back to: Run the full cycle/;
+    function practicing(view: TrainingSessionView) {
+      const open = vi.fn();
+      const c = controls();
+      render(
+        <TrainingStrip
+          onLessons={vi.fn()}
+          onOpenLesson={vi.fn()}
+          controls={c}
+          view={view}
+          wayBack={{ ...back, open }}
+        />,
+      );
+      return { open, c };
+    }
+
+    it('waits in the top row while the practice goes on and after a miss', () => {
+      for (const view of [
+        { ...run([]), phase: 'live' as const, actions: LIVE_ACTIONS },
+        { ...run([miss]), phase: 'verdict' as const, actions: LIVE_ACTIONS },
+      ]) {
+        const { open, c } = practicing(view);
+        expect(screen.queryByRole('button', { name: MAIN })).toBeNull();
+        click('Back to lesson');
+        expect(open).toHaveBeenCalledOnce();
+        expect(c.exit).not.toHaveBeenCalled();
+        expect(screen.getByRole('button', { name: 'Exit lesson' })).toHaveTextContent(/^Exit$/);
+        cleanup();
+      }
+    });
+    it('is the main action once a Drill is clean, over a retry, with the next lesson left to Results', () => {
+      const clean = { ...miss, outcome: 'clean' as const, reason: null };
+      const next = { techId: 'after', title: 'What comes next', courseId: 'course', revisit: false };
+      const { open, c } = practicing({
+        ...run([clean]),
+        latestJudged: clean,
+        phase: 'verdict',
+        actions: LIVE_ACTIONS,
+        next,
+      });
+      expect(screen.queryByRole('button', { name: 'Back to lesson' })).toBeNull();
+      expect(screen.queryByRole('button', { name: /What comes next/ })).toBeNull();
+      expect(screen.getByRole('button', { name: MAIN })).toHaveTextContent('West wall · Drill');
+      click(MAIN);
+      expect(open).toHaveBeenCalledOnce();
+      click('Retry this step');
+      expect(c.restart).toHaveBeenCalledOnce();
+      click(/Results, clean/);
+      expect(screen.getByRole('button', { name: /What comes next/ })).toBeVisible();
+    });
+    it('is the main action once Guided is played through, over the Drill', () => {
+      const { open, c } = practicing(
+        guided({ phase: 'ready', guided: { state: 'between', hold: null, playedThrough: true } }),
+      );
+      click(MAIN);
+      expect(open).toHaveBeenCalledOnce();
+      click('Drill this step');
+      expect(c.startDrill).toHaveBeenCalledOnce();
+    });
+  });
+
   it('keeps the selected receipt and scroll through re-arm, replacement and eviction, then navigates only on demand', () => {
     const first = run([miss]);
     const { c, rerender } = mount(first);

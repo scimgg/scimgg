@@ -139,6 +139,12 @@ export interface OffsetInput {
    * the prompt keep `decision`. Absent, the prompt is said (`spokenLines`).
    */
   readonly say?: string | null;
+  /**
+   * On a decision only: Guided asks for it while the fight runs on, with the same prompt, marker and
+   * answer as a hold, and holds only when the tick it must land on is about to run without it. For the
+   * steps between a long lesson's special ones. Absent, Guided holds on its tell.
+   */
+  readonly flow?: true;
 }
 
 /** Everything a take relies on, applied at tick zero from the encounter's defaults. */
@@ -187,22 +193,210 @@ export interface TrainingTopic {
    */
   readonly listHeading?: string;
 }
+/**
+ * An encounter's shared reading copy for its course, from its binding. Not a simulation input. The
+ * catalog validates what it names against the Techs of the exact encounter kind (`validateCatalog`).
+ */
+export interface TrainingMenu {
+  readonly subtitle?: string;
+  /** The course's learning outcome, shown in the directory. */
+  readonly summary: string;
+  /** Orients the learner to the whole fight. Shown above the lessons, not in the list of fights. */
+  readonly intro?: string;
+  /**
+   * The topics its Techs use, listed in the fight's teaching order (the order its path
+   * introduces the mechanics): a chooser lists topics in this order (`topicOrder`).
+   */
+  readonly topics: Readonly<Record<string, TrainingTopic>>;
+  /** Other words a learner searches the course by. */
+  readonly aliases?: readonly string[];
+  /** The lesson a beginner starts with, and the search terms that mean "where do I start". */
+  readonly startHere?: { readonly techId: string; readonly terms: readonly string[] };
+  /** What each method is played with, keyed by the topic its `method` Techs of this exact kind share. */
+  readonly methods?: Readonly<Record<string, MethodDetails>>;
+  /** The one setup distinction a learner may filter the course's lessons by (`Variation.setup`). */
+  readonly filter?: SetupFilter;
+}
+
+/** One playable method: what it attacks with what. Why a learner would choose it is its topic's (`TrainingTopic`). */
+export interface MethodDetails {
+  /** What the learner attacks ("the mage hand"). */
+  readonly target: string;
+  readonly weapon?: string;
+  /** What the weapon alone doesn't tell apart: the setup the method is for ("West wall"). */
+  readonly where?: string;
+  readonly weaponItemId?: number;
+  /** The weapon's attack speed in ticks. */
+  readonly speedTicks?: number;
+  readonly aliases?: readonly string[];
+  readonly pattern?: AttackPattern;
+  /**
+   * The id of the method's Tech that demonstrates the whole repeating pattern. It reorders nothing:
+   * `buildsOn` alone orders the steps, and a new learner starts on the first.
+   */
+  readonly fullCycleTechId?: string;
+}
+
+/** A method's count per repeating cycle ("3:0"). What it means for the learner is its topic's payoff. */
+export interface AttackPattern {
+  /** The player's attacks per cycle. */
+  readonly player: number;
+  /** The opponent's attacks per cycle. */
+  readonly opponent: number;
+}
+
+/**
+ * The one optional setup a course's lessons may be filtered by (which wall a boss is on): its key,
+ * its label and its choices. A lesson world states its choice as `Variation.setup`; a lesson whose
+ * worlds state none has no such dimension and is never restricted by it.
+ */
+export interface SetupFilter {
+  readonly key: string;
+  readonly label: string;
+  readonly choices: readonly SetupChoice[];
+  /** The learner's name for practicing every choice mixed ({@link EVERY_SETUP}): "Both walls". */
+  readonly everyLabel: string;
+}
+
+export interface SetupChoice {
+  readonly id: string;
+  readonly label: string;
+  readonly aliases?: readonly string[];
+}
+
+/**
+ * The applied choice that mixes every setup (`ActiveSetupFilter.choice`): Guided and Drill deal any of
+ * them. Not the same as no filter, under which they keep to the setup the example shows. Reserved: no
+ * `SetupChoice` may have it as its id.
+ */
+export const EVERY_SETUP = '*';
+
+/**
+ * A setup filter the learner has applied to a course: one choice of the `TrainingMenu.filter` of the
+ * exact encounter kind `encounter`, or {@link EVERY_SETUP}. A launch snapshots it; a lesson resolves
+ * it with `eligibleVariations`.
+ */
+export interface ActiveSetupFilter {
+  readonly encounter: string;
+  readonly key: string;
+  readonly choice: string;
+}
+
+/**
+ * What a lesson teaches, said around its example. Only `focus` is required: the one thing to notice
+ * and what to do about it. The others are given only when they change what the learner understands.
+ */
+export interface LessonTeaching {
+  readonly focus: string;
+  /** The state the example starts in, said before `focus`. */
+  readonly opening?: string;
+  /** What the example showed, said once it has ended. */
+  readonly ending?: string;
+}
+
+/**
+ * The marks of one whole repeating cycle, for studying it in Watch. Offsets are ticks after the
+ * authored cycle's start sample; a mark outside the exercise's playable span is context, not a seek
+ * target.
+ */
+export interface CycleStudy {
+  readonly lengthTicks: number;
+  readonly marks: readonly StudyMark[];
+  readonly clipStartOffset?: number;
+  /** Indexes into `marks` of the ones this exercise is about. */
+  readonly emphasis?: readonly number[];
+}
+
+export interface StudyMark {
+  readonly offset: number;
+  /** Whose action: absent for the learner's (drawn above the transport line), `opponent` below it. */
+  readonly by?: 'opponent';
+  /** The few characters drawn on the transport ("1", "Repeat"). An empty tag draws an unlabeled mark. */
+  readonly tag: string;
+  /** Short: the action ("Second swing: run now"). */
+  readonly label: string;
+  /** What to notice at it. Where the opponent acts on the same tick, this covers that too: one mark per moment. */
+  readonly observation: string;
+  /**
+   * The next cycle's first action, `CycleStudy.lengthTicks` after this cycle's own: the pattern
+   * starting over, not one more action to count. A presenter draws it apart from the cycle's marks.
+   */
+  readonly repeat?: true;
+}
+
+/**
+ * A lap the method's players write down as a sign of named parts ("LR - 2 - PULL"): the parts the lesson
+ * plays and where the learner is in them. Shown in Watch, Guided, Drill and Review, never judged.
+ */
+export interface LapSign {
+  /** The whole sign, as players write it. */
+  readonly text: string;
+  /** The parts this lesson plays, in the sign's order, which need not be the order they are played in. */
+  readonly parts: readonly LapPart[];
+  /** Index into `parts` of the one the lesson starts at. */
+  readonly start: number;
+  /**
+   * Starts following one run of the fight: given the seek's last sample, then every sample after it in
+   * order, each answer is where the learner is on it. Read from what the fight shows them do, never from
+   * the example.
+   */
+  readonly follow: () => (sample: Sample) => LapPlace;
+}
+
+export interface LapPart {
+  /** Its word on the sign. */
+  readonly label: string;
+  /** What it is, in one line, for reading the sign before playing. */
+  readonly meaning: string;
+  /** The same, shorter, for while it is being played. */
+  readonly live: string;
+  /** The player's attacks in it. */
+  readonly casts: number;
+}
+
+/**
+ * Where the learner is in a lap:
+ * - `setup`: before the lesson's first attack of its first part;
+ * - `active`: in `part`, `done` of its attacks made; `next` is the part after it, null when the lesson ends;
+ * - `repeat`: the lap is over and `part` is the first part of the next one;
+ * - `off-track`: they cannot be placed in the lap, and why.
+ */
+export type LapPlace =
+  | {
+      readonly state: 'setup' | 'active' | 'repeat';
+      /** Index into `LapSign.parts`. */
+      readonly part: number;
+      readonly done: number;
+      readonly next: number | null;
+    }
+  | { readonly state: 'off-track'; readonly reason: string };
+
+/** How the learner's lap stands to the opponent by what he has done in it, in the lesson's own words. */
+export interface LapCheck {
+  /** Nothing to say yet, a good lap, or one to put right. */
+  readonly state: 'open' | 'good' | 'fix';
+  /** What happened, in a few words with no full stop ("He hit you once"). */
+  readonly happened: string;
+  /** What to do about it; null while there is nothing to do. */
+  readonly answer: string | null;
+}
+
+/** For a method that is put right by what the opponent does: shown in Watch, Guided, Drill and Review, never judged. */
+export interface LapReading {
+  /** Before anything has happened: what is shown until a run has its first sample. */
+  readonly before: LapCheck;
+  /**
+   * Starts following one run of the fight, as {@link LapSign.follow} does. Each answer is read from what has
+   * happened in the learner's own fight: never from the example, nor from what the encounter will do next.
+   */
+  readonly follow: () => (sample: Sample) => LapCheck;
+}
 
 export interface Situation {
   /** The engine's encounter kind. */
   readonly encounter: string;
   /** Shared reading copy from the encounter binding. Not a simulation input. */
-  readonly trainingMenu?: {
-    readonly subtitle?: string;
-    readonly summary: string;
-    /** Orients the learner to the whole fight. Shown above the lessons, not in the list of fights. */
-    readonly intro?: string;
-    /**
-     * The topics its Techs use, listed in the fight's teaching order (the order its path
-     * introduces the mechanics): a chooser lists topics in this order (`topicOrder`).
-     */
-    readonly topics: Readonly<Record<string, TrainingTopic>>;
-  };
+  readonly trainingMenu?: TrainingMenu;
   /** The encounter constructor config (a contract's invocations); the engine must have been built with it. */
   readonly options?: Readonly<Record<string, unknown>>;
   readonly baseline: Baseline;
@@ -229,6 +423,11 @@ export interface Signal {
 /** A signal a section's cycles start on, with how many ticks a section waits for it before timing out. */
 export interface Opportunity extends Signal {
   readonly within: number;
+  /**
+   * Asked of the attempt's first sample alone: for a lesson that opens the moment the learner takes over, whose
+   * worlds hand over on ticks of their own that no one sample tells apart.
+   */
+  readonly atTakeover?: true;
 }
 
 export interface CycleContext {
@@ -274,6 +473,11 @@ export interface Outcome {
    * gating anything, and not made inside that lesson itself. Ignored on a reminder.
    */
   readonly practicedIn?: string;
+  /**
+   * The arrangement (`Variation.arrangement`) of that lesson which practices it: the offer opens on its
+   * example, on the setup the miss was made on. Absent, on the lesson's usual example.
+   */
+  readonly practicedOn?: string;
 }
 
 /**
@@ -358,8 +562,8 @@ export interface UntilRule {
 }
 
 /**
- * The encounter fact that ends open-ended practice of a repeating last section ("the boss is
- * defeated"): after it, no cycle of the section can come.
+ * The encounter fact that ends practice of the last section ("the boss is defeated"): after it, the
+ * open cycle can't be finished and no other can come.
  */
 export interface EndsWhen {
   readonly signal: Signal;
@@ -391,10 +595,10 @@ export interface Section {
   readonly count?: number;
   readonly until?: UntilRule;
   /**
-   * Only on a last section that repeats (`count` above 1, no `until`). In open-ended practice, the
-   * sample it matches is judged as usual, then the practice ends: cycles already decided keep their
-   * verdicts, the open undecided one closes interrupted (no verdict, not counted) and the session
-   * shows `ending` before setting the fight up afresh. Anywhere else (a bounded attempt, or practice
+   * Only on a last section with no `until`. In practice, open-ended or one-shot, the sample it matches
+   * is judged as usual, then the practice ends: cycles already decided keep their verdicts, the open
+   * undecided one closes interrupted (no verdict, not counted; a one-shot attempt is then not counted
+   * either) and the session shows `ending` before setting the fight up afresh. Anywhere else (a bounded attempt, or practice
    * still before the last section) it ends the attempt as the fight's end does.
    */
   readonly endsWhen?: EndsWhen;
@@ -604,6 +808,20 @@ export interface Guidance {
   readonly unmarkedGroundClick?: (
     tell: TellContext,
   ) => { readonly prompt: string; readonly aim: GroundClickAim | NotApplicable } | undefined;
+  /**
+   * What an input of another kind than the one asked for would do for the decision: an attack clicked
+   * where a run is asked, or the attack asked for clicked with Ctrl held. Called on the tell like
+   * `groundClickAim`; the function it returns judges the learner's click while the hold waits, by the
+   * same contract. Undefined, or undefined for an input: refused as not asked for.
+   */
+  readonly otherAnswer?: (beat: BeatContext) => ((input: TakeInput) => GroundClickAnswer | undefined) | undefined;
+  /**
+   * The inputs one tell asks for together have the same result in any order (a prayer and an attack, both
+   * read as the tick resolves): Guided takes them as they come. Absent, in the example's.
+   */
+  readonly anyOrder?: true;
+  /** What a learner calls the target of `input` ("the mage hand"), for the refusal of a click on another one. */
+  readonly targetName?: (input: TakeInput) => string | undefined;
 }
 
 /** One tell of a cycle, on the learner's committed sample, with no input of the example's in view. */
@@ -646,6 +864,12 @@ export interface GroundClickAim {
    */
   readonly checks?: readonly string[];
   /**
+   * The next click takes over before this run is over. Then the marker is on the tile to run to, the
+   * one the prompt names, though the learner is still on the way there on the read tick; absent, a
+   * marker is where the click has them stand by then.
+   */
+  readonly cutShort?: true;
+  /**
    * The tiles the lesson teaches for this mechanic as it stands in the learner's fight on this tell
    * (one tile to the side of this line of fireballs), in no order. The step marker takes one of them
    * when its click answers from where the learner stands and stands them on it in time; otherwise,
@@ -653,6 +877,23 @@ export interface GroundClickAim {
    * tiles: they are read from the tell's sample, like the rest of the aim.
    */
   readonly marks?: readonly Tile[];
+  /**
+   * Any tile of a whole area answers and none is the place to run to, so a marker would only look like
+   * one: the hold is shown with none, in every mode, and `instruction` says where the area is. Like any
+   * other it is held only where some plain click answers, and takes every click that does.
+   */
+  readonly area?: true;
+  /**
+   * Whether a learner who clicks nothing on this tell can still answer with a click a tick later. Asked only
+   * of a decision that lets the fight run on (`OffsetInput.flow`), as that tick is about to run: true, and it
+   * runs and the decision is asked again on the next tell. Absent, Guided holds.
+   */
+  readonly canWait?: () => boolean;
+  /**
+   * How many tiles away a tile to mark is looked for, where the learner has more than two ticks to run;
+   * absent, `GROUND_CLICK_REACH`. It bounds the search for a marker, never which clicks answer.
+   */
+  readonly reach?: number;
   /**
    * The decision's tip (`Tip.decisions`) is not true of the learner's situation on this tell (its
    * rule, followed from where they stand, would not answer this): the hold is shown without it. As a
@@ -665,9 +906,26 @@ export interface GroundClickAim {
    * the example's own included. A refusal says why in the learner's terms; it is shown, never a miss.
    */
   readonly answeredBy: (move: ProjectedMove) => GroundClickAnswer;
+  /**
+   * What a click this takes runs the learner into besides the mechanic it answers (a shadow wave, on the
+   * far side of a Shadow Crash), in the learner's words; undefined for nothing. It decides the marker
+   * alone, which goes to a click free of it where one answers, and is said as such a click is taken. It
+   * refuses no click, and asks nothing of a learner whom staying put already answers for.
+   */
+  readonly runsInto?: (move: ProjectedMove) => string | undefined;
 }
 
-export type GroundClickAnswer = { readonly accepted: true } | { readonly accepted: false; readonly reason: string };
+/**
+ * `costs`: the click does what the step is for, and so is taken, but leaves the learner late for what
+ * comes next (too far away to cast on time), or with a step of it still to make. Said once as it is taken, never a refusal or a miss, and
+ * such a click is marked only where no better one answers. `unsure`: a roll in the learner's fight decides
+ * whether it comes off at all, and `costs` says so: marked last of all, and doing nothing where that is
+ * so is said, not passed over.
+ */
+export type GroundClickAnswer =
+  | { readonly accepted: true; readonly costs?: string; readonly unsure?: never }
+  | { readonly accepted: true; readonly costs: string; readonly unsure: true }
+  | { readonly accepted: false; readonly reason: string };
 
 /** One tick of a projected ground click: the tile the player is read on once that tick has moved them. */
 export interface ProjectedStep {
@@ -698,6 +956,13 @@ export interface ProjectedMove {
   at(tick: number): Tile;
 }
 
+/** A lesson's static markers as one set: what `Tech.places`, `placeLabels` and `cuePlaces` are. */
+export interface LessonMarkers {
+  readonly places: readonly Tile[];
+  readonly placeLabels?: readonly string[];
+  readonly cuePlaces?: readonly Tile[];
+}
+
 /**
  * One world of a lesson: an alternative the fight itself would deal (which way a burst opens, which
  * style opens the fight), named, with only what differs from the Tech's own world. The sections,
@@ -710,6 +975,35 @@ export interface Variation {
   readonly situation?: Situation;
   /** This world's example for each section (and `entry`) it names, keyed as a take; the rest are the Tech's own. */
   readonly example?: Take;
+  /**
+   * This world's choice of the course's setup filter (`TrainingMenu.filter`): authored, never
+   * inferred from the name, and never an outcome the learner must read. Every variation of a Tech
+   * names one, or none does.
+   */
+  readonly setup?: string;
+  /**
+   * Which of a lesson's own arrangements this world is (which hand it attacks): something the learner sees
+   * from the start and picks by its example, never an outcome. Guided and Drill keep to the example's,
+   * even with every setup mixed (`EVERY_SETUP`). Every variation of a Tech names one, or none does.
+   */
+  readonly arrangement?: string;
+  /** What this world teaches differently, merged field by field over the Tech's `teaching`. */
+  readonly teaching?: Partial<LessonTeaching>;
+  /**
+   * This world's static markers, in place of the Tech's `places`, `placeLabels` and `cuePlaces`, all
+   * three at once: a set is never merged with the Tech's. Worlds of one `setup` and `arrangement` (every
+   * world, when none names one) mark the same tiles, so a marker never tells which outcome a world deals before the
+   * fight shows it; `tech()` refuses any other.
+   */
+  readonly markers?: LessonMarkers;
+  /** Other words a learner searches this world by ("east hit"). */
+  readonly aliases?: readonly string[];
+  /**
+   * Watch opens on this world rather than on the first one the launch keeps (`watchOpensOn`): at most
+   * one per `setup`, so each choice of the course's filter has its own. Only Watch reads it. Guided and
+   * Drill pick among every world as ever, and the order of `variations`, which indexes them, is unchanged.
+   */
+  readonly watchFirst?: true;
 }
 
 /**
@@ -724,15 +1018,29 @@ export const TECH_PURPOSES = ['learn', 'fight', 'drill', 'method'] as const;
 export type TechPurpose = (typeof TECH_PURPOSES)[number];
 
 /**
- * The count a lesson is taught on: it restarts at 1 on each tick `starts` matches. The player's Tick
- * Counter shows it in place of its own cycle, read from the fight on screen, so it names the tick a
- * click is made during, not the one it lands on.
+ * The count a lesson is taught on, read from the fight on screen, so it names the tick a click is made
+ * during, not the one it lands on. The player's Tick Counter shows it in place of its own cycle.
  */
 export interface TickCount {
-  /** Whether `sample` shows a new count's first tick (the attack start it is counted from). */
-  readonly starts: (sample: Sample) => boolean;
+  /**
+   * Whether `sample` shows a new count's first tick (the attack start it is counted from); false leaves
+   * a running count to go on. Where the fight shows its own clock on every tick, the number `sample` is
+   * on instead, so a lesson that opens in the middle of a count shows it from its first tick; null while
+   * the clock is stopped, which ends the count.
+   */
+  readonly starts: (sample: Sample) => boolean | number | null;
   /** The last number it can show: past it with no new start, no number shows. */
   readonly length: number;
+  /** Set where one number is the lesson: the rail draws the count as a row of cells, in place of the cycle's bar. */
+  readonly beat?: CountBeat;
+}
+
+/** The number a lesson has the learner click on, and what they time it to. */
+export interface CountBeat {
+  /** The number the click is made on, so it lands on the next. */
+  readonly clickOn: number;
+  /** What happens on the last number, in two or three words ("Boss acts"). */
+  readonly acts: string;
 }
 
 /** A validated Tech, as `tech()` returns it. */
@@ -755,7 +1063,7 @@ export interface Tech {
   readonly placePack?: TilePackPreset;
   /**
    * A short name for each of `places`, in the same order and of the same length, drawn as the
-   * tile's marker label ("Shoot-Altar", "1 · Start"). Absent: the places are drawn unlabeled.
+   * tile's marker label ("Start", "Second attack"); '' for a tile drawn without one. Absent: none has one.
    */
   readonly placeLabels?: readonly string[];
   /**
@@ -776,6 +1084,10 @@ export interface Tech {
   readonly comparability?: Comparability;
   /** Which decision beats Guided holds for; absent, the framework's defaults. */
   readonly guidance?: Guidance;
+  /** The sign of the lap the lesson plays, if its method has one. */
+  readonly lap?: LapSign;
+  /** Whether the learner's lap is a good one, by what the opponent does in it. */
+  readonly check?: LapReading;
   /**
    * The kinds of NPC the encounter produces that the take clicks by what the cycle produced
    * (`clickSpawned`), keyed as `SpawnedTarget.spawned` names them; from the binding.
@@ -791,7 +1103,7 @@ export interface Tech {
    * required and is the method's name: its binding introduces it (`Situation.trainingMenu.topics`).
    */
   readonly topic?: string;
-  /** One line: what this exercise has the learner do. What it gets them is the topic's `payoff`. */
+  /** One line: what this exercise has the learner do. What it gets them is the topic's `payoff`. Its page says it where it has no `teaching`. */
   readonly about?: string;
   /**
    * The id of a Tech of the same encounter this one adds to. Within a group it orders a path (the
@@ -801,12 +1113,43 @@ export interface Tech {
    */
   readonly buildsOn?: string;
   /**
+   * The id of the lesson this one is separate practice for. It is in no list and is no step of a method:
+   * it opens only from a miss that names it (`Outcome.practicedIn`), and leads back to that lesson.
+   */
+  readonly practiceFor?: string;
+  /**
    * The lesson's worlds, at least two: a drill plays one per attempt, unannounced. Absent, the Tech's
    * own situation and examples are its one world. Run one through `techVariation`.
    */
   readonly variations?: readonly Variation[];
   /** Set only on a world `techVariation` made: its index in `variations`. */
   readonly variation?: number;
+  /** Set only on a world `techVariation` made, from its variation's `setup`. */
+  readonly setup?: string;
+  /**
+   * What the lesson teaches (see {@link LessonTeaching}). Optional while lessons are being written. On
+   * a world `techVariation` made it is the resolved teaching: the Tech's with the variation's merged
+   * over it, and absent while it has no `focus` (`missingTeaching` in the catalog names the gaps).
+   */
+  readonly teaching?: LessonTeaching;
+  /** Other words a learner searches it by. */
+  readonly aliases?: readonly string[];
+  /**
+   * Ids of lessons taken out of the catalog whose teaching this one took in. Saved progress names lessons
+   * by id: a practice path that began on one of them goes on from here (`RETIRED_LESSONS`).
+   */
+  readonly replaces?: readonly string[];
+  /** The exercises of a course it is listed with ("Specials"); one line. */
+  readonly exerciseGroup?: string;
+  /**
+   * Its worlds open after a mistake, or on the wait to get back in, and its example is the way back: a
+   * miss then offers "Show how to recover" rather than "Show this case done right".
+   */
+  readonly recovery?: true;
+  /** `'phase'`: a stand-alone practice of a phase of the fight, listed with the phases. */
+  readonly presentation?: 'phase';
+  /** The whole repeating cycle its example studies in Watch. */
+  readonly study?: CycleStudy;
 }
 
 /** Ordered inputs per section id, relative to each cycle's start. */

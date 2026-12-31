@@ -42,10 +42,10 @@ const CAUGHT = 'The tornado would catch you.';
 /** One per swing: the click on her, the run after it and what Watch says on each. */
 const CYCLES: readonly { readonly to: Tile; readonly click?: string; readonly run?: string }[] = [
   { to: [42, 26], click: 'Verzik on tick 2, run on tick 3.' },
-  { to: [35, 20], run: "Out of reach, she can't choose melee." },
+  { to: [35, 20], run: "She can't melee you from there." },
   { to: [29, 24], run: 'Run away from the tornado.' },
   { to: [36, 18], click: 'She follows, so you can swing again.' },
-  { to: [30, 25], run: "Don't keep to one straight line." },
+  { to: [30, 25], run: "Don't keep running straight." },
   { to: [25, 22] },
 ];
 /** The last run ends like the others, back beside her for a swing. */
@@ -194,6 +194,7 @@ export default tech({
   topic: 'Tanking',
   pauseAfterAttempt: true,
   about: 'Swing between every attack and stay ahead of the tornado.',
+  teaching: { focus: 'Click Verzik a tick after she attacks. Run out a tick later, away from the tornado.' },
   evidence: [
     'docs/encounters/verzik-facts-spec.md#tank-at-enrage-lesson',
     'docs/encounters/verzik-facts-spec.md#tornadoes',

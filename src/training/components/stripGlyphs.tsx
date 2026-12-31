@@ -1,4 +1,6 @@
 import type React from 'react';
+import { useLayoutEffect, useRef } from 'react';
+import { useDevicePixelRatio } from '../../hooks/useDevicePixelRatio';
 
 /**
  * The training strip's monochrome pixel glyphs, in the launcher icons' family ("Glyph 12",
@@ -234,6 +236,43 @@ const RUNS = Object.fromEntries(Object.entries(GLYPHS).map(([name, rows]) => [na
   StripGlyph,
   ReturnType<typeof runs>
 >;
+
+/** The player's glyphs use the strip bitmaps at device resolution, including at fractional DPR. */
+export function PlayerGlyph({
+  glyph,
+  disabled = false,
+}: {
+  glyph: 'play' | 'pause' | 'restart' | 'stepBack' | 'stepForward';
+  disabled?: boolean;
+}) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const size = Math.round(CELL * useDevicePixelRatio(Infinity));
+  useLayoutEffect(() => {
+    const canvas = ref.current;
+    if (!canvas || typeof CanvasRenderingContext2D === 'undefined') return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const pixel = (v: number) => Math.round((v * size) / CELL);
+    ctx.clearRect(0, 0, size, size);
+    const style = getComputedStyle(canvas);
+    ctx.fillStyle = disabled ? style.getPropertyValue('--color-text-muted') : style.getPropertyValue('--color-heading');
+    for (const { x, y, width } of RUNS[glyph]) {
+      ctx.fillRect(pixel(x), pixel(y), pixel(x + width) - pixel(x), pixel(y + 1) - pixel(y));
+    }
+  }, [glyph, disabled, size]);
+  return (
+    <canvas
+      ref={ref}
+      className="ts-glyph"
+      data-glyph={glyph}
+      width={size}
+      height={size}
+      style={{ width: CELL, height: CELL }}
+      tabIndex={-1}
+      aria-hidden="true"
+    />
+  );
+}
 
 export const StripGlyphIcon: React.FC<{ readonly glyph: StripGlyph }> = ({ glyph }) => (
   <svg
