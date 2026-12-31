@@ -56,30 +56,14 @@ describe('Inferno arena map image', () => {
     expect([width, height]).toEqual([(47 - 15 + 1) * 8, (48 - 15 + 1) * 8]);
   });
 
-  it.skipIf(noMap)('places the terrain on the arena’s own tiles, north up', async () => {
-    // In the cache the arena's floor is bare underlay exactly over INFERNO_ARENA_BOUNDS. Beyond it
-    // there is only lava (overlay 152: magenta with a secondary color, so the minimap paints it flat
-    // in that color, as `buildOverlayMinimapHsls` documents): a solid band over the two rows north of
-    // the arena (y 47-48) and none in the row south of it (y 16), which tells north from south.
+  it.skipIf(noMap)('draws the arena’s floor on its own tiles and nothing beyond', async () => {
+    // The lava around the arena (overlay 152) must stay out: the minimap's rules paint it flat yellow,
+    // which the layout map shows as strips cut off at the image's edge.
     const { data, info } = await sharp(file).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-    const pixel = (column: number, row: number) => data.readUInt32LE((row * info.width + column) * 4);
-    const isOpaque = (rgba: number) => rgba >>> 24 !== 0;
-    const lava = pixel(0, 0);
-    expect(isOpaque(lava), 'lava northwest of the arena is unpainted: a stale map, rerun `npm run setup`').toBe(true);
-    const rowOf = (y: number) => (bounds.maxY - y) * pixelsPerTile;
-    const tileRowPixels = (y: number) =>
-      Array.from({ length: pixelsPerTile * info.width }, (_, i) =>
-        pixel(i % info.width, rowOf(y) + Math.floor(i / info.width)),
-      );
-    expect(tileRowPixels(48).every((rgba) => rgba === lava)).toBe(true);
-    expect(tileRowPixels(47).every((rgba) => rgba === lava)).toBe(true);
-    expect(tileRowPixels(16).some(isOpaque)).toBe(false);
-
     let [left, right, top, bottom] = [info.width, -1, info.height, -1];
     for (let row = 0; row < info.height; row++) {
       for (let column = 0; column < info.width; column++) {
-        const rgba = pixel(column, row);
-        if (!isOpaque(rgba) || rgba === lava) continue;
+        if (data[(row * info.width + column) * 4 + 3] === 0) continue;
         left = Math.min(left, column);
         right = Math.max(right, column);
         top = Math.min(top, row);
@@ -90,7 +74,8 @@ describe('Inferno arena map image', () => {
       bounds.minX + Math.floor(column / pixelsPerTile),
       bounds.maxY - Math.floor(row / pixelsPerTile),
     ];
-    expect(tileOf(left, bottom)).toEqual([INFERNO_ARENA_BOUNDS.minX, INFERNO_ARENA_BOUNDS.minY]);
-    expect(tileOf(right, top)).toEqual([INFERNO_ARENA_BOUNDS.maxX, INFERNO_ARENA_BOUNDS.maxY]);
+    const stale = 'if the source is unchanged, the map is stale: rerun `npm run setup`';
+    expect(tileOf(left, bottom), stale).toEqual([INFERNO_ARENA_BOUNDS.minX, INFERNO_ARENA_BOUNDS.minY]);
+    expect(tileOf(right, top), stale).toEqual([INFERNO_ARENA_BOUNDS.maxX, INFERNO_ARENA_BOUNDS.maxY]);
   });
 });

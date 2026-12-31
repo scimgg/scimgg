@@ -1,7 +1,9 @@
 /**
- * Regenerates public/assets/encounters/inferno-arena-map.webp: the Inferno arena's level-0 terrain
+ * Regenerates public/assets/encounters/inferno-arena-map.webp: the Inferno arena's level-0 floor
  * (map square 35,83), top down and north up, colored by the minimap's own rules
  * (src/components/minimapTerrain.ts), over the tiles and scale `INFERNO_ARENA_MAP_IMAGE` declares.
+ * Underlays only: the floor is bare underlay, and the only overlay in view is the lava around it,
+ * which the minimap paints flat yellow and the layout map would show as cut-off strips.
  *
  * `npm run setup` runs it from the pinned full cache. Standalone:
  *   npx tsx scripts/generate-inferno-arena-map.mts [path/to/disk.zip] [--preview out.png]
@@ -16,26 +18,19 @@ import { existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
-import {
-  blendUnderlays,
-  buildOverlayMinimapHsls,
-  computeTileLights,
-  drawMapSquareTerrain,
-} from '../src/components/minimapTerrain';
+import { blendUnderlays, computeTileLights, drawMapSquareTerrain } from '../src/components/minimapTerrain';
 import { INFERNO_ARENA_MAP_IMAGE } from '../src/encounters/inferno/arenaMapImage';
 import { INFERNO_MAP_SQUARE } from '../src/encounters/inferno/constants';
 import type { CacheInfo } from '../src/rs/cache/CacheInfo';
 import { CacheSystem } from '../src/rs/cache/CacheSystem';
 import { IndexType } from '../src/rs/cache/IndexType';
 import { Bzip2 } from '../src/rs/compression/Bzip2';
-import { ArchiveOverlayTypeLoader, ArchiveUnderlayTypeLoader } from '../src/rs/config/flotype/FloTypeLoader';
+import { ArchiveUnderlayTypeLoader } from '../src/rs/config/flotype/FloTypeLoader';
 import { MAP_SQUARE_SIZE, MapLoader } from '../src/rs/map/MapLoader';
-import { SpriteTextureLoader } from '../src/rs/texture/SpriteTextureLoader';
 import { readCacheZipFiles } from '../src/test/helpers/cacheZipFiles';
 import { FULL_CACHE_ZIP, PINNED_CACHE } from './pinnedCache';
 
 const UNDERLAY_ARCHIVE = 1;
-const OVERLAY_ARCHIVE = 4;
 const LEVEL = 0;
 const CACHE_INFO: CacheInfo = {
   name: 'osrs',
@@ -50,15 +45,12 @@ export const INFERNO_ARENA_MAP_PATH = fileURLToPath(
   new URL(`../public${INFERNO_ARENA_MAP_IMAGE.url}`, import.meta.url),
 );
 
-/** The arena's terrain as RGBA pixels, `INFERNO_ARENA_MAP_IMAGE.width` x `height`. */
+/** The arena's floor as RGBA pixels, transparent beyond it, `INFERNO_ARENA_MAP_IMAGE.width` x `height`. */
 export async function renderInfernoArenaMap(files: Map<string, ArrayBuffer>): Promise<{ rgba: Buffer; blank: number }> {
   await Bzip2.initWasm();
-  const { configs, maps, sprites, textures } = IndexType.DAT2;
-  const cache = CacheSystem.fromMap('dat2', files, [configs, maps, sprites, textures]);
-  const config = cache.getIndex(configs);
-  const underlays = new ArchiveUnderlayTypeLoader(CACHE_INFO, config.getArchive(UNDERLAY_ARCHIVE));
-  const overlays = new ArchiveOverlayTypeLoader(CACHE_INFO, config.getArchive(OVERLAY_ARCHIVE));
-  const textureLoader = SpriteTextureLoader.load(cache.getIndex(textures), cache.getIndex(sprites));
+  const { configs, maps } = IndexType.DAT2;
+  const cache = CacheSystem.fromMap('dat2', files, [configs, maps]);
+  const underlays = new ArchiveUnderlayTypeLoader(CACHE_INFO, cache.getIndex(configs).getArchive(UNDERLAY_ARCHIVE));
   const mapData = await new MapLoader(cache.getIndex(maps), CACHE_INFO.revision).loadMapSquare(
     INFERNO_MAP_SQUARE.x,
     INFERNO_MAP_SQUARE.y,
@@ -80,7 +72,7 @@ export async function renderInfernoArenaMap(files: Map<string, ArrayBuffer>): Pr
     mapData,
     blendUnderlays(mapData, underlays, LEVEL),
     computeTileLights(mapData, LEVEL),
-    buildOverlayMinimapHsls(overlays, textureLoader),
+    new Map(), // no overlay colors: leaves the lava out
     LEVEL,
   );
   const blank = pixels.filter((pixel) => pixel >>> 24 === 0).length;

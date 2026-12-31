@@ -1,13 +1,13 @@
 /**
  * The Inferno arena's terrain as a static top-down image, for the spawn-map editor's faint
- * background. Terrain colors only (no NPCs, LOCs or pillars), colored exactly as the minimap
+ * background. The floor only (no lava, NPCs, LOCs or pillars), colored exactly as the minimap
  * colors it (`src/components/minimapTerrain.ts`), generated offline from the cache by
  * `npx tsx scripts/generate-inferno-arena-map.mts`.
  *
  * North up, `pixelsPerTile` square pixels per tile: local tile (x, y) covers columns
  * `(x - bounds.minX) * pixelsPerTile` and rows `(bounds.maxY - y) * pixelsPerTile`, each
  * `pixelsPerTile` wide. The bounds are the arena's (`INFERNO_ARENA_BOUNDS`, 17-45 x 17-46) and two
- * tiles beyond, so its walls and edges show.
+ * transparent tiles beyond, so its edges show.
  */
 import { fitSpawnMapTileSize, spawnMapTileBox } from '../../components/spawnMapGeometry';
 
