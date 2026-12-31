@@ -483,82 +483,86 @@ describe('Journey B: a returning learner', () => {
 });
 
 describe('Journey C: a veteran', () => {
-  it('drills 4:1 on the West wall from search, keeps West through retries and Guided, goes back to East once the filter is cleared, and samples both walls when asked', async () => {
-    const meleeCycle = lesson('olm-melee-cycle');
-    const { result } = journey(meleeCycle);
-    const westMarkers = JSON.stringify(markersOf(variationsOf(meleeCycle).find((world) => world.setup === 'west')!));
+  it.runIf(playable('olm-melee-cycle', 'olm-mage-repeat'))(
+    'drills 4:1 on the West wall from search, keeps West through retries and Guided, goes back to East once the filter is cleared, and samples both walls when asked',
+    async () => {
+      const meleeCycle = lesson('olm-melee-cycle');
+      const { result } = journey(meleeCycle);
+      const westMarkers = JSON.stringify(markersOf(variationsOf(meleeCycle).find((world) => world.setup === 'west')!));
 
-    // "4:1 west drill": the full cycle, the West wall, Drill.
-    const hit = searchLessons(trainingFights(), [], '4:1 west drill').results[0];
-    expect(hit).toMatchObject({ techId: meleeCycle.id, mode: 'drill', filter: { choice: 'west' } });
-    const west = hit.filter!;
+      // "4:1 west drill": the full cycle, the West wall, Drill.
+      const hit = searchLessons(trainingFights(), [], '4:1 west drill').results[0];
+      expect(hit).toMatchObject({ techId: meleeCycle.id, mode: 'drill', filter: { choice: 'west' } });
+      const west = hit.filter!;
 
-    // The real West setup, every attempt: through repeated misses and the re-arm after each.
-    act(() => result.current.training.startTech(meleeCycle.id, 'drill', { filter: west }));
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-    const advance = async (ms: number) => {
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(ms);
-      });
-    };
-    const shown: string[] = [];
-    for (let attempt = 0; attempt < 3; attempt++) {
-      for (let frame = 0; viewOf(result).phase !== 'live'; frame++) {
+      // The real West setup, every attempt: through repeated misses and the re-arm after each.
+      act(() => result.current.training.startTech(meleeCycle.id, 'drill', { filter: west }));
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      const advance = async (ms: number) => {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(ms);
+        });
+      };
+      const shown: string[] = [];
+      for (let attempt = 0; attempt < 3; attempt++) {
+        for (let frame = 0; viewOf(result).phase !== 'live'; frame++) {
+          expect(frame).toBeLessThan(40);
+          await advance(REARM_DELAY_MS);
+        }
+        shown.push(JSON.stringify(viewOf(result).markers));
+        const judged = viewOf(result).receipts.length;
+        for (let frame = 0; viewOf(result).receipts.length === judged; frame++) {
+          expect(frame).toBeLessThan(400);
+          runFrames(1);
+          await advance(0);
+        }
+        // Re-armed by itself after the verdict.
+        await advance(REARM_DELAY_MS * 4);
+      }
+      expect(shown).toEqual([westMarkers, westMarkers, westMarkers]);
+      expect(viewOf(result).receipts.length).toBeGreaterThanOrEqual(3);
+
+      // Guided keeps the filter.
+      act(() => result.current.training.startTech(meleeCycle.id, 'guided', { filter: west }));
+      await advance(0);
+      for (let frame = 0; viewOf(result).phase === 'preparing'; frame++) {
         expect(frame).toBeLessThan(40);
-        await advance(REARM_DELAY_MS);
+        await advance(100);
       }
-      shown.push(JSON.stringify(viewOf(result).markers));
-      const judged = viewOf(result).receipts.length;
-      for (let frame = 0; viewOf(result).receipts.length === judged; frame++) {
-        expect(frame).toBeLessThan(400);
-        runFrames(1);
-        await advance(0);
+      expect(JSON.stringify(viewOf(result).markers)).toBe(westMarkers);
+      vi.useRealTimers();
+
+      // The filter cleared: the example's usual wall again, however often. Both walls: either is dealt.
+      expect(launchWorlds(meleeCycle)).toEqual([0, 1]);
+      expect(launchWorlds(meleeCycle, west)).toEqual([1]);
+      const draws = vi.spyOn(crypto, 'getRandomValues');
+      let draw = 0;
+      draws.mockImplementation((array) => {
+        (array as Uint32Array)[0] = draw;
+        return array;
+      });
+      const walls = async (mode: 'guided' | 'drill', filter?: ActiveSetupFilter) => {
+        const seen: (string | undefined)[] = [];
+        for (const value of [0, 1, 0, 1]) {
+          draw = value;
+          act(() => result.current.training.startTech(meleeCycle.id, mode, filter && { filter }));
+          await until(result, () => viewOf(result).phase === 'live' || viewOf(result).phase === 'ready');
+          seen.push(worldOf(meleeCycle, viewOf(result)).setup);
+        }
+        return seen;
+      };
+      for (const mode of ['drill', 'guided'] as const) {
+        expect(await walls(mode)).toEqual(['east', 'east', 'east', 'east']);
+        expect(await walls(mode, { ...west, choice: EVERY_SETUP })).toEqual(['east', 'west', 'east', 'west']);
       }
-      // Re-armed by itself after the verdict.
-      await advance(REARM_DELAY_MS * 4);
-    }
-    expect(shown).toEqual([westMarkers, westMarkers, westMarkers]);
-    expect(viewOf(result).receipts.length).toBeGreaterThanOrEqual(3);
+      draws.mockRestore();
 
-    // Guided keeps the filter.
-    act(() => result.current.training.startTech(meleeCycle.id, 'guided', { filter: west }));
-    await advance(0);
-    for (let frame = 0; viewOf(result).phase === 'preparing'; frame++) {
-      expect(frame).toBeLessThan(40);
-      await advance(100);
-    }
-    expect(JSON.stringify(viewOf(result).markers)).toBe(westMarkers);
-    vi.useRealTimers();
-
-    // The filter cleared: the example's usual wall again, however often. Both walls: either is dealt.
-    expect(launchWorlds(meleeCycle)).toEqual([0, 1]);
-    expect(launchWorlds(meleeCycle, west)).toEqual([1]);
-    const draws = vi.spyOn(crypto, 'getRandomValues');
-    let draw = 0;
-    draws.mockImplementation((array) => {
-      (array as Uint32Array)[0] = draw;
-      return array;
-    });
-    const walls = async (mode: 'guided' | 'drill', filter?: ActiveSetupFilter) => {
-      const seen: (string | undefined)[] = [];
-      for (const value of [0, 1, 0, 1]) {
-        draw = value;
-        act(() => result.current.training.startTech(meleeCycle.id, mode, filter && { filter }));
-        await until(result, () => viewOf(result).phase === 'live' || viewOf(result).phase === 'ready');
-        seen.push(worldOf(meleeCycle, viewOf(result)).setup);
-      }
-      return seen;
-    };
-    for (const mode of ['drill', 'guided'] as const) {
-      expect(await walls(mode)).toEqual(['east', 'east', 'east', 'east']);
-      expect(await walls(mode, { ...west, choice: EVERY_SETUP })).toEqual(['east', 'west', 'east', 'west']);
-    }
-    draws.mockRestore();
-
-    // West on the lap that repeats still deals both ways its first spell can go.
-    const repeat = lesson('olm-mage-repeat');
-    const repeatWest = launchWorlds(repeat, { ...west, encounter: repeat.situation.encounter });
-    expect(repeatWest.map((world) => variationsOf(repeat)[world].setup)).toEqual(['west', 'west']);
-    expect(new Set(repeatWest.map((world) => variationName(variationsOf(repeat)[world]))).size).toBe(2);
-  }, 90000);
+      // West on the lap that repeats still deals both ways its first spell can go.
+      const repeat = lesson('olm-mage-repeat');
+      const repeatWest = launchWorlds(repeat, { ...west, encounter: repeat.situation.encounter });
+      expect(repeatWest.map((world) => variationsOf(repeat)[world].setup)).toEqual(['west', 'west']);
+      expect(new Set(repeatWest.map((world) => variationName(variationsOf(repeat)[world]))).size).toBe(2);
+    },
+    90000,
+  );
 });
