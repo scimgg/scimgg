@@ -1115,6 +1115,30 @@
   gap: 4px;
   margin-right: 0;
 }
+/* Room for all four spellbooks beside the rune pouch. The shelf takes the frame's own columns, so the
+   pouch sits under the inventory; the inventory's column is only as wide as its grid needs, and the
+   rest goes to the books. These widths put both groups on whole pixels. Smaller windows and
+   touch-sized controls have no room, and wrap as above. */
+@media (min-width: 1008px) and (min-height: 541px) and (pointer: fine) {
+  .encounter-panel-card {
+    width: 960px;
+  }
+  .encounter-panel-card .loadout-editor {
+    --loadout-columns: minmax(0, 1fr) 166px;
+    --loadout-column-gap: 9px;
+  }
+  .encounter-panel-card .loadout-supplies {
+    display: grid;
+    grid-template-columns: var(--loadout-columns);
+    column-gap: var(--loadout-column-gap);
+  }
+  .encounter-panel-card .spellbook-option {
+    padding-inline: 5px;
+  }
+  .encounter-panel-card .rune-pouch-reveal {
+    grid-column: 1 / -1;
+  }
+}
 .encounter-panel-card .loadout-editor :is(.equip-slot, .inventory-slot) {
   background: var(--color-surface-inset);
 }
