@@ -9,6 +9,15 @@ import { ObjType } from '../../../rs/config/objtype/ObjType';
 import type { ObjTypeLoader } from '../../../rs/config/objtype/ObjTypeLoader';
 import { parseCustomMenuSwaps } from '../../../types/customMenuSwaps';
 import type { TileEdgeRef } from '../../../types/lineMarkers';
+import {
+  type MenuEntrySwapMode,
+  type MenuEntrySwaps,
+  type MenuSwapTarget,
+  menuEntrySwapContext,
+  NO_MENU_ENTRY_SWAPS,
+  setMenuEntrySwap,
+  WALK_HERE,
+} from '../../../types/menuEntrySwaps';
 import type { Coordinate } from '../../../types/simulation';
 import {
   buildEquipmentContextMenu,
@@ -24,6 +33,7 @@ import {
   rayFindInteractiveLoc,
   rayFindInteractiveLocWithCoord,
   rayFindLocInteraction,
+  resolveInventoryClick,
   resolveViewportLeftClickSwap,
   resolveViewportRightClick,
   type TileMarkerContext,
@@ -408,6 +418,156 @@ describe('resolveViewportLeftClickSwap — an entity behind the nearest one', ()
 
   it('reports nothing when no rule matches any entry under the cursor', () => {
     expect(resolveStacked('use,*')).toBeNull();
+  });
+});
+
+type Swap = [MenuEntrySwapMode, MenuSwapTarget, string];
+const swapsOf = (...swaps: Swap[]): MenuEntrySwaps =>
+  swaps.reduce((all, [mode, target, option]) => setMenuEntrySwap(all, mode, target, option), NO_MENU_ENTRY_SWAPS);
+/** Each entry as the player reads it, with what its submenu lists. */
+const lines = (content: ReturnType<typeof buildViewportContextMenu>) =>
+  (content?.entries ?? []).map(({ action, target, submenu }) => {
+    const line = target ? `${action} ${target}` : action;
+    return submenu ? `${line} > ${submenu.map((entry) => entry.action).join(', ')}` : line;
+  });
+
+describe('Menu Entry Swapper in the world menu', () => {
+  const YAMA: MenuSwapTarget = { kind: 'npc', id: 14176 };
+  const FLARE: MenuSwapTarget = { kind: 'npc', id: 14180 };
+  const inputs = (
+    swaps: MenuEntrySwaps,
+    {
+      shift = false,
+      offersSwaps = false,
+      entityContext = stackedEntityContext(),
+      tile = TILE as Coordinate | null,
+    } = {},
+  ) => ({
+    tile,
+    entityContext,
+    ray: RAY,
+    screenPx: SCREEN_PX,
+    menuEntrySwaps: menuEntrySwapContext({ swaps, onSwap: vi.fn() }, shift, offersSwaps),
+  });
+  const click = (...args: Parameters<typeof inputs>) => {
+    const resolved = resolveViewportLeftClickSwap(inputs(...args));
+    return resolved && `${resolved.kind} ${resolved.entry.action} ${resolved.entry.target ?? ''}`.trim();
+  };
+
+  it('offers each NPC its swaps right below its own Examine, without its defaults or what is set', () => {
+    const offered = inputs(swapsOf(['left', FLARE, WALK_HERE]), {
+      offersSwaps: true,
+      entityContext: {
+        ...stackedEntityContext(),
+        npcTypeLoader: loaderFor({
+          14176: npcType(14176, 'Yama', 0, ['Attack', 'Feed']),
+          14180: npcType(14180, 'Void flare', 0, ['Attack']),
+        }),
+      },
+    });
+    expect(lines(buildViewportContextMenu(offered))).toEqual([
+      'Attack Yama',
+      'Feed Yama',
+      'Walk here',
+      'Attack Void flare',
+      'Examine Yama',
+      'Swap left-click Yama > Feed, Walk here',
+      'Swap shift-click Yama > Attack, Feed',
+      'Examine Void flare',
+      'Swap left-click Void flare > Reset',
+      'Swap shift-click Void flare > Attack',
+      'Cancel',
+    ]);
+  });
+
+  it('reports the choice by click and target, and Reset as none', () => {
+    const offered = inputs(swapsOf(['left', YAMA, WALK_HERE]), { offersSwaps: true });
+    const entries = buildViewportContextMenu(offered)?.entries ?? [];
+    const pick = (action: string, option: string) =>
+      entries
+        .find((entry) => entry.action === action)
+        ?.submenu?.find((entry) => entry.action === option)
+        ?.onClick?.();
+    pick('Swap shift-click', 'Attack');
+    expect(offered.menuEntrySwaps?.onSwap).toHaveBeenLastCalledWith('shift', YAMA, 'Attack');
+    pick('Swap left-click', 'Reset');
+    expect(offered.menuEntrySwaps?.onSwap).toHaveBeenLastCalledWith('left', YAMA, null);
+  });
+
+  it('offers an NPC with no options nothing, as its click already walks', () => {
+    const entityContext = npcEntityContext([]);
+    expect(lines(buildViewportContextMenu(inputs(NO_MENU_ENTRY_SWAPS, { offersSwaps: true, entityContext })))).toEqual([
+      'Walk here',
+      'Examine Yama  (level-700)',
+      'Cancel',
+    ]);
+  });
+
+  it('walks past only the swapped NPC of a stack, and past everything once all are swapped', () => {
+    expect(click(swapsOf(['left', YAMA, WALK_HERE]))).toBe('action Attack Void flare  (level-1)');
+    const both = swapsOf(['left', YAMA, WALK_HERE], ['left', FLARE, WALK_HERE]);
+    expect(click(both)).toBe('walk Walk here');
+    // Off the map there is no Walk here to list, and still no attack.
+    expect(click(both, { tile: null })).toBe('walk Walk here');
+    expect(actions(buildViewportContextMenu(inputs(both, { tile: null })))).not.toContain(WALK_HERE);
+  });
+
+  it('takes a Shift-click only from an option chosen for it, however the plain click is swapped', () => {
+    expect(click(swapsOf(['left', YAMA, WALK_HERE]), { shift: true })).toBeNull();
+    const shifted = swapsOf(['shift', FLARE, 'Attack']);
+    expect(click(shifted, { shift: true })).toBe('action Attack Void flare  (level-1)');
+    expect(click(shifted)).toBeNull();
+    expect(lines(buildViewportContextMenu(inputs(shifted, { shift: true })))[0]).toBe('Attack Void flare  (level-1)');
+  });
+
+  it('runs Custom Menu Swaps on the swapped order, and never on the Shift-click', () => {
+    const left = inputs(swapsOf(['left', YAMA, WALK_HERE]));
+    const rule = (text: string) => ({ customMenuSwaps: parseCustomMenuSwaps(text) });
+    // The flare leads now, so a rule asking for Yama on top no longer applies.
+    expect(resolveViewportLeftClickSwap({ ...left, ...rule('walk here,,attack,yama*') })?.entry.target).toContain(
+      'flare',
+    );
+    expect(resolveViewportLeftClickSwap({ ...left, ...rule('walk here,,attack,void*') })?.kind).toBe('walk');
+    const shift = { ...inputs(swapsOf(['shift', YAMA, 'Attack']), { shift: true }), ...rule('walk here') };
+    expect(resolveViewportLeftClickSwap(shift)?.entry.action).toBe('Attack');
+    expect(actions(buildViewportContextMenu(shift))[0]).toBe('Attack');
+    const unswapped = { ...inputs(NO_MENU_ENTRY_SWAPS, { shift: true }), ...rule('walk here') };
+    expect(resolveViewportLeftClickSwap(unswapped)).toBeNull();
+  });
+
+  it("neither offers a statue swaps nor lets its boss's swap, or an object's, move it", () => {
+    const entityContext: ViewportEntityContext = {
+      ...stackedEntityContext(),
+      npcOwnOption: (actorId) => (actorId === 'yama' ? { action: 'Configure', target: 'Yama' } : undefined),
+      locInteractions: [
+        {
+          key: 'door',
+          locId: 7,
+          position: TILE,
+          sizeX: 1,
+          sizeY: 1,
+          name: 'Door',
+          option: 'Open',
+          approachTiles: [TILE],
+        },
+      ],
+    };
+    const ray: Ray3D = { origin: { x: 30.5, y: 32.5, z: 9 }, direction: { x: 0, y: 0, z: -1 } };
+    const swaps = swapsOf(['left', YAMA, WALK_HERE], ['left', { kind: 'object', id: 7 }, 'Open']);
+    expect(lines(buildViewportContextMenu({ ...inputs(swaps, { entityContext, offersSwaps: true }), ray }))).toEqual([
+      'Configure Yama',
+      'Open Door',
+      'Attack Void flare  (level-1)',
+      'Walk here',
+      'Examine Yama',
+      'Examine Void flare  (level-1)',
+      'Swap left-click Void flare  (level-1) > Walk here',
+      'Swap shift-click Void flare  (level-1) > Attack',
+      'Examine Door',
+      'Swap left-click Door > Walk here, Reset',
+      'Swap shift-click Door > Open',
+      'Cancel',
+    ]);
   });
 });
 
@@ -827,6 +987,52 @@ describe('buildInventoryContextMenu', () => {
     menu?.entries.find((entry) => entry.action === op)?.onClick?.();
 
     expect(onEquipFromInventory).toHaveBeenCalledExactlyOnceWith(3);
+  });
+
+  it('uses an item from its menu by whatever its first op is called, as a left click does', () => {
+    const onUseItem = vi.fn();
+    const menu = buildInventoryContextMenu(27343, 2, createCachedObjTypeLoader('Smelling salts (2)', ['Crush']), {
+      onUseItem,
+    });
+    menu?.entries.find((entry) => entry.action === 'Crush')?.onClick?.();
+    expect(onUseItem).toHaveBeenCalledExactlyOnceWith(2);
+    expect(menu?.entries.find((entry) => entry.action === 'Use')?.onClick).toBeUndefined();
+  });
+
+  it('offers item swaps without each click\u2019s default, and trades the swapped option with the top', () => {
+    const loader = createCachedObjTypeLoader('Super restore(4)', ['Drink', undefined, 'Empty']);
+    const swaps = swapsOf(['left', { kind: 'item', id: 3030 }, 'Drop']);
+    const controls = { swaps, onSwap: vi.fn() };
+    const menu = (shift: boolean) =>
+      lines(buildInventoryContextMenu(3024, 0, loader, {}, undefined, menuEntrySwapContext(controls, shift, true)));
+    const name = 'Super restore(4)';
+    const offers = [`Swap left-click ${name} > Empty, Use, Reset`, `Swap shift-click ${name} > Drink, Empty, Use`];
+    expect(menu(false)).toEqual([`Drop ${name}`, `Empty ${name}`, `Use ${name}`, `Drink ${name}`, ...offers, 'Cancel']);
+    expect(menu(true)).toEqual([`Drink ${name}`, `Empty ${name}`, `Use ${name}`, `Drop ${name}`, ...offers, 'Cancel']);
+  });
+
+  it('keeps a swap down to the last dose, and runs just what the menu entry does', () => {
+    const onUseItem = vi.fn();
+    const onDropItem = vi.fn();
+    const swapped = (itemId: number, actionsOf: string[], swap: Swap, shift: boolean) =>
+      resolveInventoryClick(itemId, 5, createCachedObjTypeLoader('Item', actionsOf), { onUseItem, onDropItem }, shift, {
+        swaps: swapsOf(swap),
+        onSwap: vi.fn(),
+      });
+    const drink: Swap = ['shift', { kind: 'item', id: 3030 }, 'Drink'];
+    for (const dose of [3024, 3026, 3028, 3030]) {
+      expect(swapped(dose, ['Drink'], drink, true).action).toBe('Drink');
+      expect(swapped(dose, ['Drink'], drink, false).action).toBe('Drink');
+    }
+    expect(swapped(229, [], drink, true).action).toBe('Drop');
+
+    swapped(7510, ['Eat', 'Guzzle'], ['left', { kind: 'item', id: 7510 }, 'Guzzle'], false).onClick?.();
+    expect(onUseItem).toHaveBeenCalledExactlyOnceWith(5, 'guzzle');
+    // Use does nothing here yet, from the menu or a swap.
+    expect(swapped(385, ['Eat'], ['left', { kind: 'item', id: 385 }, 'Use'], false)).toMatchObject({
+      action: 'Use',
+      onClick: undefined,
+    });
   });
 
   it('puts Drop after Use, the way the real client orders them', () => {

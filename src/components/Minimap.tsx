@@ -49,6 +49,7 @@ import {
   DEFAULT_COMPACT_ORBS_LAYOUT,
   DEFAULT_COMPACT_ORBS_ORDER,
 } from '../types/compactOrbs';
+import type { MenuEntrySwapControls } from '../types/menuEntrySwaps';
 import { OSRS_TICK_MS, type SimulationState } from '../types/simulation';
 import { animationFrames } from '../util/animationFrames';
 import { log } from '../util/Logger';
@@ -101,6 +102,8 @@ interface MinimapProps {
   prayerFlickAlwaysOn?: boolean;
   onQuickPrayerToggle?: () => void;
   onQuickPrayerSetup?: () => void;
+  /** Menu Entry Swapper, while it is on. */
+  menuEntrySwaps?: MenuEntrySwapControls;
   onRunToggle: () => void;
   onSpecialAttackToggle: () => void;
   xpDropsEnabled?: boolean;
@@ -489,6 +492,7 @@ export const Minimap = forwardRef<MinimapHandle, MinimapProps>(function Minimap(
     pendingSpecialAttackToggles,
     onQuickPrayerToggle,
     onQuickPrayerSetup,
+    menuEntrySwaps,
     onRunToggle,
     onSpecialAttackToggle,
     xpDropsEnabled = true,
@@ -953,6 +957,7 @@ export const Minimap = forwardRef<MinimapHandle, MinimapProps>(function Minimap(
       hasSpecialAttack={hasSpecialAttack}
       onQuickPrayerToggle={onQuickPrayerToggle}
       onQuickPrayerSetup={onQuickPrayerSetup}
+      menuEntrySwaps={menuEntrySwaps}
       onRunToggle={onRunToggle}
       onSpecialAttackToggle={onSpecialAttackToggle}
       onReplayCursorClick={onReplayCursorClick}

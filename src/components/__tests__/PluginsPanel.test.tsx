@@ -282,6 +282,8 @@ const baseProps: React.ComponentProps<typeof PluginsPanel> = {
   onCustomMenuSwapsToggle: noop,
   customMenuSwaps: PERSISTED_SETTINGS_DEFAULTS.customMenuSwaps,
   onCustomMenuSwapsChange: noop,
+  menuEntrySwapperEnabled: PERSISTED_SETTINGS_DEFAULTS.menuEntrySwapperEnabled,
+  onMenuEntrySwapperToggle: noop,
   npcHighlightColorMenuEntries: DEFAULT_HIGHLIGHT_MENU_ENTRIES,
   onToggleNpcHighlightColorMenuEntries: noop,
   compactOrbsEnabled: true,
@@ -642,7 +644,7 @@ describe('PluginsPanel Compact Orbs availability', () => {
 describe('PluginsPanel keybind hints', () => {
   it('renders each right-click shortcut as one shared keycap', () => {
     const { container } = render(<PluginsPanel {...baseProps} />);
-    for (const label of ['Inventory Tags', 'Line Markers', 'NPC Highlights', 'Tile Markers']) {
+    for (const label of ['Inventory Tags', 'Line Markers', 'Menu Entry Swapper', 'NPC Highlights', 'Tile Markers']) {
       const caps = [...expandPluginRow(container, label).querySelectorAll('kbd.kbd')];
       expect(
         caps.map((cap) => cap.textContent),

@@ -40,6 +40,7 @@ export const REPLAY_PLUGIN_POLICY = {
   instantInventory: 'viewer',
   inventoryTags: 'snapshot',
   lineMarkers: 'markers',
+  menuEntrySwapper: 'viewer',
   npcHighlights: 'snapshot',
   prayer: 'viewer',
   // The clicks it draws are the recorder's (`ReplayPrayerClick`); showing them is up to the viewer.

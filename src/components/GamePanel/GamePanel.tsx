@@ -17,6 +17,7 @@ import {
 } from '../../hooks/useGamePanelShortcuts';
 import { usePanelFilters } from '../../hooks/usePanelFilters';
 import type { UIPosition } from '../../hooks/usePersistedSettings';
+import { getModifiers } from '../../input/keyState';
 import { OSM_SIDE_BACKGROUND, osmChromeLayout, osmSidePanelOnLeft } from '../../layout/osmClientLayout';
 import type { OsmFrame } from '../../layout/osmFrame';
 import {
@@ -51,6 +52,7 @@ import type { SupplyItem } from '../../types/encounterLoadout';
 import type { EquipmentStats } from '../../types/equipmentStats';
 import type { EquipmentPanelView, SettingsSubTab } from '../../types/gamePanelViews';
 import type { Inventory } from '../../types/inventory';
+import { type MenuEntrySwapControls, menuEntrySwapContext } from '../../types/menuEntrySwaps';
 import type { PrayerState, PrayerType, SimulationState } from '../../types/simulation';
 import type { SpellbookType } from '../../types/spellbook';
 import { loadCachedImage } from '../../util/imageCache';
@@ -61,7 +63,7 @@ import {
   buildSpecialOrbContextMenu,
 } from '../ContextMenu/contextMenuBuilders';
 import { DraggablePanel } from '../DraggablePanel';
-import { pressOrb, specialAttackShownActive } from '../orbActions';
+import { pressOrb, pressQuickPrayerOrb, specialAttackShownActive } from '../orbActions';
 import { PackImage } from '../PackImage';
 import { type LayerSprite, PixelSpriteLayer } from '../PixelSpriteLayer';
 import { usePanelContentScale } from '../panelContentScale';
@@ -387,6 +389,8 @@ interface GamePanelProps {
   dragOnShiftOnly?: boolean;
   antiDragDelay?: number;
   antiDragCtrlToDrag?: boolean;
+  /** Menu Entry Swapper, while it is on. */
+  menuEntrySwaps?: MenuEntrySwapControls;
   onUntagItem?: (itemId: number) => void;
   onPickInventoryTagColor?: (itemId: number, initialColor?: string) => void;
   onCameraKeybindsChange?: (keybinds: CameraKeybindMap) => void;
@@ -646,6 +650,7 @@ export const GamePanel: React.FC<GamePanelProps> = ({
   dragOnShiftOnly,
   antiDragDelay,
   antiDragCtrlToDrag,
+  menuEntrySwaps,
   onUntagItem,
   onPickInventoryTagColor,
   onCameraKeybindsChange,
@@ -1142,6 +1147,7 @@ export const GamePanel: React.FC<GamePanelProps> = ({
             dragOnShiftOnly={dragOnShiftOnly}
             antiDragDelay={antiDragDelay}
             antiDragCtrlToDrag={antiDragCtrlToDrag}
+            menuEntrySwaps={menuEntrySwaps}
             onUntagItem={onUntagItem}
             onPickInventoryTagColor={onPickInventoryTagColor}
             heldPressRef={heldPressRef}
@@ -1467,16 +1473,20 @@ export const GamePanel: React.FC<GamePanelProps> = ({
         };
       }
       switch (type.orb) {
-        case 'quickPrayers':
+        case 'quickPrayers': {
+          const callbacks = { onToggle: onQuickPrayerToggle, onSetup: onQuickPrayerSetup };
           return {
-            onPress: (event) => pressOrb(onQuickPrayerToggle, onReplayCursorClick, event),
-            ...bindContextMenu(() =>
-              buildPrayerOrbContextMenu(quickPrayersActiveRef.current, {
-                onToggle: () => onQuickPrayerToggle?.(),
-                onSetup: () => onQuickPrayerSetup?.(),
-              }),
-            ),
+            onPress: (event) => pressQuickPrayerOrb(callbacks, menuEntrySwaps, onReplayCursorClick, event),
+            ...bindContextMenu(() => {
+              const { shift, ctrl } = getModifiers();
+              return buildPrayerOrbContextMenu(
+                quickPrayersActiveRef.current,
+                callbacks,
+                menuEntrySwapContext(menuEntrySwaps, shift, shift || ctrl),
+              );
+            }),
           };
+        }
         case 'run':
           return {
             onPress: (event) => pressOrb(onRunToggle, onReplayCursorClick, event),

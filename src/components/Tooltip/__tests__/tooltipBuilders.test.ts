@@ -6,7 +6,6 @@ import type { ObjTypeLoader } from '../../../rs/config/objtype/ObjTypeLoader';
 import {
   buildEquipmentTooltip,
   buildGroundItemTooltip,
-  buildInventoryTooltip,
   buildMenuEntryTooltip,
   buildNpcTooltip,
 } from '../tooltipBuilders';
@@ -38,7 +37,6 @@ describe('buildEquipmentTooltip', () => {
   it.each([
     buildEquipmentTooltip,
     buildGroundItemTooltip,
-    buildInventoryTooltip,
   ])('resolves the necklace catalog name when the cache name is literal null', (buildTooltip) => {
     const item = new ObjType(33639, CACHE_INFO);
     const loader: ObjTypeLoader = { load: () => item, getCount: () => 1, clearCache: () => undefined };
@@ -48,12 +46,6 @@ describe('buildEquipmentTooltip', () => {
     expect(tooltip?.lines[0]?.spans[1]?.text).toBe('Necklace of rupture');
   });
 
-  it('offers Wear for a cataloged wearable the cache has no actions for', () => {
-    const item = new ObjType(33639, CACHE_INFO);
-    const loader: ObjTypeLoader = { load: () => item, getCount: () => 1, clearCache: () => undefined };
-
-    expect(buildInventoryTooltip(33639, loader)?.lines[0]?.spans[0]?.text).toBe('Wear ');
-  });
   it('keeps the loaded item name without Remove when the slot is informational', () => {
     const loader = createObjTypeLoader();
 

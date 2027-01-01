@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CacheInfo } from '../../rs/cache/CacheInfo';
 import { ObjType } from '../../rs/config/objtype/ObjType';
 import type { ObjTypeLoader } from '../../rs/config/objtype/ObjTypeLoader';
+import { resolveInventoryClick } from '../ContextMenu';
 import { buildGroundItemTooltip, buildInventoryTooltip } from '../Tooltip';
 
 const MOCK_CACHE_INFO: CacheInfo = {
@@ -36,23 +37,28 @@ const actionOf = (content: { lines: { spans: { text: string }[] }[] } | null): s
   content?.lines[0]?.spans[0]?.text;
 
 describe('buildInventoryTooltip', () => {
-  it('shows the cache action when shift is not held', () => {
-    const content = buildInventoryTooltip(385, createObjTypeLoader('Shark', ['Eat']));
+  const tooltipOf = (itemId: number, loader: ObjTypeLoader, shift = false) =>
+    buildInventoryTooltip(resolveInventoryClick(itemId, 0, loader, {}, shift));
 
-    expect(actionOf(content)).toBe('Eat ');
+  it('shows the cache action when shift is not held', () => {
+    expect(actionOf(tooltipOf(385, createObjTypeLoader('Shark', ['Eat'])))).toBe('Eat ');
   });
 
   it('shows Drop while shift means drop, even though no cache item has a Drop op', () => {
-    const content = buildInventoryTooltip(385, createObjTypeLoader('Shark', ['Eat']), true);
+    const content = tooltipOf(385, createObjTypeLoader('Shark', ['Eat']), true);
 
     expect(actionOf(content)).toBe('Drop ');
     expect(content?.lines[0]?.spans[1]?.text).toBe('Shark');
   });
 
   it('falls back to Use for an item the cache gives no ops at all', () => {
-    const content = buildInventoryTooltip(995, createObjTypeLoader('Coins'));
+    expect(actionOf(tooltipOf(995, createObjTypeLoader('Coins')))).toBe('Use ');
+  });
 
-    expect(actionOf(content)).toBe('Use ');
+  it('names a cataloged wearable the cache knows nothing about, and offers Wear', () => {
+    const content = tooltipOf(33639, createObjTypeLoader('null'));
+
+    expect(content?.lines[0]?.spans.map(({ text }) => text)).toEqual(['Wear ', 'Necklace of rupture']);
   });
 });
 

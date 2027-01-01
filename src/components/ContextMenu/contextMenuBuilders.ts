@@ -1,15 +1,32 @@
 import type { LocWithType } from '../../cache/CacheManager';
 import type { EncounterLocInteractionTarget } from '../../core/encounters/types';
 import { isEquipInventoryAction } from '../../data/equipInventoryActions';
-import { resolveEquipmentItemName, resolveInventoryActions } from '../../data/equipmentCatalog';
-import type { ItemActionOption } from '../../data/itemEffects';
+import {
+  resolveDefaultInventoryAction,
+  resolveEquipmentItemName,
+  resolveInventoryActions,
+} from '../../data/equipmentCatalog';
+import { ITEM_ACTIONS, type ItemActionOption } from '../../data/itemEffects';
+import { getItemVariantGroupId } from '../../data/itemVariants';
 import type { PickedNpc, Ray3D } from '../../render/scene/npcPick';
 import type { LocType } from '../../rs/config/loctype/LocType';
 import type { NpcType } from '../../rs/config/npctype/NpcType';
 import type { NpcTypeLoader } from '../../rs/config/npctype/NpcTypeLoader';
+import type { ObjType } from '../../rs/config/objtype/ObjType';
 import type { ObjTypeLoader } from '../../rs/config/objtype/ObjTypeLoader';
 import { type CustomMenuSwap, findCustomMenuSwapIndex } from '../../types/customMenuSwaps';
 import type { TileEdge, TileEdgeRef } from '../../types/lineMarkers';
+import {
+  getMenuEntrySwap,
+  MENU_ENTRY_SWAP_MODES,
+  type MenuEntrySwapContext,
+  type MenuEntrySwapControls,
+  type MenuEntrySwapMode,
+  type MenuSwapTarget,
+  menuEntrySwapContext,
+  orderBySwaps,
+  WALK_HERE,
+} from '../../types/menuEntrySwaps';
 import type { NpcHighlightMode } from '../../types/npcHighlight';
 import type { Coordinate } from '../../types/simulation';
 import { log } from '../../util/Logger';
@@ -369,10 +386,41 @@ export function buildGroundItemEntries(ctx: GroundItemMenuContext): ContextMenuE
   return entries;
 }
 
+/** A menu entry Menu Entry Swapper can move; see `orderBySwaps`. */
+interface SwappableEntry extends ContextMenuEntry {
+  readonly swapTarget?: MenuSwapTarget;
+}
+
+const SWAP_ACTIONS: Readonly<Record<MenuEntrySwapMode, string>> = {
+  left: 'Swap left-click',
+  shift: 'Swap shift-click',
+};
+
 /**
- * The marker contexts are read only by the menu: `resolveViewportLeftClickSwap` is the plain
- * left click, and both of its call sites return before shift, which is what gates a marker entry.
+ * The entries that set the swaps of the thing `about` belongs to: a submenu per click, listing every
+ * option that is neither that click's default nor already its swap, then Reset when it has one.
  */
+function buildSwapEntries(
+  about: SwappableEntry,
+  options: readonly string[],
+  defaults: Readonly<Record<MenuEntrySwapMode, string>>,
+  context: MenuEntrySwapContext | undefined,
+): ContextMenuEntry[] {
+  const { swapTarget, target, targetColor } = about;
+  if (!context?.offersSwaps || !swapTarget) return [];
+  return MENU_ENTRY_SWAP_MODES.flatMap((mode) => {
+    const current = getMenuEntrySwap(context.swaps, mode, swapTarget);
+    const submenu: ContextMenuEntry[] = [...new Set(options)]
+      .filter((option) => option !== defaults[mode] && option !== current)
+      .map((option) => ({ action: option, onClick: () => context.onSwap(mode, swapTarget, option) }));
+    if (current !== undefined) {
+      submenu.push({ action: 'Reset', onClick: () => context.onSwap(mode, swapTarget, null) });
+    }
+    return submenu.length > 0 ? [{ action: SWAP_ACTIONS[mode], target, targetColor, submenu }] : [];
+  });
+}
+
+/** The marker contexts are read only by the menu, never by `resolveViewportLeftClickSwap`. */
 export interface ViewportMenuInputs {
   tile: Coordinate | null;
   onTileClick?: (coord: Coordinate) => void;
@@ -383,23 +431,27 @@ export interface ViewportMenuInputs {
   onNpcActionByTarget?: (actorId: string, position: Coordinate, action: NpcClickAction) => void;
   groundItemContext?: GroundItemMenuContext;
   customMenuSwaps?: readonly CustomMenuSwap[];
+  menuEntrySwaps?: MenuEntrySwapContext;
   tileMarkerContext?: TileMarkerContext;
   lineMarkerContext?: LineMarkerContext;
   npcHighlightContext?: NpcHighlightMenuContext;
 }
 
 /** A world menu entry; one for an NPC's own option (`npcOwnOption`) also says which NPC offers it. */
-interface ViewportMenuEntry extends ContextMenuEntry {
+interface ViewportMenuEntry extends SwappableEntry {
   readonly ownOptionActorId?: string;
 }
 
 interface ViewportMenuParts {
-  actions: ViewportMenuEntry[];
-  /** Absent off-map. Kept apart from `actions` because it sits below the marker entries. */
-  walkHere: ContextMenuEntry | null;
+  /** The options and Walk here, in Menu Entry Swapper's order. */
+  ordered: readonly ViewportMenuEntry[];
+  /** In `ordered` even off the map, where it is not listed: what sinks below it still must not be the click. */
+  walkHere: ViewportMenuEntry;
   examines: ContextMenuEntry[];
-  /** Index into `[...actions, walkHere]`, or -1 when no swap rule promotes an entry. */
-  swapIndex: number;
+  /** The listed entry a Custom Menu Swaps rule promotes, which trades places with the top one. */
+  promoted: ViewportMenuEntry | undefined;
+  /** What the click takes when either plugin decides it; see `resolveViewportLeftClickSwap`. */
+  click: ViewportMenuEntry | undefined;
 }
 
 export type ViewportRightClickResolution =
@@ -418,13 +470,14 @@ function buildViewportMenuParts(inputs: ViewportMenuInputs): ViewportMenuParts {
     onNpcActionByTarget,
     groundItemContext,
     npcHighlightContext,
+    customMenuSwaps,
+    menuEntrySwaps,
   } = inputs;
-  const actions: ViewportMenuEntry[] = [];
-  const examines: ContextMenuEntry[] = [];
+  const found: ViewportMenuEntry[] = [];
 
   if (entityContext) {
-    splitEntries(
-      buildNpcEntriesForRay(
+    found.push(
+      ...buildNpcEntriesForRay(
         ray ?? null,
         tile,
         entityContext,
@@ -434,40 +487,56 @@ function buildViewportMenuParts(inputs: ViewportMenuInputs): ViewportMenuParts {
         npcHighlightContext,
         onNpcActionByTarget,
       ),
-      actions,
-      examines,
+      ...buildLocEntriesForRay(ray ?? null, tile, entityContext, onTileClick),
     );
-    splitEntries(buildLocEntriesForRay(ray ?? null, tile, entityContext, onTileClick), actions, examines);
   }
 
   if (groundItemContext && groundItemContext.items.length > 0) {
-    splitEntries(buildGroundItemEntries(groundItemContext), actions, examines);
+    found.push(...buildGroundItemEntries(groundItemContext));
   }
 
-  const walkHere: ContextMenuEntry | null = tile
-    ? { action: 'Walk here', onClick: () => onTileClick?.(tile), clickType: 'yellow' }
-    : null;
+  const actions = found.filter(({ action }) => action !== 'Examine');
+  const examines = found
+    .filter(({ action }) => action === 'Examine')
+    .flatMap((examine) => {
+      const own = actions.filter(({ swapTarget }) => swapTarget === examine.swapTarget).map(({ action }) => action);
+      const options = [...own, WALK_HERE];
+      return [examine, ...buildSwapEntries(examine, options, { left: options[0], shift: WALK_HERE }, menuEntrySwaps)];
+    });
 
-  const swaps = inputs.customMenuSwaps;
-  const swapIndex =
-    swaps && swaps.length > 0 ? findCustomMenuSwapIndex(walkHere ? [...actions, walkHere] : actions, swaps) : -1;
+  const walkHere: ViewportMenuEntry = {
+    action: WALK_HERE,
+    onClick: tile ? () => onTileClick?.(tile) : undefined,
+    clickType: 'yellow',
+  };
+  const { entries: ordered, chosen, swapped } = orderBySwaps([...actions, walkHere], menuEntrySwaps);
+  const shift = menuEntrySwaps?.mode === 'shift';
 
-  return { actions, walkHere, examines, swapIndex };
+  // Custom Menu Swaps changes only the plain left click, so a menu showing a swapped Shift-click keeps it on top.
+  const listed = tile ? ordered : ordered.filter((entry) => entry !== walkHere);
+  const rules = shift && chosen.length > 0 ? [] : (customMenuSwaps ?? []);
+  const promoted = listed[findCustomMenuSwapIndex(listed, rules)];
+
+  return {
+    ordered,
+    walkHere,
+    examines,
+    promoted,
+    click: shift ? chosen[0] : (promoted ?? (swapped ? ordered[0] : undefined)),
+  };
 }
 
 /**
- * The entry a Custom Menu Swaps rule promotes to the left click, or null when no rule
- * matches. A rule naming what already leads the menu resolves here too, so the click
- * follows the menu rather than falling back to a priority order that differs from it.
+ * What a left click takes where Menu Entry Swapper or a Custom Menu Swaps rule decides it, or null
+ * where neither does. A plain click takes the top of the menu. A Shift-click takes only an option
+ * chosen for it, and otherwise walks. A rule naming what already leads the menu resolves here too, so
+ * the click follows the menu rather than falling back to a priority order that differs from it.
  */
 export function resolveViewportLeftClickSwap(
   inputs: ViewportMenuInputs,
 ): { kind: 'walk' | 'action'; entry: ViewportMenuEntry } | null {
-  const { actions, walkHere, swapIndex } = buildViewportMenuParts(inputs);
-  if (swapIndex < 0) return null;
-  const entry = (walkHere ? [...actions, walkHere] : actions)[swapIndex];
-  if (!entry) return null;
-  return { kind: entry === walkHere ? 'walk' : 'action', entry };
+  const { walkHere, click } = buildViewportMenuParts(inputs);
+  return click ? { kind: click === walkHere ? 'walk' : 'action', entry: click } : null;
 }
 
 function assembleViewportContextMenu(
@@ -475,7 +544,8 @@ function assembleViewportContextMenu(
   parts: ViewportMenuParts,
 ): { readonly content: ContextMenuContent | null; readonly hasActionEntries: boolean } {
   const { tile, tileMarkerContext, lineMarkerContext } = inputs;
-  const { actions, walkHere, examines, swapIndex } = parts;
+  const { ordered, walkHere, examines, promoted } = parts;
+  const hasActions = ordered.some((entry) => entry !== walkHere);
 
   const markerEntries: ContextMenuEntry[] = [];
   if (tile && tileMarkerContext?.shiftKey) {
@@ -547,14 +617,16 @@ function assembleViewportContextMenu(
     }
   }
 
-  if (!tile && actions.length === 0 && examines.length === 0 && markerEntries.length === 0 && lineEntries.length === 0)
+  if (!tile && !hasActions && examines.length === 0 && markerEntries.length === 0 && lineEntries.length === 0)
     return { content: null, hasActionEntries: false };
 
+  const walkIndex = ordered.indexOf(walkHere);
   const entries: ContextMenuEntry[] = [
-    ...actions,
+    ...ordered.slice(0, walkIndex),
     ...markerEntries,
     ...lineEntries,
-    ...(walkHere ? [walkHere] : []),
+    ...(tile ? [walkHere] : []),
+    ...ordered.slice(walkIndex + 1),
     ...examines,
     { action: 'Cancel' },
   ];
@@ -562,23 +634,15 @@ function assembleViewportContextMenu(
   // Exchange inside the assembled menu, not inside the clickable block on its own: the
   // marker entries sit between the actions and Walk here, so swapping a shorter list and
   // re-appending them afterwards moved markers below an entry they had been above.
-  if (swapIndex > 0) {
-    const clickable = walkHere ? [...actions, walkHere] : actions;
-    const winnerEntry = clickable[swapIndex];
-    const topEntry = clickable[0];
-    if (winnerEntry && topEntry) {
-      const winner = entries.indexOf(winnerEntry);
-      const top = entries.indexOf(topEntry);
-      if (winner >= 0 && top >= 0) {
-        entries[top] = winnerEntry;
-        entries[winner] = topEntry;
-      }
-    }
+  if (promoted) {
+    const top = entries.findIndex((entry) => ordered.includes(entry));
+    const from = entries.indexOf(promoted);
+    [entries[top], entries[from]] = [entries[from], entries[top]];
   }
 
   return {
     content: { entries },
-    hasActionEntries: actions.length > 0 || markerEntries.length > 0 || lineEntries.length > 0,
+    hasActionEntries: hasActions || markerEntries.length > 0 || lineEntries.length > 0,
   };
 }
 
@@ -595,16 +659,6 @@ export function resolveViewportRightClick(
     return content ? { kind: 'menu', content } : { kind: 'none' };
   }
   return content && hasActionEntries ? { kind: 'menu', content } : { kind: 'camera-drag' };
-}
-
-function splitEntries(entries: ViewportMenuEntry[], actions: ViewportMenuEntry[], examines: ContextMenuEntry[]): void {
-  for (const entry of entries) {
-    if (entry.action === 'Examine') {
-      examines.push(entry);
-    } else {
-      actions.push(entry);
-    }
-  }
 }
 
 export function isTileOnNpc(tile: Coordinate, npcPos: Coordinate, npcSize: number): boolean {
@@ -735,8 +789,9 @@ function buildNpcContextEntries(
   onNpcAction?: (coord: Coordinate, action: NpcClickAction) => void,
   /** Marks the NPC the player is already attacking, so stacked NPCs stay distinguishable. */
   isAttackTarget = false,
-): ContextMenuEntry[] {
-  const entries: ContextMenuEntry[] = [];
+): SwappableEntry[] {
+  const entries: SwappableEntry[] = [];
+  const swapTarget: MenuSwapTarget = { kind: 'npc', id: npcType.id };
   const { name, color } = npcNameAndColor(npcType.name || 'NPC', targetColor);
   const levelSuffix = npcType.combatLevel > 0 ? `  (level-${npcType.combatLevel})` : '';
   const target = `${isAttackTarget ? '*' : ''}${name}${levelSuffix}`;
@@ -748,13 +803,14 @@ function buildNpcContextEntries(
       if (onNpcAction) onClick = () => onNpcAction(npcPosition, action);
       else if (action === 'Attack' && onTileClick) onClick = () => onTileClick(npcPosition);
     }
-    entries.push({ action, target, targetColor: color, onClick, clickType: onClick ? 'red' : undefined });
+    entries.push({ action, target, targetColor: color, onClick, clickType: onClick ? 'red' : undefined, swapTarget });
   }
 
   entries.push({
     action: 'Examine',
     target,
     targetColor: color,
+    swapTarget,
   });
 
   return entries;
@@ -814,8 +870,8 @@ function buildLocEntriesForRay(
   tile: Coordinate | null,
   ctx: ViewportEntityContext,
   onTileClick?: (coord: Coordinate) => void,
-): ContextMenuEntry[] {
-  const entries: ContextMenuEntry[] = [];
+): SwappableEntry[] {
+  const entries: SwappableEntry[] = [];
 
   // An object the encounter lets the player use: its option walks the player to it and uses it.
   const interaction = ray
@@ -824,8 +880,9 @@ function buildLocEntriesForRay(
       ? tileFindLocInteraction(tile, ctx.locInteractions)
       : null;
   if (interaction) {
-    const { key, name, option } = interaction;
+    const { key, locId, name, option } = interaction;
     const use = ctx.onLocInteraction;
+    const swapTarget: MenuSwapTarget = { kind: 'object', id: locId };
     entries.push(
       {
         action: option,
@@ -833,8 +890,9 @@ function buildLocEntriesForRay(
         targetColor: TARGET_COLORS.loc,
         onClick: use ? () => use(key) : undefined,
         clickType: use ? ('red' as const) : undefined,
+        swapTarget,
       },
-      { action: 'Examine', target: name, targetColor: TARGET_COLORS.loc },
+      { action: 'Examine', target: name, targetColor: TARGET_COLORS.loc, swapTarget },
     );
   }
 
@@ -889,9 +947,10 @@ function buildLocContextEntries(
   locType: LocType,
   locCoord?: Coordinate,
   onTileClick?: (coord: Coordinate) => void,
-): ContextMenuEntry[] {
-  const entries: ContextMenuEntry[] = [];
+): SwappableEntry[] {
+  const entries: SwappableEntry[] = [];
   const name = locType.name || 'Object';
+  const swapTarget: MenuSwapTarget = { kind: 'object', id: locType.id };
 
   if (name === 'null') return entries;
 
@@ -903,6 +962,7 @@ function buildLocContextEntries(
       targetColor: TARGET_COLORS.loc,
       onClick: locCoord && onTileClick ? () => onTileClick(locCoord) : undefined,
       clickType: locCoord && onTileClick ? ('red' as const) : undefined,
+      swapTarget,
     });
   }
 
@@ -910,6 +970,7 @@ function buildLocContextEntries(
     action: 'Examine',
     target: name,
     targetColor: TARGET_COLORS.loc,
+    swapTarget,
   });
 
   return entries;
@@ -921,62 +982,107 @@ export interface InventoryMenuCallbacks {
   onDropItem?: (index: number) => void;
 }
 
+function loadObjType(itemId: number, objTypeLoader: ObjTypeLoader | undefined): ObjType | undefined {
+  try {
+    return objTypeLoader?.load(itemId);
+  } catch {
+    return undefined;
+  }
+}
+
+/** What each inventory option does, from the menu, a click or a swap alike. Undefined: nothing, in this simulator. */
+function inventoryOptionHandler(
+  itemId: number,
+  index: number,
+  option: string,
+  defaultOption: string,
+  callbacks: InventoryMenuCallbacks,
+): (() => void) | undefined {
+  // The left click of an item with a use effect takes it whatever its op is called ("Feel", "Crush").
+  if (option === defaultOption && ITEM_ACTIONS[itemId]) return () => callbacks.onUseItem?.(index);
+  if (isEquipInventoryAction(option)) return () => callbacks.onEquipFromInventory?.(index);
+  switch (option) {
+    case 'Eat':
+    case 'Drink':
+    case 'Invigorate':
+    case 'Activate':
+      return () => callbacks.onUseItem?.(index);
+    case 'Guzzle':
+      return () => callbacks.onUseItem?.(index, 'guzzle');
+    case 'Drop':
+      return () => callbacks.onDropItem?.(index);
+    default:
+      return undefined;
+  }
+}
+
+/** An inventory item's options in menu order, and the one each click takes with no swap set. */
+function inventoryOptions(
+  itemId: number,
+  index: number,
+  objType: ObjType | undefined,
+  callbacks: InventoryMenuCallbacks,
+): { entries: SwappableEntry[]; defaults: Record<MenuEntrySwapMode, string> } {
+  // Without a cache (the UI harness) an item is still used or worn.
+  const cacheActions = objType ? objType.inventoryActions : [ITEM_ACTIONS[itemId] ? 'Use' : 'Wear'];
+  const left = resolveDefaultInventoryAction(itemId, cacheActions) ?? 'Use';
+  const options = resolveInventoryActions(itemId, cacheActions).filter(
+    (action): action is string => action !== undefined && action !== null,
+  );
+  // Use and Drop are client-side ops in OSRS: no item has to carry them in `inventoryActions`.
+  for (const option of ['Use', 'Drop']) if (!options.includes(option)) options.push(option);
+
+  const target = resolveEquipmentItemName(itemId, objType?.name);
+  const swapTarget: MenuSwapTarget = { kind: 'item', id: getItemVariantGroupId(itemId) };
+  return {
+    entries: options.map((action) => ({
+      action,
+      target,
+      onClick: inventoryOptionHandler(itemId, index, action, left, callbacks),
+      swapTarget,
+    })),
+    defaults: { left, shift: 'Drop' },
+  };
+}
+
+/** The option a click on an inventory item takes, which its hover text names. */
+export function resolveInventoryClick(
+  itemId: number,
+  index: number,
+  objTypeLoader: ObjTypeLoader | undefined,
+  callbacks: InventoryMenuCallbacks,
+  shift: boolean,
+  menuEntrySwaps?: MenuEntrySwapControls,
+): ContextMenuEntry {
+  const { entries, defaults } = inventoryOptions(itemId, index, loadObjType(itemId, objTypeLoader), callbacks);
+  const { chosen } = orderBySwaps(entries, menuEntrySwapContext(menuEntrySwaps, shift));
+  const byDefault = defaults[shift ? 'shift' : 'left'];
+  return chosen[0] ?? entries.find(({ action }) => action === byDefault) ?? entries[0];
+}
+
 export function buildInventoryContextMenu(
   itemId: number,
   index: number,
   objTypeLoader: ObjTypeLoader | undefined,
   callbacks: InventoryMenuCallbacks,
   tagContext?: InventoryTagMenuContext,
+  menuEntrySwaps?: MenuEntrySwapContext,
 ): ContextMenuContent | null {
-  if (!objTypeLoader) return null;
+  const objType = loadObjType(itemId, objTypeLoader);
+  if (!objType) return null;
 
-  try {
-    const objType = objTypeLoader.load(itemId);
-    const name = resolveEquipmentItemName(itemId, objType.name);
-    const entries: ContextMenuEntry[] = [];
-
-    for (const action of resolveInventoryActions(itemId, objType.inventoryActions)) {
-      if (action === undefined || action === null) continue;
-
-      let onClick: (() => void) | undefined;
-
-      if (
-        action === 'Eat' ||
-        action === 'Drink' ||
-        action === 'Invigorate' ||
-        action === 'Activate' ||
-        action === 'Use'
-      ) {
-        onClick = () => callbacks.onUseItem?.(index);
-      } else if (action === 'Guzzle') {
-        onClick = () => callbacks.onUseItem?.(index, 'guzzle');
-      } else if (isEquipInventoryAction(action)) {
-        onClick = () => callbacks.onEquipFromInventory?.(index);
-      } else if (action === 'Drop') {
-        onClick = () => callbacks.onDropItem?.(index);
-      }
-
-      entries.push({ action, target: name, onClick });
-    }
-
-    if (!entries.some((e) => e.action === 'Use')) {
-      entries.push({ action: 'Use', target: name });
-    }
-
-    // Drop is a client-side op in OSRS, not cache data — no item carries it in
-    // `inventoryActions`.
-    if (!entries.some((e) => e.action === 'Drop')) {
-      entries.push({ action: 'Drop', target: name, onClick: () => callbacks.onDropItem?.(index) });
-    }
-
-    const tagEntry = tagContext ? buildInventoryTagSubmenu(itemId, name, tagContext) : null;
-    if (tagEntry) entries.push(tagEntry);
-
-    entries.push({ action: 'Cancel' });
-    return { entries };
-  } catch {
-    return null;
-  }
+  const { entries, defaults } = inventoryOptions(itemId, index, objType, callbacks);
+  const [first] = entries;
+  const options = entries.map(({ action }) => action);
+  const tagEntry = tagContext ? buildInventoryTagSubmenu(itemId, first.target ?? '', tagContext) : null;
+  return {
+    entries: [
+      ...orderBySwaps(entries, menuEntrySwaps).entries,
+      ...buildSwapEntries({ ...first, targetColor: TARGET_COLORS.item }, options, defaults, menuEntrySwaps),
+      ...(tagEntry ? [tagEntry] : []),
+      { action: 'Cancel' },
+    ],
+  };
 }
 
 export interface EquipmentMenuCallbacks {
@@ -1081,22 +1187,41 @@ export function buildSpecialOrbContextMenu(isActive: boolean, onToggle: () => vo
   };
 }
 
+export interface QuickPrayerOrbCallbacks {
+  onToggle?: () => void;
+  onSetup?: () => void;
+}
+
+const QUICK_PRAYER_ORB: MenuSwapTarget = { kind: 'orb', id: 'quick-prayers' };
+
+/** The quick-prayer orb's two options; the first is what a click takes, and what its hover text names. */
+export function quickPrayerOrbOptions(
+  isActive: boolean,
+  callbacks: QuickPrayerOrbCallbacks,
+  menuEntrySwaps: MenuEntrySwapContext | undefined,
+): readonly ContextMenuEntry[] {
+  const about = { target: 'Quick-prayers', swapTarget: QUICK_PRAYER_ORB };
+  return orderBySwaps<SwappableEntry>(
+    [
+      { ...about, action: isActive ? 'Deactivate' : 'Activate', onClick: callbacks.onToggle },
+      { ...about, action: 'Setup', onClick: callbacks.onSetup },
+    ],
+    menuEntrySwaps,
+  ).entries;
+}
+
 export function buildPrayerOrbContextMenu(
   isActive: boolean,
-  callbacks: { onToggle: () => void; onSetup: () => void },
+  callbacks: QuickPrayerOrbCallbacks,
+  menuEntrySwaps?: MenuEntrySwapContext,
 ): ContextMenuContent {
+  const options = quickPrayerOrbOptions(isActive, callbacks, menuEntrySwaps);
+  // Both clicks toggle by default, so only Setup is ever a swap: the toggle's changing label is never stored.
+  const toggle = isActive ? 'Deactivate' : 'Activate';
   return {
     entries: [
-      {
-        action: isActive ? 'Deactivate' : 'Activate',
-        target: 'Quick-prayers',
-        onClick: callbacks.onToggle,
-      },
-      {
-        action: 'Setup',
-        target: 'Quick-prayers',
-        onClick: callbacks.onSetup,
-      },
+      ...options,
+      ...buildSwapEntries(options[0], ['Setup'], { left: toggle, shift: toggle }, menuEntrySwaps),
       { action: 'Cancel' },
     ],
   };

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { fireEvent, render, screen } from '@testing-library/react';
-import type { ReactElement, ReactNode } from 'react';
+import type { ComponentProps, ReactElement, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ContextMenuProvider } from '../components/ContextMenu';
 import { getSlotIndexFromPoint, InventoryContent, inventorySlotOrigin } from '../components/GamePanel/InventoryContent';
@@ -10,6 +10,7 @@ import type { CacheInfo } from '../rs/cache/CacheInfo';
 import { ObjType } from '../rs/config/objtype/ObjType';
 import type { ObjTypeLoader } from '../rs/config/objtype/ObjTypeLoader';
 import { createEmptyInventory, type Inventory } from '../types/inventory';
+import { NO_MENU_ENTRY_SWAPS, setMenuEntrySwap } from '../types/menuEntrySwaps';
 
 const MOCK_CACHE_INFO: CacheInfo = {
   name: 'test',
@@ -402,6 +403,63 @@ describe('InventoryContent', () => {
     // Ctrl drags the item at once instead, so the click is no longer a drop.
     fireEvent.keyDown(window, { key: 'Control', code: 'ControlLeft', shiftKey: true, ctrlKey: true });
     expect(offersDrop()).toBe(false);
+  });
+
+  describe('with Menu Entry Swapper on', () => {
+    /** An anglerfish whose left click is swapped to Drop and its Shift-click to Eat. */
+    function renderSwapped(extra: Partial<ComponentProps<typeof InventoryContent>> = {}) {
+      const objType = new ObjType(13441, MOCK_CACHE_INFO);
+      objType.name = 'Anglerfish';
+      objType.inventoryActions = ['Eat', undefined, undefined, undefined, undefined];
+      const inventory = createEmptyInventory();
+      inventory[3] = { id: 13441 };
+      const item = { kind: 'item', id: 13441 } as const;
+      const left = setMenuEntrySwap(NO_MENU_ENTRY_SWAPS, 'left', item, 'Drop');
+      const calls = { onUseItem: vi.fn(), onDropItem: vi.fn(), onReplayCursorClick: vi.fn() };
+      renderWithProviders(
+        <>
+          <InventoryContent
+            inventory={inventory}
+            objTypeLoader={{ load: () => objType } as unknown as ObjTypeLoader}
+            menuEntrySwaps={{ swaps: setMenuEntrySwap(left, 'shift', item, 'Eat'), onSwap: vi.fn() }}
+            {...calls}
+            {...extra}
+          />
+          <TooltipOverlay />
+        </>,
+      );
+      const slot = screen.getByRole('button', { name: 'Item 13441' });
+      const click = (shiftKey: boolean) => {
+        fireEvent(slot, mouseEvent('mousedown', { button: 0, clientX: 42, clientY: 24, shiftKey }, 4321));
+        window.dispatchEvent(mouseEvent('mouseup', { clientX: 42, clientY: 24, shiftKey }, 4321));
+      };
+      return { ...calls, slot, click };
+    }
+
+    it('runs the swapped option of each click, marking it in the recording, and names it on hover', () => {
+      const { slot, click, onUseItem, onDropItem, onReplayCursorClick } = renderSwapped();
+      fireEvent.mouseEnter(slot, { clientX: 42, clientY: 24 });
+      expect(screen.queryByText('Drop')).not.toBeNull();
+      fireEvent.keyDown(window, { key: 'Shift', code: 'ShiftLeft', shiftKey: true });
+      expect(screen.queryByText('Drop')).toBeNull();
+      expect(screen.queryByText('Eat')).not.toBeNull();
+
+      click(true);
+      expect(onUseItem).toHaveBeenCalledExactlyOnceWith(3);
+      expect(onDropItem).not.toHaveBeenCalled();
+      click(false);
+      expect(onDropItem).toHaveBeenCalledExactlyOnceWith(3);
+      expect(onUseItem).toHaveBeenCalledOnce();
+      expect(onReplayCursorClick).toHaveBeenCalledTimes(2);
+      expect(onReplayCursorClick).toHaveBeenLastCalledWith(42, 24, 'yellow', 4321);
+    });
+
+    it('leaves Shift to "Require Shift to drag", so a Shift-click stays a left click', () => {
+      const { click, onUseItem, onDropItem } = renderSwapped({ antiDragEnabled: true, dragOnShiftOnly: true });
+      click(true);
+      expect(onDropItem).toHaveBeenCalledExactlyOnceWith(3);
+      expect(onUseItem).not.toHaveBeenCalled();
+    });
   });
 });
 

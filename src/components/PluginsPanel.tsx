@@ -372,6 +372,8 @@ interface PluginsPanelProps {
   onCustomMenuSwapsToggle: () => void;
   customMenuSwaps: string;
   onCustomMenuSwapsChange: (rules: string) => void;
+  menuEntrySwapperEnabled: boolean;
+  onMenuEntrySwapperToggle: () => void;
   instantInventoryEnabled: boolean;
   onInstantInventoryToggle: () => void;
   instantPrayerEnabled: boolean;
@@ -1410,6 +1412,8 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
   onCustomMenuSwapsToggle,
   customMenuSwaps,
   onCustomMenuSwapsChange,
+  menuEntrySwapperEnabled,
+  onMenuEntrySwapperToggle,
   instantInventoryEnabled,
   onInstantInventoryToggle,
   instantPrayerEnabled,
@@ -2529,7 +2533,7 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                     <span className="tile-marker-title">Tagged Items</span>
                     <div className="tile-marker-count-badge">{inventoryTagCount}</div>
                   </div>
-                  {/* All four of these hints read "<object> to <verb>" and are kept short enough to
+                  {/* All five of these hints read "<object> to <verb>" and are kept short enough to
                   sit on one line in a 246px chip beside the 102px cap. A longer phrasing wraps
                   to two lines, which reads as a defect next to its single-line siblings. */}
                   <div className="tile-marker-panel-empty">
@@ -2748,6 +2752,21 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                       />
                     </div>
                   </SettingRow>
+                </div>
+              </div>
+            </PluginRow>
+
+            <PluginRow
+              label="Menu Entry Swapper"
+              pluginKey="menuEntrySwapper"
+              isOn={menuEntrySwapperEnabled}
+              onToggle={onMenuEntrySwapperToggle}
+              expanded={expandedPlugins.menuEntrySwapper}
+              onToggleExpand={() => toggleExpand('menuEntrySwapper')}
+            >
+              <div className="tile-marker-panel">
+                <div className="tile-marker-panel-empty">
+                  <kbd className="kbd">Shift + Right-click</kbd> a target to swap
                 </div>
               </div>
             </PluginRow>

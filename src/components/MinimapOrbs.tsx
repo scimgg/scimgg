@@ -1,8 +1,9 @@
 import type React from 'react';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { SOULREAPER_MAX_STACKS } from '../core/combat/player/soulreaper';
 import { VENOM_THRESHOLD } from '../core/poison';
 import type { ReplayClickType } from '../core/ReplayRecorder';
+import { useModifiers } from '../input/keyState';
 import { pressedMouseButton } from '../input/mouseButton';
 import { MINIMAP, MOBILE } from '../resourcePack';
 import type { MinimapOrbTarget } from '../tutorial/targetSelectors';
@@ -12,11 +13,13 @@ import {
   DEFAULT_COMPACT_ORBS_ORDER,
   isCompactOrbsOrder,
 } from '../types/compactOrbs';
+import { type MenuEntrySwapControls, menuEntrySwapContext } from '../types/menuEntrySwaps';
 import type { ContextMenuContextType } from './ContextMenu';
 import {
   buildPrayerOrbContextMenu,
   buildRunOrbContextMenu,
   buildSpecialOrbContextMenu,
+  quickPrayerOrbOptions,
   useContextMenu,
 } from './ContextMenu';
 import {
@@ -30,12 +33,18 @@ import {
   ORB_FRAME_HEIGHT,
   type OrbFrameMetrics,
 } from './minimapOrbGeometry';
-import { pressOrb, specialAttackShownActive } from './orbActions';
+import { pressOrb, pressQuickPrayerOrb, specialAttackShownActive } from './orbActions';
 import { PixelSprite } from './PixelSprite';
 import { PrayerOrbFlickSweep } from './PrayerOrbFlickSweep';
 import { isPrayerFlickOrbVisible } from './prayerFlickOrb';
-import { buildSpecialAttackTooltip, buildToggleRunTooltip, useTooltip } from './Tooltip';
-import type { TooltipAPIContextType, TooltipContent } from './Tooltip/tooltipTypes';
+import {
+  buildMenuEntryTooltip,
+  buildSpecialAttackTooltip,
+  buildToggleRunTooltip,
+  TOOLTIP_COLORS,
+  useTooltip,
+} from './Tooltip';
+import type { TooltipAPIContextType } from './Tooltip/tooltipTypes';
 
 /**
  * - `arc`: the vanilla resizable layout — four orbs on an arc hugging the
@@ -92,6 +101,8 @@ export interface MinimapOrbsProps {
   onRunToggle: () => void;
   onQuickPrayerToggle?: () => void;
   onQuickPrayerSetup?: () => void;
+  /** Menu Entry Swapper, while it is on. */
+  menuEntrySwaps?: MenuEntrySwapControls;
   onSpecialAttackToggle: () => void;
   onReplayCursorClick?: (clientX: number, clientY: number, type: ReplayClickType, nowMs?: number) => void;
 }
@@ -414,19 +425,6 @@ const Orb: React.FC<OrbProps> = ({
   );
 };
 
-function buildQuickPrayerTooltip(active: boolean): TooltipContent {
-  return {
-    lines: [
-      {
-        spans: [
-          { text: `${active ? 'Deactivate' : 'Activate'} `, color: '#ffffff' },
-          { text: 'Quick-prayers', color: '#f5c080' },
-        ],
-      },
-    ],
-  };
-}
-
 export const MinimapOrbs: React.FC<MinimapOrbsProps> = ({
   centerX,
   centerY,
@@ -453,6 +451,7 @@ export const MinimapOrbs: React.FC<MinimapOrbsProps> = ({
   onRunToggle,
   onQuickPrayerToggle,
   onQuickPrayerSetup,
+  menuEntrySwaps,
   onSpecialAttackToggle,
   onReplayCursorClick,
 }) => {
@@ -492,22 +491,37 @@ export const MinimapOrbs: React.FC<MinimapOrbsProps> = ({
   const slots = reorderable && isCompactOrbsOrder(orbOrder) ? orbOrder : DEFAULT_COMPACT_ORBS_ORDER;
   const positionOf = (orb: CompactOrbId) => positions[slots.indexOf(orb)];
 
+  const quickPrayersActive = !!isQuickPrayerActive;
   // A touch hold opens the menu it was bound with at the press, and a tick can turn the prayers off meanwhile.
-  const quickPrayerActiveRef = useRef(false);
-  quickPrayerActiveRef.current = !!isQuickPrayerActive;
+  const quickPrayersActiveRef = useRef(quickPrayersActive);
+  quickPrayersActiveRef.current = quickPrayersActive;
+  const quickPrayerCallbacks = { onToggle: onQuickPrayerToggle, onSetup: onQuickPrayerSetup };
+  const { shift, ctrl } = useModifiers();
   const prayerOrbContextMenu = bindContextMenu(() =>
-    buildPrayerOrbContextMenu(quickPrayerActiveRef.current, {
-      onToggle: () => onQuickPrayerToggle?.(),
-      onSetup: () => onQuickPrayerSetup?.(),
-    }),
+    buildPrayerOrbContextMenu(
+      quickPrayersActiveRef.current,
+      quickPrayerCallbacks,
+      menuEntrySwapContext(menuEntrySwaps, shift, shift || ctrl),
+    ),
   );
 
-  const prayerTooltip = bindTooltip(() => buildQuickPrayerTooltip(!!isQuickPrayerActive));
+  const [prayerOrbClick] = quickPrayerOrbOptions(
+    quickPrayersActive,
+    quickPrayerCallbacks,
+    menuEntrySwapContext(menuEntrySwaps, shift),
+  );
+  const { action: prayerOrbAction, target: prayerOrbTarget } = prayerOrbClick;
+  const prayerTooltipContent = useMemo(
+    () =>
+      buildMenuEntryTooltip({ action: prayerOrbAction, target: prayerOrbTarget, targetColor: TOOLTIP_COLORS.prayer }),
+    [prayerOrbAction, prayerOrbTarget],
+  );
+  const prayerTooltip = bindTooltip(() => prayerTooltipContent);
   const prayerOrbRef = useRef<HTMLElement | null>(null);
   // The orb is clicked under a still cursor, and a bound tooltip is read only as the cursor arrives.
   useLayoutEffect(() => {
-    updateTooltip(prayerOrbRef.current, buildQuickPrayerTooltip(!!isQuickPrayerActive));
-  }, [isQuickPrayerActive, updateTooltip]);
+    if (prayerTooltipContent) updateTooltip(prayerOrbRef.current, prayerTooltipContent);
+  }, [prayerTooltipContent, updateTooltip]);
 
   const isPoisoned = poisonVarp !== undefined && poisonVarp > 0;
   const isVenomed = poisonVarp !== undefined && poisonVarp >= VENOM_THRESHOLD;
@@ -543,7 +557,7 @@ export const MinimapOrbs: React.FC<MinimapOrbsProps> = ({
         flickSweep={showPrayerFlickSweep}
         cx={positionOf('prayer').x}
         cy={positionOf('prayer').y}
-        onClick={(event) => pressOrb(onQuickPrayerToggle, onReplayCursorClick, event)}
+        onClick={(event) => pressQuickPrayerOrb(quickPrayerCallbacks, menuEntrySwaps, onReplayCursorClick, event)}
         contextMenuProps={prayerOrbContextMenu}
         tooltipProps={{
           ...prayerTooltip,

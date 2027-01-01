@@ -1,9 +1,8 @@
 import type React from 'react';
-import { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import type { ReplayClickType } from '../../core/ReplayRecorder';
 import { isEquipInventoryAction } from '../../data/equipInventoryActions';
-import { resolveDefaultInventoryAction } from '../../data/equipmentCatalog';
-import { ITEM_ACTIONS, type ItemActionOption } from '../../data/itemEffects';
+import type { ItemActionOption } from '../../data/itemEffects';
 import { useRafDrag } from '../../hooks/useRafDrag';
 import { pressWithoutFocus } from '../../input/focus';
 import { isLayoutKeyHeld } from '../../input/holdKeys';
@@ -13,9 +12,10 @@ import type { ObjTypeLoader } from '../../rs/config/objtype/ObjTypeLoader';
 import { getItemSpriteUrl } from '../../services/ItemSpriteService';
 import type { Inventory, InventoryItem } from '../../types/inventory';
 import { INVENTORY_SIZE, isStackableItem } from '../../types/inventory';
+import { type MenuEntrySwapControls, menuEntrySwapContext } from '../../types/menuEntrySwaps';
 import { unstretchedClientPoint } from '../../util/viewportBounds';
-import { buildInventoryContextMenu, useContextMenu } from '../ContextMenu';
-import type { InventoryTagMenuContext } from '../ContextMenu/contextMenuBuilders';
+import { buildInventoryContextMenu, resolveInventoryClick, useContextMenu } from '../ContextMenu';
+import type { InventoryMenuCallbacks, InventoryTagMenuContext } from '../ContextMenu/contextMenuBuilders';
 import { PixelSprite } from '../PixelSprite';
 import { type LayerSprite, PixelSpriteLayer } from '../PixelSpriteLayer';
 import { usePanelContentScale } from '../panelContentScale';
@@ -38,6 +38,8 @@ interface InventoryContentProps {
   dragOnShiftOnly?: boolean;
   antiDragDelay?: number;
   antiDragCtrlToDrag?: boolean;
+  /** Menu Entry Swapper, while it is on. */
+  menuEntrySwaps?: MenuEntrySwapControls;
   onUntagItem?: (itemId: number) => void;
   onPickInventoryTagColor?: (itemId: number, initialColor?: string) => void;
   /** Filled with what a tab switch or panel close under a held press must call first; see `GamePanel`. */
@@ -81,8 +83,8 @@ interface DragState {
   currentY: number;
   isDragging: boolean;
   canDrag: boolean;
-  /** Shift was down on mouse-down and nothing else claimed it, so this click drops. */
-  shiftDrop: boolean;
+  /** Shift was down on mouse-down and nothing else claimed it, so this is a Shift-click: a drop, unless swapped. */
+  shiftClick: boolean;
   dragThresholdMs: number;
 }
 
@@ -127,6 +129,7 @@ export const InventoryContent: React.FC<InventoryContentProps> = ({
   dragOnShiftOnly,
   antiDragDelay,
   antiDragCtrlToDrag,
+  menuEntrySwaps,
   onUntagItem,
   onPickInventoryTagColor,
   heldPressRef,
@@ -168,7 +171,32 @@ export const InventoryContent: React.FC<InventoryContentProps> = ({
   // Anti-drag's opt-in "Require Shift to drag" claims shift for dragging; while it is
   // on, shift neither drops nor advertises Drop in the tooltip. Neither does it with
   // "Ctrl to drag immediately" and Ctrl held, as in `pressRules`.
-  const shiftMeansDrop = shiftHeld && !(antiDragCtrlToDrag && ctrlHeld) && !(antiDragEnabled && dragOnShiftOnly);
+  const shiftClicks = shiftHeld && !(antiDragCtrlToDrag && ctrlHeld) && !(antiDragEnabled && dragOnShiftOnly);
+
+  /** What an item's options do, whether picked from its menu or taken by a click. */
+  const itemCallbacks = useMemo<InventoryMenuCallbacks>(
+    () => ({
+      onUseItem: (...use) => {
+        setOptimisticInventory(null);
+        onUseItem?.(...use);
+      },
+      onEquipFromInventory: (index) => {
+        const preview = onEquipFromInventory?.(index);
+        if (preview) setOptimisticInventory(preview);
+      },
+      onDropItem: (index) => {
+        setOptimisticInventory(null);
+        onDropItem?.(index);
+      },
+    }),
+    [onDropItem, onEquipFromInventory, onUseItem],
+  );
+  // Names the click without its callbacks, whose new identity every tick would rewrite the tooltip.
+  const tooltipFor = useCallback(
+    (itemId: number) =>
+      buildInventoryTooltip(resolveInventoryClick(itemId, 0, objTypeLoader, {}, shiftClicks, menuEntrySwaps)),
+    [menuEntrySwaps, objTypeLoader, shiftClicks],
+  );
 
   // The tooltip factory only runs on mouse-enter, so pressing shift while already
   // hovering a slot would otherwise leave stale text on screen.
@@ -176,62 +204,29 @@ export const InventoryContent: React.FC<InventoryContentProps> = ({
   useEffect(() => {
     const hovered = hoveredSlotRef.current;
     if (!hovered || !objTypeLoader) return;
-    const content = buildInventoryTooltip(hovered.itemId, objTypeLoader, shiftMeansDrop);
+    const content = tooltipFor(hovered.itemId);
     if (content) updateTooltip(hovered.el, content);
-  }, [shiftMeansDrop, objTypeLoader, updateTooltip]);
+  }, [objTypeLoader, tooltipFor, updateTooltip]);
 
   const handleItemClick = useCallback(
-    (index: number, mouseDownEvent: Pick<React.MouseEvent, 'clientX' | 'clientY' | 'timeStamp'>, shiftDrop = false) => {
-      if (!displayInventory || !displayInventory[index]) return;
-      const item = displayInventory[index];
+    (index: number, press: Pick<React.MouseEvent, 'clientX' | 'clientY' | 'timeStamp'>, shiftClick: boolean) => {
+      const item = displayInventory?.[index];
       if (!item) return;
-
-      // OSRS "Shift click to drop": shift + left-click runs the item's Drop op instead
-      // of its default one, and never its Use/Wield one. Every inventory item can be
-      // dropped, so this is not gated on the cache.
-      if (shiftDrop) {
-        setOptimisticInventory(null);
-        onDropItem?.(index);
-        onReplayCursorClick?.(mouseDownEvent.clientX, mouseDownEvent.clientY, 'yellow', mouseDownEvent.timeStamp);
-        return;
-      }
-
-      if (ITEM_ACTIONS[item.id]) {
-        setOptimisticInventory(null);
-        onUseItem?.(index);
-        onReplayCursorClick?.(mouseDownEvent.clientX, mouseDownEvent.clientY, 'yellow', mouseDownEvent.timeStamp);
-        return;
-      }
-
-      if (objTypeLoader) {
-        try {
-          const objType = objTypeLoader.load(item.id);
-          const defaultAction = resolveDefaultInventoryAction(item.id, objType.inventoryActions);
-          const action = defaultAction?.trim().toLowerCase();
-
-          if (isEquipInventoryAction(defaultAction)) {
-            const preview = onEquipFromInventory?.(index);
-            if (preview) setOptimisticInventory(preview);
-          } else if (
-            action === 'eat' ||
-            action === 'drink' ||
-            action === 'invigorate' ||
-            action === 'activate' ||
-            action === 'use'
-          ) {
-            setOptimisticInventory(null);
-            onUseItem?.(index);
-            onReplayCursorClick?.(mouseDownEvent.clientX, mouseDownEvent.clientY, 'yellow', mouseDownEvent.timeStamp);
-          }
-        } catch {
-          // Item not in registry
-        }
-      } else {
-        const preview = onEquipFromInventory?.(index);
-        if (preview) setOptimisticInventory(preview);
+      const { action, onClick } = resolveInventoryClick(
+        item.id,
+        index,
+        objTypeLoader,
+        itemCallbacks,
+        shiftClick,
+        menuEntrySwaps,
+      );
+      if (!onClick) return;
+      onClick();
+      if (!isEquipInventoryAction(action)) {
+        onReplayCursorClick?.(press.clientX, press.clientY, 'yellow', press.timeStamp);
       }
     },
-    [displayInventory, objTypeLoader, onDropItem, onEquipFromInventory, onReplayCursorClick, onUseItem],
+    [displayInventory, itemCallbacks, menuEntrySwaps, objTypeLoader, onReplayCursorClick],
   );
 
   const { startDrag: startRafDrag, interruptDrag } = useRafDrag({
@@ -297,7 +292,7 @@ export const InventoryContent: React.FC<InventoryContentProps> = ({
         handleItemClick(
           drag.sourceIndex,
           { clientX: drag.startX, clientY: drag.startY, timeStamp: drag.startTime },
-          drag.shiftDrop,
+          drag.shiftClick,
         );
       }
 
@@ -326,7 +321,7 @@ export const InventoryContent: React.FC<InventoryContentProps> = ({
     handleItemClick(
       drag.sourceIndex,
       { clientX: drag.startX, clientY: drag.startY, timeStamp: drag.startTime },
-      drag.shiftDrop,
+      drag.shiftClick,
     );
   });
 
@@ -337,14 +332,14 @@ export const InventoryContent: React.FC<InventoryContentProps> = ({
   const pressRules = useCallback(
     (press: Pick<MouseEvent, 'shiftKey' | 'ctrlKey'>) => {
       const ctrlBypass = antiDragCtrlToDrag && press.ctrlKey;
-      const shiftDrop = press.shiftKey && !ctrlBypass && !(antiDragEnabled && dragOnShiftOnly);
-      const canDrag = !shiftDrop && (ctrlBypass || !(antiDragEnabled && dragOnShiftOnly && !press.shiftKey));
+      const shiftClick = press.shiftKey && !ctrlBypass && !(antiDragEnabled && dragOnShiftOnly);
+      const canDrag = !shiftClick && (ctrlBypass || !(antiDragEnabled && dragOnShiftOnly && !press.shiftKey));
       const dragThresholdMs = ctrlBypass
         ? 0
         : antiDragEnabled && !dragOnShiftOnly
           ? (antiDragDelay ?? DRAG_TIME_THRESHOLD_MS)
           : DRAG_TIME_THRESHOLD_MS;
-      return { shiftDrop, canDrag, dragThresholdMs };
+      return { shiftClick, canDrag, dragThresholdMs };
     },
     [antiDragCtrlToDrag, antiDragDelay, antiDragEnabled, dragOnShiftOnly],
   );
@@ -354,7 +349,7 @@ export const InventoryContent: React.FC<InventoryContentProps> = ({
       if (isLayoutKeyHeld(e)) return;
       if (!displayInventory || !displayInventory[index]) return;
 
-      const { shiftDrop, canDrag, dragThresholdMs } = pressRules(e);
+      const { shiftClick, canDrag, dragThresholdMs } = pressRules(e);
 
       const state: DragState = {
         sourceIndex: index,
@@ -365,7 +360,7 @@ export const InventoryContent: React.FC<InventoryContentProps> = ({
         currentY: e.clientY,
         isDragging: false,
         canDrag,
-        shiftDrop,
+        shiftClick,
         dragThresholdMs,
       };
       dragRef.current = state;
@@ -395,7 +390,7 @@ export const InventoryContent: React.FC<InventoryContentProps> = ({
         currentY: move.clientY,
         isDragging: true,
         canDrag: true,
-        shiftDrop: false,
+        shiftClick: false,
         dragThresholdMs: 0,
       };
       dragRef.current = state;
@@ -501,7 +496,7 @@ export const InventoryContent: React.FC<InventoryContentProps> = ({
 
         const tooltipBinding =
           slot && objTypeLoader && !dragState?.isDragging
-            ? bindTooltip(() => buildInventoryTooltip(slot.id, objTypeLoader, shiftMeansDrop))
+            ? bindTooltip(() => tooltipFor(slot.id))
             : ({} as Partial<ReturnType<typeof bindTooltip>>);
 
         const contextMenuHandlers =
@@ -512,20 +507,7 @@ export const InventoryContent: React.FC<InventoryContentProps> = ({
                     slot.id,
                     index,
                     objTypeLoader,
-                    {
-                      onUseItem: (slotIndex, option) => {
-                        setOptimisticInventory(null);
-                        onUseItem?.(slotIndex, option);
-                      },
-                      onEquipFromInventory: (slotIndex) => {
-                        const preview = onEquipFromInventory?.(slotIndex);
-                        if (preview) setOptimisticInventory(preview);
-                      },
-                      onDropItem: (slotIndex) => {
-                        setOptimisticInventory(null);
-                        onDropItem?.(slotIndex);
-                      },
-                    },
+                    itemCallbacks,
                     {
                       // Ctrl acts as an alternate to Shift: Firefox hijacks Shift+right-click
                       // (no contextmenu event fires), but Ctrl+right-click behaves normally.
@@ -535,6 +517,7 @@ export const InventoryContent: React.FC<InventoryContentProps> = ({
                       onPickColor: (itemId: number, initialColor?: string) =>
                         onPickInventoryTagColor?.(itemId, initialColor),
                     } satisfies InventoryTagMenuContext,
+                    menuEntrySwapContext(menuEntrySwaps, shiftClicks, shiftHeld || ctrlHeld),
                   ),
                 { onTouchDrag: (down, move) => handleTouchDrag(index, down, move) },
               )

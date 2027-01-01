@@ -257,6 +257,8 @@ const MALFORMED_SETTINGS = {
   npcAttackTimerMetronomeEnabled: 'false',
   customMenuSwapsEnabled: 'false',
   customMenuSwaps: null,
+  menuEntrySwapperEnabled: 'true',
+  menuEntrySwaps: { left: ['Attack'], shift: 'Drop' },
   instantInventoryEnabled: 'false',
   instantPrayerEnabled: 'false',
   prayerEnabled: 'false',
@@ -419,6 +421,16 @@ describe('usePersistedSettings exhaustive untrusted boundary', () => {
       tileGridColor: '#ffffff',
       tileGridOpacity: 0.3,
     });
+  });
+
+  it('ships Menu Entry Swapper off, and keeps each stored swap that is text', () => {
+    expect(PERSISTED_SETTINGS_DEFAULTS).toMatchObject({
+      menuEntrySwapperEnabled: false,
+      menuEntrySwaps: { left: {}, shift: {} },
+    });
+    expect(
+      normalizeSettings({ menuEntrySwaps: { left: { 'npc:1': 'Walk here', 'npc:2': 3 }, other: {} } }).menuEntrySwaps,
+    ).toEqual({ left: { 'npc:1': 'Walk here' }, shift: {} });
   });
 
   it('round-trips the Tile Grid settings through storage', () => {

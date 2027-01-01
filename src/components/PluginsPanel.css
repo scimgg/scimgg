@@ -545,7 +545,7 @@
      and this is the only consumer, so it derives from the tokens the way
      --primary-dim does. 85% lands at 7.3:1. */
   color: color-mix(in srgb, var(--color-text-body) 85%, var(--color-bg-solid));
-  /* All four hints fit on one line today; this only decides how they break if a copy
+  /* All five hints fit on one line today; this only decides how they break if a copy
      edit ever pushes one over. Balanced beats a stranded last word,
      because the chip centers its copy. */
   text-wrap: balance;

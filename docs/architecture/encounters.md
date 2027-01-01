@@ -146,7 +146,8 @@ import boundary: no `src/core` runtime import from `src/encounters` (the pure ca
 
 The player arrives on foot with the normal HUD. Clicking a statue opens its setup.
 Its hover text, menu and custom menu swaps all use **Configure** and the encounter
-name, not the combat options of the NPC that supplies the model.
+name, not the combat options of the NPC that supplies the model. Menu Entry Swapper offers
+it no swaps, so a boss's swap never reaches its statue.
 [`LOBBY_BOSS_NPCS`](../../src/encounters/lobby/metadata.ts) gives each statue its actor
 ID, footprint and facing. The [walkable floor](../../src/encounters/lobby/LobbyEncounter.ts),
 rendered NPCs and picking all use those same positions. A selection never moves a blocker.

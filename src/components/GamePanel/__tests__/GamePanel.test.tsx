@@ -1450,6 +1450,18 @@ describe('GamePanel mobile layout', () => {
       expect(hotkey('Quick-prayers')).toHaveAttribute('aria-pressed', 'true');
     });
 
+    it('takes the quick-prayer orb\u2019s swap for each click', () => {
+      const onQuickPrayerToggle = vi.fn();
+      const onQuickPrayerSetup = vi.fn();
+      const swaps = { left: {}, shift: { 'orb:quick-prayers': 'Setup' } };
+      renderMobile({ onQuickPrayerToggle, onQuickPrayerSetup, menuEntrySwaps: { swaps, onSwap: vi.fn() } });
+      fireEvent.click(hotkey('Quick-prayers'), { shiftKey: true });
+      expect(onQuickPrayerSetup).toHaveBeenCalledOnce();
+      expect(onQuickPrayerToggle).not.toHaveBeenCalled();
+      fireEvent.click(hotkey('Quick-prayers'));
+      expect(onQuickPrayerToggle).toHaveBeenCalledOnce();
+    });
+
     it('arms the special attack only with a special-attack weapon, showing queued toggles', () => {
       const onSpecialAttackToggle = vi.fn();
       const { container, unmount } = renderMobile({ onSpecialAttackToggle, hasSpecialAttack: false });

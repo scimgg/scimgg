@@ -11,6 +11,7 @@ import {
   type CompactOrbsLayout,
   DEFAULT_COMPACT_ORBS_ORDER,
 } from '../../types/compactOrbs';
+import type { MenuEntrySwaps } from '../../types/menuEntrySwaps';
 import { ContextMenuOverlay, ContextMenuProvider } from '../ContextMenu';
 import { MinimapOrbs } from '../MinimapOrbs';
 import { COMPACT_ORBS_GEOMETRY, ORB_CENTER_X, ORB_CENTER_Y } from '../minimapOrbGeometry';
@@ -246,6 +247,55 @@ describe('MinimapOrbs', () => {
       vi.useRealTimers();
       matchMedia.mockRestore();
     }
+  });
+
+  it('swaps the quick-prayer orb per click, in its click, hover text and menu', () => {
+    const onQuickPrayerToggle = vi.fn();
+    const onQuickPrayerSetup = vi.fn();
+    const onSwap = vi.fn();
+    const orb = (swaps: MenuEntrySwaps) => (
+      <TooltipProvider>
+        <ContextMenuProvider>
+          <MinimapOrbs
+            {...minimapOrbsProps({
+              isQuickPrayerActive: true,
+              onQuickPrayerToggle,
+              onQuickPrayerSetup,
+              menuEntrySwaps: { swaps, onSwap },
+            })}
+          />
+          <TooltipOverlay />
+          <ContextMenuOverlay />
+        </ContextMenuProvider>
+      </TooltipProvider>
+    );
+    const { rerender } = render(orb({ left: { 'orb:quick-prayers': 'Setup' }, shift: {} }));
+    const button = buttonForAltText('Prayer');
+    fireEvent.mouseEnter(button);
+    expect(screen.queryByText('Setup')).not.toBeNull();
+    fireEvent.mouseDown(button, { button: 0 });
+    expect(onQuickPrayerSetup).toHaveBeenCalledOnce();
+    expect(onQuickPrayerToggle).not.toHaveBeenCalled();
+
+    // The Shift-click has its own swap, and none is set.
+    fireEvent.keyDown(window, { key: 'Shift', shiftKey: true });
+    expect(screen.queryByText('Deactivate')).not.toBeNull();
+    fireEvent.mouseDown(button, { button: 0, shiftKey: true });
+    expect(onQuickPrayerToggle).toHaveBeenCalledOnce();
+
+    fireEvent.mouseDown(button, { button: 2, shiftKey: true });
+    const rows = () => screen.getAllByRole('menuitem').map((row) => row.textContent?.trim());
+    expect(rows()).toEqual([
+      'DeactivateQuick-prayers',
+      'SetupQuick-prayers',
+      'Swap left-clickQuick-prayers',
+      'Swap shift-clickQuick-prayers',
+      'Cancel',
+    ]);
+    fireEvent.keyUp(window, { key: 'Shift' });
+    rerender(orb({ left: {}, shift: {} }));
+    fireEvent.mouseDown(button, { button: 2 });
+    expect(rows()).toEqual(['DeactivateQuick-prayers', 'SetupQuick-prayers', 'Cancel']);
   });
 
   it('records a yellow replay marker when quick prayer is toggled from the prayer orb', () => {

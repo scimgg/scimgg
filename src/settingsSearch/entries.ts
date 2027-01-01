@@ -1236,8 +1236,6 @@ const PLUGIN_ENTRIES: SearchEntry[] = [
 
   plugin('customMenuSwaps', 'Custom Menu Swaps', {
     keywords: [
-      'menu entry swapper',
-      'mes',
       'left click',
       'left click option',
       'swap option',
@@ -1355,6 +1353,19 @@ const PLUGIN_ENTRIES: SearchEntry[] = [
   pluginOption('lineMarkers', 'Line Markers', 'Line width', {
     resultTitle: 'Line marker width',
     keywords: ['thickness', 'line thickness', 'width'],
+  }),
+
+  plugin('menuEntrySwapper', 'Menu Entry Swapper', {
+    keywords: [
+      'mes',
+      'left click',
+      'shift click',
+      'swap option',
+      'default option',
+      'menu swap',
+      'right click menu',
+      'walk here',
+    ],
   }),
 
   plugin('npcHighlights', 'NPC Highlights', {

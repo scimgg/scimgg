@@ -1,38 +1,13 @@
-import { resolveDefaultInventoryAction, resolveEquipmentItemName } from '../../data/equipmentCatalog';
+import { resolveEquipmentItemName } from '../../data/equipmentCatalog';
 import type { LocType } from '../../rs/config/loctype/LocType';
 import type { NpcType } from '../../rs/config/npctype/NpcType';
 import type { ObjTypeLoader } from '../../rs/config/objtype/ObjTypeLoader';
 import { npcNameAndColor } from '../npcInteraction';
 import { TOOLTIP_COLORS, type TooltipContent } from './tooltipTypes';
 
-export function buildInventoryTooltip(
-  itemId: number,
-  objTypeLoader: ObjTypeLoader | undefined,
-  /** Shift is down and means "drop", so the hover text promises what the click will do. */
-  shiftDrop = false,
-): TooltipContent | null {
-  if (!objTypeLoader) return null;
-
-  try {
-    const objType = objTypeLoader.load(itemId);
-    // Drop is a client-side op, never cache data — no item carries it in
-    // inventoryActions — so shift always has one to offer.
-    const action = shiftDrop ? 'Drop' : resolveDefaultInventoryAction(itemId, objType.inventoryActions) || 'Use';
-    const name = resolveEquipmentItemName(itemId, objType.name);
-
-    return {
-      lines: [
-        {
-          spans: [
-            { text: `${action} `, color: TOOLTIP_COLORS.action },
-            { text: name, color: TOOLTIP_COLORS.item },
-          ],
-        },
-      ],
-    };
-  } catch {
-    return null;
-  }
+/** Hover text for an inventory item: the option a click takes (`resolveInventoryClick`), and the item. */
+export function buildInventoryTooltip(click: { action: string; target?: string }): TooltipContent | null {
+  return buildMenuEntryTooltip({ ...click, targetColor: TOOLTIP_COLORS.item });
 }
 
 /**
@@ -176,7 +151,7 @@ export function buildNpcTooltip(npcType: NpcType, targetColor?: string): Tooltip
 }
 
 /**
- * Hover text for the entry a Custom Menu Swaps rule promoted to the left click. Built
+ * Hover text for the entry Menu Entry Swapper or a Custom Menu Swaps rule made the click. Built
  * from the menu entry rather than the NPC type because the promoted entry may belong to
  * an NPC behind the nearest one, or to a loc or a ground item.
  */

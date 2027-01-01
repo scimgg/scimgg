@@ -66,6 +66,7 @@ import { createEmptyCombatSupplies } from '../types/encounterLoadout';
 import { DEFAULT_ENTITY_HIDER_OPTIONS, type EntityHiderOptions } from '../types/entityHider';
 import { createEmptyStats as createEmptyEquipmentStats } from '../types/equipmentStats';
 import { createEmptyInventory } from '../types/inventory';
+import { NO_MENU_ENTRY_SWAPS, setMenuEntrySwap } from '../types/menuEntrySwaps';
 import type { SceneNpcHighlight } from '../types/npcHighlight';
 import { DEFAULT_PLAYER_CONFIG } from '../types/player';
 import {
@@ -2770,6 +2771,104 @@ describe('Grid', () => {
         ]);
         choose('Attack Zulrah (level-725)');
         expect(onTileClick).toHaveBeenCalledExactlyOnceWith(statue.position, false, 'lobby-npc-3', 'Attack');
+      });
+
+      describe('with Menu Entry Swapper on', () => {
+        const BOSS = { kind: 'npc', id: 2042 } as const;
+        const shift = (down: boolean) =>
+          act(
+            () =>
+              void fireEvent[down ? 'keyDown' : 'keyUp'](window, { key: 'Shift', code: 'ShiftLeft', shiftKey: down }),
+          );
+        const controls = (...swaps: ['left' | 'shift', string][]) => ({
+          swaps: swaps.reduce((all, [mode, option]) => setMenuEntrySwap(all, mode, BOSS, option), NO_MENU_ENTRY_SWAPS),
+          onSwap: vi.fn(),
+        });
+        /** A fight's Zulrah, of the type its lobby statue is drawn from. */
+        const fighting = (menuEntrySwaps: ReturnType<typeof controls> | undefined) =>
+          drawing('lobby-npc-3', {
+            encounterKind: 'zulrah',
+            menuEntrySwaps,
+            npcTypeLoader: {
+              load: () => ({ id: BOSS.id, name: 'Zulrah', combatLevel: 0, actions: ['Attack'] }),
+            } as unknown as NpcTypeLoader,
+          });
+
+        it('walks past an NPC swapped to Walk here, whose Shift-click still walks too', () => {
+          const { hover, screenPx, onTileClick, openMenu } = fighting(controls(['left', 'Walk here']));
+          hover(screenPx, [30, 30]);
+          expect(hoverText()).toBeNull();
+          expect(viewportProps.current?.leftClickType).toBe('yellow');
+          expect(viewportProps.current?.onVoidClick?.(screenPx, false)).toBe(false);
+          viewportProps.current?.onTileClick([30, 30]);
+          expect(onTileClick).toHaveBeenCalledExactlyOnceWith([30, 30], undefined, null);
+          expect(openMenu()).toEqual(['Walk here', 'Attack Zulrah', 'Examine Zulrah', 'Cancel']);
+
+          shift(true);
+          expect(viewportProps.current?.onVoidClick?.(screenPx, false)).toBe(false);
+          viewportProps.current?.onTileClick([30, 30]);
+          expect(onTileClick).toHaveBeenLastCalledWith([30, 30], undefined, null);
+        });
+
+        it('attacks the NPC itself on a Shift-click swapped to Attack, and says so as Shift goes down', () => {
+          const { statue, hover, screenPx, onTileClick, show } = fighting(controls(['shift', 'Attack']));
+          hover();
+          shift(true);
+          expect(hoverText()).toBe('Attack Zulrah');
+          expect(viewportProps.current?.leftClickType).toBe('red');
+          expect(viewportProps.current?.onVoidClick?.(screenPx, true)).toBe(true);
+          expect(onTileClick).toHaveBeenCalledExactlyOnceWith(statue.position, true, 'lobby-npc-3', 'Attack');
+
+          // Reset under the same still cursor: a Shift-click walks again.
+          show({ encounterKind: 'zulrah', menuEntrySwaps: controls() });
+          hover();
+          expect(hoverText()).toBeNull();
+          expect(viewportProps.current?.onVoidClick?.(screenPx, false)).toBe(false);
+        });
+
+        it('shows the left order again as Shift is released over a still cursor', () => {
+          const { hover, screenPx } = fighting(controls(['left', 'Walk here'], ['shift', 'Attack']));
+          hover(screenPx, [30, 30]);
+          shift(true);
+          expect(hoverText()).toBe('Attack Zulrah');
+          shift(false);
+          expect(hoverText()).toBeNull();
+          expect(viewportProps.current?.leftClickType).toBe('yellow');
+        });
+
+        it('sets a swap from the Shift right-click menu, and offers none when off', () => {
+          const swapper = controls();
+          const { openMenu } = fighting(swapper);
+          expect(openMenu()).not.toContain('Swap left-click Zulrah ');
+          expect(openMenu(true).slice(0, 5)).toEqual([
+            'Attack Zulrah',
+            'Walk here',
+            'Examine Zulrah',
+            'Swap left-click Zulrah ',
+            'Swap shift-click Zulrah ',
+          ]);
+          cleanup();
+          expect(fighting(undefined).openMenu(true)).toEqual([
+            'Attack Zulrah',
+            'Walk here',
+            'Examine Zulrah',
+            'Cancel',
+          ]);
+        });
+
+        it("leaves the statue alone when its boss's swaps are set", () => {
+          const { hover, screenPx, onTileClick, openMenu } = drawing('lobby-npc-3', {
+            menuEntrySwaps: controls(['left', 'Walk here'], ['shift', 'Attack']),
+          });
+          hover(screenPx, [30, 30]);
+          expect(hoverText()).toBe('Configure Zulrah');
+          expect(viewportProps.current?.onVoidClick?.(screenPx, false)).toBe(true);
+          expect(onTileClick).toHaveBeenCalledExactlyOnceWith(expect.anything(), false, 'lobby-npc-3');
+          expect(openMenu(true)).toEqual(['Configure Zulrah', 'Walk here', 'Examine Zulrah', 'Cancel']);
+          shift(true);
+          expect(hoverText()).toBeNull();
+          expect(viewportProps.current?.onVoidClick?.(screenPx, false)).toBe(false);
+        });
       });
 
       it('closes an open menu as Explore covers it, and does not bring it back', () => {

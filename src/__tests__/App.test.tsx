@@ -3578,6 +3578,24 @@ describe('App plugin options', () => {
     const stored = JSON.parse(localStorage.getItem('osrs-yama-settings') ?? '{}');
     expect(stored).toMatchObject({ arceuusTimersEnabled: false, arceuusTimers: { thrall: false } });
   }, 30000);
+
+  it('hands the arena Menu Entry Swapper only while it is on, and keeps what its menus set', () => {
+    localStorage.removeItem('osrs-yama-settings');
+    render(<App />);
+    const handed = () => arenaProps.current?.grid?.menuEntrySwaps;
+    expect(handed()).toBeUndefined();
+    fireEvent.click(screen.getByTitle('Open Plugins'));
+    fireEvent.click(screen.getByRole('switch', { name: 'Menu Entry Swapper' }));
+    act(() => handed()?.onSwap('left', { kind: 'npc', id: 2042 }, 'Walk here'));
+    act(() => handed()?.onSwap('shift', { kind: 'npc', id: 2042 }, 'Attack'));
+    const swaps = { left: { 'npc:2042': 'Walk here' }, shift: { 'npc:2042': 'Attack' } };
+    expect(handed()?.swaps).toEqual(swaps);
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Menu Entry Swapper' }));
+    expect(handed()).toBeUndefined();
+    const stored = JSON.parse(localStorage.getItem('osrs-yama-settings') ?? '{}');
+    expect(stored).toMatchObject({ menuEntrySwapperEnabled: false, menuEntrySwaps: swaps });
+  }, 30000);
 });
 
 describe('App Anti Drag', () => {

@@ -1,5 +1,7 @@
 import type React from 'react';
 import type { ReplayClickType } from '../core/ReplayRecorder';
+import { type MenuEntrySwapControls, menuEntrySwapContext } from '../types/menuEntrySwaps';
+import { type QuickPrayerOrbCallbacks, quickPrayerOrbOptions } from './ContextMenu/contextMenuBuilders';
 
 /**
  * The orb actions shared by the minimap orbs and the mobile hotkeys bar, which on the mobile
@@ -23,4 +25,16 @@ export function pressOrb(
   if (!action) return;
   action();
   onReplayCursorClick?.(event.clientX, event.clientY, 'yellow', event.timeStamp);
+}
+
+/** Presses the quick-prayer orb: the option on top of its menu for a click with this press's Shift. */
+export function pressQuickPrayerOrb(
+  callbacks: QuickPrayerOrbCallbacks,
+  menuEntrySwaps: MenuEntrySwapControls | undefined,
+  onReplayCursorClick: ReplayCursorClick | undefined,
+  event: Pick<React.MouseEvent, 'clientX' | 'clientY' | 'timeStamp' | 'shiftKey'>,
+): void {
+  // Which way the toggle goes only changes its label.
+  const [option] = quickPrayerOrbOptions(false, callbacks, menuEntrySwapContext(menuEntrySwaps, event.shiftKey));
+  pressOrb(option.onClick, onReplayCursorClick, event);
 }

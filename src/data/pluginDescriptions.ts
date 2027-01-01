@@ -40,6 +40,7 @@ export const PLUGIN_DESCRIPTIONS = {
   instantInventory: 'Shows inventory and equipment changes at once.',
   inventoryTags: 'Outlines the items you tag in a color.',
   lineMarkers: 'Marks lines along tile edges.',
+  menuEntrySwapper: 'Changes which option a click takes, picked from its own menu.',
   npcHighlights: 'Highlights the NPCs you choose, and their true tiles.',
   prayer: 'Sweeps a line across the prayer orb each tick, for flicking.',
   prayerFlickHelper: 'Shows where in each tick your prayer presses landed.',
