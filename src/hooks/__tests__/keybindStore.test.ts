@@ -544,6 +544,21 @@ describe('keybindStore', () => {
       expect(keybindStore.getKeybindingValue(keybindStore.loadUnifiedKeybindStore(), target)).toBe('');
     });
 
+    it('takes a mouse side button for Drag camera alone, saved or stored', () => {
+      const prayer: keybindStore.KeybindingTarget = { domain: 'gamePanel', action: 'prayer' };
+      for (const value of ['Mouse4', 'Mouse5']) {
+        expect(save(dragCamera, value).saved, value).toBe(true);
+        for (const target of [adjustLayout, prayer, advance]) expect(save(target, value).saved, value).toBe(false);
+      }
+      saveSetting(keybindStore.UNIFIED_KEYBINDS_KEY, {
+        gamePanel: { prayer: 'Mouse4' },
+        camera: { dragCamera: 'Mouse5' },
+      });
+      const store = keybindStore.loadUnifiedKeybindStore();
+      expect(store.camera.dragCamera).toBe('Mouse5');
+      expect(store.gamePanel.prayer).toBe('');
+    });
+
     it('moves Adjust layout to L when Drag camera takes its key', () => {
       const result = save(dragCamera, 'Alt');
       expect(result.saved).toBe(true);

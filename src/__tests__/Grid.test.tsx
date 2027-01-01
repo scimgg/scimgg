@@ -3066,7 +3066,7 @@ describe('Grid', () => {
         window.addEventListener('mousemove', heard);
         window.addEventListener('wheel', heard);
         try {
-          fireEvent.mouseMove(target, { buttons: 4 });
+          for (const buttons of [4, 8, 16]) fireEvent.mouseMove(target, { buttons });
           const altWheel = new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true });
           // happy-dom's WheelEvent drops modifier flags from its init dict.
           Object.defineProperty(altWheel, 'altKey', { value: true });

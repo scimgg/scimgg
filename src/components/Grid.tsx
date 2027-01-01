@@ -41,13 +41,8 @@ import { useTickCycleOrigin } from '../hooks/useTickCycleOrigin';
 import type { ZukSetTimerControls } from '../hooks/useZukSetTimer';
 import { isLayoutKeyHeld } from '../input/holdKeys';
 import { isCapturingKeybind } from '../input/keybindCapture';
-import {
-  getModifiers,
-  isEditableTarget,
-  MOUSE_BUTTON_BIT,
-  subscribeModifiers,
-  suppressKeyUntilRelease,
-} from '../input/keyState';
+import { getModifiers, isEditableTarget, subscribeModifiers, suppressKeyUntilRelease } from '../input/keyState';
+import { WINDOW_DRAG_BUTTON_MASK } from '../input/mouseButton';
 import { REPLAY_CLICK_OWNER_ATTRIBUTE, REPLAY_CLICK_OWNERS } from '../input/replayClickFeedback';
 import { chatboxClearance, chatboxPlacement } from '../layout/chatboxLayout';
 import { isNarrowWindow } from '../layout/chromeBreakpoints';
@@ -2313,10 +2308,10 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     // The setup over Explore is App's, outside this layer.
     const layer = configuring ? document.documentElement : exploreLayerRef.current;
     if (!exploring || !layer) return;
-    // Two gestures the game takes from anywhere in the window: a middle drag turns the player's
-    // camera, and the wheel with the Adjust layout key resizes the panel last hovered.
+    // Two gestures the game takes from anywhere in the window: a middle or side button drag turns the
+    // player's camera, and the wheel with the Adjust layout key resizes the panel last hovered.
     const holdDrag = (event: MouseEvent) => {
-      if (event.buttons & MOUSE_BUTTON_BIT.middle) event.stopPropagation();
+      if (event.buttons & WINDOW_DRAG_BUTTON_MASK) event.stopPropagation();
     };
     const holdWheel = (event: WheelEvent) => {
       if (!isLayoutKeyHeld(event)) return;

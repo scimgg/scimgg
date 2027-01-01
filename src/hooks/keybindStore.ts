@@ -5,7 +5,14 @@ import {
   type PluginKeybindAction,
   type PluginKeybindMap,
 } from '../data/pluginKeybinds';
-import { formatHotkey, isBindableKey, isHoldableKey, normalizeHotkeyKey, parseHotkey } from '../util/hotkey';
+import {
+  formatHotkey,
+  isBindableKey,
+  isHoldableKey,
+  isSideButtonKey,
+  normalizeHotkeyKey,
+  parseHotkey,
+} from '../util/hotkey';
 import { loadSetting, saveSetting } from '../util/storage';
 
 export type GamePanelTab = 'inventory' | 'combat' | 'skills' | 'spellbook' | 'prayer' | 'equipment' | 'settings';
@@ -269,8 +276,12 @@ function isDragCamera(target: KeybindingTarget): boolean {
   return target.domain === 'camera' && target.action === 'dragCamera';
 }
 
-/** Whether a pressed key can be recorded for the binding: Alt or Ctrl alone only for the two that are held. */
+/**
+ * Whether a pressed key can be recorded for the binding: Alt or Ctrl alone only for the two that are
+ * held, and a mouse side button only for Drag camera.
+ */
 export function acceptsKeybindingKey(target: KeybindingTarget, key: string): boolean {
+  if (isSideButtonKey(key)) return isDragCamera(target);
   const held = isDragCamera(target) || (target.domain === 'ui' && target.action === 'adjustLayout');
   return held ? isHoldableKey(key) : isBindableKey(key);
 }

@@ -107,6 +107,11 @@ describe('getShortcutCategories', () => {
       expect(mouse().find(({ description }) => /camera/.test(description))?.keys).toBe('Ctrl+Drag');
     });
 
+    it('names a side button as the whole gesture', () => {
+      saveSetting('osrs-unified-keybinds', { camera: { dragCamera: 'Mouse4' } });
+      expect(keysFor('Rotate the camera')).toBe('Mouse 4 drag');
+    });
+
     it('leaves the panel rows out when Adjust layout is unbound', () => {
       saveSetting('osrs-unified-keybinds', { ui: { adjustLayout: '' } });
       expect(mouse().map(({ keys }) => keys)).toEqual(['Ctrl+Click', 'Shift+Right-click']);

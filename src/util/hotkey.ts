@@ -26,6 +26,18 @@ const MODIFIER_ALIASES: Record<string, HotkeyModifier> = {
   command: 'meta',
 };
 
+/** The mouse's side buttons as a binding stores them, by `MouseEvent.button`. They are not keys: only Drag camera takes one. */
+const SIDE_BUTTON_KEYS: Readonly<Record<number, string>> = { 3: 'Mouse4', 4: 'Mouse5' };
+
+/** The stored name of a pressed side button; undefined for any other mouse button. */
+export function sideButtonKey(button: number): string | undefined {
+  return SIDE_BUTTON_KEYS[button];
+}
+
+export function isSideButtonKey(key: string): boolean {
+  return Object.values(SIDE_BUTTON_KEYS).includes(key);
+}
+
 /**
  * Unsupported standalone keys. Shift remains usable by single-key camera controls. Tab is
  * bindable: `useAppHotkeys` already swallows it as focus navigation app-wide.
@@ -33,7 +45,7 @@ const MODIFIER_ALIASES: Record<string, HotkeyModifier> = {
 export function isBindableKey(key: string | undefined): key is string {
   if (typeof key !== 'string') return false;
   const name = key.toLowerCase();
-  if (!key || ['dead', 'unidentified', 'altgraph'].includes(name)) return false;
+  if (!key || ['dead', 'unidentified', 'altgraph'].includes(name) || isSideButtonKey(key)) return false;
   const modifier = MODIFIER_ALIASES[name];
   return !modifier || modifier === 'shift';
 }

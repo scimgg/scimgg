@@ -2,6 +2,7 @@ import type React from 'react';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { PLUGIN_KEYBIND_HELP } from '../../data/pluginKeybinds';
 import {
+  acceptsKeybindingKey,
   getKeybindingConflicts,
   getKeybindingValue,
   isChordBinding,
@@ -61,7 +62,8 @@ const BINDING_HINTS: Readonly<Record<string, string>> = {
     'Closes the topmost menu, panel or dialog. Also cancels a selected spell or backs out of a replay.',
   'ui.adjustLayout':
     'Hold it and drag a panel to move it, or scroll over one to resize it. Right-click resets its position, middle-click its size.',
-  'camera.dragCamera': 'Hold it and drag the scene with the left or right mouse button to rotate the camera.',
+  'camera.dragCamera':
+    'Hold it and drag the scene with the left or right mouse button to rotate the camera. Mouse 4 or Mouse 5 needs no other button: hold it and move the mouse.',
 };
 
 /** The label with its hint mark kept on the line of the last word. */
@@ -406,7 +408,9 @@ export function KeybindingsContent({
             (readOnly
               ? 'Exit replay to edit bindings.'
               : editing
-                ? 'Press a key.'
+                ? acceptsKeybindingKey(editing, 'Mouse4')
+                  ? 'Press a key, Mouse 4 or Mouse 5.'
+                  : 'Press a key.'
                 : compact
                   ? 'Click a key to rebind.'
                   : 'Click a key to change it.'))

@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useRef } from 'react';
 import { blurFocusedElement } from '../input/focus';
-import { getLayoutKey, isLayoutKeyHeld } from '../input/holdKeys';
+import { getLayoutKey, isDragCameraButton, isLayoutKeyHeld } from '../input/holdKeys';
 import { isCapturingKeybind } from '../input/keybindCapture';
 import { matchesKeyboardKey } from '../util/hotkey';
 import { loadUnifiedKeybindStore } from './keybindStore';
@@ -276,6 +276,20 @@ export function useAppHotkeys({
 
     window.addEventListener('keydown', preventBrowserCtrlShortcuts, { passive: false });
     return () => window.removeEventListener('keydown', preventBrowserCtrlShortcuts);
+  }, []);
+
+  useEffect(() => {
+    // A side button bound to Drag camera is also the browser's Back or Forward. Held back app-wide, not
+    // by the 3D view, so the same press never leaves the page while a fight loads or a replay owns the
+    // camera. Which of these events navigates differs by browser and system.
+    const types = ['mousedown', 'mouseup', 'auxclick'] as const;
+    const preventSideButtonNavigation = (event: MouseEvent) => {
+      if (isDragCameraButton(event.button)) event.preventDefault();
+    };
+    for (const type of types) window.addEventListener(type, preventSideButtonNavigation, true);
+    return () => {
+      for (const type of types) window.removeEventListener(type, preventSideButtonNavigation, true);
+    };
   }, []);
 
   useEffect(() => {

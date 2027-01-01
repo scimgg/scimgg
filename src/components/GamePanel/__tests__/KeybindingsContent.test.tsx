@@ -728,6 +728,29 @@ describe('KeybindingsContent', () => {
     expect(getByLabel('button', 'Rebind General: Adjust layout')).toHaveTextContent('L');
   });
 
+  it('records a mouse side button for Drag camera, wherever the cursor is, without navigating', () => {
+    render(<KeybindingsContent />);
+    openEditor('Camera: Drag Camera');
+    expect(screen.getByRole('status')).toHaveTextContent('Press a key, Mouse 4 or Mouse 5.');
+    fireEvent.pointerDown(document.body, { button: 3 });
+    // fireEvent returns false when the event was canceled.
+    expect(fireEvent.mouseDown(document.body, { button: 3, buttons: 8 })).toBe(false);
+    expect(fireEvent.mouseUp(document.body, { button: 3 })).toBe(false);
+    expect(isCapturingKeybind()).toBe(false);
+    expect(loadUnifiedKeybindStore()).toMatchObject({ camera: { dragCamera: 'Mouse4' }, ui: { adjustLayout: 'Alt' } });
+    expect(getByLabel('button', 'Rebind Camera: Drag Camera')).toHaveTextContent('Mouse 4');
+  });
+
+  it('takes no side button for any other binding', () => {
+    render(<KeybindingsContent />);
+    openEditor('General: Adjust layout');
+    expect(screen.getByRole('status')).toHaveTextContent('Press a key.');
+    fireEvent.mouseDown(getByLabel('button', 'Record shortcut'), { button: 3, buttons: 8 });
+    fireEvent.mouseUp(getByLabel('button', 'Record shortcut'), { button: 3 });
+    expect(isCapturingKeybind()).toBe(true);
+    expect(loadUnifiedKeybindStore().ui.adjustLayout).toBe('Alt');
+  });
+
   it('records a lone Ctrl for Adjust layout, and keeps recording past Shift', () => {
     render(<KeybindingsContent />);
     edit('General: Adjust layout', 'Shift', { shiftKey: true });

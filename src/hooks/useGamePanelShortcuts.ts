@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { isCapturingKeybind } from '../input/keybindCapture';
-import { matchesKeyboardKey } from '../util/hotkey';
+import { isSideButtonKey, matchesKeyboardKey } from '../util/hotkey';
 import { DEFAULT_KEYBINDS, type GamePanelTab, type KeybindMap } from './keybindStore';
 import { handleOverlayClose } from './useEscapeLayer';
 import { useUnifiedKeybinds } from './useUnifiedKeybinds';
@@ -12,6 +12,7 @@ export function formatKeyName(key: string): string {
   if (key === 'Escape') return 'Esc';
   if (key === ' ') return 'Space';
   if (key === 'Control') return 'Ctrl';
+  if (isSideButtonKey(key)) return key.replace('Mouse', 'Mouse ');
   if (key.startsWith('F') && key.length <= 3) return key;
   return key.length === 1 ? key.toUpperCase() : key;
 }

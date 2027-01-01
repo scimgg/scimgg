@@ -1919,6 +1919,41 @@ describe('RenderViewport3D mouse input', () => {
       expect(projection3D.getCameraState().yaw).not.toBe(initialYaw);
     });
 
+    const SIDE_BUTTONS = [
+      { key: 'Mouse4', button: 3, buttons: 8 },
+      { key: 'Mouse5', button: 4, buttons: 16 },
+    ];
+
+    it.each(SIDE_BUTTONS)('turns the camera on a $key drag alone, from over the UI', ({ key, button, buttons }) => {
+      bindCamera(key);
+      const { projection3D, canvas, onVoidClick } = renderScene();
+      const initialYaw = projection3D.getCameraState().yaw;
+      fireEvent.mouseDown(document.body, { button, buttons, clientX: 100, clientY: 100 });
+      fireEvent.mouseMove(window, { buttons, clientX: 160, clientY: 100 });
+      const draggedYaw = projection3D.getCameraState().yaw;
+      expect(draggedYaw).toBeCloseTo(initialYaw - (60 * 0.9 * 360) / 2048);
+
+      // A left click still acts on the world, and its release leaves the drag alone.
+      fireEvent.mouseDown(canvas, { button: 0, buttons: buttons | 1, clientX: 160, clientY: 100 });
+      fireEvent.mouseUp(canvas, { button: 0, buttons, clientX: 160, clientY: 100 });
+      expect(onVoidClick).toHaveBeenCalledOnce();
+      fireEvent.mouseMove(window, { buttons, clientX: 100, clientY: 100 });
+      expect(projection3D.getCameraState().yaw).toBeCloseTo(initialYaw);
+
+      fireEvent.mouseUp(window, { button, clientX: 100, clientY: 100 });
+      fireEvent.mouseMove(window, { buttons, clientX: 220, clientY: 100 });
+      expect(projection3D.getCameraState().yaw).toBeCloseTo(initialYaw);
+    });
+
+    it('turns the camera with the bound side button only', () => {
+      bindCamera('Mouse4');
+      const { projection3D } = renderScene();
+      const initialYaw = projection3D.getCameraState().yaw;
+      fireEvent.mouseDown(document.body, { button: 4, buttons: 16, clientX: 100, clientY: 100 });
+      fireEvent.mouseMove(window, { buttons: 16, clientX: 160, clientY: 100 });
+      expect(projection3D.getCameraState().yaw).toBe(initialYaw);
+    });
+
     it('wins over the Adjust layout key on the scene when both are held', () => {
       bindCamera('Control');
       const { projection3D, canvas } = renderScene();

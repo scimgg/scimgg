@@ -5,7 +5,7 @@
  */
 import { useSyncExternalStore } from 'react';
 import { KEYBINDS_UPDATED_EVENT, loadUnifiedKeybindStore } from '../hooks/keybindStore';
-import { matchesKeyboardKey } from '../util/hotkey';
+import { matchesKeyboardKey, sideButtonKey } from '../util/hotkey';
 import { isSyntheticInput } from './inputProvenance';
 import { getModifiers, isEditableTarget, isKeyHeld, subscribeHeldKeys, subscribeModifiers } from './keyState';
 
@@ -54,6 +54,15 @@ export function isLayoutKeyHeld(event?: ModifierFlags): boolean {
 /** Pass the mouse event being handled, where there is one. */
 export function isDragCameraKeyHeld(event?: ModifierFlags): boolean {
   return isHeld(getBoundKeys().dragCamera, event);
+}
+
+/**
+ * Whether Drag camera is bound to this side button (`MouseEvent.button`). Such a button turns the
+ * camera by itself, as the middle one does, so {@link isDragCameraKeyHeld} never reports it.
+ */
+export function isDragCameraButton(button: number): boolean {
+  const key = sideButtonKey(button);
+  return key !== undefined && getBoundKeys().dragCamera === key;
 }
 
 /** Whether a pressed key is one of the two, so a fixed shortcut on the same key stays quiet. */

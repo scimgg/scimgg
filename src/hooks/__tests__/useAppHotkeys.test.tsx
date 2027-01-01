@@ -241,6 +241,30 @@ describe('useAppHotkeys browser shortcut suppression', () => {
   });
 });
 
+describe('useAppHotkeys side button navigation', () => {
+  const isCanceled = (type: string, button: number) =>
+    !document.body.dispatchEvent(new MouseEvent(type, { button, bubbles: true, cancelable: true }));
+
+  it('holds back only the side button bound to Drag camera, and follows a rebind', () => {
+    const { unmount } = renderUseAppHotkeys();
+    const bindCamera = (value: string) =>
+      saveKeybindingChanges([{ target: { domain: 'camera', action: 'dragCamera' }, value }], true);
+    for (const [value, back, forward] of [
+      ['', false, false],
+      ['Mouse4', true, false],
+      ['Mouse5', false, true],
+    ] as const) {
+      bindCamera(value);
+      for (const type of ['mousedown', 'mouseup', 'auxclick']) {
+        expect(isCanceled(type, 3), `${value} ${type}`).toBe(back);
+        expect(isCanceled(type, 4), `${value} ${type}`).toBe(forward);
+      }
+    }
+    unmount();
+    expect(isCanceled('mouseup', 4)).toBe(false);
+  });
+});
+
 describe('useAppHotkeys layout key hints', () => {
   const bindLayout = (value: string) =>
     saveKeybindingChanges([{ target: { domain: 'ui', action: 'adjustLayout' }, value }], true);

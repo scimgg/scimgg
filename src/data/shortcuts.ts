@@ -1,5 +1,6 @@
 import { loadUnifiedKeybindStore } from '../hooks/keybindStore';
 import { formatKeyName } from '../hooks/useGamePanelShortcuts';
+import { isSideButtonKey } from '../util/hotkey';
 
 export interface Shortcut {
   keys: string;
@@ -73,7 +74,14 @@ export function getShortcutCategories(): ShortcutCategory[] {
         { keys: 'Ctrl+Click', description: 'Invert walk/run' },
         { keys: 'Shift+Right-click', description: 'Extended context menu' },
         // Gestures with an unbound key cannot be made, so they are left out.
-        ...(dragCameraKey ? [{ keys: `${dragCameraKey}+Drag`, description: 'Rotate the camera' }] : []),
+        ...(dragCameraKey
+          ? [
+              {
+                keys: isSideButtonKey(camera.dragCamera) ? `${dragCameraKey} drag` : `${dragCameraKey}+Drag`,
+                description: 'Rotate the camera',
+              },
+            ]
+          : []),
         ...(layoutKey
           ? [
               { keys: `${layoutKey}+Drag`, description: 'Move UI panels' },
