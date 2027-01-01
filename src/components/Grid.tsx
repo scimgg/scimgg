@@ -2152,7 +2152,12 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
   const bottomLeftReadoutsRef = useRef<HTMLDivElement>(null);
   const [bottomLeftReadoutsHeight, setBottomLeftReadoutsHeight] = useState(0);
   const [chatboxInfoboxHeight, setChatboxInfoboxHeight] = useState(0);
-  const infoboxesAtChatbox = displayedInfoboxPinTarget === 'hud' && !isMobileLayout && chatboxInfoboxes !== null;
+  // An unmoved Free strip starts there too in Fixed, whose side panel has the minimap and its orbs
+  // right above it, unless the Mobile tool window has the corner.
+  const freeInfoboxesAtChatbox =
+    isFixedLayout && toolsFrame === null && displayedInfoboxPinTarget === 'free' && !infoboxPosition;
+  const infoboxesAtChatbox =
+    (displayedInfoboxPinTarget === 'hud' || freeInfoboxesAtChatbox) && !isMobileLayout && chatboxInfoboxes !== null;
   const bottomLeftBottom = size.height - (chatboxInfoboxes?.bottom ?? chatTop - HUD_TOOL_GAP) + chatboxInfoboxHeight;
   // Reported rather than duplicated: the window-fixed toast cannot see the chatbox's clearance, the
   // rows, the readouts or the frame's place in the window, and hardcoding any of them is what leaves

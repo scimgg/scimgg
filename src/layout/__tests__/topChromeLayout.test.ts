@@ -4,12 +4,11 @@ import { LAUNCHER_ROW_MAX_SHARE, launcherRowFits, protectedPlayArea, sceneInFram
 import { type FrameInsets, osmChromeScale } from '../osmClientLayout';
 import { osmFrame } from '../osmFrame';
 import {
-  balancedColumns,
   bossBarDefault,
   type ChromeFrame,
   chatboxInfoboxAnchor,
-  chatboxInfoboxGrid,
   fpsPosition,
+  infoboxGrid,
   intersects,
   launcherRowPosition,
   launcherRowUsesIcons,
@@ -40,18 +39,18 @@ function fixedStrip(count: number, uiScale: number, chatTop = 338) {
   });
   const tile = 32 * infoboxContentScale(uiScale);
   const gap = 2 * infoboxContentScale(uiScale);
-  const { columns, rows } = chatboxInfoboxGrid({ count, maxWidth: anchor.maxWidth, tile, gap, scale: uiScale });
-  const width = (columns * tile + (columns - 1) * gap) * uiScale;
+  const { columns, rows, tileWidth } = infoboxGrid({ count, maxWidth: anchor.maxWidth, tile, gap, scale: uiScale });
+  const width = (columns * tileWidth + (columns - 1) * gap) * uiScale;
   const height = (rows * tile + (rows - 1) * gap) * uiScale;
   return { columns, rows, rect: { x: anchor.left, y: anchor.bottom - height, width, height } };
 }
 
 describe('the Chatbox infobox rows in Fixed 1x', () => {
   it("run the chat's width, so even many tiles take few rows", () => {
-    expect(fixedStrip(16, 1)).toMatchObject({ columns: 8, rows: 2 });
+    expect(fixedStrip(16, 1)).toMatchObject({ columns: 14, rows: 2 });
     expect(fixedStrip(16, 1).rect.y).toBe(334 - 66);
     expect(fixedStrip(10, 1.5)).toMatchObject({ columns: 10, rows: 1 });
-    expect(fixedStrip(60, 1)).toMatchObject({ columns: 12, rows: 5 });
+    expect(fixedStrip(60, 1)).toMatchObject({ columns: 14, rows: 5 });
   });
 });
 
@@ -537,27 +536,37 @@ describe('the Chatbox infobox rows', () => {
     ).toEqual({ left: 6, bottom: 576, maxWidth: 519 - 6 - 6 });
   });
 
-  it('fit fifteen 1x tiles a row over Modern 1270, fourteen over Fixed 1x', () => {
-    expect(chatboxInfoboxGrid({ count: 30, maxWidth: 511, tile: 32, gap: 2, scale: 1 })).toEqual({
-      columns: 15,
-      rows: 2,
-    });
-    expect(chatboxInfoboxGrid({ count: 14, maxWidth: 504, tile: 32, gap: 2, scale: 1 })).toEqual({
-      columns: 14,
-      rows: 1,
-    });
-    expect(chatboxInfoboxGrid({ count: 15, maxWidth: 504, tile: 32, gap: 2, scale: 1 })).toEqual({
-      columns: 8,
-      rows: 2,
-    });
+  it('fill a row before starting another: fifteen 1x tiles over Modern 1270, fourteen over Fixed 1x', () => {
+    const grid = (count: number, maxWidth: number) => infoboxGrid({ count, maxWidth, tile: 32, gap: 2, scale: 1 });
+    expect(grid(30, 511)).toMatchObject({ columns: 15, rows: 2 });
+    expect(grid(14, 504)).toMatchObject({ columns: 14, rows: 1 });
+    expect(grid(15, 504)).toMatchObject({ columns: 14, rows: 2 });
   });
 
-  it('spread the tiles evenly over the fewest rows', () => {
-    expect(balancedColumns(6, 4)).toBe(3);
-    expect(balancedColumns(5, 6)).toBe(5);
-    expect(balancedColumns(16, 4)).toBe(4);
-    expect(balancedColumns(7, 4)).toBe(4);
-    expect(balancedColumns(10, 3)).toBe(3);
-    expect(balancedColumns(0, 4)).toBe(1);
+  it.each([1, 1.25, 1.5, 2, 3])('end a full row on the edge of the room at UI scale %s', (scale) => {
+    const tile = 32 * infoboxContentScale(scale);
+    const gap = 2 * infoboxContentScale(scale);
+    for (const maxWidth of [204 * scale, 241 * scale, 504, 511]) {
+      const { columns, rows, tileWidth } = infoboxGrid({ count: 60, maxWidth, tile, gap, scale });
+      expect((columns * tileWidth + (columns - 1) * gap) * scale).toBeCloseTo(maxWidth, 6);
+      expect(rows).toBe(Math.ceil(60 / columns));
+      // What the tiles share out is less than one more tile would need.
+      expect((tileWidth - tile) * columns).toBeLessThan(tile + gap);
+      // A lone tile is as wide as one in a full row.
+      expect(infoboxGrid({ count: 1, maxWidth, tile, gap, scale })).toEqual({ columns: 1, rows: 1, tileWidth });
+    }
+  });
+
+  it('keep a room of exactly n tiles at n, and at least one tile a row', () => {
+    expect(infoboxGrid({ count: 9, maxWidth: 202, tile: 32, gap: 2, scale: 1 })).toEqual({
+      columns: 6,
+      rows: 2,
+      tileWidth: 32,
+    });
+    expect(infoboxGrid({ count: 2, maxWidth: 10, tile: 32, gap: 2, scale: 1 })).toEqual({
+      columns: 1,
+      rows: 2,
+      tileWidth: 32,
+    });
   });
 });

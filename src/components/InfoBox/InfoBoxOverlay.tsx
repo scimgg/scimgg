@@ -30,12 +30,8 @@ interface InfoBoxOverlayProps {
    * by the container. Without it the strip fills its container.
    */
   wrapWidth?: number;
-  /**
-   * Rows in reading order, first tiles on top, still anchored at the bottom edge so the strip
-   * grows upward (the Chatbox placement). Otherwise overflow rows stack ABOVE the first row, as
-   * OSRS does.
-   */
-  readingOrder?: boolean;
+  /** Tile width in content px, when a full row has to end on its host's edge. Defaults to the tile's height. */
+  tileWidth?: number;
   /**
    * Mobile layout: lay the tiles out as the mobile client's buff bar instead of a strip, in its
    * 91x249 box at this many CSS pixels per logical pixel, one 32x32 tile per 37-pixel cell from
@@ -63,18 +59,14 @@ function buildInfoBoxTooltip(title: string, detail: string): TooltipContent {
 
 interface InfoBoxTextProps {
   text: string;
-  hasSprite: boolean;
   /** Unset for a countdown, which takes the one shared timer color from `.infobox-text`. */
   color: string | undefined;
   tone: InfoBoxData['tone'];
 }
 
-const InfoBoxText: React.FC<InfoBoxTextProps> = ({ text, hasSprite, color, tone }) => (
-  <span
-    // One face and size for every value (InfoBox.css); only the no-icon tile differs, in position.
-    className={`infobox-text${hasSprite ? '' : ' infobox-text--solo'}${tone ? ` infobox-text--${tone}` : ''}`}
-    style={{ color }}
-  >
+const InfoBoxText: React.FC<InfoBoxTextProps> = ({ text, color, tone }) => (
+  // One face, size and position for every value, with an icon or without (InfoBox.css).
+  <span className={`infobox-text${tone ? ` infobox-text--${tone}` : ''}`} style={{ color }}>
     {text}
   </span>
 );
@@ -104,7 +96,6 @@ const InfoBoxItem: React.FC<{
 }> = ({ infobox, contentScale, hovered, placement }) => {
   const spriteSrc = infobox.spriteUrl ?? (infobox.itemId && infobox.itemId > 0 ? getItemSpriteUrl(infobox.itemId) : '');
 
-  const hasSprite = Boolean(spriteSrc);
   // Every countdown shares one color, set in CSS from the pack; only a non-timer value brings its own.
   const isTimer = infobox.ticksRemaining !== undefined;
   const color = isTimer ? undefined : infobox.textColor;
@@ -135,12 +126,11 @@ const InfoBoxItem: React.FC<{
         />
       )}
       {infobox.ticksRemaining === undefined || infobox.sampledAtTick === undefined ? (
-        <InfoBoxText text={infobox.text} hasSprite={hasSprite} color={color} tone={tone} />
+        <InfoBoxText text={infobox.text} color={color} tone={tone} />
       ) : (
         <InfoBoxTimerText
           ticksRemaining={infobox.ticksRemaining}
           sampledAtTick={infobox.sampledAtTick}
-          hasSprite={hasSprite}
           color={color}
           tone={tone}
         />
@@ -334,8 +324,8 @@ export const InfoBoxOverlay: React.FC<InfoBoxOverlayProps> = ({
   simulationState,
   infoBoxSettings,
   contentScale = 1,
+  tileWidth,
   wrapWidth,
-  readingOrder = false,
   osmBuffBarScale,
 }) => {
   const stripRef = React.useRef<HTMLDivElement>(null);
@@ -397,11 +387,12 @@ export const InfoBoxOverlay: React.FC<InfoBoxOverlayProps> = ({
   return (
     <div
       ref={stripRef}
-      className={`infobox-strip${readingOrder ? ' infobox-strip--reading-order' : ''}${outlineEnabled ? ' infobox-strip--outlined' : ''}`}
+      className={`infobox-strip${outlineEnabled ? ' infobox-strip--outlined' : ''}`}
       style={
         {
           '--infobox-scale': contentScale,
           '--infobox-zoom': panelZoom,
+          ...(tileWidth !== undefined ? { '--infobox-tile-width': `${tileWidth}px` } : {}),
           ...(wrapWidth !== undefined ? { width: wrapWidth } : {}),
           ...(outlineEnabled ? { '--infobox-outline-color': outlineColor } : {}),
         } as React.CSSProperties

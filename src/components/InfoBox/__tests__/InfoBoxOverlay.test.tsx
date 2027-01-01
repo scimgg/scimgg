@@ -528,7 +528,7 @@ describe('InfoBoxOverlay', () => {
     expect(screen.getByText('1')).toHaveStyle({ color: '#d4a848' });
   });
 
-  it('rests a value on the bottom edge under its icon, and centers it only in a tile with no icon', () => {
+  it('rests every value on the bottom edge, in a tile with no icon too', () => {
     tooltipMocks.setSelectInfoboxesResult([
       createInfobox('1'), // the tick counter: no icon
       { ...createInfobox('112'), id: 'stat-magic', spriteUrl: '/assets/ui/skill-magic.png', tone: 'boost' },
@@ -537,8 +537,9 @@ describe('InfoBoxOverlay', () => {
     const { container } = render(<InfoBoxOverlay simulationState={{} as SimulationState} />);
 
     expect(container.querySelectorAll('.infobox-sprite')).toHaveLength(1);
-    expect(screen.getByText('1')).toHaveClass('infobox-text--solo');
-    expect(screen.getByText('112')).not.toHaveClass('infobox-text--solo');
+    // No modifier class on either: `.infobox-text` alone places both.
+    expect(screen.getByText('1').className).toBe('infobox-text');
+    expect(screen.getByText('112').className).toBe('infobox-text infobox-text--boost');
   });
 
   it('applies the outline class and color var when the outline is enabled', () => {

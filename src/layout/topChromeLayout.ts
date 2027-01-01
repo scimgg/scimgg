@@ -439,30 +439,28 @@ export function chatboxInfoboxAnchor(input: {
 }
 
 /**
- * The Chatbox strip's grid for `count` tiles: as many a row as fit `maxWidth` (frame pixels, from
- * `chatboxInfoboxAnchor`), spread evenly over the fewest rows. `tile` and `gap` are in the strip's
- * own pixels, which its panel draws at `scale`.
+ * The infobox strip's grid: as many of `count` tiles a row as fit `maxWidth` (the width of what the
+ * strip sits on, in frame pixels), so a new row starts only once the last is full. `tile` and `gap`
+ * are in the strip's own pixels, which its panel draws at `scale`, and so is the returned
+ * `tileWidth`: what is left over, always under one tile, is shared by the row's tiles so a full row
+ * ends exactly at `maxWidth`. It does not depend on `count`, so a tile never resizes as others come
+ * and go. Only the width stretches: the icon and text keep the size `tile` gives them.
  */
-export function chatboxInfoboxGrid(input: {
+export function infoboxGrid(input: {
   readonly count: number;
   readonly maxWidth: number;
   readonly tile: number;
   readonly gap: number;
   readonly scale: number;
-}): { columns: number; rows: number } {
-  const { count, maxWidth, tile, gap, scale } = input;
-  const fit = scale > 0 ? Math.floor((maxWidth / scale + gap) / (tile + gap)) : 1;
-  const columns = balancedColumns(count, Math.max(1, fit));
-  return { columns, rows: Math.ceil(Math.max(1, count) / columns) };
-}
-
-/**
- * Balanced rows for `count` tiles where at most `maxColumns` fit a row: as few rows as that allows,
- * with the tiles spread evenly over them (3 + 3, never 5 + 1).
- */
-export function balancedColumns(count: number, maxColumns: number): number {
-  const fit = Math.max(1, maxColumns);
-  if (count <= fit) return Math.max(1, count);
-  const rows = Math.ceil(count / fit);
-  return Math.ceil(count / rows);
+}): { columns: number; rows: number; tileWidth: number } {
+  const { maxWidth, tile, gap, scale } = input;
+  const count = Math.max(1, input.count);
+  const room = scale > 0 ? maxWidth / scale : 0;
+  // The nudge keeps a room of exactly n tiles at n through floating-point division.
+  const fit = Math.max(1, Math.floor((room + gap) / (tile + gap) + 1e-6));
+  return {
+    columns: Math.min(count, fit),
+    rows: Math.ceil(count / fit),
+    tileWidth: Math.max(tile, (room + gap) / fit - gap),
+  };
 }

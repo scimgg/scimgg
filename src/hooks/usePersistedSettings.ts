@@ -164,8 +164,8 @@ export interface UIPosition {
 
 /**
  * Where the infobox strip is pinned:
- * - 'hud'       → "Chatbox": locked above the chatbox at the bottom left, in balanced rows as
- *                 wide as the chatbox, wrapping upward (layout/topChromeLayout.ts). The token is the
+ * - 'hud'       → "Chatbox": locked above the chatbox at the bottom left, in rows that fill the
+ *                 chatbox's width, wrapping upward (layout/topChromeLayout.ts). The token is the
  *                 stored and recorded value from when the strip sat above the HUD; it is kept so
  *                 saved settings and recordings still mean that corner without a format change.
  * - 'inventory' → locked above the inventory/game panel (OSRS-style), left-aligned
@@ -761,7 +761,7 @@ export const DEFAULT_MINIMAP_POSITION: UIPosition = { x: 0, y: 0, anchorX: 'righ
 export const DEFAULT_COMPACT_ORBS_POSITION: UIPosition = { x: 0, y: 60, anchorX: 'right', anchorY: 'top' };
 /**
  * `null` = follow the computed default (strip flush above the game panel,
- * left-aligned with it). The default is computed at render time in
+ * left-aligned with it, or above the chatbox in Fixed). The default is computed at render time in
  * InfoBoxPanel so it tracks strip-width changes and re-uses the GamePanel's
  * actual default slot. Once the user drags the strip, this becomes a
  * concrete UIPosition and is persisted.

@@ -214,21 +214,13 @@ describe('InfoBoxPanel at the Chatbox', () => {
     lastPanelWidth = 0;
   });
 
-  it('spreads the tiles over balanced rows no wider than the room, with their bottom on the anchor', () => {
-    // 100px of room fits three 32px tiles a row (2px gaps): eight tiles take 3 + 3 + 2.
-    render(
-      <InfoBoxPanel
-        simulationState={STUB_STATE}
-        pinTarget="hud"
-        chatboxAnchor={{ left: 8, bottom: 334, maxWidth: 100 }}
-      />,
+  const tileWidth = () =>
+    Number.parseFloat(
+      document.querySelector<HTMLElement>('.infobox-strip')!.style.getPropertyValue('--infobox-tile-width'),
     );
-    expect(lastPanelWidth).toBe(3 * 32 + 2 * 2);
-    expect(lastPanelHeight).toBe(3 * 32 + 2 * 2);
-    expect(readInfoboxPanelTransform()).toEqual({ left: 8, top: 334 - 100 });
-  });
 
-  it('lays the rows out in reading order, still growing upward from the anchor', () => {
+  it('fills each row to the end of the room before starting another, with their bottom on the anchor', () => {
+    // 220px of room fits six 32px tiles a row (2px gaps): eight tiles take 6 + 2, never 4 + 4.
     render(
       <InfoBoxPanel
         simulationState={STUB_STATE}
@@ -236,10 +228,10 @@ describe('InfoBoxPanel at the Chatbox', () => {
         chatboxAnchor={{ left: 8, bottom: 334, maxWidth: 220 }}
       />,
     );
-    // Room for six a row: eight tiles take 4 + 4, never 6 + 2.
-    expect(lastPanelWidth).toBe(4 * 32 + 3 * 2);
+    expect(lastPanelWidth).toBeCloseTo(220, 9);
+    expect(tileWidth()).toBeCloseTo((220 - 5 * 2) / 6, 9);
     expect(lastPanelHeight).toBe(2 * 32 + 2);
-    expect(document.querySelector('.infobox-strip--reading-order')).not.toBeNull();
+    expect(readInfoboxPanelTransform()).toEqual({ left: 8, top: 334 - 66 });
   });
 
   it('measures the room in its own scaled pixels, so scaled tiles take more rows', () => {
@@ -251,18 +243,35 @@ describe('InfoBoxPanel at the Chatbox', () => {
         chatboxAnchor={{ left: 8, bottom: 334, maxWidth: 200 }}
       />,
     );
-    const tile = (32 * dampedInfoboxScale(2)) / 2;
-    const gap = (2 * dampedInfoboxScale(2)) / 2;
-    const columns = Math.floor((200 / 2 + gap) / (tile + gap));
-    expect(lastPanelWidth * 2).toBeLessThanOrEqual(200);
-    expect(lastPanelWidth).toBeCloseTo(columns * tile + (columns - 1) * gap, 5);
+    // 43.2px tiles with 2.7px gaps: four fit 200px.
+    expect(lastPanelWidth * 2).toBeCloseTo(200, 9);
+    expect(lastPanelHeight * 2).toBeCloseTo(2 * 32 * 1.35 + 2 * 1.35, 9);
     expect(readInfoboxPanelTransform().top).toBeCloseTo(334 - lastPanelHeight * 2, 5);
   });
+});
 
-  it('keeps the free strip to rows of up to six, in OSRS order', () => {
-    render(<InfoBoxPanel simulationState={STUB_STATE} pinTarget="free" />);
-    expect(lastPanelWidth).toBe(6 * 32 + 5 * 2);
-    expect(document.querySelector('.infobox-strip--reading-order')).toBeNull();
+describe('InfoBoxPanel over the side panel', () => {
+  afterEach(() => {
+    cleanup();
+    uiScaleRef.current = 1;
+    lastPanelHeight = 0;
+    lastPanelWidth = 0;
+  });
+
+  it.each([
+    // The eight tiles need a second row only while fewer than eight fit.
+    ['inventory', 'modern', 1, 2],
+    ['inventory', 'modern', 1.5, 2],
+    ['inventory', 'modern', 2, 1],
+    ['inventory', 'classic', 1, 2],
+    ['free', 'modern', 1, 2],
+    ['free', 'modern', 2, 1],
+  ] as const)('fills the width of the panel: %s, %s at %sx in %s row(s)', (pinTarget, mode, scale, rows) => {
+    uiScaleRef.current = scale;
+    render(<InfoBoxPanel simulationState={STUB_STATE} pinTarget={pinTarget} clientLayoutMode={mode} />);
+    expect(lastPanelWidth).toBeCloseTo(gamePanelAttachmentMetrics(mode).width, 9);
+    const contentScale = infoboxContentScale(scale);
+    expect(lastPanelHeight).toBeCloseTo((rows * 32 + (rows - 1) * 2) * contentScale, 9);
   });
 });
 

@@ -187,15 +187,18 @@ describe('free infobox strip wrapping', () => {
     [6, 1.5],
     [9, 1.5],
     [5, 2.5],
-    [9, 3],
-  ])('lays %i boxes out at scale %s in rows of up to six, whatever the painted box rounds to', async (count, scale) => {
+    [9, 2],
+    [12, 3],
+  ])('wraps %i boxes at scale %s only after a full row, whatever the painted box rounds to', async (count, scale) => {
     infoboxCount.current = count;
     const ws = renderWorkspace({ scale, width: 1600, height: 900 });
     await act(async () => {});
     const contentScale = infoboxContentScale(scale);
-    const tile = 32 * contentScale;
     const gap = 2 * contentScale;
-    const columns = Math.min(count, 6);
+    // As many as fit the game panel under it, sharing its whole width.
+    const fit = Math.floor((GAME_PANEL_WIDTH + gap) / (32 * contentScale + gap));
+    const tile = (GAME_PANEL_WIDTH + gap) / fit - gap;
+    const columns = Math.min(count, fit);
     const tilesExtent = columns * tile + (columns - 1) * gap;
 
     const strip = ws.element('infobox-panel');

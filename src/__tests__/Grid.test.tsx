@@ -1373,6 +1373,7 @@ describe('Grid', () => {
       width = 765,
       chatboxVisible = true,
       onChatboxVisibleChange = vi.fn(),
+      infoboxes: Partial<ComponentProps<typeof Grid>> = {},
     ) {
       vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(width);
       vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(height);
@@ -1390,6 +1391,7 @@ describe('Grid', () => {
           mechanicsToggles={[{ key: 'waves', label: 'Waves' }]}
           debugActions={[]}
           onExecuteEncounterCommand={vi.fn()}
+          {...infoboxes}
         />,
       );
       return { view };
@@ -1411,6 +1413,25 @@ describe('Grid', () => {
 
     it('drops the Chatbox infoboxes with the chat when it collapses', () => {
       expect(infoboxStrip(renderSmallTools('fixed', 503, 765, false).view)).toEqual({ left: 8, top: 480 - 4 - 32 });
+    });
+
+    it('starts an unmoved Free strip above the chat in Fixed, clear of the minimap, until it is moved', () => {
+      const free = { infoboxPinTarget: 'free', infoboxPosition: null } as const;
+      const strip = (...args: Parameters<typeof renderSmallTools>) => {
+        const { view } = renderSmallTools(...args);
+        const at = infoboxStrip(view);
+        view.unmount();
+        return at;
+      };
+      expect(strip('fixed', 503, 765, true, vi.fn(), free)).toEqual({ left: 8, top: 338 - 4 - 32 });
+      expect(strip('fixed', 503, 765, false, vi.fn(), free)).toEqual({ left: 8, top: 480 - 4 - 32 });
+      const saved = { x: 300, y: 100, anchorX: 'left', anchorY: 'top' } as const;
+      expect(strip('fixed', 503, 765, true, vi.fn(), { ...free, infoboxPosition: saved })).toEqual({
+        left: 300,
+        top: 100,
+      });
+      // The resizable layouts keep it over the side panel, which has room above it.
+      expect(strip('modern', 839, 1280, true, vi.fn(), free).left).toBe(1280 - 204);
     });
 
     it.each(['modern', 'classic'] as const)('sits the %s Chatbox infoboxes on top of the open chatbox', (mode) => {

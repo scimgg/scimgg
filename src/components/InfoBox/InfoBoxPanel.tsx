@@ -7,7 +7,7 @@ import {
   MODERN_PANEL,
   type Size,
 } from '../../layout/osrsClientLayout';
-import { chatboxInfoboxGrid } from '../../layout/topChromeLayout';
+import { infoboxGrid } from '../../layout/topChromeLayout';
 import type { SimulationState } from '../../types/simulation';
 import type { ExclusionRect } from '../DraggablePanel';
 import { DraggablePanel, TUTORIAL_PANEL_MOVED_EVENT } from '../DraggablePanel';
@@ -24,14 +24,12 @@ import { selectInfoboxes } from './selectInfoboxes';
  * The 1px translucent border is counted INSIDE the 32×32 rect (border-box), so the
  * rendered tile is exactly 32×32 and matches the panelWidth/panelHeight math below.
  *
- * Width is tuned to fit a single OSRS game-panel row (6 tiles = 32*6 + 2*5 gaps =
- * 202px) which is just under the 204px GamePanel width, so the strip can sit flush
- * along the panel's top edge with the strip's leading edge aligned to the panel's
- * leading edge.
+ * A row holds as many tiles as fit whatever the strip sits on, and its tiles widen to
+ * take up the remainder (`infoboxGrid`): six over the modern panel's 204px at 1x, and
+ * more as the UI scale grows, because the panel grows faster than the damped tiles.
  */
 const TILE_SIZE = 32;
 const TILE_GAP = 2;
-const COLS_PER_ROW = 6;
 
 /**
  * Infobox scale damping.
@@ -79,7 +77,8 @@ interface InfoBoxPanelProps {
   clientLayoutMode?: ClientLayoutMode;
   /**
    * `null` (or undefined) = the free strip's default: flush above the GamePanel's
-   * default slot, left-aligned with it, at the current UI scale. Once the user
+   * default slot, left-aligned with it, at the current UI scale, or at
+   * `chatboxAnchor` when the layout gives one. Once the user
    * drags, the parent passes a concrete UIPosition here and the strip stays where
    * they put it; a layout right-click hands back `null`.
    */
@@ -99,17 +98,20 @@ interface InfoBoxPanelProps {
    * position".
    *
    * - 'hud' (shown as "Chatbox"): locked above the chatbox at `chatboxAnchor`, in
-   *   balanced rows no wider than its `maxWidth`, growing upward. Every tile stays
-   *   visible; nothing scrolls.
+   *   rows that fill its `maxWidth`, growing upward. Every tile stays visible;
+   *   nothing scrolls.
    * - 'inventory' (default): locked flush above the inventory/game panel,
-   *   left-aligned, ignoring any persisted `position`.
-   * - 'free': free-floating draggable panel using the stored `position`.
+   *   in rows that fill its width, ignoring any persisted `position`.
+   * - 'free': free-floating draggable panel using the stored `position`, in rows as
+   *   wide as the game panel its default sits on.
    */
   pinTarget?: InfoboxPinTarget;
   /**
    * The Chatbox anchor, in this overlay's pixels (layout/topChromeLayout.ts
    * `chatboxInfoboxAnchor`): the rows' left edge, the line their bottom sits on,
-   * and the widest they may run (the chatbox's width).
+   * and the widest they may run (the chatbox's width). Given to a 'free' strip with
+   * no saved `position`, it is where the strip starts, at its own width (Fixed, whose
+   * side panel has the orbs right above it).
    */
   chatboxAnchor?: { readonly left: number; readonly bottom: number; readonly maxWidth: number };
 }
@@ -269,36 +271,34 @@ export const InfoBoxPanel: React.FC<InfoBoxPanelProps> = ({
 
   const contentScale = useMemo(() => infoboxContentScale(uiScale), [uiScale]);
 
-  const { panelWidth, panelHeight, wrapWidth } = useMemo<{
-    panelWidth: number;
-    panelHeight: number;
-    /** Where the row wraps. */
-    wrapWidth?: number;
-  }>(() => {
-    const count = Math.max(1, infoboxes.length);
+  const gamePanelMetrics = useMemo(() => gamePanelAttachmentMetrics(clientLayoutMode), [clientLayoutMode]);
+  /** The width of what the strip sits on, in frame pixels: the chatbox's room, else the game panel. */
+  const rowRoom = pinTarget === 'hud' && chatboxAnchor ? chatboxAnchor.maxWidth : gamePanelMetrics.width * uiScale;
+
+  const { panelWidth, panelHeight, tileWidth, wrapWidth } = useMemo(() => {
     // Geometry is expressed in the DraggablePanel's pre-scale content space, so
     // it uses the SAME damped tile/gap the CSS paints (`--infobox-scale`).
     // DraggablePanel then multiplies by uiScale, yielding the damped net size
     // while keeping the snap rect aligned to the rendered tiles.
     const tile = TILE_SIZE * contentScale;
     const gap = TILE_GAP * contentScale;
-
-    // Chatbox: as many tiles a row as fit the chatbox's width, spread evenly over
-    // the fewest rows (8 + 8, never 14 + 2), every tile visible. Free and Inventory
-    // keep rows of up to six: Inventory lines up with the side panel's width.
-    const { columns: cols, rows } =
-      pinTarget === 'hud' && chatboxAnchor
-        ? chatboxInfoboxGrid({ count, maxWidth: chatboxAnchor.maxWidth, tile, gap, scale: uiScale })
-        : { columns: Math.min(count, COLS_PER_ROW), rows: Math.ceil(count / Math.min(count, COLS_PER_ROW)) };
+    const { columns, rows, tileWidth } = infoboxGrid({
+      count: infoboxes.length,
+      maxWidth: rowRoom,
+      tile,
+      gap,
+      scale: uiScale,
+    });
     return {
-      panelWidth: cols * tile + Math.max(0, cols - 1) * gap,
-      panelHeight: rows * tile + Math.max(0, rows - 1) * gap,
-      // DraggablePanel paints its box on whole device pixels, which can trim a fraction
+      panelWidth: columns * tileWidth + (columns - 1) * gap,
+      panelHeight: rows * tile + (rows - 1) * gap,
+      tileWidth,
+      // Where the row wraps. DraggablePanel paints its box on whole device pixels, which can trim a fraction
       // of a pixel off this exact width, and a flex row that is short by any amount
-      // wraps its last tile. One trailing gap of slack keeps the row at `cols` tiles.
-      wrapWidth: cols * (tile + gap),
+      // wraps its last tile. One trailing gap of slack keeps the row at `columns` tiles.
+      wrapWidth: columns * (tileWidth + gap),
     };
-  }, [infoboxes.length, contentScale, pinTarget, chatboxAnchor, uiScale]);
+  }, [infoboxes.length, contentScale, rowRoom, uiScale]);
 
   // Mirror the band GamePanel keeps its modern body out of (ICON_BAR_HEIGHT*scale + 2
   // above the frame bottom) so the strip lands flush above the *rendered* panel, not
@@ -309,7 +309,6 @@ export const InfoBoxPanel: React.FC<InfoBoxPanelProps> = ({
   // through every resize, so its default is exact at any scale and window size. The
   // registry docks it to the panel at mount; a scale change re-expresses the same
   // default at the new size without undocking it (see PanelSnapRegistry).
-  const gamePanelMetrics = useMemo(() => gamePanelAttachmentMetrics(clientLayoutMode), [clientLayoutMode]);
   const hostPosition = pinTarget === 'free' ? DEFAULT_GAME_PANEL_POSITION : gamePanelPosition;
   const clampedGamePanelPosition = useMemo<UIPosition | undefined>(() => {
     if (!hostPosition) return undefined;
@@ -395,7 +394,7 @@ export const InfoBoxPanel: React.FC<InfoBoxPanelProps> = ({
   const uiScaleRef = useRef(uiScale);
   uiScaleRef.current = uiScale;
 
-  // Chatbox: the strip's top-left from its anchor, the bottom of its rows on the anchor's line.
+  // At the chatbox: the strip's top-left from its anchor, the bottom of its rows on the anchor's line.
   const chatboxPosition = useMemo<UIPosition | null>(
     () =>
       chatboxAnchor
@@ -481,20 +480,21 @@ export const InfoBoxPanel: React.FC<InfoBoxPanelProps> = ({
       simulationState={simulationState}
       infoBoxSettings={infoBoxSettings}
       contentScale={contentScale}
+      tileWidth={tileWidth}
       wrapWidth={wrapWidth}
-      readingOrder={isChatboxPinned}
     />
   );
   const locked = isChatboxPinned || isInventoryPinned;
+  const freeDefault = chatboxPosition ?? computedDefault;
   const effectivePosition = isChatboxPinned
     ? chatboxPosition
     : isInventoryPinned
       ? attachedPosition
-      : (position ?? computedDefault);
+      : (position ?? freeDefault);
 
   return (
     <DraggablePanel
-      defaultPosition={computedDefault}
+      defaultPosition={freeDefault}
       position={effectivePosition}
       width={panelWidth}
       height={panelHeight}

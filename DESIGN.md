@@ -358,10 +358,10 @@ Typography uses the **RuneScape pixel font family**. The pixel font is the brand
 | Face | Pixel grid | Cap height at 16px | Rasterizer hint (`gasp`) | Use |
 |---|---|---|---|---|
 | `RuneScape Bold 12` | unitsPerEm 16 | 10px | bilevel | Titles, control labels, section headings, buttons. The workhorse. |
-| `RuneScape Plain 12` | unitsPerEm 16 | 10px | bilevel | The default face. Body text and descriptions; chatbox messages and input line. |
+| `RuneScape Plain 12` | unitsPerEm 16 | 10px | bilevel | The default face. Body text and descriptions; chatbox messages and input line; every infobox value. |
 | `RuneScape Plain 11` | unitsPerEm 16 | 9px | bilevel | The smaller step at the native em: Practice controls, hover cards, control hints (`.settings-hint`, the pop-out hint) and the Settings legal footer, chatbox tab labels. |
 | `RuneScape Quill 8` | unitsPerEm 16 | 12px | bilevel | Client-faithful only, where the client itself uses it: the combat tab's weapon name. It is not a chat face. |
-| `RuneScape Small` | unitsPerEm 1024 on a 64-unit grid (16px per em) | 10px | grayscale AA | Numeric and glance readouts: hitsplats and overhead text, orb values, status-bar counters, infobox timers, the boss health bar, the prayer-flick overlay. |
+| `RuneScape Small` | unitsPerEm 1024 on a 64-unit grid (16px per em) | 10px | grayscale AA | Numeric and glance readouts: hitsplats and overhead text, orb values, status-bar counters, the boss health bar, the prayer-flick overlay. |
 
 All five faces have a 16px pixel em. Every face uses `font-display: block`. The `@font-face` ascent / descent overrides (`81.25%` / `18.75%` for Bold 12, Plain 12 and Plain 11; `87.5%` / `12.5%` for Quill 8 and Small) give each face a whole-pixel 16px content box at 16px.
 

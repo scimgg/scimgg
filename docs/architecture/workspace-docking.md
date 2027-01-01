@@ -241,21 +241,27 @@ edge and grows leftward on a small opaque backing (`--color-bg-solid`, 1px `--co
 radius; 24×20 for two digits), click-through. Its width follows the number of digits only, reserving
 the face's widest digit ("8") per digit (`fpsSizer`): 16, 24 or 32px, so 59→61 or 140→145 never move it.
 
-**Chatbox infoboxes** (`chatboxInfoboxAnchor`, `chatboxInfoboxGrid`): one gap in from the frame's
+**Chatbox infoboxes** (`chatboxInfoboxAnchor`, `infoboxGrid`): one gap in from the frame's
 left (the border's inner edge in Fixed) and one gap above the chatbox or its collapsed controls row.
 Rows may run the chatbox's width, one gap short of its right edge and never past the scene's right
 inset: 14 tiles a row at 1× in Fixed 1× (504px), 15 over Modern's 519px chat. They cross the play
 area on purpose: the strip is click-through in every placement (`pointerPassthrough`), so a tile
 never takes a click meant for the ground. Panes draw over them while open and never move for them.
 The chat's width is the cap because the rows read as one band sitting on the chat; past it they
-would meet the side panel or the minimap column. Tiles run in reading order in balanced rows (8 + 8,
-never 14 + 2) and grow upward; every tile is always visible, nothing scrolls, and the rows never move
-when a pane opens or closes. The replay transport draws over them where they meet, as over the chat. Fixed
-cannot host the Inventory placement, so it shows the Chatbox one without overwriting a stored
-Inventory choice.
+would meet the side panel or the minimap column. Every tile is always visible, nothing scrolls, and the
+rows never move when a pane opens or closes. The replay transport draws over them where they meet, as
+over the chat. Fixed cannot host the Inventory placement, so it shows the Chatbox one without overwriting a stored Inventory choice. A Free strip with no saved position starts above the
+side panel; in Fixed, where that is the minimap and its orbs, it starts at the Chatbox anchor instead
+(unless the Mobile tool window has that corner), and the readouts and hint toast stack on it there too.
 
-The Inventory placement keeps rows of up to six: there the cap is the side panel's width, which the
-strip lines up with, not a click concern. Free keeps rows of up to six too.
+**Infobox rows** (`infoboxGrid`), in every placement: a row fills the width of what the strip sits on,
+the chatbox's room or the side panel (a Free strip keeps the side panel's width wherever it is moved).
+A new row starts only when the last is full (14 + 2, not 8 + 8) and stacks above it, so the full row
+stays on its host and no tile of a pinned or unmoved strip moves when it grows. (A Free strip saved
+against the frame's top grows downward, so its first row moves down.) The tiles are damped against the
+UI scale and the side panel is not, so a larger scale fits more of them: 6 over Modern's panel at 1×,
+8 at 2×. The remainder, under one tile, widens the tiles so a full row ends on the host's edge; their height,
+icon and text keep their size.
 
 ## Interaction
 
@@ -444,11 +450,11 @@ user's open state. Mobile Tools does not affect desktop launcher geometry or app
 
 `layout/__tests__/topChromeLayout.test.ts` owns the geometry against the measured cases (Fixed 1×
 open and collapsed, fitted Fixed, Fixed with margins, Modern, Modern 765 with the drawer open, the
-Modern 480 tool window, and the strip's own grid: 16 at 1× in two rows, 10 at 1.5× in one). `InfoBoxPanel.layout.test.tsx` holds the strip's click-through contract.
+Modern 480 tool window, and the strip's own grid: 16 at 1× as 14 + 2, 10 at 1.5× in one row). `InfoBoxPanel.layout.test.tsx` holds the strip's click-through contract.
 `launcher/__tests__/TopChrome.test.tsx` owns the row, pane exclusivity, dismissal, the fallback
 column and tool window (title row, one close, one scroller, the wheel kept from the frame),
 remembered tabs, replay, Stats and Plugins placement. `InfoBoxPanel.test.tsx` owns
-the Chatbox rows. Browser checks use the UI harness at Modern 1909 and 1270, Classic 1366, Fixed 1×
+the rows over the chatbox and the side panel. Browser checks use the UI harness at Modern 1909 and 1270, Classic 1366, Fixed 1×
 with the chat open and collapsed, Fixed in a larger window, fitted Fixed, replay and the lobby. Many
 or scaled infoboxes are not reachable in the harness; the tests cover them. For scrollbar checks
 launch Chromium with `ignoreDefaultArgs: ['--hide-scrollbars']`. In-world confirmation remains a

@@ -22,11 +22,6 @@
   height: 100%;
 }
 
-.infobox-strip--reading-order {
-  flex-wrap: wrap;
-  align-content: flex-end;
-}
-
 .infobox-item {
   /* `border-box` is critical: every other panel rect in the app reports
      its outer box including the 1px chrome border, and the snap registry,
@@ -35,9 +30,9 @@
      the strip would overflow its DraggablePanel rect by 2px (one full
      border) on the bottom edge. */
   box-sizing: border-box;
-  /* Keep TILE_SIZE in InfoBoxPanel.tsx in sync: six tiles with 2px gaps occupy
-     202px, just under the 204px GamePanel width. */
-  width: calc(32px * var(--infobox-scale));
+  /* Keep TILE_SIZE in InfoBoxPanel.tsx in sync. The panel sets a width a little over
+     the height so a full row ends on its host's edge (`infoboxGrid`). */
+  width: var(--infobox-tile-width, calc(32px * var(--infobox-scale)));
   height: calc(32px * var(--infobox-scale));
   display: grid;
   place-items: center;
@@ -137,12 +132,6 @@
 
 .infobox-text--drain {
   color: color-mix(in srgb, var(--color-error) 60%, var(--color-text-body));
-}
-
-/* A tile with no icon (the tick counter) has nothing to caption: its value is
-   centered in the same full-tile cell. */
-.infobox-text--solo {
-  align-self: center;
 }
 
 /* Infobox text outline (toggled + colored via the Infobox plugin). All eight
