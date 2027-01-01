@@ -78,7 +78,7 @@ const TALLEST_FIGURE = 0.37;
 /** The same for a figure shown alone. */
 const TALLEST_ALONE = 0.42;
 /** A lone statue has no neighbor to space it: one tile at its feet, at most, as a fraction of the scene's height. */
-const NEAREST_TILE = 0.16;
+const NEAREST_TILE = 0.15;
 /** Critically damped: about 0.75 s to settle, from any pose and speed. */
 const SPRING_RATE = 9;
 /** How near its settled place each statue must stand for its group to count as framed, of the scene's shorter side. */
@@ -91,20 +91,21 @@ const FRAMED_WITHIN = 0.035;
  */
 // biome-ignore format: one line per figure
 const FIGURE_OUTLINES: Readonly<Record<string, readonly FigurePoint[]>> = {
-  duke: [[-2.15, 0.87, 0.16], [2.33, -0.51, 0.35], [-0.06, -0.68, 2.45], [-0.24, 1.77, 0.09], [-2.44, -0.53, 0.23], [2.3, -0.4, 0.42], [-0.46, 0.21, 2.47], [-0.17, -0.78, 2.44], [1.58, 1.32, 0.01], [-0.12, 1.48, 0.02]],
+  duke: [[-1.83, 0.74, 0.14], [1.99, -0.43, 0.29], [-0.14, -0.66, 2.08], [-0.2, 1.51, 0.07], [-1.83, 0.75, 0.14], [-0.05, -0.58, 2.09], [-0.4, 0.18, 2.11], [1.35, 1.13, 0], [-0.05, -0.74, 2.07], [-2.08, -0.45, 0.2], [-0.11, 1.26, 0.01]],
   leviathan: [[-0.25, 1.86, 2.31], [0.78, 0.25, 2.25], [0.11, -0.17, 2.95], [0.02, 0.78, 0], [-0.71, 0.24, 2.23], [0.78, 0.26, 2.23], [0.51, -0.6, 1.42], [-0.68, 0.38, 2.16]],
-  vardorvis: [[-1.26, -1.33, 2.7], [0.89, 0.76, 3.12], [0.51, -0.61, 3.55], [-1.04, 0.95, 0.04], [-0.99, -1.75, 3.45], [0.72, 0.95, 3.12], [-0.83, 0.48, 3.55]],
-  whisperer: [[-0.74, 0.85, 0], [0.52, -0.49, 3.55], [-0.74, -0.49, 3.55], [0.58, 0.91, 0.01], [-0.74, 0.85, 3.55], [0.7, 0.62, 0.06], [0.52, 0.85, 3.55], [0.5, 1.19, 0.09]],
+  vardorvis: [[-1.17, -1.24, 2.51], [0.67, 0.89, 2.9], [0.48, -0.57, 3.3], [-0.96, 0.89, 0.04], [0.82, 0.71, 2.9], [-0.77, 0.44, 3.3], [-0.92, -1.62, 3.2], [-0.9, -1.67, 3.13]],
+  whisperer: [[-0.69, 0.79, 0], [0.48, 0.79, 3.31], [-0.69, -0.45, 3.31], [0.54, 0.85, 0.01], [0.48, -0.45, 3.31], [0.48, 0.79, 0], [-0.69, 0.79, 3.31], [0.65, 0.59, 0.06], [0.46, 1.11, 0.09]],
   inferno: [[-3.0, 0.12, 2.33], [-0.09, 0.87, 5.44], [2.82, 1.57, 2.37], [0.69, 0.99, 0], [0.08, -0.1, 5.47]],
   sol_heredit: [[-1.48, 1.81, 0.92], [-0.11, 0.72, 5.45], [1.12, 1.37, 4.58], [1.12, 1.37, 0], [-1.22, -1.13, 0], [-1.46, 2.33, 1.12], [-0.26, 0.72, 5.45], [-1.22, 1.37, 0], [-0.04, 0.69, 5.45]],
-  xarpus: [[-1.93, 1.09, 0.63], [2.39, 0.94, 0.81], [0.25, 0.89, 4.42], [0.26, 1.64, 0.02], [-0.46, 1.64, 0.02]],
-  great_olm: [[-1.73, -2, 0], [2.24, 1.63, 0.18], [0.61, -0.38, 4.02], [-1.73, 1.34, 0], [0.68, -0.5, 4.02], [-0.1, -0.78, 4.02]],
-  verzik: [[-2.75, 0.58, 1.06], [2.92, -0.52, 1.21], [0.29, 0.47, 4.22], [1.5, 2.47, 0], [-2.74, 0.54, 1.53], [2.72, 1.46, 1.24], [-0.08, 0.94, 4.22], [-1.3, 2.52, 0], [0.1, -1.62, 4.14]],
-  wardens: [[-1.19, 0.37, 1.24], [1.05, 0.87, 3.1], [0.04, -0.08, 4.98], [0.3, 1.34, 0.05]],
-  yama_p3: [[-2.81, 0.07, 2.99], [1.38, 0.13, 4.27], [2.8, -0.04, 3.23], [-0.57, 1.35, 0], [-2.8, 0.23, 3.01], [-1.46, 0.31, 4.21], [2.77, -0.25, 2.57], [1.38, 0.14, 4.27], [0.03, 1.52, 0]],
-  bandos: [[-1.56, -0.04, 1.21], [0.01, 0.38, 3.41], [1.5, -0.05, 2.64], [0.01, 1.12, 0], [0.01, 0.39, 3.41], [1.5, -0.02, 2.61], [-1.55, 0.03, 1.24], [1.5, -0.01, 2.59]],
-  zulrah: [[-1.39, 0.91, 1.81], [0, -0.45, 2.7], [1.37, 0.93, 1.84], [0.19, 0.75, 0], [1.3, 1.27, 2.42], [-1.31, 1.27, 2.42], [0, 0.79, 0]],
-  doom: [[-2.8, 0.49, 2.91], [0, -1.64, 3.23], [2.8, 0.5, 2.92], [-0.56, 1.41, 0.1], [-2.8, 0.5, 2.9], [-0.02, -1.41, 3.24], [-1.1, 0.83, 0], [-0.01, -1.45, 3.24]],
+  sotetseg: [[-1.85, 1.78, 0.02], [1.66, 0.59, 0.02], [-0.12, 0.1, 2.68], [-1.31, 2.04, 0.01]],
+  xarpus: [[-1.65, 0.93, 0.54], [2.04, 0.8, 0.69], [0.21, 0.76, 3.77], [0.22, 1.4, 0.01], [-0.65, 1.25, 0]],
+  great_olm: [[-1.42, -1.65, 0], [1.85, 1.35, 0.15], [0.5, -0.31, 3.32], [-1.42, 1.1, 0], [-0.08, -0.64, 3.32]],
+  verzik: [[-2.52, 0.53, 0.98], [2.68, -0.47, 1.11], [0.27, 0.43, 3.88], [1.37, 2.27, 0], [2.5, 1.34, 1.13], [-0.07, 0.86, 3.88], [1.37, 2.31, 0.01], [-2.52, 0.49, 1.4], [-1.19, 2.31, 0]],
+  wardens: [[-1.02, 0.32, 1.07], [0.9, 0.75, 2.66], [0.04, -0.07, 4.26], [0.26, 1.15, 0.04]],
+  yama_p3: [[-2.81, 0.07, 2.99], [2.46, 1.2, 1.92], [1.35, 0.14, 4.27], [-0.6, 1.35, 0], [-2.8, 0.23, 3.01], [-1.5, 0.3, 4.21], [-1.48, 0.35, 4.2], [-1.31, 0.32, 4.21], [2.77, -0.08, 3.21], [0, 1.51, 0]],
+  bandos: [[-1.56, -0.1, 1.19], [1.5, -0.01, 2.59], [0.01, 0.38, 3.41], [0.01, 1.12, 0], [0.01, -0.02, 3.37], [0.01, 0.4, 3.41], [-1.55, 0.04, 1.24], [-1.56, -0.03, 1.21]],
+  zulrah: [[-1.38, 0.91, 1.8], [1.25, 1.36, 2.34], [0, -0.55, 2.68], [0, 0.79, 0.02], [1.34, 0.96, 1.83], [0, -0.4, 2.69], [0.28, 0.57, 0], [-1.29, 1.32, 2.35]],
+  doom: [[-2.74, -0.37, 2.55], [2.78, 0.49, 2.92], [-0.02, -1.56, 3.23], [-0.56, 1.42, 0.1], [-2.78, 0.49, 2.92], [-0.02, -1.37, 3.23], [-1.09, 0.82, 0]],
 };
 
 /** A figure not measured above: as wide as its statue is declared, and about as tall as the tallest. */
@@ -201,21 +202,18 @@ const focalLength = (height: number, zoom: number) => (height * zoomToLensStreng
  * The same sections as the encounter picker. Limit the lens by the rows left above the controls:
  * in short scenes a long lens would push the eye outside the arena to fit the same figures.
  */
-function groupShot(section: string | undefined, width: number, height: number, room: number) {
+function groupShot(view: LobbyExploreView, width: number, height: number, room: number) {
   // The wider quartets can borrow space at the opposite edge in portrait. Phase
   // out that sideways travel over the first 10% of extra width past square.
   const quartetSlide = Math.max(0, (1.1 * height - width) / 2);
-  switch (section) {
+  switch (view.section) {
     case 'Waves':
       return { yaw: -23, pitch: -13 };
     case 'Raids':
-      // Look down the line between the Warden's weapon and Xarpus's wing.
-      return {
-        yaw: 33,
-        pitch: -11,
-        focal: Math.min(1.02 * width, 2.05 * height, 5.6 * room),
-        maxSlide: quartetSlide,
-      };
+      // The Theatre trio stands closer to the causeway than Olm and the Warden.
+      return view.kinds.length === 2
+        ? { yaw: 49, pitch: -11, focal: Math.min(1.7 * width, 1.8 * height, 5.3 * room) }
+        : { yaw: 21, pitch: -11, focal: Math.min(1.15 * width, 1.9 * height, 5.3 * room) };
     case 'Bosses':
       return {
         yaw: -66,
@@ -295,7 +293,7 @@ export function lobbyExplorePose(view: LobbyExploreView, width: number, height: 
   // actions. Four names share the width, so they wrap at every height `lobbyExploreLayout.ts` lays out as tight.
   const wrapsBelow = statues.length > 3 ? 410 : 390;
   if (w >= 480 && w >= h && statues.length >= 3 && (w < 570 || h < wrapsBelow)) rows.bottom -= 16;
-  const shot = statues.length > 1 ? groupShot(view.section, w, h, Math.max(1, rows.bottom - rows.top)) : undefined;
+  const shot = statues.length > 1 ? groupShot(view, w, h, Math.max(1, rows.bottom - rows.top)) : undefined;
   const yaw = shot?.yaw ?? (statues.length === 2 ? facing + (square - facing) * 0.14 : facing);
   const pitch = shot?.pitch ?? EXPLORE_PITCH;
   const axes = viewAxes(yaw, pitch);

@@ -97,6 +97,7 @@ const BETA_ENCOUNTERS = [
   { kind: 'wardens', displayName: "Tumeken's Warden", actorId: 'lobby-npc-10' },
   { kind: 'doom', displayName: 'Doom of Mokhaiotl', actorId: 'lobby-npc-11' },
   { kind: 'xarpus', displayName: 'Xarpus', actorId: 'lobby-npc-12' },
+  { kind: 'sotetseg', displayName: 'Sotetseg', actorId: 'lobby-npc-14' },
 ] as const;
 
 describe('encounter registration invariants', () => {
@@ -461,6 +462,7 @@ describe('encounter registration invariants', () => {
     { kind: 'doom', actorId: 'lobby-npc-11' },
     { kind: 'xarpus', actorId: 'lobby-npc-12' },
     { kind: 'whisperer', actorId: 'lobby-npc-13' },
+    { kind: 'sotetseg', actorId: 'lobby-npc-14' },
     { kind: 'sol_heredit', actorId: 'lobby-npc-2' },
     { kind: 'zulrah', actorId: 'lobby-npc-3' },
   ])("names the $kind statue's one card as its encounter's descriptor", ({ kind, actorId }) => {
@@ -633,7 +635,7 @@ describe('encounter registration invariants', () => {
     { width: 2560, height: 1080, hudWidth: 204, hudHeight: 222 },
     { width: 1280, height: 720, hudWidth: 204, hudHeight: 166 },
     { width: 844, height: 390, hudWidth: 180, hudHeight: 136 },
-  ])('opens the lobby on all 13 statues at $width x $height', ({ hudWidth, hudHeight, ...scene }) => {
+  ])('opens the lobby on all 15 statues at $width x $height', ({ hudWidth, hudHeight, ...scene }) => {
     const projection = lobbyOpening(scene);
     const hudLeft = scene.width - hudWidth;
     for (const boss of LOBBY_BOSS_NPCS) {
@@ -669,7 +671,7 @@ describe('encounter registration invariants', () => {
     }
   });
 
-  it('shows all 13 in Fixed with chat, cropping only the two serpents, evenly at every magnification', () => {
+  it('shows all 15 in Fixed with chat, balancing the two serpents at every magnification', () => {
     const { width, height } = FIXED_VIEWPORT;
     for (const scale of [1, 1.5, 2, 3]) {
       const projection = lobbyOpening({ width: width * scale, height: height * scale, logicalHeight: height });
@@ -688,7 +690,7 @@ describe('encounter registration invariants', () => {
     }
   });
 
-  it('shows the 11 from Duke through Graardor in Fixed without chat, even at minimum zoom', () => {
+  it('shows the 13 from Duke through Graardor in Fixed without chat, even at minimum zoom', () => {
     const { width, height } = FIXED_SCENE;
     const projection = lobbyOpening({ width, height, logicalHeight: height });
     const visible = LOBBY_BOSS_NPCS.filter((boss) => {
@@ -700,8 +702,10 @@ describe('encounter registration invariants', () => {
       expect.arrayContaining([
         'duke',
         'vardorvis',
+        'whisperer',
         'great_olm',
         'wardens',
+        'sotetseg',
         'xarpus',
         'verzik',
         'inferno',

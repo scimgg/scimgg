@@ -5,13 +5,14 @@ import type { BossCard } from '../EncounterPicker';
 import { galleryChooser, galleryFrame, galleryLayout, gallerySections } from '../lobbyExploreLayout';
 import { lobbyStarts } from '../lobbyStarts';
 
-const order = {
-  Awakened: ['leviathan', 'duke', 'vardorvis', 'whisperer'],
-  Raids: ['great_olm', 'wardens', 'xarpus', 'verzik'],
-  Waves: ['inferno', 'sol_heredit'],
-  Bosses: ['yama_p3', 'doom', 'bandos', 'zulrah'],
-};
-const cards = Object.entries(order).flatMap(([section, kinds]) => kinds.map((kind) => ({ kind, section }) as BossCard));
+const groups: [string, string[]][] = [
+  ['Awakened', ['leviathan', 'duke', 'vardorvis', 'whisperer']],
+  ['Raids', ['great_olm', 'wardens']],
+  ['Raids', ['sotetseg', 'xarpus', 'verzik']],
+  ['Waves', ['inferno', 'sol_heredit']],
+  ['Bosses', ['yama_p3', 'doom', 'bandos', 'zulrah']],
+];
+const cards = groups.flatMap(([section, kinds]) => kinds.map((kind) => ({ kind, section }) as BossCard));
 const sections = gallerySections(
   [...cards].reverse(),
   cards.map((card) => card.kind),
@@ -28,16 +29,16 @@ describe('Explore placement against the settled camera', () => {
     });
   });
 
-  it.each(['Awakened', 'Raids'] as const)('fits the display names and starts for %s at 1440 x 900', (section) => {
-    const anchors = lobbyExploreAnchors({ section, kinds: order[section] }, 1440, 900);
+  it.each(groups.slice(0, 3))('fits the display names and starts for %s (%s) at 1440 x 900', (section, kinds) => {
+    const anchors = lobbyExploreAnchors({ section, kinds }, 1440, 900);
     const { stations } = galleryLayout(1440, 900, false, anchors, -1);
     for (const station of stations) {
       expect(station.large).toBe(true);
       expect(station.showSummary).toBe(true);
     }
-    if (section === 'Raids') {
+    if (kinds.includes('wardens')) {
       // The Warden's full name and chevron take 266px on a single line in the display face.
-      expect(stations[order.Raids.indexOf('wardens')].captionWidth).toBeGreaterThanOrEqual(266);
+      expect(stations[kinds.indexOf('wardens')].captionWidth).toBeGreaterThanOrEqual(266);
     }
   });
 
@@ -47,7 +48,7 @@ describe('Explore placement against the settled camera', () => {
     [390, 844],
     [430, 932],
   ])('keeps each phone caption nearest its own statue with room on both sides at %i x %i', (width, height) => {
-    for (const [section, kinds] of Object.entries(order)) {
+    for (const [section, kinds] of groups) {
       const anchors = lobbyExploreAnchors({ section, kinds, compact: height < 590 }, width, height);
       const { stations } = galleryLayout(width, height, true, anchors, -1);
       const gutter = width < 332 ? 3 : 4;
@@ -66,7 +67,7 @@ describe('Explore placement against the settled camera', () => {
   it('divides short, wide scenes at the projected midpoints, not at the caption edges', () => {
     for (const height of [320, 324, 334, 350, 375, 389, 390, 409, 410, 440]) {
       for (let width = 600; width <= 1440; width += 40) {
-        for (const [group, kinds] of Object.entries(order)) {
+        for (const [group, kinds] of groups) {
           const anchors = lobbyExploreAnchors({ section: group, kinds, compact: true }, width, height);
           const { stations } = galleryLayout(width, height, true, anchors, -1);
           for (const [i, station] of stations.entries()) {
@@ -150,7 +151,7 @@ describe('Explore placement against the settled camera', () => {
       for (const [at, card] of cards.entries()) {
         const { first, cards: frame, closeUpOnPick } = galleryFrame(sections, at, w, h);
         expect(frame[at - first]).toBe(card);
-        expect(frame.map((item) => item.kind)).toEqual(order[card.section as keyof typeof order]);
+        expect(frame.map((item) => item.kind)).toEqual(groups.find(([, kinds]) => kinds.includes(card.kind))?.[1]);
         for (const selected of [false, true]) {
           const shown = selected && closeUpOnPick ? [card] : frame;
           const index = selected ? shown.indexOf(card) : -1;

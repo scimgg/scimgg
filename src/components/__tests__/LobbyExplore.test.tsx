@@ -56,11 +56,12 @@ describe('Lobby exploration', () => {
     expect(screen.queryByText('Configure')).toBeNull();
 
     click('Raids');
+    click('Next group');
     const abandoned = view();
     expect(abandoned?.section).toBe('Raids');
+    expect(abandoned?.kinds).toEqual(['sotetseg', 'xarpus', 'verzik']);
     fireEvent.wheel(gallery, { deltaY: 120 });
-    // He has no statue, so he is a view of his own.
-    expect(view()?.kinds).toEqual(['sotetseg']);
+    expect(view()?.kinds).toEqual(['inferno', 'sol_heredit']);
     click('Search encounters');
     search('verzik webs');
     click(/Verzik Vitur.*Webs/);
@@ -84,8 +85,8 @@ describe('Lobby exploration', () => {
     fireEvent.pointerEnter(button('Verzik Vitur'), { pointerType: 'mouse' });
     expect(view()?.hoveredKind).toBe('verzik');
     click('P2');
-    click('Great Olm');
-    expect(view()?.selectedKind).toBe('great_olm');
+    click('Sotetseg');
+    expect(view()?.selectedKind).toBe('sotetseg');
     expect(view()?.onFramed).toBe(arrival);
     expect(gallery).toHaveAttribute('data-framed', 'true');
     click('Bosses');
@@ -139,7 +140,8 @@ describe('Lobby exploration', () => {
   it.each([true, false])('keeps precise starts local until Configure or Start (webgl=%s)', (webgl) => {
     const { props, view, resize } = setup({ webgl, getSavedMechanics: () => ({ verzikStart: 'phase-three' }) });
     click('Raids');
-    expect(view()?.kinds).toEqual(['great_olm', 'wardens', 'xarpus', 'verzik']);
+    click('Next group');
+    expect(view()?.kinds).toEqual(['sotetseg', 'xarpus', 'verzik']);
     const caption = button('Verzik Vitur').querySelector('.lobby-explore__caption');
     expect(caption).not.toBeNull();
     fireEvent.pointerEnter(button('Verzik Vitur'), { pointerType: 'mouse' });
@@ -176,6 +178,7 @@ describe('Lobby exploration', () => {
   ])('keeps the gallery camera through setup and restores the edited start at %ix%i', (width, height) => {
     const { view, props, resize } = setup({ width, height, mobile: width < 500 });
     click('Raids');
+    click('Next group');
     click('Verzik Vitur');
     click('Webs');
     const frame = view();
@@ -233,7 +236,10 @@ describe('Lobby exploration', () => {
     expect(caption('Vardorvis')).toBe('Full · Heads · Pairs · Enrage');
     click('Raids');
     expect(caption('Great Olm')).toBe('P1 · P2 · P3 · Head');
+    click('Next group');
+    expect(caption('Sotetseg')).toBe('Range · Melee · Maze');
     expect(caption('Verzik Vitur')).toBe('P2 · P3 · Webs · Enrage');
+    click('Previous group');
     expect(caption("Tumeken's Warden")).toBe('Enrage · 1-9 rows');
     // Its chooser still offers all nine.
     click("Tumeken's Warden");
@@ -284,19 +290,20 @@ describe('Lobby exploration', () => {
     expect(button('Previous group')).toBeDisabled();
     expect(view()?.kinds).toEqual(['leviathan', 'duke', 'vardorvis', 'whisperer']);
     click('Next group');
-    expect(view()?.kinds).toEqual(['great_olm', 'wardens', 'xarpus', 'verzik']);
-    expect(screen.getByText('5-8 of 15')).toBeInTheDocument();
-    click('Verzik Vitur');
-    expect(view()?.kinds).toEqual(['verzik']);
+    expect(view()?.kinds).toEqual(['great_olm', 'wardens']);
+    expect(screen.getByText('5-6 of 15')).toBeInTheDocument();
+    click('Next group');
+    expect(view()?.kinds).toEqual(['sotetseg', 'xarpus', 'verzik']);
+    expect(screen.getByText('7-9 of 15')).toBeInTheDocument();
+    click('Sotetseg');
+    expect(view()?.kinds).toEqual(['sotetseg']);
     expect(button('Back to lobby')).toBeEnabled();
-    click('Show all Raids');
-    expect(view()?.kinds).toEqual(['great_olm', 'wardens', 'xarpus', 'verzik']);
+    click('Back to Raids');
+    expect(view()?.kinds).toEqual(['sotetseg', 'xarpus', 'verzik']);
     expect(view()?.selectedKind).toBeUndefined();
     click('Xarpus');
     expect(view()?.kinds).toEqual(['xarpus']);
     fireEvent.wheel(button('Xarpus'), { deltaY: 100 });
-    expect(view()?.kinds).toEqual(['sotetseg']);
-    click('Next group');
     expect(view()?.kinds).toEqual(['inferno', 'sol_heredit']);
     click('Next group');
     expect(view()?.kinds).toEqual(['yama_p3', 'doom', 'bandos', 'zulrah']);
@@ -337,7 +344,7 @@ describe('Lobby exploration', () => {
     expect(view()?.kinds).toBe(frame?.kinds);
     expect(view()?.selectedKind).toBe('vardorvis');
     click('Next group');
-    expect(view()?.kinds).toEqual(['great_olm', 'wardens', 'xarpus', 'verzik']);
+    expect(view()?.kinds).toEqual(['great_olm', 'wardens']);
     click('Previous group');
     expect(view()?.kinds).toEqual(['leviathan', 'duke', 'vardorvis', 'whisperer']);
   });
@@ -529,7 +536,7 @@ describe('Lobby exploration', () => {
       );
     });
     const [awakened, raids] = sections;
-    const point = { pointerId: 5, pointerType: 'mouse', isPrimary: true, clientX: 134, clientY: 744 };
+    const point = { pointerId: 5, pointerType: 'mouse', isPrimary: true, clientX: 150, clientY: 744 };
     const frame = view();
     fireEvent.pointerMove(raids, point);
     expect(nav.getByText('Verzik Vitur')).toBeInTheDocument();
@@ -540,7 +547,7 @@ describe('Lobby exploration', () => {
     expect(view()?.kinds).toEqual(['verzik']);
     expect(view()?.selectedKind).toBe('verzik');
     fireEvent.click(raids, { ...point, clientY: 714 });
-    expect(view()?.kinds).toEqual(['great_olm', 'wardens', 'xarpus', 'verzik']);
+    expect(view()?.kinds).toEqual(['great_olm', 'wardens']);
     expect(view()?.selectedKind).toBeUndefined();
     const finger = { ...point, pointerType: 'touch' };
     fireEvent.pointerDown(raids, { ...finger, clientY: 739, button: 0 });
@@ -551,18 +558,18 @@ describe('Lobby exploration', () => {
     fireEvent.pointerMove(awakened, { ...point, buttons: 1 });
     expect(nav.getByText('Verzik Vitur')).toBeInTheDocument();
     expect(awakened.parentElement).toHaveAttribute('data-scrubbing', 'true');
-    expect(view()?.kinds).toEqual(['great_olm', 'wardens', 'xarpus', 'verzik']);
+    expect(view()?.kinds).toEqual(['sotetseg', 'xarpus', 'verzik']);
     expect(view()?.selectedKind).toBeUndefined();
     fireEvent.pointerUp(awakened, point);
     expect(awakened.parentElement).toHaveAttribute('data-scrubbing', 'false');
     fireEvent.click(awakened);
     expect(nav.queryByText('Verzik Vitur')).toBeNull();
-    expect(view()?.kinds).toEqual(['great_olm', 'wardens', 'xarpus', 'verzik']);
+    expect(view()?.kinds).toEqual(['sotetseg', 'xarpus', 'verzik']);
     fireEvent.pointerDown(raids, { ...point, button: 0 });
     fireEvent.pointerCancel(raids, point);
     fireEvent.click(raids);
     expect(nav.queryByText('Verzik Vitur')).toBeNull();
-    expect(view()?.kinds).toEqual(['great_olm', 'wardens', 'xarpus', 'verzik']);
+    expect(view()?.kinds).toEqual(['sotetseg', 'xarpus', 'verzik']);
     fireEvent.pointerDown(awakened, { ...point, clientX: 30, button: 0 });
     fireEvent.pointerUp(awakened, { ...point, clientX: 30 });
     fireEvent.click(awakened, { ...point, clientX: 30, clientY: 710 });
@@ -621,12 +628,12 @@ describe('Lobby exploration', () => {
     const { props, view } = setup({ registry });
     expect(view()?.kinds).toEqual(['bandos']);
     click('Next group');
-    expect(view()?.kinds).toEqual(['extra1', 'extra2', 'extra3', 'extra4']);
+    expect(view()?.kinds).toEqual(['extra1', 'extra2', 'extra3']);
     click('Previous group');
     expect(view()?.kinds).toEqual(['bandos']);
     click('Search encounters');
     click('extra42 Bosses');
-    expect(view()?.kinds).toEqual(['extra40', 'extra41', 'extra42']);
+    expect(view()?.kinds).toEqual(['extra39', 'extra40', 'extra41', 'extra42']);
     expect(screen.getByText('43 of 43')).toBeInTheDocument();
     expect(button('Next group')).toBeDisabled();
     click('Start fight');
@@ -649,7 +656,7 @@ describe('Lobby exploration', () => {
       });
     }
     const { props, view } = setup({ registry });
-    expect(screen.getByText('1-4 of 43')).toBeInTheDocument();
+    expect(screen.getByText('1-3 of 43')).toBeInTheDocument();
     click('boss1');
     expect(button('Configure')).toBeDisabled();
     expect(button('Coming soon')).toBeDisabled();
@@ -659,9 +666,9 @@ describe('Lobby exploration', () => {
     fireEvent.pointerMove(rail, { buttons: 1, isPrimary: true, clientX: 830 });
     fireEvent.pointerUp(rail, { button: 0, isPrimary: true, clientX: 830 });
     fireEvent.click(rail);
-    expect(view()?.kinds).toEqual(['boss37', 'boss38', 'boss39', 'boss40']);
+    expect(view()?.kinds).toEqual(['boss36', 'boss37', 'boss38', 'boss39']);
     click('Next group');
-    expect(view()?.kinds).toEqual(['boss41', 'boss42', 'boss43']);
+    expect(view()?.kinds).toEqual(['boss40', 'boss41', 'boss42', 'boss43']);
     expect(button('Next group')).toBeDisabled();
     click('boss43');
     click('Start fight');

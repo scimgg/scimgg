@@ -25,9 +25,9 @@ const YAMA = 'lobby-npc-1';
 const ACTORS = LOBBY_BOSS_NPCS.map(({ actorId }) => actorId);
 const AWAKENED: LobbyExploreView = { kinds: ['leviathan', 'duke', 'vardorvis', 'whisperer'] };
 const RAIDS: LobbyExploreView = {
-  kinds: ['great_olm', 'wardens', 'xarpus', 'verzik'],
+  kinds: ['sotetseg', 'xarpus', 'verzik'],
   selectedKind: 'verzik',
-  hoveredKind: 'great_olm',
+  hoveredKind: 'sotetseg',
 };
 const [LEVIATHAN, ZULRAH] = ['lobby-npc-6', 'lobby-npc-3'];
 /** The model point the fake mesh stands on. */
@@ -231,7 +231,7 @@ function playerBody(queue: RenderQueue) {
 }
 
 describe('the lobby', () => {
-  it('stands all fourteen statues on their own tiles, each clickable where it is drawn', () => {
+  it('stands all fifteen statues on their own tiles, each clickable where it is drawn', () => {
     const { frame, clickable } = lobby();
     const queue = frame(0);
     const statues = draws(queue);
@@ -243,7 +243,7 @@ describe('the lobby', () => {
       expect(z, actorId).toBeCloseTo(0, 5);
       expect(clickable().get(actorId)).toBe(statues.get(actorId)!.modelMatrix);
     }
-    expect(clickable().size).toBe(14);
+    expect(clickable().size).toBe(15);
     expect(playerDraws(queue).length).toBeGreaterThan(0);
   });
 
@@ -327,7 +327,7 @@ describe('the lobby', () => {
         );
       }
     }
-    // Picking still knows the fourteen statues only.
+    // Picking still knows the fifteen statues only.
     expect([...clickable().keys()].sort()).toEqual([...ACTORS].sort());
   });
 
@@ -424,7 +424,7 @@ describe('the lobby', () => {
       expect(clickable().size).toBe(0);
     }
     const back = frame(10);
-    expect(draws(back).size).toBe(14);
+    expect(draws(back).size).toBe(15);
     expect(shadows(back)).toEqual(before);
   });
 
@@ -498,7 +498,7 @@ describe('exploring the lobby', () => {
     const scenery = (queue: RenderQueue) => meshIds(queue).filter((id) => /^(starfield|lobby)-/.test(id));
     const before = frame(0);
     const shadow = shadows(before)[YAMA];
-    expect(Object.keys(looks(frame(1000, { lobbyExplore: AWAKENED })))).toHaveLength(14);
+    expect(Object.keys(looks(frame(1000, { lobbyExplore: AWAKENED })))).toHaveLength(15);
 
     const easing = frame(1100, { lobbyExplore: AWAKENED });
     const { opacity } = looks(easing)[YAMA];
@@ -540,14 +540,14 @@ describe('exploring the lobby', () => {
   it('lifts the one pointed at', () => {
     const { frame } = lobby();
     frame(0, { lobbyExplore: RAIDS });
-    const { light, opacity } = looks(frame(500, { lobbyExplore: RAIDS }))['lobby-npc-8'];
+    const { light, opacity } = looks(frame(500, { lobbyExplore: RAIDS }))['lobby-npc-14'];
     expect(light).toBeGreaterThan(1);
     expect(opacity).toBe(1);
   });
 
   it('raises the reflection of the one selected, or of the one pointed at with none selected', () => {
     const { frame } = lobby();
-    const [OLM, VERZIK] = ['lobby-npc-8', 'lobby-npc-9'];
+    const [SOTETSEG, VERZIK] = ['lobby-npc-14', 'lobby-npc-9'];
     const { kinds } = RAIDS;
     const resting = mirrored(frame(0));
     frame(1000, { lobbyExplore: { kinds } });
@@ -558,12 +558,12 @@ describe('exploring the lobby', () => {
       return Object.fromEntries(Object.entries(strengths).filter(([id, strength]) => strength > resting[id]));
     };
     expect(raised(2000, { kinds })).toEqual({});
-    const pointed = raised(3000, { kinds, hoveredKind: 'great_olm' });
-    expect(Object.keys(pointed)).toEqual([OLM]);
-    const selected = raised(4000, { kinds, selectedKind: 'great_olm' });
-    expect(Object.keys(selected)).toEqual([OLM]);
-    expect(selected[OLM]).toBeGreaterThan(pointed[OLM]);
-    // `RAIDS` selects Verzik with the pointer on the Olm.
+    const pointed = raised(3000, { kinds, hoveredKind: 'sotetseg' });
+    expect(Object.keys(pointed)).toEqual([SOTETSEG]);
+    const selected = raised(4000, { kinds, selectedKind: 'sotetseg' });
+    expect(Object.keys(selected)).toEqual([SOTETSEG]);
+    expect(selected[SOTETSEG]).toBeGreaterThan(pointed[SOTETSEG]);
+    // `RAIDS` selects Verzik with the pointer on Sotetseg.
     expect(Object.keys(raised(5000, RAIDS))).toEqual([VERZIK]);
     expect(raised(6000, { kinds })).toEqual({});
 
@@ -647,7 +647,7 @@ describe('exploring the lobby', () => {
     frame(1000, { lobbyExplore: AWAKENED });
     const settle = (at: number) => {
       frame(at, { lobbyExplore: AWAKENED });
-      expect(unposed).toHaveLength(10);
+      expect(unposed).toHaveLength(ACTORS.length - FRAMED.length);
     };
     settle(1500);
     frame(1520, { lobbyExplore: AWAKENED, showNpcClickbox: true });
@@ -670,7 +670,7 @@ describe('exploring the lobby', () => {
     frame(0);
     frame(1000, { lobbyExplore: AWAKENED });
     frame(1500, { lobbyExplore: AWAKENED });
-    expect(unposed).toHaveLength(9);
+    expect(unposed).toHaveLength(ACTORS.length - FRAMED.length - 1);
     expect(unposed).not.toContain(PRIMARY_NPC_ACTOR_ID);
     loaded = true;
     frame(1520, { lobbyExplore: AWAKENED });

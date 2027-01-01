@@ -606,6 +606,7 @@ function Gallery(props: LobbyExploreProps) {
   const selected = !!selection;
   const { section, first, last, closeUpOnPick } = galleryFrame(sections, at, width, height);
   const closeUp = selected && closeUpOnPick;
+  const split = section && last - first + 1 < section.members.length;
   const from = closeUp ? at : first;
   const to = closeUp ? at : last;
   const compact = height < 590;
@@ -704,10 +705,10 @@ function Gallery(props: LobbyExploreProps) {
               type="button"
               className="lobby-explore__key lobby-explore__all"
               tabIndex={-1}
-              aria-label={`Show all ${section.name}`}
+              aria-label={split ? `Back to ${section.name}` : `Show all ${section.name}`}
               onClick={() => move(at)}
             >
-              All {section.name}
+              {split ? 'Back to' : 'All'} {section.name}
             </button>
           ) : (
             <>

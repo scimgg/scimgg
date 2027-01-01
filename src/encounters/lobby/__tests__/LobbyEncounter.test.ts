@@ -13,6 +13,7 @@ import { createUnusedPlayerControlOps } from '../../../test/helpers/playerContro
 import type { Coordinate } from '../../../types/simulation';
 import { baseEncounterKind, VARDORVIS_KIND } from '../../catalog';
 import { encounterDefaultCamera, encounterPresentationModuleForKind } from '../../presentationModules';
+import { SOTETSEG_NPC_ID } from '../../sotetseg/constants';
 import { VERZIK_PHASE_THREE_NPC_ID } from '../../verzik/constants';
 import { XARPUS_FEEDING_NPC_ID } from '../../xarpus/constants';
 import { createLobbyArenaConfig, LobbyEncounter } from '../LobbyEncounter';
@@ -100,7 +101,7 @@ function screenFractions(stations: readonly LobbyStageStation[]) {
 describe('lobby gallery', () => {
   const walkable = new LobbyEncounter().getArenaConfig().walkableTiles ?? new Set<string>();
 
-  it('stands all fourteen statues at once, group by group from west to east', () => {
+  it('stands all fifteen statues at once, group by group from west to east', () => {
     expect(LOBBY_BOSS_NPCS.map((boss) => [boss.actorId, boss.npcTypeId])).toEqual([
       ['lobby-npc-6', LEVIATHAN_NPC_ID],
       ['lobby-npc-4', DUKE_NPC_ID],
@@ -108,6 +109,7 @@ describe('lobby gallery', () => {
       ['lobby-npc-13', WHISPERER_NPC_ID],
       ['lobby-npc-8', OLM_HEAD_NPC_ID],
       ['lobby-npc-10', WARDEN_STANDING_NPC_ID],
+      ['lobby-npc-14', SOTETSEG_NPC_ID],
       ['lobby-npc-12', XARPUS_FEEDING_NPC_ID],
       ['lobby-npc-9', VERZIK_PHASE_THREE_NPC_ID],
       ['lobby-npc-0', 7706],
@@ -130,7 +132,7 @@ describe('lobby gallery', () => {
     });
     expect(groups).toEqual([
       ...Array(4).fill('Awakened'),
-      ...Array(4).fill('Raids'),
+      ...Array(5).fill('Raids'),
       ...Array(2).fill('Waves'),
       ...Array(4).fill('Bosses'),
     ]);

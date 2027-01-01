@@ -8,6 +8,7 @@ import { VARDORVIS_NPC_ID } from '../../npcs/vardorvis/vardorvis';
 import { WHISPERER_NPC_ID } from '../../npcs/whisperer/whisperer';
 import { ZULRAH_RANGED_NPC_ID } from '../../npcs/zulrah/constants';
 import { BANDOS_KIND, DOOM_KIND, LEVIATHAN_KIND, VARDORVIS_KIND, WARDENS_KIND, WHISPERER_KIND } from '../catalog';
+import { SOTETSEG_KIND, SOTETSEG_NPC_ID } from '../sotetseg/constants';
 import { VERZIK_PHASE_THREE_NPC_ID } from '../verzik/constants';
 import { XARPUS_FEEDING_NPC_ID } from '../xarpus/constants';
 
@@ -108,25 +109,25 @@ const GALLERY_STATUES: readonly LobbyStatue[] = [
   },
   {
     actorId: 'lobby-npc-4',
-    position: [9, 25],
+    position: [9, 24],
     facingAngle: 1600,
-    drawnWidth: 4.8,
+    drawnWidth: 4.09,
     npcTypeId: DUKE_NPC_ID,
     card: {
       encounterKind: 'duke',
       displayName: 'Duke Sucellus',
     },
     // The lobby draws him without the ice alcove his model carries (`lobbyDukeModel.ts`).
-    displaySize: 4.83,
+    displaySize: 4.12,
   },
   {
     actorId: 'lobby-npc-5',
-    position: [10, 30],
+    position: [9, 29],
     // Vardorvis twists away from the planted leg. Face the open rib cage into the ring.
-    facingAngle: 1455,
-    drawnWidth: 2.22,
+    facingAngle: 1435,
+    drawnWidth: 2.07,
     npcTypeId: VARDORVIS_NPC_ID,
-    displaySize: 3.82,
+    displaySize: 3.55,
     card: {
       encounterKind: VARDORVIS_KIND,
       displayName: 'Vardorvis',
@@ -134,12 +135,12 @@ const GALLERY_STATUES: readonly LobbyStatue[] = [
   },
   {
     actorId: 'lobby-npc-13',
-    position: [11, 33],
-    facingAngle: 1750,
-    drawnWidth: 1.45,
+    position: [10, 32],
+    facingAngle: 1712,
+    drawnWidth: 1.34,
     npcTypeId: WHISPERER_NPC_ID,
-    // Her crown and Vardorvis's spikes both reach about 3.55 tiles in their idles.
-    displaySize: 2.6,
+    // Her crown and Vardorvis's spikes both reach about 3.3 tiles in their idles.
+    displaySize: 2.42,
     card: {
       encounterKind: WHISPERER_KIND,
       displayName: 'The Whisperer',
@@ -147,9 +148,9 @@ const GALLERY_STATUES: readonly LobbyStatue[] = [
   },
   {
     actorId: 'lobby-npc-8',
-    position: [14, 37],
-    facingAngle: 1643,
-    drawnWidth: 4.47,
+    position: [13, 35],
+    facingAngle: 1587,
+    drawnWidth: 3.69,
     npcTypeId: OLM_HEAD_NPC_ID,
     locFigure: OLM_LOC_FIGURE,
     card: {
@@ -158,15 +159,15 @@ const GALLERY_STATUES: readonly LobbyStatue[] = [
     },
     // The idle collapses unused geometry below the origin; measure the fitted rock base, not that point.
     hiddenBelowModelY: 0,
-    displaySize: 3.95,
+    displaySize: 3.26,
   },
   {
     actorId: 'lobby-npc-10',
-    position: [17, 41],
-    facingAngle: 1867,
-    drawnWidth: 2.25,
+    position: [15, 39],
+    facingAngle: 1846,
+    drawnWidth: 1.93,
     npcTypeId: WARDEN_STANDING_NPC_ID,
-    displaySize: 4.74,
+    displaySize: 4.06,
     // In the pinned standing idle the lowest sole reaches Y=9. The faces
     // collapsed at (0,49,0) are not a foot and would lift him off the glass.
     hiddenBelowModelY: 9,
@@ -176,13 +177,25 @@ const GALLERY_STATUES: readonly LobbyStatue[] = [
     },
   },
   {
+    actorId: 'lobby-npc-14',
+    position: [18, 41],
+    facingAngle: 1861,
+    drawnWidth: 3.51,
+    npcTypeId: SOTETSEG_NPC_ID,
+    displaySize: 5.1,
+    card: {
+      encounterKind: SOTETSEG_KIND,
+      displayName: 'Sotetseg',
+    },
+  },
+  {
     actorId: 'lobby-npc-12',
-    position: [21, 43],
-    facingAngle: 1926,
-    drawnWidth: 4.32,
+    position: [22, 43],
+    facingAngle: 1939,
+    drawnWidth: 3.68,
     // The feeding idle keeps the wings planted beside him and shows his fangs when he rears up.
     npcTypeId: XARPUS_FEEDING_NPC_ID,
-    displaySize: 6.58,
+    displaySize: 5.61,
     card: {
       encounterKind: 'xarpus',
       displayName: 'Xarpus',
@@ -192,10 +205,10 @@ const GALLERY_STATUES: readonly LobbyStatue[] = [
     actorId: 'lobby-npc-9',
     position: [27, 45],
     facingAngle: 2009,
-    drawnWidth: 5.72,
+    drawnWidth: 5.25,
     // Her final form (idle seq 8120, pinned cache) stands about 1.9 tiles tall at the default size.
     npcTypeId: VERZIK_PHASE_THREE_NPC_ID,
-    displaySize: 6.75,
+    displaySize: 6.2,
     card: {
       encounterKind: 'verzik',
       displayName: 'Verzik Vitur',
@@ -229,8 +242,8 @@ const GALLERY_STATUES: readonly LobbyStatue[] = [
   },
   {
     actorId: 'lobby-npc-1',
-    position: [45, 39],
-    facingAngle: 238,
+    position: [44, 40],
+    facingAngle: 206,
     drawnWidth: 5.59,
     npcTypeId: 14176, // Yama
     displaySize: 3.81,
@@ -241,8 +254,8 @@ const GALLERY_STATUES: readonly LobbyStatue[] = [
   },
   {
     actorId: 'lobby-npc-11',
-    position: [49, 32],
-    facingAngle: 328,
+    position: [48, 34],
+    facingAngle: 296,
     drawnWidth: 5.6,
     npcTypeId: DOOM_NPC_ID,
     // His horns set the scale: leave daylight between the nearer horn and Graardor on arrival.
@@ -254,8 +267,8 @@ const GALLERY_STATUES: readonly LobbyStatue[] = [
   },
   {
     actorId: 'lobby-npc-7',
-    position: [51, 26],
-    facingAngle: 421,
+    position: [50, 28],
+    facingAngle: 388,
     drawnWidth: 3.06,
     npcTypeId: GRAARDOR_NPC_ID,
     card: {
@@ -266,8 +279,8 @@ const GALLERY_STATUES: readonly LobbyStatue[] = [
   },
   {
     actorId: 'lobby-npc-3',
-    position: [51, 20],
-    facingAngle: 512,
+    position: [51, 23],
+    facingAngle: 466,
     drawnWidth: 2.76,
     npcTypeId: ZULRAH_RANGED_NPC_ID,
     card: {

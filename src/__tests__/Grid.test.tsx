@@ -2544,8 +2544,7 @@ describe('Grid', () => {
 
       // Every statue is drawn from the same tables; that each has a card is LobbyEncounter.test.ts's.
       it('names what a statue opens, clicks it by its own id and place, and lists that same option in its menu', () => {
-        const [first, second] = LOBBY_BOSS_NPCS;
-        for (const { actorId, position } of [first, second, LOBBY_BOSS_NPCS[LOBBY_BOSS_NPCS.length - 1]]) {
+        for (const { actorId, position } of LOBBY_BOSS_NPCS) {
           const { hover, screenPx, onTileClick, openMenu } = drawing(actorId);
           hover();
           const option = hoverText() ?? expect.fail(actorId);

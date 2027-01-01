@@ -49,6 +49,7 @@ import {
 } from '../lobbyBossModels';
 import { LOBBY_DISPLAY_SIZE, LOBBY_EFFECT } from '../lobbyConstants';
 import { LobbyExploreCamera } from '../lobbyExploreCamera';
+import { posedVertices } from './posedVertices';
 
 /** Actor id the transform writes under, accounting for the Yama primary-NPC remap. */
 function actorIdOf(boss: (typeof LOBBY_BOSS_NPCS)[number]): string {
@@ -216,6 +217,7 @@ describe('applyLobbyBossTransforms', () => {
       'lobby-npc-11': { baseX: 16, baseZ: -25 },
       'lobby-npc-12': { baseX: -16, baseZ: 44 },
       'lobby-npc-13': { baseX: -3, baseZ: 12 },
+      'lobby-npc-14': { baseX: 12, baseZ: -17 },
     };
     expect(Object.keys(bases).sort()).toEqual(LOBBY_BOSS_NPCS.map((boss) => boss.actorId).sort());
     // Zuk, Duke, the Leviathan and Verzik are size 7, Graardor size 4, the Whisperer size 3, Vardorvis size 2, the rest (the Olm head NPC
@@ -433,7 +435,7 @@ describe('reflecting the statues', () => {
       growth: 0,
     }));
     const originals = [...own.values()].flat();
-    expect(reflections).toHaveLength(28);
+    expect(reflections).toHaveLength(2 * LOBBY_BOSS_NPCS.length);
     const depths: number[] = [];
     for (const [i, reflection] of reflections.entries()) {
       const original = originals[i];
@@ -490,7 +492,7 @@ describe('reflecting the statues', () => {
       emphasis: 0,
       growth: 0,
     }));
-    expect(reflections).toHaveLength(22);
+    expect(reflections).toHaveLength(2 * (LOBBY_BOSS_NPCS.length - 3));
     for (const id of [ZUK, DUKE, ZULRAH]) expect(reflections.some(({ meshId }) => meshId.includes(id))).toBe(false);
     const strengths = new Map(reflections.map((reflection) => [reflection.meshId, params(reflection)[1]]));
     const yama = strengths.get(`npc-${PRIMARY_NPC_ACTOR_ID}-opaque`)!;
@@ -501,14 +503,15 @@ describe('reflecting the statues', () => {
 describe('LobbyStatueLooks', () => {
   const AWAKENED = ['leviathan', 'duke', 'vardorvis', 'whisperer'];
   const WAVES = ['inferno', 'sol_heredit'];
-  const RAIDS = ['great_olm', 'wardens', 'xarpus', 'verzik'];
+  const RAIDS = ['great_olm', 'wardens'];
+  const THEATRE = ['sotetseg', 'xarpus', 'verzik'];
   const BOSSES = ['yama_p3', 'doom', 'bandos', 'zulrah'];
   const REST = { light: 1, opacity: 1, emphasis: 0, growth: 0 };
   /** The actor ids of each group. */
   const [AWAKENED_IDS, WAVES_IDS, RAIDS_IDS, BOSSES_IDS] = [
     ['lobby-npc-6', 'lobby-npc-4', 'lobby-npc-5', 'lobby-npc-13'],
     [ZUK, 'lobby-npc-2'],
-    ['lobby-npc-8', 'lobby-npc-10', 'lobby-npc-12', 'lobby-npc-9'],
+    ['lobby-npc-8', 'lobby-npc-10', 'lobby-npc-14', 'lobby-npc-12', 'lobby-npc-9'],
     [YAMA, 'lobby-npc-11', 'lobby-npc-7', ZULRAH],
   ];
   /** The looks at rest on `kinds` from time 0 on. */
@@ -548,9 +551,11 @@ describe('LobbyStatueLooks', () => {
 
   it('swaps one group for its neighbor, or a statue for its own group, and shows no other', () => {
     for (const [from, to, ids] of [
-      [WAVES, RAIDS, RAIDS_IDS],
-      [RAIDS, WAVES, WAVES_IDS],
-      [['great_olm'], RAIDS, RAIDS_IDS],
+      [WAVES, THEATRE, RAIDS_IDS.slice(2)],
+      [THEATRE, WAVES, WAVES_IDS],
+      [RAIDS, THEATRE, RAIDS_IDS.slice(2)],
+      [THEATRE, RAIDS, RAIDS_IDS.slice(0, 2)],
+      [['great_olm'], RAIDS, RAIDS_IDS.slice(0, 2)],
       [BOSSES, ['bandos'], ['lobby-npc-7']],
       [['duke', 'vardorvis'], ['leviathan'], ['lobby-npc-6']],
     ] as const) {
@@ -728,6 +733,10 @@ describe('LobbyStatueLooks', () => {
       [BOSSES, AWAKENED],
       [AWAKENED, RAIDS],
       [RAIDS, AWAKENED],
+      [RAIDS, THEATRE],
+      [THEATRE, RAIDS],
+      [THEATRE, WAVES],
+      [WAVES, THEATRE],
       [WAVES, BOSSES],
       [BOSSES, WAVES],
     ]) {
@@ -1138,7 +1147,7 @@ describe.skipIf(skipWithoutRealCache('pinned'))('lobby statues posed from the pi
         const m = hit.modelMatrix;
         const points: [number, number, number][] = [];
         const shown = { bottom: Infinity, top: -Infinity };
-        for (let i = 0; i < hit.verticesCount; i++) {
+        for (const i of posedVertices(hit)) {
           const [x, y, z] = [hit.verticesX[i], hit.verticesY[i], hit.verticesZ[i]];
           const point: [number, number, number] = [
             m[0] * x + m[4] * y + m[8] * z + m[12],
@@ -1258,7 +1267,7 @@ describe.skipIf(skipWithoutRealCache('pinned'))('lobby statues posed from the pi
     { width: 844, height: 390 },
     { width: 765, height: 503 },
     { width: 512, height: 334, logicalHeight: 334 },
-  ])('shows all fourteen statues whole and apart on arrival at $width x $height', (viewport) => {
+  ])('shows all fifteen statues whole and apart on arrival at $width x $height', (viewport) => {
     const projection = arrivalProjection(viewport);
     const screenOutline = (pose: Pose, npcTypeId: number) =>
       convexHull(

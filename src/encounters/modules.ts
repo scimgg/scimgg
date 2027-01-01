@@ -720,7 +720,8 @@ export const ENCOUNTER_CORE_MODULES: readonly EncounterCoreModule[] = [
     descriptor: {
       kind: SOTETSEG_KIND,
       displayName: 'Sotetseg',
-      description: 'Fight Sotetseg in Normal Mode and run his maze with your team.',
+      description:
+        'Fight Sotetseg in Normal Mode from a range or melee start, or open on the first maze as runner or follower.',
       defaultPreset: (mechanics) => SOTETSEG_START_PRESETS[readSotetsegStart(mechanics[SOTETSEG_START_KEY])],
       mapSquare: SOTETSEG_MAP_SQUARE,
       mapSquareOffsets: SOTETSEG_MAP_SQUARE_OFFSETS,

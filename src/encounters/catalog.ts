@@ -123,7 +123,8 @@ export const ENCOUNTER_CATALOG: readonly EncounterCatalogEntry[] = [
   // (31, 11). Versions 1-12 play back only.
   // 14: a blocker added for the Whisperer, and those from Duke to Verzik moved a tile to make room. Versions 1-13 play back only.
   // 15: respacing the gallery moved the blockers, including Raids into the north aisle. Versions 1-14 play back only.
-  { kind: 'lobby', variantKinds: [], slug: null, registered: true, replayVersion: 15 },
+  // 16: Sotetseg joins the gallery and blockers move on both sides of the aisle. Versions 1-15 play back only.
+  { kind: 'lobby', variantKinds: [], slug: null, registered: true, replayVersion: 16 },
   // 2: the Fortis Colosseum waves before Sol, the Quartet warbander leaving at its death sequence + 3
   // and exploding with Volatility, molten pools, and a tick-zero start-wave edit rebuilding the opening
   // and its default modifiers; 1 plays back only.

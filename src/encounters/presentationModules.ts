@@ -308,7 +308,7 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
       // Balance the two serpents in Fixed. Hiding chat makes the scene too tall
       // for both ends even at minimum zoom, so balance Duke and Graardor instead.
       if (logicalHeight !== undefined) {
-        return { yaw: logicalHeight === FIXED_SCENE.height ? 1.1 : 0.9, pitch: -30, zoom: OSRS_MIN_FOV_SCALE };
+        return { yaw: logicalHeight === FIXED_SCENE.height ? 4 : 3.1, pitch: -30, zoom: OSRS_MIN_FOV_SCALE };
       }
       const blend = (from: number, to: number, t: number) => from + (to - from) * Math.max(0, Math.min(1, t));
       // The shorter camera arm below 434px spreads the ends farther apart. When the full
@@ -646,7 +646,7 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
       title: 'Verzik Vitur',
       section: 'Raids',
       tagline: 'Theatre of Blood · Normal Mode',
-      setupContext: 'Verzik Vitur',
+      setupContext: 'Theatre of Blood · Normal Mode',
       entryName: 'Verzik Vitur',
       blurb: 'Start at Phase 2, Phase 3, webs or enrage.',
       portrait: {
@@ -693,7 +693,7 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
       title: 'Xarpus',
       section: 'Raids',
       tagline: 'Theatre of Blood · Normal Mode',
-      setupContext: 'Xarpus',
+      setupContext: 'Theatre of Blood · Normal Mode',
       entryName: 'Xarpus',
       blurb: 'Start at the poison phase or enrage.',
       wikiUrl: 'https://oldschool.runescape.wiki/w/Theatre_of_Blood/Strategies',
@@ -720,14 +720,15 @@ export const ENCOUNTER_PRESENTATION_MODULES: readonly EncounterPresentationModul
       title: 'Sotetseg',
       section: 'Raids',
       tagline: 'Theatre of Blood · Normal Mode',
-      setupContext: 'Sotetseg',
+      setupContext: 'Theatre of Blood · Normal Mode',
       entryName: 'Sotetseg',
-      blurb: 'Two teammates run the maze with you.',
+      blurb: 'Start at range, in melee or at the first maze.',
       wikiUrl: 'https://oldschool.runescape.wiki/w/Theatre_of_Blood/Strategies',
       portrait: {
         npcTypeId: SOTETSEG_NPC_ID,
         idleSeqId: SOTETSEG_SEQS.idle,
-        framing: { yaw: -32, pitch: -10, focusHeight: 0.6, span: 0.9 },
+        // The idle collapses unused geometry high above his back. Aim down at the muzzle instead.
+        framing: { yaw: -12, pitch: -9, focusHeight: 0.18, span: 0.52, minHorizontalSpan: 0.48 },
       },
     },
   },

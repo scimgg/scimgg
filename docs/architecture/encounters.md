@@ -150,7 +150,7 @@ name, not the combat options of the NPC that supplies the model.
 [`LOBBY_BOSS_NPCS`](../../src/encounters/lobby/metadata.ts) gives each statue its actor
 ID, footprint and facing. The [walkable floor](../../src/encounters/lobby/LobbyEncounter.ts),
 rendered NPCs and picking all use those same positions. A selection never moves a blocker.
-Fourteen statues stand on one arc about 21 tiles from the center of the 25-tile floor.
+Fifteen statues stand on one arc about 21 tiles from the center of the 25-tile floor.
 From west to east the groups are Awakened, Raids, Waves and Bosses. Raids extends across
 the view of the broken causeway. Verzik and Zuk leave three walkable lanes between them:
 the center column of the floor and the next two to its east. The player arrives inside
@@ -179,7 +179,7 @@ The [opening camera](../../src/encounters/presentationModules.ts) looks straight
 causeway and zooms in only as far as the width leaves room beside the arc. A short
 landscape phone turns a little to keep Zulrah clear of the orbs. Fixed with chat shown
 fits both serpents. With chat hidden it is too narrow for them at the widest
-lens, so the camera centers the twelve figures between them. In a small resizable window
+lens, so the camera centers the thirteen figures between them. In a small resizable window
 the minimap can cover Graardor and Zulrah, and an upright phone keeps only the middle
 figures in view. Turning the camera or opening Explore reaches the rest.
 
@@ -204,14 +204,16 @@ the game controls and gives Explore the full frame, including in Fixed.
 The [gallery](../../src/components/lobbyExploreLayout.ts) keeps the same order at every
 size. A swipe or wheel step from Awakened goes to Raids on a phone just as it does on
 desktop. The section name opens the group; a mark beneath it picks a particular boss.
-Raids frames Great Olm, Tumeken's Warden, Xarpus and Verzik Vitur together. Bosses
-also keeps all four figures in one view, with wrapped names on phones. Below 410px of
+Raids has two views. Great Olm and Tumeken's Warden come first, then the three
+Theatre of Blood bosses in fight order: Sotetseg, Xarpus and Verzik Vitur. From a
+close-up, **Back to Raids** returns to the view containing that boss. Awakened and
+Bosses each keep all four figures in one view, with wrapped names on phones. Below 410px of
 height the camera leaves a second line for a group of four's names, so they stay clear of
 the figures' feet. Encounters
 without statues get their own views so their labels never point at the wrong figure.
 
-The [camera](../../src/render/scene/lobby/lobbyExploreCamera.ts) uses the gallery section's
-name to choose a group shot. A single figure always gets a straight-on close-up.
+The [camera](../../src/render/scene/lobby/lobbyExploreCamera.ts) chooses its angle and lens
+by section and, in Raids, by group size. A single figure always gets a straight-on close-up.
 The camera fits the figures' idle poses, not just
 their tile footprints: a foot can reach well below the tile center on screen. The same
 projection places each name below its figure. On narrow screens, selecting a boss can

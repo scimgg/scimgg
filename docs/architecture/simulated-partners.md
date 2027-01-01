@@ -2,7 +2,7 @@
 
 A simulated partner is a character the computer plays in an encounter, through the player's own controls. Yama's
 base fight has two, a mage and a melee, one at a time beside the user. The Great Olm has a Head Runner and a Melee Hand
-player, up to three in any mix. Xarpus has a Melee and a Ranged, up to four in any mix. Verzik has a Melee, up to four of it. This page covers the partner itself:
+player, up to three in any mix. Xarpus has a Melee and a Ranged, up to four in any mix. Verzik and Sotetseg each have a Melee, up to four of it. This page covers the partner itself:
 what it knows, how it decides, how to give an encounter its own, and how a role is proven without a screen.
 
 Choose partners in the [encounter configurer](encounter-configurer.md#simulated-partners), through **Loadout**
@@ -438,6 +438,30 @@ The rules both the fight and the partners go by are in `verzik/hazards.ts`.
   swing in.
 - **Two on one tile** see the same and would go on as one. The first by id keeps its course and the other makes room.
 - **The green ball** is taken alone by whoever lives through it, and otherwise passed on, to a partner sooner than the user.
+
+## Running a maze
+
+Sotetseg's Melee (`src/encounters/sotetseg/partner/`) is his only role. Its options are the three
+[spec orders](../encounters/sotetseg-policy.md) for the Elder maul, and the two partners a party starts with take 1/2
+and 2/3, leaving 1/3 to the user. An encounter sets such a party with `partners.defaults` in its module.
+
+| File | What it knows |
+|---|---|
+| `view.ts` | What can be seen: his attacks in the air, when his next one is due, and the maze as far as it has shown itself |
+| `mazeWalk.ts` | The path as the red tiles reveal it, and the next click along it |
+| `melee.ts` | Corners, prayers, the death ball, food, gear and special attacks |
+
+Who stands on which corner is in `sotetseg/players.ts`.
+
+- **Only the runner knows the path.** The fight tells a follower which tile glows and no more. It fills in the tiles
+  between from the maze's rule, reacts a tick late, and stays 2 or 3 ticks behind the runner.
+- **The team gathers on the third row.** Past it the tornado comes for the followers, and the runner can't see from the
+  Shadow Realm whether they are ready, so it waits there for 4 ticks.
+- **The death ball** is shared beside whoever it is for: in front of his head for a partner, and wherever they stand for
+  the user. With **Tick eat death balls** on, nobody shares, and the partner it is for eats as it lands.
+- **His melee** is taken behind Protect from Melee. Once one could kill, the partner steps away for each of his attacks
+  and back in to swing. It eats its Sharks in the maze, where nothing of his reaches it.
+- **Corners** are kept until the user takes one, and nobody shares one.
 
 ## Beside the user
 

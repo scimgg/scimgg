@@ -35,14 +35,15 @@ export function galleryFrame(sections: readonly GallerySection[], at: number, wi
   const modeled = section?.modeled ?? 0;
   const start = local < modeled ? 0 : modeled;
   const end = local < modeled ? modeled : (section?.members.length ?? 0);
-  // Keep a quartet together. Share any longer section evenly across views.
+  // Keep a quartet together. Share any longer section evenly across views, the later ones taking what is left over:
+  // in Raids that keeps the three Theatre bosses together after Olm and the Warden.
   const count = end - start;
   if (!count) return { section, first: 0, last: -1, cards: [], closeUpOnPick: false };
   const views = Math.ceil(count / 4);
-  const view = Math.floor(((local - start) * views) / count);
-  const offset = start + Math.ceil((view * count) / views);
+  const view = Math.ceil(((local - start + 1) * views) / count) - 1;
+  const offset = start + Math.floor((view * count) / views);
   const first = (section?.first ?? 0) + offset;
-  const cards = section?.members.slice(offset, start + Math.ceil(((view + 1) * count) / views)) ?? [];
+  const cards = section?.members.slice(offset, start + Math.floor(((view + 1) * count) / views)) ?? [];
   const closeUpOnPick = cards.length > 1 && width < 570 && (width < height || width < 480);
   return { section, first, cards, last: first + cards.length - 1, closeUpOnPick };
 }

@@ -53,6 +53,8 @@ Recoil rings, Echo boots and Vengeance share one rule: a hit an NPC clearly deal
 | Duke Sucellus's slam and magic bolt | Returned | Wiki, [Duke Sucellus Speed-Runner](https://oldschool.runescape.wiki/w/Duke_Sucellus_Speed-Runner). The slam was a hazard before |
 | Zulrah's tail | Returned | Recordings show a ring returning it. The Wiki's [Snake Rebound](https://oldschool.runescape.wiki/w/Snake_Rebound) task suggests the tail for a Vengeance kill |
 | Verzik's Phase 2 bounce and blood spell | Returned | Policy: she aims both at the player and rolls to hit. Both were hazards before, so rings now return them too |
+| Sotetseg's orbs, death ball and melee | Returned | Policy: they come from him ([Sotetseg 13](../encounters/sotetseg-policy.md)) |
+| Sotetseg's wrong maze tiles, tornado and Shadow Realm damage | Not returned | Policy: they come from the room |
 | Bee Swarm | Immune | Wiki, [Vengeance](https://oldschool.runescape.wiki/w/Vengeance#Exceptions) and the [immune list](https://oldschool.runescape.wiki/w/Category:Monsters_immune_to_recoil). That its sting leaves Vengeance up is Policy |
 | Wardens' phantoms | Immune | Policy: the player cannot attack them |
 
