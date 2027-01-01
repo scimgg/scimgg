@@ -46,6 +46,22 @@ it('leaves each device its own phone or desktop choice', async () => {
   expect(loadSetting('osrs-yama-device-mode')).toBe('mobile');
 });
 
+it('neither exports nor touches a stored key it does not list, whatever its prefix', async () => {
+  const { exportSettings, parseSettingsExport, replaceAllSettings, saveSetting } = await loadModules();
+  saveSetting('osrs-anti-drag', { enabled: true });
+  localStorage.setItem('osrs-player-name', '"Some Player"');
+  const text = exportSettings();
+  expect(Object.keys(JSON.parse(text).settings)).toEqual(['osrs-anti-drag']);
+  expect(text).not.toContain('Some Player');
+
+  const parsed = parseSettingsExport(
+    '{"format":"scimgg-settings","version":1,"settings":{"osrs-player-name":"Another Player"}}',
+  );
+  expect(parsed?.settings).toEqual({});
+  expect(replaceAllSettings(parsed!.settings)).toBe(true);
+  expect(localStorage.getItem('osrs-player-name')).toBe('"Some Player"');
+});
+
 it('keeps the old page from saving over an import', async () => {
   const { replaceAllSettings, isAwaitingReload, saveSetting, deleteSetting, loadSetting } = await loadModules();
   expect(isAwaitingReload()).toBe(false);

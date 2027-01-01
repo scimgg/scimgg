@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { deleteSetting, isStorageNamespaced, loadSetting, saveSetting, setStorageNamespace } from '../storage';
 
-const KEY = 'osrs-test-key';
+const KEY = 'osrs-xp-drops';
 
 describe('storage', () => {
   beforeEach(() => {

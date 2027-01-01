@@ -7,20 +7,46 @@ import { log } from './Logger';
 
 const isBrowser = typeof window !== 'undefined' && typeof document !== 'undefined';
 
-/**
- * Every stored key starts with one of these, which is how an export finds the app's own keys: a
- * localhost origin is shared with whatever else runs on that port. Typed, so a key under a new
- * prefix does not compile until it is listed here.
- */
-const SETTING_KEY_PREFIXES = ['osrs-', 'inferno-', 'colosseum-', 'practice-'] as const;
-export type SettingKey = `${(typeof SETTING_KEY_PREFIXES)[number]}${string}`;
-
 /** Describes this device, not the player's preferences, so it never moves to another one. */
 export const DEVICE_MODE_STORAGE_KEY = 'osrs-yama-device-mode';
 
+/**
+ * Every key the app stores, and whether an export carries it. An export is a file players share, so a
+ * key for anything but their own preferences and progress (a player name, a history, a fact about
+ * this device) is false. Typed, so a new key does not compile until this is decided for it; a stored
+ * key not listed here, such as an older build's or another app's on the same origin, is never exported.
+ */
+const SETTING_KEYS = {
+  'colosseum-layout-map-rotation': true,
+  'inferno-layout-map-rotation': true,
+  'inferno-practice-shortcuts-expanded': true,
+  'inferno-rail-shortcuts-expanded': true,
+  'osrs-anti-drag': true,
+  'osrs-boss-health-bar': true,
+  'osrs-custom-equipment-presets': true,
+  'osrs-encounter-equipment': true,
+  'osrs-inventory-tags': true,
+  'osrs-line-markers': true,
+  'osrs-npc-highlights': true,
+  'osrs-panel-filters': true,
+  'osrs-player-stats': true,
+  'osrs-slot-picker-show-unverified': true,
+  'osrs-tile-indicators': true,
+  'osrs-tile-markers': true,
+  'osrs-training-help': true,
+  'osrs-training-progress': true,
+  'osrs-tutorial-progress': true,
+  'osrs-unified-keybinds': true,
+  'osrs-xp-drops': true,
+  [DEVICE_MODE_STORAGE_KEY]: false,
+  'osrs-yama-settings': true,
+  'practice-options-expanded': true,
+} as const satisfies Record<string, boolean>;
+export type SettingKey = keyof typeof SETTING_KEYS;
+
 /** Whether an export carries this key and an import replaces it. */
 export function isTransferableKey(key: string): key is SettingKey {
-  return key !== DEVICE_MODE_STORAGE_KEY && SETTING_KEY_PREFIXES.some((prefix) => key.startsWith(prefix));
+  return Object.hasOwn(SETTING_KEYS, key) && SETTING_KEYS[key as SettingKey];
 }
 
 /** Set once imported settings are stored: the page still holds the old ones and must not save them back. */
