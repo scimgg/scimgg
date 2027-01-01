@@ -9,23 +9,25 @@ Scim.GG runs locally in your browser. No account or backend is required.
 
 ## Encounters
 
+Each link opens that fight on [scim.gg](https://scim.gg/).
+
 | Encounter | What you can practice |
 |---|---|
-| Yama | Phase 3, with or without any of the five supported contracts |
-| The Inferno | Start from any of the 69 waves, including TzKal-Zuk |
-| Fortis Colosseum | Start from any of the 12 waves, choose modifiers, and fight Sol Heredit |
-| Duke Sucellus | Awakened mode, from the opening or a later phase |
-| The Leviathan (Beta) | Awakened mode, from the opening or a later phase |
-| Vardorvis | Awakened mode, from the opening or a later phase |
-| The Whisperer (Beta) | Awakened mode, from the opening, any of her specials or the enrage |
-| Zulrah (Beta) | All four rotations |
-| Great Olm (Beta) | All phases, at raid scales 1 to 7 |
-| General Graardor | Solo Graardor and his three sergeants |
-| Verzik Vitur (Beta) | Normal Mode for one to five players, from Phase 2, Phase 3, webs or enrage |
-| Sotetseg (Beta) | Normal Mode for one to five players, from a ranged or melee start, or the maze |
-| Xarpus (Beta) | Normal Mode for one to five players, from the poison phase or enrage |
-| Tumeken's Warden (Beta) | Solo enrage with 1–9 rows left, at raid levels 0–600 |
-| Doom of Mokhaiotl (Beta) | Delve 8 |
+| [Yama](https://scim.gg/yama/) | Phase 3, on its own or with a contract: [Forfeit Breath](https://scim.gg/yama/forfeit-breath/), [Glyphic Attenuation](https://scim.gg/yama/glyphic-attenuation/), [Sensory Clouding](https://scim.gg/yama/sensory-clouding/), [Divine Severance](https://scim.gg/yama/divine-severance/), or [Bloodied Blows](https://scim.gg/yama/bloodied-blows/) |
+| [The Inferno](https://scim.gg/inferno/) | Start from any of the 69 waves, including TzKal-Zuk |
+| [Fortis Colosseum](https://scim.gg/colosseum/) | Start from any of the 12 waves, choose modifiers, and fight Sol Heredit |
+| [Duke Sucellus](https://scim.gg/awakened-duke/) | Awakened mode, from the opening or a later phase |
+| [The Leviathan](https://scim.gg/awakened-leviathan/) (Beta) | Awakened mode, from the opening or a later phase |
+| [Vardorvis](https://scim.gg/awakened-vardorvis/) | Awakened mode, from the opening or a later phase |
+| [The Whisperer](https://scim.gg/awakened-whisperer/) (Beta) | Awakened mode, from the opening, any of her specials or the enrage |
+| [Zulrah](https://scim.gg/zulrah/) (Beta) | All four rotations |
+| [Great Olm](https://scim.gg/olm/) (Beta) | All phases, at raid scales 1 to 7 |
+| [General Graardor](https://scim.gg/bandos/) | Solo Graardor and his three sergeants |
+| [Verzik Vitur](https://scim.gg/verzik/) (Beta) | Normal Mode for one to five players, from Phase 2, Phase 3, webs or enrage |
+| [Sotetseg](https://scim.gg/sotetseg/) (Beta) | Normal Mode for one to five players, from a ranged or melee start, or the maze |
+| [Xarpus](https://scim.gg/xarpus/) (Beta) | Normal Mode for one to five players, from the poison phase or enrage |
+| [Tumeken's Warden](https://scim.gg/wardens/) (Beta) | Solo enrage with 1–9 rows left, at raid levels 0–600 |
+| [Doom of Mokhaiotl](https://scim.gg/doom/) (Beta) | Delve 8 |
 
 Beta encounters are still being developed. The [encounter notes](./docs/encounters/) document
 the evidence behind each fight, known limitations, and mechanics that still need verification.
