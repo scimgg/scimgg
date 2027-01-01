@@ -215,7 +215,12 @@ without statues get their own views so their labels never point at the wrong fig
 The [camera](../../src/render/scene/lobby/lobbyExploreCamera.ts) chooses its angle and lens
 by section and, in Raids, by group size. A single figure always gets a straight-on close-up.
 The camera fits the figures' idle poses, not just
-their tile footprints: a foot can reach well below the tile center on screen. The same
+their tile footprints: a foot can reach well below the tile center on screen. It always
+keeps a least height for them, because backing away to fit any less would take it out of
+the lobby and under the floor. A phone held sideways gets that short once its browser's bars
+are counted, which device presets leave out: check 844 x 300 and 740 x 260 as well as the
+full screen. Below 334px of height the start picker sits beside the launch buttons, where
+the width allows, to leave the figures more room. The same
 projection places each name below its figure. On narrow screens, selecting a boss can
 bring it closer to make room for its controls. Tap the boss again or the group name
 to see the others. When adding or resizing a statue, check

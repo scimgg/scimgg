@@ -185,6 +185,20 @@ describe('lobby Explore framing', () => {
     }
   });
 
+  it('never backs out of the lobby or under its floor, at any size a browser can leave the scene', () => {
+    // Device presets show a phone's whole screen. Held sideways, its browser's bars can leave under 300px of height.
+    for (const width of [320, 390, 480, 568, 619, 620, 667, 740, 844, 932, 1440, 2560]) {
+      for (let height = 220; height <= 1000; height += height < 420 ? 10 : 60) {
+        for (const kinds of [...SECTIONS, ...ALONE]) {
+          const { eye } = lobbyExplorePose(viewOf(kinds, height), width, height);
+          const label = `${kinds.join('+')} at ${width}x${height}`;
+          expect(Math.hypot(eye.x - LOBBY_CENTER.x, eye.y - LOBBY_CENTER.y), label).toBeLessThan(13.5);
+          expect(eye.z, label).toBeGreaterThan(1);
+        }
+      }
+    }
+  });
+
   it('sees a lone statue, and a group with width to spare, through one lens', () => {
     const zoom = (kinds: readonly string[], width: number, height: number) =>
       lobbyExplorePose(viewOf(kinds, height), width, height).zoom;
@@ -693,6 +707,27 @@ describe.skipIf(skipWithoutRealCache('pinned'))('lobby Explore framing of the fi
         (bottom - top) / Math.min(0.42 * scene.height, rows.bottom - rows.top),
       );
       expect(fill, kinds[0]).toBeGreaterThan(0.9);
+    }
+  });
+
+  it.each([
+    { width: 932, height: 330, dpr: 1 },
+    { width: 844, height: 300, dpr: 1 },
+    { width: 740, height: 280, dpr: 1 },
+    { width: 667, height: 260, dpr: 1 },
+    { width: 568, height: 240, dpr: 1 },
+  ])('keeps every group large, whole and above the section bar under a phone browser’s bars, at $width x $height', (scene) => {
+    for (const kinds of SECTIONS) {
+      const projection = createLobbyExploreProjection(viewOf(kinds, scene.height), scene);
+      for (const kind of kinds) {
+        const { left, right, top, bottom } = boxOf(projection, kind);
+        const label = `${kind} in ${kinds.join('+')}`;
+        expect(bottom - top, label).toBeGreaterThan(40);
+        expect(top, label).toBeGreaterThan(54);
+        expect(bottom, label).toBeLessThan(scene.height - 54 - 40);
+        expect(left, label).toBeGreaterThan(0);
+        expect(right, label).toBeLessThan(scene.width);
+      }
     }
   });
 

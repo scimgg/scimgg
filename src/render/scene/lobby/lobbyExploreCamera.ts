@@ -185,15 +185,33 @@ function feetRow(view: LobbyExploreView, width: number, height: number): number 
 }
 
 /**
+ * Whether a selected statue's start picker and launch buttons sit side by side: a phone held sideways under its
+ * browser's bars has too little height to stack them below a figure.
+ */
+export const exploreControlsShareRow = (width: number, height: number) => height < 334 && width >= 620;
+
+/**
+ * The least height figures are framed in. To fit fewer rows the camera would back out of the lobby and sink through
+ * its floor, so in a shorter scene the name and controls of a selected statue may cover its feet instead.
+ */
+const LEAST_ROWS = 78;
+
+/**
  * The rows figures may fill, in pixels: below the header, and above the caption, start buttons and section bar of a
  * selected statue as `lobbyExploreLayout.ts` stacks them, with a gap between.
  */
-function figureRows(height: number): { top: number; bottom: number } {
+function figureRows(width: number, height: number, statues: number): { top: number; bottom: number } {
+  // At 590px and up the heading is larger, and 700px has the taller section bar.
+  if (height >= 590) return { top: 88, bottom: height - (height < 700 ? 286 : 312) };
+  const top = 60;
   // At 410px galleryLayout switches from tight to compact controls. The extra rows
   // below the figures also reduce the room available for the Awakened pitch.
-  if (height < 410) return { top: 60, bottom: height - 180 };
-  if (height < 590) return { top: 60, bottom: height - 212 };
-  return { top: 88, bottom: height - (height < 700 ? 286 : 312) };
+  let bottom = height - (height >= 410 ? 212 : exploreControlsShareRow(width, height) ? 132 : 180);
+  // A landscape scene this short or narrow keeps the group on selection, with its names on two lines above the
+  // actions. Four names share the width, so they wrap at every height `lobbyExploreLayout.ts` lays out as tight.
+  const wrapsBelow = statues > 3 ? 410 : 390;
+  if (width >= 480 && width >= height && statues >= 3 && (width < 570 || height < wrapsBelow)) bottom -= 16;
+  return { top, bottom: Math.max(bottom, top + LEAST_ROWS) };
 }
 
 const focalLength = (height: number, zoom: number) => (height * zoomToLensStrength(zoom)) / OSRS_VIEWPORT_MAGIC;
@@ -288,12 +306,8 @@ export function lobbyExplorePose(view: LobbyExploreView, width: number, height: 
   const facing = statues.reduce((sum, { heading }) => sum + heading, 0) / statues.length;
   // A pair only needs a small turn toward square to balance their heights.
   const square = Math.atan2(last.y - first.y, last.x - first.x) / DEG_TO_RAD;
-  const rows = figureRows(h);
-  // A landscape scene this short or narrow keeps the group on selection, with its names on two lines above the
-  // actions. Four names share the width, so they wrap at every height `lobbyExploreLayout.ts` lays out as tight.
-  const wrapsBelow = statues.length > 3 ? 410 : 390;
-  if (w >= 480 && w >= h && statues.length >= 3 && (w < 570 || h < wrapsBelow)) rows.bottom -= 16;
-  const shot = statues.length > 1 ? groupShot(view, w, h, Math.max(1, rows.bottom - rows.top)) : undefined;
+  const rows = figureRows(w, h, statues.length);
+  const shot = statues.length > 1 ? groupShot(view, w, h, rows.bottom - rows.top) : undefined;
   const yaw = shot?.yaw ?? (statues.length === 2 ? facing + (square - facing) * 0.14 : facing);
   const pitch = shot?.pitch ?? EXPLORE_PITCH;
   const axes = viewAxes(yaw, pitch);

@@ -282,6 +282,11 @@
   gap: var(--gallery-gap);
 }
 
+/* A phone held sideways under the browser's bars has no height to stack them. */
+.lobby-explore__actions[data-row="true"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .lobby-explore__choices,
 .lobby-explore__launch {
   display: flex;

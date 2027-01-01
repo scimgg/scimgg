@@ -640,7 +640,15 @@ function Gallery(props: LobbyExploreProps) {
   useLayoutEffect(() => () => latest.current(undefined), []);
   const anchors = useMemo(() => lobbyExploreAnchors(view, width, height), [view, width, height]);
   const preferredWidth = mobile ? 336 : selection?.card.tutorialKind || selection?.choices.length === 5 ? 362 : 300;
-  const layout = galleryLayout(width, height, mobile, anchors, selection ? at - from : -1, preferredWidth);
+  const layout = galleryLayout(
+    width,
+    height,
+    mobile,
+    anchors,
+    selection ? at - from : -1,
+    preferredWidth,
+    !!selection && selection.choices.length > 1,
+  );
   const closePopup = () => setPopup(undefined);
   useEscapeLayer(ESC_PRIORITY.ENCOUNTER_PICKER + 1, !!popup, closePopup);
   function move(index: number) {
@@ -798,12 +806,13 @@ function Gallery(props: LobbyExploreProps) {
             {picked && current && panel && (
               <div
                 className="lobby-explore__actions"
+                data-row={panel.sideBySide}
                 style={{ width: panel.width, left: panel.left - left, top: panel.top - stationTop }}
               >
                 <Starts
                   starts={picked}
-                  width={panel.width}
-                  chooser={galleryChooser(width, panel, layout.head, layout.row, picked)}
+                  width={panel.column}
+                  chooser={galleryChooser(width, { ...panel, width: panel.column }, layout.head, layout.row, picked)}
                   open={popup === 'starts'}
                   toggle={() => setPopup(popup === 'starts' ? undefined : 'starts')}
                   choose={(start) => {
@@ -823,7 +832,7 @@ function Gallery(props: LobbyExploreProps) {
                       )
                     }
                   >
-                    {panel.width >= 296 && !card.tutorialKind && <LauncherIcon glyph="modifiers" />}Configure
+                    {panel.column >= 296 && !card.tutorialKind && <LauncherIcon glyph="modifiers" />}Configure
                   </OsrsButton>
                   {card.tutorialKind && (
                     <OsrsButton onClick={() => props.onTutorialMode(card.tutorialKind!)}>Lessons</OsrsButton>
@@ -834,7 +843,7 @@ function Gallery(props: LobbyExploreProps) {
                     onClick={() => props.onEnter(current.kind, current.mechanics)}
                   >
                     {launchLabel(picked)}
-                    {panel.width >= 296 && !card.tutorialKind && <ChevronGlyph />}
+                    {panel.column >= 296 && !card.tutorialKind && <ChevronGlyph />}
                   </OsrsButton>
                 </div>
               </div>
