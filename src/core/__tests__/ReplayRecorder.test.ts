@@ -800,6 +800,29 @@ describe('ReplayRecorder loaded plugin settings', () => {
     });
   });
 
+  it('keeps the plugins of a recording from before Hide others and Hide thralls, with those options off', () => {
+    const plugins = validPlugins();
+    const {
+      hideOthers: _others,
+      hideOthers2D: _others2D,
+      hideThralls: _thralls,
+      ...entityHider
+    } = plugins.settings.entityHider;
+    const recorder = new ReplayRecorder();
+
+    recorder.load(
+      recordingWith({ ...plugins, settings: { ...plugins.settings, entityHider: { ...entityHider, hideNpcs: true } } }),
+    );
+
+    expect(recorder.getOverlays()?.plugins?.settings.entityHider).toEqual({
+      ...entityHider,
+      hideNpcs: true,
+      hideOthers: false,
+      hideOthers2D: false,
+      hideThralls: false,
+    });
+  });
+
   it('never clones a dropped group, whatever it holds', () => {
     const warn = vi.spyOn(log, 'warn').mockImplementation(() => {});
     try {

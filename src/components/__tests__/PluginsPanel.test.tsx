@@ -877,6 +877,8 @@ describe('PluginsPanel Entity Hider', () => {
     const { container } = render(<PluginsPanel {...baseProps} onEntityHiderOptionToggle={onEntityHiderOptionToggle} />);
     const row = expandPluginRow(container, 'Entity Hider');
     const labels = [
+      'Hide others',
+      "Hide others' 2D",
       'Hide local player',
       'Hide local player 2D',
       'Hide NPCs',
@@ -884,12 +886,13 @@ describe('PluginsPanel Entity Hider', () => {
       'Hide attackers',
       'Hide projectiles',
       'Hide dead NPCs',
+      'Hide thralls',
     ];
 
     for (const label of labels) expect(checkboxByLabel(row, label).getAttribute('aria-checked')).toBe('false');
-    fireEvent.click(checkboxByLabel(row, 'Hide attackers'));
+    fireEvent.click(checkboxByLabel(row, 'Hide thralls'));
 
-    expect(onEntityHiderOptionToggle).toHaveBeenCalledExactlyOnceWith('hideAttackers');
+    expect(onEntityHiderOptionToggle).toHaveBeenCalledExactlyOnceWith('hideThralls');
   });
 });
 

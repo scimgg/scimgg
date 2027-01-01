@@ -4,6 +4,7 @@ import type { GameEvent } from '../../../core/events/types';
 import type { ReplayDisplayFrame } from '../../../core/ReplayRecorder';
 import { SimulationEngine } from '../../../core/SimulationEngine';
 import { LobbyEncounter } from '../../../encounters/lobby/LobbyEncounter';
+import { DEFAULT_ENTITY_HIDER_OPTIONS, type EntityHiderOptions } from '../../../types/entityHider';
 import { type PartnerState, PrayerType, type SimulationState } from '../../../types/simulation';
 import type { RenderQueue } from '../../core/commands';
 import { SpotAnimRenderer } from '../../effects/SpotAnimRenderer';
@@ -217,6 +218,55 @@ describe('simulated partners in the scene', () => {
     ]);
     expect(hit.healthBars).toEqual([expect.objectContaining({ key: 'partner:1-healthbar', ratio: 1 / 3 })]);
     expect(hit.overheadTexts).toEqual([expect.objectContaining({ text: 'Ow', screenX: 205 })]);
+    scene.dispose();
+  });
+
+  it('leaves out its body or its 2D under Entity Hider’s Hide others options, its clips playing on', async () => {
+    const { scene, draw } = await loadedScene();
+    const partner = partnerState({ hp: 33, activePrayer: PrayerType.ProtectMagic });
+    const hiding = (ctx: RenderContext, options: Partial<EntityHiderOptions>): RenderContext => ({
+      ...ctx,
+      options: { ...ctx.options, entityHider: { ...DEFAULT_ENTITY_HIDER_OPTIONS, ...options } },
+    });
+    const parts = (queue: RenderQueue) => ({
+      body: bodyOf(queue, partner.id).length > 0,
+      name: (queue.tileMarkerLabels ?? []).length > 0,
+      icon: (queue.overheadIcons ?? []).some(({ key }) => key === 'prayer-overhead-partner:1'),
+      splat: (queue.hitsplats ?? []).length > 0,
+      bar: (queue.healthBars ?? []).some(({ key }) => key === 'partner:1-healthbar'),
+    });
+    await drawLoaded(draw, context(stateAt(10, [partner]), 0.5));
+    const events = [
+      partnerEvent(11, { type: 'hitsplat_spawned', targetId: partner.id, amount: 66, hitsplatType: 'damage' }),
+      partnerEvent(11, { type: 'item_consumed', actorId: partner.id }),
+    ];
+    const state = stateAt(11, [partner]);
+
+    expect(parts(draw(hiding(context(state, 0.2, { events }), { hideOthers: true })))).toEqual({
+      body: false,
+      name: true,
+      icon: true,
+      splat: true,
+      bar: true,
+    });
+    expect(scene['partners']['actors'].get(partner.id)?.body.controller?.getFrameState()?.seqId).toBe(829);
+    expect(parts(draw(hiding(context(state, 0.3, { events }), { hideOthers2D: true })))).toEqual({
+      body: true,
+      name: false,
+      icon: false,
+      splat: false,
+      bar: false,
+    });
+
+    const flat = (options: Partial<EntityHiderOptions>) => {
+      const { commands } = draw(hiding(in2D(state, 0.5), options));
+      // The user's own dot is drawn above 59.5.
+      const dots = commands.filter(({ kind, zIndex }) => kind === 'circle2d' && (zIndex ?? 0) < 59.45);
+      return [dots.length, commands.filter(({ kind }) => kind === 'text2d').length];
+    };
+    expect(flat({})).toEqual([1, 1]);
+    expect(flat({ hideOthers: true })).toEqual([0, 1]);
+    expect(flat({ hideOthers2D: true })).toEqual([1, 0]);
     scene.dispose();
   });
 

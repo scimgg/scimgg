@@ -1265,10 +1265,21 @@ const PLUGIN_ENTRIES: SearchEntry[] = [
       'hide projectiles',
       'hide dead',
       'hide attackers',
+      'hide thralls',
+      'hide partners',
+      'hide other players',
       'invisible',
       'declutter',
       'entity hider',
     ],
+  }),
+  pluginOption('entityHider', 'Entity Hider', 'Hide others', {
+    description: 'Stops drawing your partners.',
+    keywords: ['hide partners', 'hide other players', 'hide teammates', 'invisible partners'],
+  }),
+  pluginOption('entityHider', 'Entity Hider', "Hide others' 2D", {
+    description: "Hides your partners' names, health bars, hitsplats and overhead prayers.",
+    keywords: ['hide partner names', 'hide hitsplats', 'hide health bars', 'hide overhead prayers'],
   }),
   pluginOption('entityHider', 'Entity Hider', 'Hide local player', {
     description: 'Stops drawing your own character.',
@@ -1279,7 +1290,7 @@ const PLUGIN_ENTRIES: SearchEntry[] = [
     keywords: ['hide hitsplats', 'hide health bar', 'hide overhead prayer', 'my hitsplats'],
   }),
   pluginOption('entityHider', 'Entity Hider', 'Hide NPCs', {
-    description: 'Stops drawing NPC models. They cannot be clicked while hidden.',
+    description: 'Stops drawing NPC models, apart from thralls. They cannot be clicked while hidden.',
     keywords: ['hide monsters', 'hide npc models', 'invisible npcs'],
   }),
   pluginOption('entityHider', 'Entity Hider', 'Hide NPCs 2D', {
@@ -1297,6 +1308,10 @@ const PLUGIN_ENTRIES: SearchEntry[] = [
   pluginOption('entityHider', 'Entity Hider', 'Hide dead NPCs', {
     description: 'Stops drawing an NPC from the tick it dies, death animation included.',
     keywords: ['hide dead', 'hide corpses', 'death animation', 'dying npcs'],
+  }),
+  pluginOption('entityHider', 'Entity Hider', 'Hide thralls', {
+    description: 'Stops drawing thralls. They still attack.',
+    keywords: ['hide thrall', 'hide summons', 'ghost', 'skeleton', 'zombie', 'resurrect'],
   }),
 
   plugin('instantInventory', 'Instant Inventory', {

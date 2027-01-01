@@ -449,6 +449,8 @@ describe('projectReplayOverlays', () => {
       tileGridWidth: 2.5,
       entityHiderEnabled: true,
       entityHider: {
+        hideOthers: true,
+        hideOthers2D: true,
         hideLocalPlayer: true,
         hideLocalPlayer2D: true,
         hideNpcs: true,
@@ -456,6 +458,7 @@ describe('projectReplayOverlays', () => {
         hideAttackers: true,
         hideProjectiles: true,
         hideDeadNpcs: true,
+        hideThralls: true,
       },
       tzhaarHpTrackerEnabled: true,
       tzhaarHpTracker: {

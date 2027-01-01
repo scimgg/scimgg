@@ -282,6 +282,10 @@ const ReplayPluginSettingValuesSchema = z
         hideAttackers: z.boolean(),
         hideProjectiles: z.boolean(),
         hideDeadNpcs: z.boolean(),
+        // Defaulted: recordings from before these options carry Entity Hider's settings without them.
+        hideOthers: z.boolean().default(false),
+        hideOthers2D: z.boolean().default(false),
+        hideThralls: z.boolean().default(false),
       })
       .strict(),
     tzhaarHpTrackerEnabled: z.boolean(),

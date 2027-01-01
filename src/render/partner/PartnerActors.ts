@@ -115,6 +115,8 @@ export interface PartnerPlacementInput {
 }
 
 export interface PartnerBodiesInput {
+  /** Pose every body without drawing it, so its clips and sounds go on. */
+  readonly hidden: boolean;
   readonly deltaMs: number | undefined;
   readonly speedMultiplier: number;
   readonly animationSmoothing: boolean;
@@ -324,7 +326,8 @@ export class PartnerActors {
         groundZ: this.groundZ,
         sorterCamera: input.sorterCamera,
       });
-      if (posed) queue.commands.push(...posed.mesh.commands(actorId, posed.meshId, posed.modelMatrix, input.zIndex));
+      if (posed && !input.hidden)
+        queue.commands.push(...posed.mesh.commands(actorId, posed.meshId, posed.modelMatrix, input.zIndex));
     }
   }
 
@@ -350,7 +353,7 @@ export class PartnerActors {
 
   /**
    * Each partner in the 2D view: a dot like the user's with its name under it. It is wider and drawn
-   * below the user's, so its rim still shows when they share a tile.
+   * below the user's, so its rim still shows when they share a tile. `shown` leaves out either part.
    */
   buildMarkers2D(
     queue: RenderQueue,
@@ -359,6 +362,7 @@ export class PartnerActors {
     color: ColorRGBA,
     border: ColorRGBA,
     zIndex: number,
+    shown: { readonly dots: boolean; readonly names: boolean },
   ): void {
     const place = labelStacker();
     for (const { state, visual } of this.drawn()) {
@@ -366,22 +370,24 @@ export class PartnerActors {
       if (!center) continue;
       const tileSize = tileSizeAt(state.position);
       const radiusPx = Math.max(6, tileSize * 0.45);
-      queue.commands.push(
-        {
+      if (shown.dots)
+        queue.commands.push({
           kind: 'circle2d',
           center,
           radiusPx,
           fill: color,
           stroke: { color: border, widthPx: Math.max(1, tileSize * 0.07) },
           zIndex,
-        },
-        nameLabel2D(
-          place(vec2(center.x, center.y + radiusPx + LABEL_LINE_PX), state.label),
-          state.label,
-          color,
-          zIndex,
-        ),
-      );
+        });
+      if (shown.names)
+        queue.commands.push(
+          nameLabel2D(
+            place(vec2(center.x, center.y + radiusPx + LABEL_LINE_PX), state.label),
+            state.label,
+            color,
+            zIndex,
+          ),
+        );
     }
   }
 
