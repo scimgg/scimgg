@@ -16,6 +16,11 @@ import { INNER_ZOOM_LEVEL_MAX, INNER_ZOOM_LEVEL_MIN } from '../render/projection
 import { MINIMAP } from '../resourcePack';
 import { pluginSearchId, settingsSearchId } from '../settingsSearch/ids';
 import {
+  ARCEUUS_TIMERS_OPTION_GROUPS,
+  type ArceuusTimersOptions,
+  DEFAULT_ARCEUUS_TIMERS_OPTIONS,
+} from '../types/arceuusTimers';
+import {
   COMPACT_ORB_LABELS,
   COMPACT_ORBS_LAYOUT_LABELS,
   COMPACT_ORBS_LAYOUTS,
@@ -341,6 +346,10 @@ interface PluginsPanelProps {
   onCameraRightClickMovesCameraToggle: () => void;
   cameraZoomIncrement: number;
   onCameraZoomIncrementChange: (v: number) => void;
+  arceuusTimersEnabled: boolean;
+  onArceuusTimersToggle: () => void;
+  arceuusTimers: ArceuusTimersOptions;
+  onArceuusTimersChange: (options: ArceuusTimersOptions) => void;
   attackTimerMetronomeEnabled: boolean;
   onAttackTimerMetronomeToggle: () => void;
   attackTimerMetronomeShowBar: boolean;
@@ -1370,6 +1379,10 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
   onCameraRightClickMovesCameraToggle,
   cameraZoomIncrement,
   onCameraZoomIncrementChange,
+  arceuusTimersEnabled,
+  onArceuusTimersToggle,
+  arceuusTimers,
+  onArceuusTimersChange,
   attackTimerMetronomeEnabled,
   onAttackTimerMetronomeToggle,
   attackTimerMetronomeShowBar,
@@ -1985,6 +1998,37 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                   </span>
                 </div>
               </SettingRow>
+            </PluginRow>
+
+            <PluginRow
+              label="Arceuus Timers"
+              pluginKey="arceuusTimers"
+              isOn={arceuusTimersEnabled}
+              onToggle={onArceuusTimersToggle}
+              expanded={expandedPlugins.arceuusTimers}
+              onToggleExpand={() => toggleExpand('arceuusTimers')}
+            >
+              {ARCEUUS_TIMERS_OPTION_GROUPS.map(({ title, options }) => (
+                <div key={title} className="plugin-group">
+                  <div className="plugin-group-label">{title}</div>
+                  {options.map(({ key, label, searchLabel }) => (
+                    <SettingRow
+                      key={key}
+                      isModified={arceuusTimers[key] !== DEFAULT_ARCEUUS_TIMERS_OPTIONS[key]}
+                      onReset={() =>
+                        onArceuusTimersChange({ ...arceuusTimers, [key]: DEFAULT_ARCEUUS_TIMERS_OPTIONS[key] })
+                      }
+                      searchId={pluginSearchId('arceuusTimers', searchLabel)}
+                    >
+                      <OsrsCheckbox
+                        label={label}
+                        checked={arceuusTimers[key]}
+                        onChange={() => onArceuusTimersChange({ ...arceuusTimers, [key]: !arceuusTimers[key] })}
+                      />
+                    </SettingRow>
+                  ))}
+                </div>
+              ))}
             </PluginRow>
 
             <PluginRow

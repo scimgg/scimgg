@@ -12,9 +12,11 @@ import {
 } from '../../../encounters/yamaP3/constants';
 import {
   BASE_YAMA_CONFIG,
+  DIVINE_SEVERANCE_CONFIG,
   FORFEIT_BREATH_CONFIG,
   MELEE_VOID_FLARE_CHARGE_TICKS,
   VOID_FLARE_CHARGE_TICKS,
+  type YamaContractConfig,
 } from '../../../encounters/yamaP3/contractConfig';
 import { buildYamaControls } from '../../../encounters/yamaP3/controls';
 import { getFireballPhasesForTick } from '../../../encounters/yamaP3/fireball';
@@ -29,9 +31,16 @@ import { createSoloParty, createUnusedPlayerControlOps } from '../../../test/hel
 import { withYamaOpening } from '../../../test/helpers/yamaOpening';
 import { createEmptyStats } from '../../../types/equipmentStats';
 import { createDefaultStats } from '../../../types/playerState';
-import { type Coordinate, EventType, type MechanicsConfig, type TickNumber } from '../../../types/simulation';
+import {
+  type Coordinate,
+  EventType,
+  type MechanicsConfig,
+  PrayerType,
+  type TickNumber,
+} from '../../../types/simulation';
 import type { PlayerActor } from '../../actors/PlayerActor';
 import { isWalkableTile, setArenaConfig, setDefaultArenaConfig } from '../../constants';
+import { CHAT_HIGHLIGHT_COLORS } from '../../events/gameMessages';
 import { TickEvents } from '../../events/TickEvents';
 import { type GameEvent, isCoreEvent } from '../../events/types';
 import { findPath } from '../../pathfinder';
@@ -1180,7 +1189,8 @@ describe('YamaEncounter — Fireball perfect dodge (Mark of Darkness)', () => {
     const waveDamageWithImmunityAt = (immunityTick: number | null) => {
       encounter['state'].fireballs.shadowWaveImmunityTick = immunityTick;
       const ctx = makeEncounterContext(world, tick, tile);
-      return encounter.resolveHazards(ctx, mechanics).filter((damage) => damage.source === 'Waves');
+      expect(encounter.resolveHazards(ctx, mechanics).filter((damage) => damage.source === 'Waves')).toEqual([]);
+      return encounter.processPostTick(ctx, mechanics);
     };
 
     expect(waveDamageWithImmunityAt(tick)).toHaveLength(0);
@@ -1623,6 +1633,151 @@ describe('YamaEncounter victory lifecycle', () => {
     expect(engine.getEncounterOutcome()).toEqual({ phase: 'active' });
     expect(resetWorld.getNpcs().some((npc) => npc.npcTypeId === VOID_FLARE_NPC_ID)).toBe(true);
     expect(engine.canAdvance()).toBe(true);
+  });
+});
+
+describe('a shadow wave hit', () => {
+  /** On the line the two arms cross on, so the base fight's first wave is over it for one tick alone. */
+  const TILE: Coordinate = [30, 37];
+  const INJURED = {
+    type: 'game_message',
+    kind: 'game',
+    segments: [{ text: "You've been injured and can't use protection prayers!", color: CHAT_HIGHLIGHT_COLORS.red }],
+  };
+  const REFUSED = {
+    type: 'game_message',
+    kind: 'game',
+    segments: [{ text: "You've been injured and can't use that prayer!" }],
+  };
+  /** The longest lockout, and a tick to see the prayer back on. */
+  const AFTER = 6;
+
+  function inTheWaves(mechanics: Partial<MechanicsConfig> = {}, contract?: YamaContractConfig) {
+    const encounter = withYamaOpening(new YamaEncounter(contract, 0), 'magic');
+    const engine = new SimulationEngine({ encounter, startPos: TILE });
+    engine.setMechanicsConfig({
+      yamaMageRange: false,
+      yamaMelee: false,
+      waves: true,
+      fireballs: false,
+      voidFlares: false,
+      infiniteHealth: true,
+      ...mechanics,
+    });
+    const { waveConfig } = encounter['state'].run;
+    const onTile = (tick: number) => isWaveTile(...TILE, tick, waveConfig);
+    let hit = 1;
+    while (!onTile(hit) || Array.from({ length: AFTER }, (_, after) => onTile(hit + 1 + after)).includes(true)) hit++;
+    const to = (tick: number) => {
+      const events: GameEvent[] = [];
+      while (engine.currentTick < tick) {
+        engine.advanceTick(TILE);
+        events.push(...engine.getLastTickEvents());
+      }
+      return events;
+    };
+    /** Clicks Protect from Magic for `tick`, and plays it. */
+    const prayOn = (tick: number) => {
+      to(tick - 1);
+      engine.applyAction({ type: 'protectionPrayer', prayer: PrayerType.ProtectMagic });
+      const events = to(tick);
+      return { on: engine.getState().activePrayer, refused: messages(events) };
+    };
+    return { engine, hit, to, prayOn };
+  }
+  const messages = (events: readonly GameEvent[]) => events.filter(({ type }) => type === 'game_message');
+  const waveHitsOf = (engine: SimulationEngine) =>
+    engine.getDamageHistory().filter(({ source, targetId }) => source === 'Waves' && targetId === 'player');
+
+  it('drops the protection prayer with a red line, and leaves offensive prayers on', () => {
+    const { engine, hit, to, prayOn } = inTheWaves();
+    engine.applyAction({ type: 'offensivePrayer', prayer: PrayerType.Augury });
+    expect(prayOn(hit - 1).on).toBe(PrayerType.ProtectMagic);
+
+    const events = to(hit);
+
+    expect(waveHitsOf(engine).at(-1)).toMatchObject({ tick: hit, playerPosition: TILE });
+    expect(messages(events)).toEqual([expect.objectContaining(INJURED)]);
+    expect(engine.getState()).toMatchObject({ activePrayer: null, boostPrayers: [PrayerType.Augury] });
+  });
+
+  it('sends the line with no protection prayer to drop', () => {
+    const { hit, to } = inTheWaves();
+    to(hit - 1);
+    expect(messages(to(hit))).toEqual([expect.objectContaining(INJURED)]);
+  });
+
+  it.each([
+    ['the base fight', BASE_YAMA_CONFIG, 2],
+    ['Forfeit Breath', FORFEIT_BREATH_CONFIG, 2],
+    ['Divine Severance', DIVINE_SEVERANCE_CONFIG, 5],
+  ])('refuses protection prayers until they work again: %s', (_label, contract, lockout) => {
+    const { hit, to, prayOn } = inTheWaves({ infiniteStamina: true }, contract);
+    to(hit);
+    for (let after = 1; after < lockout; after++) {
+      expect(prayOn(hit + after), `hit+${after}`).toEqual({ on: null, refused: [expect.objectContaining(REFUSED)] });
+    }
+    expect(prayOn(hit + lockout)).toEqual({ on: PrayerType.ProtectMagic, refused: [] });
+  });
+
+  it('lands after his attack, which still meets the overhead', () => {
+    const { engine, hit, to } = inTheWaves({ yamaMageRange: true });
+    const [cast] = yamaAttackTrace(to(hit - 1)).slice(-1);
+    expect(cast.tick, 'the cast that lands with the wave').toBe(hit - 3);
+    const overhead = cast.style === 'magic' ? PrayerType.ProtectMagic : PrayerType.ProtectRange;
+    engine.applyAction({ type: 'protectionPrayer', prayer: overhead });
+
+    to(hit);
+
+    expect(engine.getDamageHistory().filter(({ tick }) => tick === hit)).toMatchObject([
+      { source: 'YamaAttack', activePrayer: overhead, prayedCorrectly: true },
+      { source: 'Waves' },
+    ]);
+    expect(engine.getState().activePrayer).toBeNull();
+  });
+
+  it('does not land on a player his attack has just killed', () => {
+    const { engine, hit, to } = inTheWaves({ infiniteHealth: false });
+    enqueueEnginePendingHit(engine, {
+      sourceId: YAMA_ACTOR_ID,
+      targetId: 'player',
+      style: 'magic',
+      attackKind: 'magic_fire',
+      launchTick: hit - 3,
+      impactTick: hit,
+      rolledDamage: 999,
+      accuracySucceeded: true,
+    });
+    const events = to(hit);
+    expect(engine.getState().isAlive).toBe(false);
+    expect(waveHitsOf(engine)).toEqual([]);
+    expect(messages(events)).not.toContainEqual(expect.objectContaining(INJURED));
+  });
+
+  it('still lands on the tick Yama dies, and once only', () => {
+    const { engine, hit, to } = inTheWaves();
+    to(hit - 1);
+    const before = waveHitsOf(engine).length;
+    queueLethalHit(engine, YAMA_ACTOR_ID, hit);
+    to(hit);
+    expect(engine.getEncounterOutcome().phase).toBe('resolving');
+    to(hit + 3);
+    expect(
+      waveHitsOf(engine)
+        .slice(before)
+        .map(({ tick }) => tick),
+    ).toEqual([hit]);
+  });
+
+  it("keeps a contract's own damage rule", () => {
+    const { engine, hit, to } = inTheWaves({ infiniteStamina: false }, FORFEIT_BREATH_CONFIG);
+    to(hit - 1);
+    const before = engine.getState().runEnergy.energy;
+    const events = to(hit);
+    const { effectiveDamage } = waveHitsOf(engine).at(-1)!;
+    // 1% of run energy for each point of damage, less what a tick of standing still restores.
+    expect(before - engine.getState().runEnergy.energy).toBeGreaterThan((effectiveDamage - 1) * 100);
+    expect(messages(events)).toEqual([expect.objectContaining(INJURED)]);
   });
 });
 

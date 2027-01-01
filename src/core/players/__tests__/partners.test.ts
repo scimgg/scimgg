@@ -826,6 +826,32 @@ describe('simulated partners in the engine', () => {
       expect(engine.getDamageHistory().at(-1)).toMatchObject({ sourceId: ONE, targetId: 'boss', effectiveDamage: 15 });
     });
 
+    it("keeps the replies to a partner's casts on cooldown to themselves", () => {
+      const clicks = act({ type: 'castVengeance' });
+      const { engine, to, events } = fight({
+        script: { npcs: [boss()] },
+        partners: [
+          partner(1, {
+            inventory: [RUNE.earth, RUNE.astral, RUNE.death],
+            supplies: { spellbook: 'lunar' },
+            inputs: { 1: clicks, 3: clicks },
+          }),
+          partner(2, {
+            inventory: [RUNE.death, RUNE.blood, RUNE.soul, RUNE.cosmic],
+            supplies: { spellbook: 'arceuus' },
+            inputs: {
+              1: act({ type: 'castDeathCharge' }, { type: 'castMarkOfDarkness' }),
+              3: act({ type: 'castDeathCharge' }, { type: 'castMarkOfDarkness' }),
+            },
+          }),
+        ],
+      });
+      to(5);
+      expect(eventsOf(events, 'spell_self_cast')).toHaveLength(3);
+      expect(actorOf(engine, ONE).combatTimers.vengeanceCooldownTicks).toBeGreaterThan(0);
+      expect(eventsOf(events, 'game_message')).toEqual([]);
+    });
+
     it('makes a hazard say whom it hits once there is anyone else to hit', () => {
       const ticks = { 1: { hazards: () => [hazard(undefined)] } };
       const solo = fight({ script: { ticks } });

@@ -61,6 +61,7 @@ import type { NpcTypeLoader } from '../rs/config/npctype/NpcTypeLoader';
 import { yamaSnapshot } from '../test/helpers/encounterSnapshot';
 import { defaultOsmFrame } from '../test/helpers/osmFrame';
 import { TUTORIAL_REPLAY_ENTERED_EVENT } from '../tutorial/events';
+import { DEFAULT_ARCEUUS_TIMERS_OPTIONS } from '../types/arceuusTimers';
 import { createEmptyCombatSupplies } from '../types/encounterLoadout';
 import { DEFAULT_ENTITY_HIDER_OPTIONS, type EntityHiderOptions } from '../types/entityHider';
 import { createEmptyStats as createEmptyEquipmentStats } from '../types/equipmentStats';
@@ -2149,6 +2150,38 @@ describe('Grid', () => {
         top: ORIGIN.y + (338 - 4 - (32 + 4)) * scaleY,
       });
     });
+  });
+
+  it.each([
+    ['desktop', 'modern'],
+    ['Mobile', 'mobile'],
+  ] as const)('shows the Arceuus Timers boxes its options leave on, and none while it is off: %s', (_name, clientLayoutMode) => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1280);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(720);
+    const combatTimers = { ...mockState.combatTimers, deathChargeCooldownTicks: 50, markOfDarknessCooldownTicks: 5 };
+    const grid = (arceuusTimers: ComponentProps<typeof Grid>['arceuusTimers']) => (
+      <Grid
+        {...gridProps}
+        simulationState={{ ...mockState, combatTimers }}
+        clientLayoutMode={clientLayoutMode}
+        arceuusTimers={arceuusTimers}
+        mechanicsConfig={defaultMechanicsConfig}
+        onMechanicsConfigChange={vi.fn()}
+        mechanicsToggles={[]}
+        debugActions={[]}
+        onExecuteEncounterCommand={vi.fn()}
+      />
+    );
+    const shown = () =>
+      ['mark-of-darkness-cooldown', 'death-charge-cooldown'].filter((id) =>
+        document.querySelector(`[data-infobox-id="${id}"]`),
+      );
+    const { rerender } = render(grid(DEFAULT_ARCEUUS_TIMERS_OPTIONS));
+    expect(shown()).toEqual(['mark-of-darkness-cooldown', 'death-charge-cooldown']);
+    rerender(grid({ ...DEFAULT_ARCEUUS_TIMERS_OPTIONS, deathChargeCooldown: false }));
+    expect(shown()).toEqual(['mark-of-darkness-cooldown']);
+    rerender(grid(null));
+    expect(shown()).toEqual([]);
   });
 
   describe('the tick reset key', () => {

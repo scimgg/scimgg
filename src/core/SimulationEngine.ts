@@ -373,6 +373,15 @@ const PRAYER_LOCKOUT_MESSAGE: readonly OverheadTextSegment[] = [
   { text: "You've been injured and can't use that prayer!" },
 ];
 
+/** The server's replies to a cast its cooldown refuses, as recorded. */
+const SPELL_COOLDOWN_MESSAGES = {
+  deathChargePending: 'You already have a Death Charge pending on you.',
+  deathCharge: 'You can only cast Death Charge every 60 seconds.',
+  markOfDarkness: 'You just cast Mark of Darkness.',
+  resurrection: 'You can only cast resurrection spells every 10 seconds.',
+  vengeance: 'You can only cast vengeance spells every 30 seconds.',
+} as const;
+
 /** The core events that mean the user's character unless they name a partner. */
 type OwnedPlayerEvent = Extract<CoreGameEvent, { type: PlayerOwnedEventType }>;
 type PlayerOwnedEventType =
@@ -3252,6 +3261,7 @@ export class SimulationEngine {
     });
   }
 
+  /** Cast Mark of Darkness. On cooldown it only says so. */
   public castMarkOfDarkness(): void {
     this.castMarkOfDarknessAs(this.user);
   }
@@ -3266,6 +3276,7 @@ export class SimulationEngine {
     const hasPurgingStaff = player.equipment.weapon === PURGING_STAFF_ITEM_ID;
     const nextTimers = castMarkOfDarknessTimer(player.stats.magic.max, hasPurgingStaff, player.combatTimers);
     if (!nextTimers) {
+      this.sendGameMessage(who, [{ text: SPELL_COOLDOWN_MESSAGES.markOfDarkness }]);
       return;
     }
 
@@ -3279,8 +3290,8 @@ export class SimulationEngine {
   }
 
   /**
-   * Cast Death Charge. Silently does nothing while on cooldown, matching
-   * {@link castMarkOfDarkness}.
+   * Cast Death Charge. On cooldown it only says why: the last cast is still up, or is spent and
+   * cannot be recast yet.
    *
    * `doubleDeathCharge` is the rite of vile transference, a permanent account unlock rather than
    * anything carried into the fight, so it reads off a mechanics toggle. The upgraded cast has its
@@ -3301,6 +3312,9 @@ export class SimulationEngine {
     const upgraded = this.mechanicsFor(who).doubleDeathCharge === true;
     const nextTimers = castDeathChargeTimer(player.combatTimers, upgraded);
     if (!nextTimers) {
+      const pending = player.combatTimers.deathChargeActiveTicks > 0;
+      const text = pending ? SPELL_COOLDOWN_MESSAGES.deathChargePending : SPELL_COOLDOWN_MESSAGES.deathCharge;
+      this.sendGameMessage(who, [{ text }]);
       return;
     }
 
@@ -3314,7 +3328,7 @@ export class SimulationEngine {
   }
 
   /**
-   * Cast Vengeance. Silently does nothing while on cooldown, matching {@link castMarkOfDarkness}.
+   * Cast Vengeance. On cooldown it only says so.
    * "0 ticks" to cast (https://oldschool.runescape.wiki/w/Vengeance), so it touches neither the attack
    * timer nor the target. `CombatSystem.queueRecoil` spends it.
    *
@@ -3325,7 +3339,10 @@ export class SimulationEngine {
     const player = this.actorOf(who);
     if (!this.canCastSelfSpell(who, VENGEANCE_SPELL, 'lunar')) return;
     const nextTimers = castVengeanceTimer(player.combatTimers);
-    if (!nextTimers) return;
+    if (!nextTimers) {
+      this.sendGameMessage(who, [{ text: SPELL_COOLDOWN_MESSAGES.vengeance }]);
+      return;
+    }
 
     player.combatTimers = nextTimers;
     this.emitPlayerEvent(who, {
@@ -3382,7 +3399,7 @@ export class SimulationEngine {
   }
 
   /**
-   * Cast a Resurrect spell. A cast that fails (cooldown, no Book of the Dead, too few prayer points, wrong spellbook, Magic level or runes) changes nothing: no prayer is spent and the old thrall stays. A good cast spends the prayer points, starts the shared cooldown, removes the old thrall at once (its grave message goes out on the cast tick) and spawns the new one. It never touches the player's attack timer or target.
+   * Cast a Resurrect spell. A cast that fails (cooldown, no Book of the Dead, too few prayer points, wrong spellbook, Magic level or runes) changes nothing: no prayer is spent and the old thrall stays. The cooldown is checked last, so its message means nothing else was wrong. A good cast spends the prayer points, starts the shared cooldown, removes the old thrall at once (its grave message goes out on the cast tick) and spawns the new one. It never touches the player's attack timer or target.
    *
    * Spawn tile: a uniformly random free neighbor of the player ({@link thrallSpawnTile}), facing south. With no free neighbor it spawns on the player's tile, since thralls do not block movement.
    *
@@ -3394,11 +3411,14 @@ export class SimulationEngine {
     const player = this.player();
     const variant = getThrallVariant(spellName);
     if (!variant) return;
-    if (player.combatTimers.resurrectCooldownTicks > 0) return;
     if (!this.hasBookOfTheDead()) return;
     const infinitePrayer = this.mechanicsConfig.infinitePrayer === true;
     if (!infinitePrayer && player.prayerState.points < variant.prayerCost) return;
     if (!this.canCastSelfSpell(this.user, variant.spellName, 'arceuus')) return;
+    if (player.combatTimers.resurrectCooldownTicks > 0) {
+      this.sendGameMessage(this.user, [{ text: SPELL_COOLDOWN_MESSAGES.resurrection }]);
+      return;
+    }
 
     if (!infinitePrayer) {
       player.prayerState = { ...player.prayerState, points: player.prayerState.points - variant.prayerCost };

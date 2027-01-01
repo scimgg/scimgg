@@ -48,7 +48,7 @@ import { GamePanel } from '../GamePanel';
 import { PrayerContent, prayerSlotOrigin } from '../PrayerContent';
 import { PRAYER_GRID } from '../prayerFilterUtils';
 import { QuickPrayerSetup } from '../QuickPrayerSetup';
-import { ARCEUUS_GRID, isSpellSlotEnabled, LUNAR_GRID } from '../spellbookFilterUtils';
+import { ARCEUUS_GRID, isSpellSlotEnabled, LUNAR_GRID, SPELL_COOLDOWN_OPACITY } from '../spellbookFilterUtils';
 
 type GamePanelProps = ComponentProps<typeof GamePanel>;
 
@@ -525,11 +525,8 @@ describe('GamePanel replay tab state', () => {
       expect(document.body.textContent).not.toContain('Missing:');
     });
 
-    it('is grayed out and inert on cooldown', () => {
-      const vengeance = LUNAR_GRID.find((slot) => slot.icon === 'vengeance')!;
-      expect(isSpellSlotEnabled(vengeance, paid)).toBe(true);
-      expect(isSpellSlotEnabled(vengeance, { ...paid, vengeanceCooldownTicks: 1 })).toBe(false);
-      expect(click({ ...paid, vengeanceCooldownTicks: 1 }).onVengeanceCast).not.toHaveBeenCalled();
+    it('still takes the click on cooldown, which the game answers', () => {
+      expect(click({ ...paid, vengeanceCooldownTicks: 1 }).onVengeanceCast).toHaveBeenCalledTimes(1);
     });
 
     it('names the runes it lacks', () => {
@@ -539,6 +536,56 @@ describe('GamePanel replay tab state', () => {
       });
       expect(onVengeanceCast).not.toHaveBeenCalled();
       expect(document.body.textContent).toContain('Missing: Earth rune, Astral rune');
+    });
+  });
+
+  describe('an Arceuus spell on cooldown', () => {
+    const paid = {
+      equipment: {},
+      inventory: [RUNE.death, RUNE.blood, RUNE.soul, RUNE.fire, RUNE.cosmic].map((id) => ({ id })),
+      runePouch: null,
+      magicLevel: 99,
+      deathChargeCooldownTicks: 60,
+      resurrectCooldownTicks: 10,
+    };
+    const casts = () => ({ onDeathChargeCast: vi.fn(), onThrallCast: vi.fn() });
+
+    it.each([
+      ['Death Charge', 'onDeathChargeCast'],
+      ['Resurrect Greater Ghost', 'onThrallCast'],
+    ] as const)('%s takes a click and the menu', (label, handler) => {
+      const handlers = casts();
+      renderPanel('spellbook', { ...handlers, runeContext: paid });
+      fireEvent(buttonForAltText(label), mouseEvent('mousedown', { button: 0 }, 1000));
+      expect(handlers[handler]).toHaveBeenCalledTimes(1);
+      fireEvent(buttonForAltText(label), mouseEvent('mousedown', { button: 2 }, 2000));
+      fireEvent.mouseDown(screen.getAllByTestId('menu-entry-Cast')[0]);
+      expect(handlers[handler]).toHaveBeenCalledTimes(2);
+    });
+
+    it('fades its normal icon, where one without its runes has the dark icon', () => {
+      const drawn = (runeContext: NonNullable<GamePanelProps['runeContext']>) => {
+        const { container, unmount } = renderPanel('spellbook', { runeContext });
+        const sprites = [...container.querySelectorAll('canvas')].flatMap(
+          (canvas) => JSON.parse(canvas.dataset.sprites ?? '[]') as LayerSprite[],
+        );
+        unmount();
+        const { src, opacity } = sprites.find((sprite) => /\/death_charge(_|\.)/.test(sprite.src ?? ''))!;
+        return [src?.includes('_disabled'), opacity];
+      };
+      expect(drawn({ ...paid, deathChargeCooldownTicks: 0 })).toEqual([false, 1]);
+      expect(drawn(paid)).toEqual([false, SPELL_COOLDOWN_OPACITY]);
+      expect(drawn({ ...paid, inventory: [] })).toEqual([true, 1]);
+    });
+
+    it('stays inert without its runes', () => {
+      const handlers = casts();
+      renderPanel('spellbook', { ...handlers, runeContext: { ...paid, inventory: [] } });
+      for (const label of ['Death Charge', 'Resurrect Greater Ghost']) {
+        fireEvent(buttonForAltText(label), mouseEvent('mousedown', { button: 0 }, 1000));
+      }
+      expect(handlers.onDeathChargeCast).not.toHaveBeenCalled();
+      expect(handlers.onThrallCast).not.toHaveBeenCalled();
     });
   });
 

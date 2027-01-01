@@ -24,8 +24,10 @@ type FireballHazardInput = {
   readonly activePhases: readonly FireballPhaseInfo[];
   readonly sourceActorId: string;
   readonly damage: EnvironmentalDamage['baseDamage'];
-  /** Everything this tick deals so far, to anyone. */
+  /** The hazards landing now, to anyone. */
   readonly damages: EnvironmentalDamage[];
+  /** The shadow-wave hits this tick still has to come, which can rule out a dodge as `damages` can. */
+  readonly waveHitsDue: readonly EnvironmentalDamage[];
 };
 
 /**
@@ -33,7 +35,7 @@ type FireballHazardInput = {
  * The first is observed and the second inferred (`docs/encounters/yama-facts-spec.md` §6).
  */
 export function resolveFireballHazards(crashes: YamaPlayerCrashes, input: FireballHazardInput): void {
-  const { ctx, player, ownerId, damages } = input;
+  const { ctx, player, ownerId, damages, waveHitsDue } = input;
   for (const activePhase of input.activePhases) {
     const { instanceId } = activePhase;
     const centerPosition = crashes.startPositions.get(instanceId);
@@ -72,7 +74,7 @@ export function resolveFireballHazards(crashes: YamaPlayerCrashes, input: Fireba
     }
     if (crashes.explosionDealt.has(instanceId) || crashes.perfectDodgeTriggered.has(instanceId)) continue;
     if (player.actor.combatTimers.markOfDarknessActiveTicks <= 0) continue;
-    const pendingMinimumDamage = damages
+    const pendingMinimumDamage = [...waveHitsDue, ...damages]
       .filter(({ targetId }) => targetId === ownerId)
       .reduce((sum, { baseDamage }) => sum + (typeof baseDamage === 'number' ? baseDamage : baseDamage[0]), 0);
     if (player.actor.vitals.hp <= pendingMinimumDamage) continue;

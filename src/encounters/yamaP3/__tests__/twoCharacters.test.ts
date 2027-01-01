@@ -595,14 +595,12 @@ describe('Shadow Crash', () => {
       const { engine } = fight({ partner: DODGE });
       mark(engine, PARTNER);
       setHp(engine, PARTNER, 10);
-      const dodgesWith = (targetId: ActorId): boolean => {
+      const dodgesWith = (targetId: ActorId, due: 'damages' | 'waveHitsDue'): boolean => {
         const state = createYamaSimulationState(encounterConfig(), { source: 'constructor', encounterSeed: 1 });
         const own = crashesOf(state.fireballs, PARTNER);
         own.startPositions.set(0, OWN);
         const tickEvents = new TickEvents();
-        const damages: EnvironmentalDamage[] = [
-          { baseDamage: [16, 20], attackType: 'typeless', source: 'Waves', targetId },
-        ];
+        const hit: EnvironmentalDamage = { baseDamage: [16, 20], attackType: 'typeless', source: 'Waves', targetId };
         resolveFireballHazards(own, {
           ctx: { tick: EXPLODES, tickEvents, grantNextAttackSpeedup: () => {} },
           ownerId: PARTNER,
@@ -610,11 +608,15 @@ describe('Shadow Crash', () => {
           activePhases: [{ startTick: FIRST_SET, endTick: EXPLODES, angle: 'vertical', instanceId: 0 }],
           sourceActorId: 'yama',
           damage: 1,
-          damages,
+          damages: [],
+          waveHitsDue: [],
+          [due]: [hit],
         });
         return tickEvents.flush().some(({ type }) => type === 'yama_perfect_dodge');
       };
-      expect([dodgesWith(USER), dodgesWith(PARTNER)]).toEqual([true, false]);
+      for (const due of ['damages', 'waveHitsDue'] as const) {
+        expect([dodgesWith(USER, due), dodgesWith(PARTNER, due)], due).toEqual([true, false]);
+      }
     });
   });
 });
@@ -625,11 +627,13 @@ function encounterConfig() {
 
 describe('shadow waves', () => {
   const waves: Partial<MechanicsConfig> = { ...QUIET, waves: true };
+  /** In the arena's north-east corner, where no wave reaches. */
+  const CLEAR: Coordinate = [43, 41];
 
   /** A tile a wave crosses on some tick from 30, and that tick. */
-  function crossing(encounter: YamaEncounter): { tick: number; tile: Coordinate } {
+  function crossing(encounter: YamaEncounter, tile: Coordinate = [31, 37]): { tick: number; tile: Coordinate } {
     for (let tick = 30; tick < 60; tick++) {
-      if (isWaveTile(31, 37, tick, encounter['state'].run.waveConfig)) return { tick, tile: [31, 37] };
+      if (isWaveTile(...tile, tick, encounter['state'].run.waveConfig)) return { tick, tile };
     }
     throw new Error('Expected a wave');
   }
@@ -660,6 +664,43 @@ describe('shadow waves', () => {
       to(tick);
       expect(hits(engine, 'Waves')).toEqual([[tick, hit]]);
     }
+  });
+
+  it.each([
+    [USER, PARTNER],
+    [PARTNER, USER],
+  ])('drop the prayer of the one they hit alone: %s', (struck, spared) => {
+    // Where the two arms cross, so one wave is over it for one tick alone.
+    const { tick, tile } = crossing(new YamaEncounter(), [30, 37]);
+    const { engine, events, to } = fight({
+      user: struck === USER ? tile : CLEAR,
+      partner: struck === PARTNER ? tile : CLEAR,
+      mechanics: waves,
+      inputs: { [tick - 1]: [pray(PrayerType.ProtectMagic)], [tick + 1]: [pray(PrayerType.ProtectRange)] },
+    });
+    const prayers = () => [actorOf(engine, struck).activePrayer, actorOf(engine, spared).activePrayer];
+    to(tick - 2);
+    engine.applyAction({ type: 'protectionPrayer', prayer: PrayerType.ProtectMagic });
+    to(tick - 1);
+    expect(prayers()).toEqual([PrayerType.ProtectMagic, PrayerType.ProtectMagic]);
+    to(tick);
+    expect(hits(engine, 'Waves')).toEqual([[tick, struck]]);
+    expect(prayers()).toEqual([null, PrayerType.ProtectMagic]);
+    engine.applyAction({ type: 'protectionPrayer', prayer: PrayerType.ProtectRange });
+    to(tick + 1);
+    expect(prayers()).toEqual([null, PrayerType.ProtectRange]);
+    // The chat is the user's: the injury line, then the refusal.
+    const lines = named(events, 'game_message').filter((event) => event.tick >= tick);
+    expect(lines).toHaveLength(struck === USER ? 2 : 0);
+  });
+
+  it('do not land on a partner killed earlier on the tick', () => {
+    const { tick, tile } = crossing(new YamaEncounter());
+    const { engine, encounter, to } = fight({ user: tile, partner: tile, mechanics: waves });
+    killPartnerOn(engine, encounter, tick);
+    to(tick);
+    expect(partnerIsAlive(engine)).toBe(false);
+    expect(hits(engine, 'Waves')).toEqual([[tick, USER]]);
   });
 });
 

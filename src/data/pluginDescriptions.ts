@@ -29,6 +29,7 @@ export const PLUGIN_DESCRIPTIONS = {
   // The general list, in panel order.
   animationSmoothing: 'Smooths the animations of players, NPCs and objects.',
   antiDrag: 'Keeps clicks on items, prayers and spells from becoming drags.',
+  arceuusTimers: 'Shows infobox timers for Death Charge, thralls and Mark of Darkness.',
   attackTimerMetronome: 'Counts down the ticks to your next attack.',
   bossHealthBar: "Shows the boss's health in an OSRS-style bar.",
   camera: "Changes the camera's zoom and pitch limits, its speed and its controls.",

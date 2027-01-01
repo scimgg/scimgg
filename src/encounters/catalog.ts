@@ -99,12 +99,14 @@ export const ENCOUNTER_CATALOG: readonly EncounterCatalogEntry[] = [
   // the player underneath used to). 2 plays back only.
   // 4: the base fight's void flares explode, and heal Yama, by the hitpoints they have left instead of
   // for 10-27 whatever they were. 3 plays back only.
+  // 5: a shadow wave's hit lands after that tick's attacks instead of before them, drops the protection
+  // prayer and refuses it for two ticks (five in Divine Severance). 4 plays back only.
   {
     kind: 'yama_p3',
     variantKinds: YAMA_VARIANT_KINDS,
     slug: 'yama',
     registered: true,
-    replayVersion: 4,
+    replayVersion: 5,
     partnerReplayVersion: 1,
   },
   // 3: six statues (Vardorvis added), respaced, so the blocked tiles around them moved. 1 and 2 play

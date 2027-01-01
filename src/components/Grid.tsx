@@ -130,6 +130,7 @@ import type { PlayerModelLoader } from '../rs/model/PlayerModelLoader';
 import type { SpotAnimModelLoader } from '../rs/model/SpotAnimModelLoader';
 import type { TextureLoader } from '../rs/texture/TextureLoader';
 import { TUTORIAL_REPLAY_ENTERED_EVENT } from '../tutorial/events';
+import type { ArceuusTimersOptions } from '../types/arceuusTimers';
 import type { CompactOrbId, CompactOrbsLayout } from '../types/compactOrbs';
 import { type CustomMenuSwap, parseCustomMenuSwaps } from '../types/customMenuSwaps';
 import type { EntityHiderOptions } from '../types/entityHider';
@@ -842,6 +843,8 @@ export interface GridProps {
   tickCounterOffsetY?: number;
   showTickCounterInfobox?: boolean;
   tickCounterMax?: number;
+  /** The Arceuus Timers plugin's infoboxes, null while it is off. */
+  arceuusTimers?: ArceuusTimersOptions | null;
   infoboxTextOutlineColor?: string;
   infoboxTextOutlineEnabled?: boolean;
   tickCounterFontSize?: number;
@@ -1664,6 +1667,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     tickCounterOffsetY,
     showTickCounterInfobox,
     tickCounterMax,
+    arceuusTimers,
     infoboxTextOutlineColor,
     infoboxTextOutlineEnabled,
     tickCounterFontSize,
@@ -2030,6 +2034,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     ? selectInfoboxes(simulationState, {
         showTickCounterInfobox: (showTickCounter ?? true) && (showTickCounterInfobox ?? true),
         tickCounterMax,
+        arceuusTimers,
       }).length
     : 0;
   const mobileSide = useMemo(
@@ -4069,6 +4074,8 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                           // Boosted level: a Magic potion lets you cast above base.
                           magicLevel: simulationState.stats.magic.current,
                           vengeanceCooldownTicks: simulationState.combatTimers.vengeanceCooldownTicks,
+                          deathChargeCooldownTicks: simulationState.combatTimers.deathChargeCooldownTicks,
+                          resurrectCooldownTicks: simulationState.combatTimers.resurrectCooldownTicks,
                         }}
                         objTypeLoader={objTypeLoader}
                         enumTypeLoader={enumTypeLoader}
@@ -4115,6 +4122,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                             tickCounterOrigin: tickCycleOrigin,
                             tickCounterColors,
                             tickCounterNumber,
+                            arceuusTimers,
                             infoboxTextOutlineColor,
                             infoboxTextOutlineEnabled,
                           }}
@@ -4169,6 +4177,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                           tickCounterOrigin: tickCycleOrigin,
                           tickCounterColors,
                           tickCounterNumber,
+                          arceuusTimers,
                           infoboxTextOutlineColor,
                           infoboxTextOutlineEnabled,
                         }}

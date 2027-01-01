@@ -1345,6 +1345,18 @@ describe('Yama shadow-wave damage', () => {
     expect(resolveEncounterConfig(contract.encounter).waves.damage).toEqual(expected);
   });
 
+  it('locks protection prayers for longer under Divine Severance alone', () => {
+    const lockouts = [
+      BASE_YAMA_CONFIG,
+      FORFEIT_BREATH_CONFIG,
+      GLYPHIC_ATTENUATION_CONFIG,
+      SENSORY_CLOUDING_CONFIG,
+      BLOODIED_BLOWS_CONFIG,
+      DIVINE_SEVERANCE_CONFIG,
+    ].map(({ encounter }) => resolveEncounterConfig(encounter).waves.prayerLockoutTicks);
+    expect(lockouts).toEqual([2, 2, 2, 2, 2, 5]);
+  });
+
   it('rolls fireballs up to the wiki figure rather than always dealing it', () => {
     expect(resolveEncounterConfig().fireballs.damage).toEqual([0, 20]);
   });

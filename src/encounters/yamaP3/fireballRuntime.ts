@@ -20,7 +20,11 @@ type PostTickInput = MechanicsInput &
     readonly beatInfo: constants.YamaBeatInfo;
     readonly didMeleeThisTick: boolean;
   };
-type HazardInput = MechanicsInput & PlayersInput & { readonly damages: EnvironmentalDamage[] };
+type HazardInput = MechanicsInput &
+  PlayersInput & {
+    readonly damages: EnvironmentalDamage[];
+    readonly waveHitsDue: readonly EnvironmentalDamage[];
+  };
 type VisualInput = MechanicsInput & { readonly tick: TickNumber; readonly defeated: boolean };
 type FireballPostTickContext = Pick<EncounterContext, 'tick' | 'tickEvents' | 'logEvent'>;
 type ActivePhasesInput = {
@@ -93,6 +97,7 @@ export class YamaFireballRuntime {
         sourceActorId: this.sourceActorId,
         damage: this.damage,
         damages: input.damages,
+        waveHitsDue: input.waveHitsDue,
       });
     }
   }

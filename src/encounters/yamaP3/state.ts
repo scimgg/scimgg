@@ -1,5 +1,6 @@
 import type { ActorId } from '../../core/actors/types';
 import { ACTIVE_ENCOUNTER_OUTCOME, type EncounterOutcome } from '../../core/encounters/outcome';
+import type { EnvironmentalDamage } from '../../core/encounters/types';
 import { PLAYER_ACTOR_ID } from '../../core/players/playerIds';
 import { mulberry32 } from '../../core/rng';
 import { voidFlareHash } from '../../npcs/yama/timing';
@@ -97,6 +98,8 @@ export type YamaSimulationState = {
   };
   readonly fireballs: YamaFireballState;
   readonly voidFlares: VoidFlareEncounterState;
+  /** Shadow-wave hits decided as this tick started, which land as it ends. Never outlives the tick. */
+  waveHitsDue: EnvironmentalDamage[];
   readonly lifecycle: {
     defeated: boolean;
     outcome: EncounterOutcome;
@@ -203,6 +206,7 @@ export function createYamaSimulationState(
       pendingSpawns: [],
       pendingImpacts: [],
     },
+    waveHitsDue: [],
     lifecycle: { defeated: false, outcome: ACTIVE_ENCOUNTER_OUTCOME },
   };
 }

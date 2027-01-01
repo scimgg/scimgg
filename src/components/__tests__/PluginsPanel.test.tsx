@@ -232,6 +232,10 @@ const baseProps: React.ComponentProps<typeof PluginsPanel> = {
   onStatusBarsToggle: noop,
   statusBarsShowValues: PERSISTED_SETTINGS_DEFAULTS.statusBarsShowValues,
   onStatusBarsShowValuesToggle: noop,
+  arceuusTimersEnabled: PERSISTED_SETTINGS_DEFAULTS.arceuusTimersEnabled,
+  onArceuusTimersToggle: noop,
+  arceuusTimers: PERSISTED_SETTINGS_DEFAULTS.arceuusTimers,
+  onArceuusTimersChange: noop,
   entityHiderEnabled: PERSISTED_SETTINGS_DEFAULTS.entityHiderEnabled,
   onEntityHiderToggle: noop,
   entityHider: PERSISTED_SETTINGS_DEFAULTS.entityHider,
@@ -816,6 +820,54 @@ describe('PluginsPanel Animation Smoothing', () => {
 
     view.rerender(<PluginsPanel {...props} animationSmoothingEnabled />);
     expect(toggle().getAttribute('aria-checked')).toBe('true');
+  });
+});
+
+describe('PluginsPanel Arceuus Timers', () => {
+  const defaults = PERSISTED_SETTINGS_DEFAULTS.arceuusTimers;
+  const optionRow = (row: HTMLElement, label: string) => {
+    const found = row.querySelector<HTMLElement>(`[data-search-id="${pluginSearchId('arceuusTimers', label)}"]`);
+    if (!found) throw new Error(`No ${label} row`);
+    return found;
+  };
+
+  it('groups a timer and a cooldown toggle under each spell, all on, and credits the Hub plugin', () => {
+    const { container } = render(<PluginsPanel {...baseProps} />);
+    const row = expandPluginRow(container, 'Arceuus Timers');
+    expect(
+      Array.from(row.querySelectorAll('.plugin-group'), (group) => [
+        group.querySelector('.plugin-group-label')?.textContent,
+        ...Array.from(group.querySelectorAll('.osrs-checkbox__label'), (label) => label.textContent),
+      ]),
+    ).toEqual([
+      ['Death Charge', 'Show Active Charge', 'Show Cooldown'],
+      ['Resurrected Thralls', 'Show Thrall Timer', 'Show Cooldown'],
+      ['Mark of Darkness', 'Show Timer', 'Show Cooldown'],
+    ]);
+    const checked = Array.from(row.querySelectorAll('[role="checkbox"]'), (box) => box.getAttribute('aria-checked'));
+    expect(checked).toEqual(Array(6).fill('true'));
+    expect(row.querySelector('.plugin-credit')?.textContent).toContain('Arceuus Timers by Mantic');
+    expect(getByLabel('[role="switch"]', 'Arceuus Timers').getAttribute('aria-checked')).toBe('true');
+  });
+
+  it.each([
+    ['Show Active Charge', 'deathCharge'],
+    ['Show Death Charge Cooldown', 'deathChargeCooldown'],
+    ['Show Thrall Timer', 'thrall'],
+    ['Show Thrall Cooldown', 'thrallCooldown'],
+    ['Show Mark of Darkness Timer', 'markOfDarkness'],
+    ['Show Mark of Darkness Cooldown', 'markOfDarknessCooldown'],
+  ] as const)('%s toggles %s alone, and resets it', (label, key) => {
+    const onArceuusTimersChange = vi.fn();
+    const props = { ...baseProps, onArceuusTimersChange };
+    const { container, rerender } = render(<PluginsPanel {...props} />);
+    const row = expandPluginRow(container, 'Arceuus Timers');
+    fireEvent.click(optionRow(row, label).querySelector('[role="checkbox"]')!);
+    expect(onArceuusTimersChange).toHaveBeenLastCalledWith({ ...defaults, [key]: false });
+
+    rerender(<PluginsPanel {...props} arceuusTimers={{ ...defaults, [key]: false }} />);
+    fireEvent.click(optionRow(row, label).querySelector('.setting-row__reset')!);
+    expect(onArceuusTimersChange).toHaveBeenLastCalledWith(defaults);
   });
 });
 

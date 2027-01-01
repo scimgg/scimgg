@@ -17,6 +17,7 @@ import type {
   EnvironmentalDamage,
   NpcMovementRequest,
 } from '../../core/encounters/types';
+import { CHAT_HIGHLIGHT_COLORS } from '../../core/events/gameMessages';
 import { canNpcActThisTurn } from '../../core/npcDeath';
 import { pursuePlayer } from '../../core/npcPursuit';
 import { NpcDefinitionCollection, type NpcDefinitionContext } from '../../core/npcs';
@@ -56,7 +57,14 @@ import {
 import type { YamaEncounterKind } from './contracts';
 import { buildYamaControls } from './controls';
 import { YamaFireballRuntime } from './fireballRuntime';
-import { YAMA_MAX_PARTNERS, yamaDuoSideOf, yamaPartyOnCommand, yamaPlayersIn, yamaPracticeSide } from './players';
+import {
+  YAMA_MAX_PARTNERS,
+  type YamaPlayer,
+  yamaDuoSideOf,
+  yamaPartyOnCommand,
+  yamaPlayersIn,
+  yamaPracticeSide,
+} from './players';
 import { YAMA_PURSUIT } from './pursuit';
 import {
   crashesOf,
@@ -67,6 +75,12 @@ import {
 } from './state';
 import { YamaVoidFlareCoordinator } from './voidFlareCoordinator';
 import { getWaveTiles, isWaveTile } from './waves';
+
+const WAVE_DAMAGE_SOURCE = 'Waves';
+/** Sent by all 42 wave hits in the packet captures, with or without a protection prayer to drop. */
+const WAVE_HIT_MESSAGE = [
+  { text: "You've been injured and can't use protection prayers!", color: CHAT_HIGHLIGHT_COLORS.red },
+] as const;
 
 const YAMA_WAVE_FALLBACK_BOUNDS = { minX: 17, maxX: 44, minY: 0, maxY: 45 };
 
@@ -85,6 +99,18 @@ function getNearestWavePosition(playerPos: Coordinate, wavePositions: Coordinate
   return nearest;
 }
 
+/** The contract's own rules, plus the line every shadow-wave hit sends as it lands. */
+function withWaveHitMessage(rules?: EncounterEngineRules): EncounterEngineRules {
+  return {
+    ...rules,
+    onPlayerDamageTaken: (info, ctx) => {
+      const result = rules?.onPlayerDamageTaken?.(info, ctx) ?? null;
+      if (info.sourceKind !== 'environment' || info.source !== WAVE_DAMAGE_SOURCE) return result;
+      return { ...(typeof result === 'string' ? { fail: result } : result), gameMessage: WAVE_HIT_MESSAGE };
+    },
+  };
+}
+
 /**
  * Which of the two ranged styles phase 3 opens on, rolled per fight.
  *
@@ -99,6 +125,7 @@ export class YamaEncounter implements Encounter {
   public readonly maxPartners: number | undefined;
 
   private readonly contract: YamaContractConfig;
+  private readonly engineRules: EncounterEngineRules;
   private readonly resolvedConfig: ResolvedYamaEncounterConfig;
   private readonly fireballRuntime: YamaFireballRuntime;
   private readonly voidFlareCoordinator: YamaVoidFlareCoordinator;
@@ -116,6 +143,7 @@ export class YamaEncounter implements Encounter {
 
   constructor(contract?: YamaContractConfig, encounterSeed?: number) {
     this.contract = contract ?? BASE_YAMA_CONFIG;
+    this.engineRules = withWaveHitMessage(this.contract.engineRules);
     this.resolvedConfig = resolveEncounterConfig(this.contract.encounter);
     this.kind = this.contract.kind;
     this.maxPartners = this.contract.contractId === null ? YAMA_MAX_PARTNERS : undefined;
@@ -205,20 +233,11 @@ export class YamaEncounter implements Encounter {
   }
 
   resolveHazards(ctx: EncounterContext, mechanicsEnabled: Partial<MechanicsConfig>): EnvironmentalDamage[] {
+    this.state.waveHitsDue = [];
     if (this.state.lifecycle.defeated) return [];
     const damages: EnvironmentalDamage[] = [];
     const players = yamaPlayersIn(ctx);
-
-    for (const { id, position } of players) {
-      if (!mechanicsEnabled.waves || ctx.tick === crashesOf(this.state.fireballs, id).shadowWaveImmunityTick) continue;
-      if (!isWaveTile(position[0], position[1], ctx.tick, this.state.run.waveConfig)) continue;
-      damages.push({
-        baseDamage: this.resolvedConfig.waves.damage,
-        attackType: 'typeless',
-        source: 'Waves',
-        targetId: id,
-      });
-    }
+    this.state.waveHitsDue = this.decideWaveHits(ctx.tick, players, mechanicsEnabled);
 
     this.voidFlareCoordinator.drainPendingImpacts(this.state.voidFlares, ctx, players, damages);
     this.practiceSide = yamaPracticeSide(mechanicsEnabled);
@@ -230,8 +249,41 @@ export class YamaEncounter implements Encounter {
       }
     }
 
-    this.fireballRuntime.resolveHazards(this.state.fireballs, ctx, { mechanics: mechanicsEnabled, players, damages });
+    this.fireballRuntime.resolveHazards(this.state.fireballs, ctx, {
+      mechanics: mechanicsEnabled,
+      players,
+      damages,
+      waveHitsDue: this.state.waveHitsDue,
+    });
     return damages;
+  }
+
+  /**
+   * Shadow waves catch whoever starts the tick on one, but land in `processPostTick`, after his own attacks:
+   * an attack landing on the same tick still meets the overhead the wave then drops (5 of 5 in the packet
+   * captures, `docs/encounters/yama-facts-spec.md`, "Shadow waves and protection prayers").
+   */
+  private decideWaveHits(
+    tick: number,
+    players: readonly YamaPlayer[],
+    mechanicsEnabled: Partial<MechanicsConfig>,
+  ): EnvironmentalDamage[] {
+    if (!mechanicsEnabled.waves) return [];
+    const { waves } = this.resolvedConfig;
+    return players
+      .filter(
+        ({ id, position: [x, y] }) =>
+          tick !== crashesOf(this.state.fireballs, id).shadowWaveImmunityTick &&
+          isWaveTile(x, y, tick, this.state.run.waveConfig),
+      )
+      .map(({ id, position }) => ({
+        baseDamage: waves.damage,
+        attackType: 'typeless',
+        source: WAVE_DAMAGE_SOURCE,
+        targetId: id,
+        playerPosition: [...position] as Coordinate,
+        disablesProtectionPrayersForTicks: waves.prayerLockoutTicks,
+      }));
   }
 
   /** Yama's turn: his swing. Void flares have no turn of their own; their fuse runs in `resolveHazards`. */
@@ -267,7 +319,11 @@ export class YamaEncounter implements Encounter {
   }
 
   processPostTick(ctx: EncounterContext, mechanicsEnabled: Partial<MechanicsConfig>): EnvironmentalDamage[] {
-    if (this.state.lifecycle.defeated) return [];
+    // Taken before the check below: the hits land even on the tick he dies. The engine skips a player who
+    // died earlier in the tick.
+    const waveHits = this.state.waveHitsDue;
+    this.state.waveHitsDue = [];
+    if (this.state.lifecycle.defeated) return waveHits;
     const beatInfo = getYamaBeatInfo(ctx.tick, this.resolvedConfig.attackPattern);
     const yama = ctx.world.getNpc(YAMA_ACTOR_ID);
     this.setAttackMechanics(mechanicsEnabled, ctx);
@@ -310,7 +366,7 @@ export class YamaEncounter implements Encounter {
       didMeleeThisTick: yamaState?.didPlanMelee === true,
     });
 
-    return [];
+    return waveHits;
   }
 
   getSnapshot(ctx: Pick<EncounterSnapshotContext, 'tick' | 'mechanics'>): YamaSnapshot {
@@ -365,8 +421,8 @@ export class YamaEncounter implements Encounter {
     }
   }
 
-  getEngineRules(): EncounterEngineRules | undefined {
-    return this.contract.engineRules;
+  getEngineRules(): EncounterEngineRules {
+    return this.engineRules;
   }
 
   getDefaultMechanicsConfig(): Partial<MechanicsConfig> {

@@ -1023,6 +1023,43 @@ const PLUGIN_ENTRIES: SearchEntry[] = [
     keywords: ['drag time', 'ms'],
   }),
 
+  plugin('arceuusTimers', 'Arceuus Timers', {
+    keywords: [
+      'arceuus',
+      'spell timers',
+      'spell cooldown',
+      'infobox timers',
+      'buff timers',
+      'death charge',
+      'thrall',
+      'mark of darkness',
+    ],
+  }),
+  pluginOption('arceuusTimers', 'Arceuus Timers', 'Show Active Charge', {
+    description: 'The kills your Death Charge can still pay out on.',
+    keywords: ['death charge', 'charges', 'spec restore'],
+  }),
+  pluginOption('arceuusTimers', 'Arceuus Timers', 'Show Death Charge Cooldown', {
+    description: 'The time until you can cast Death Charge again.',
+    keywords: ['recast', 'dc cooldown'],
+  }),
+  pluginOption('arceuusTimers', 'Arceuus Timers', 'Show Thrall Timer', {
+    description: 'The time your thrall has left.',
+    keywords: ['resurrect', 'ghost', 'skeleton', 'zombie', 'summon'],
+  }),
+  pluginOption('arceuusTimers', 'Arceuus Timers', 'Show Thrall Cooldown', {
+    description: 'The time until you can cast a Resurrect spell again.',
+    keywords: ['resurrect', 'recast'],
+  }),
+  pluginOption('arceuusTimers', 'Arceuus Timers', 'Show Mark of Darkness Timer', {
+    description: 'The time your Mark of Darkness has left.',
+    keywords: ['mod', 'demonbane'],
+  }),
+  pluginOption('arceuusTimers', 'Arceuus Timers', 'Show Mark of Darkness Cooldown', {
+    description: 'The time until you can cast Mark of Darkness again.',
+    keywords: ['mod', 'recast'],
+  }),
+
   plugin('attackTimerMetronome', 'Attack Timer Metronome', {
     keywords: [
       'attack timer',

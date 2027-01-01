@@ -1,7 +1,9 @@
 import { canCastSpell, hasRune, meetsSpellLevel, type SpellCastContext } from '../../core/combat/runeAvailability';
+import { getThrallVariant } from '../../core/thralls/thrallData';
 import { isCastableSpell, spellIconName } from '../../data/spellCatalog';
 import {
   CURE_ME_SPELL,
+  DEATH_CHARGE_SPELL,
   getSpellLevelRequirement,
   getSpellRuneRequirement,
   RUNE,
@@ -10,6 +12,7 @@ import {
 } from '../../data/spellRunes';
 import { packSprite } from '../../resourcePack';
 import type { SpellCategory, SpellFilterOptions } from '../../types/panelFilters';
+import type { CombatTimers } from '../../types/playerState';
 import type { SpellbookType } from '../../types/spellbook';
 
 export interface SpellSlot {
@@ -50,10 +53,12 @@ function spell(
   return { icon, label, category, level, runeTypes, ...(supported ? { supported: true } : {}) };
 }
 
-/** What decides whether the book draws a spell as castable: level, runes and Vengeance's cooldown. */
-export interface SpellbookCastContext extends SpellCastContext {
-  readonly vengeanceCooldownTicks?: number;
-}
+/** What decides how the book draws a spell: level and runes, then the cooldowns that fade its icon. */
+export interface SpellbookCastContext
+  extends SpellCastContext,
+    Readonly<Partial<Pick<CombatTimers, SpellIconCooldown>>> {}
+
+type SpellIconCooldown = 'vengeanceCooldownTicks' | 'deathChargeCooldownTicks' | 'resurrectCooldownTicks';
 
 interface SpellbookDefinition {
   type: SpellbookType;
@@ -74,8 +79,8 @@ export function isSpellSimulated(slot: SpellSlot): boolean {
 }
 
 /**
- * Whether a spell slot renders enabled (full-color, clickable) rather than
- * grayed out.
+ * Whether the player can use a spell: a click does something. A spell on cooldown still can be, since the
+ * server answers the click; only its icon fades ({@link spellIconOpacity}).
  *
  * Mirrors the live client's icon gate: a spell dims when the Magic level is too low,
  * and again when the runes are missing
@@ -85,8 +90,6 @@ export function isSpellSimulated(slot: SpellSlot): boolean {
  * encounter want.
  */
 export function isSpellSlotEnabled(slot: SpellSlot, castContext?: SpellbookCastContext | null): boolean {
-  // "the spell icon will be greyed out if the spell is on cooldown" (https://oldschool.runescape.wiki/w/Vengeance).
-  if (slot.label === VENGEANCE_SPELL && (castContext?.vengeanceCooldownTicks ?? 0) > 0) return false;
   if (castContext && !meetsSpellLevel(slot.label, castContext.magicLevel)) return false;
   if (slot.supported === true) {
     // A `supported` spell still has to be paid for when the engine knows its runes. Returning true
@@ -98,6 +101,36 @@ export function isSpellSlotEnabled(slot: SpellSlot, castContext?: SpellbookCastC
   }
   if (!isSpellSimulated(slot)) return false;
   return castContext ? canCastSpell(slot.label, castContext) : true;
+}
+
+/**
+ * How solid a spell's icon is while it is on cooldown: its normal icon drawn part-transparent, not the dark
+ * icon of a spell that cannot be cast. Jagex calls it "slightly greyed out", and 106/256 is fitted to the picture
+ * there: over 90% of the color values of both Vengeance icons come within 3 of 255
+ * (https://oldschool.runescape.wiki/w/Update:Architectural_Alliance).
+ */
+export const SPELL_COOLDOWN_OPACITY = 106 / 256;
+
+/**
+ * The cooldown that fades a spell's icon. Each is one the game sends the client in a varbit (RuneLite
+ * `gameval/VarbitID`: 2451, 12138, 12290).
+ * - Vengeance: "the spell icon will be greyed out if the spell is on cooldown" (https://oldschool.runescape.wiki/w/Vengeance).
+ * - Death Charge: from the cast, charges left or not, as players report it.
+ * - The Resurrect spells: by analogy with those two.
+ *
+ * Mark of Darkness has no such varbit (RuneLite times it from its chat message), so its icon is taken to stay lit.
+ */
+function iconCooldownOf(slot: SpellSlot): SpellIconCooldown | null {
+  if (slot.label === VENGEANCE_SPELL) return 'vengeanceCooldownTicks';
+  if (slot.label === DEATH_CHARGE_SPELL) return 'deathChargeCooldownTicks';
+  return getThrallVariant(slot.label) ? 'resurrectCooldownTicks' : null;
+}
+
+/** {@link SPELL_COOLDOWN_OPACITY} on cooldown. A spell that cannot be cast keeps its dark icon, unfaded. */
+export function spellIconOpacity(slot: SpellSlot, castContext?: SpellbookCastContext | null): number {
+  const cooldown = iconCooldownOf(slot);
+  const onCooldown = cooldown !== null && (castContext?.[cooldown] ?? 0) > 0;
+  return onCooldown && isSpellSlotEnabled(slot, castContext) ? SPELL_COOLDOWN_OPACITY : 1;
 }
 
 /**

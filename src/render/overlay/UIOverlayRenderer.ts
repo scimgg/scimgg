@@ -962,8 +962,15 @@ export class UIOverlayRenderer {
     };
   }
 
+  /** Whether the row under the health bar is a despawn timer's. A thrall expires too, but is untargetable and has no bar. */
   private static hasDespawnTimer(npc: NpcSnapshot): npc is NpcSnapshot & { spawnTick: number; despawnTick: number } {
-    return npc.alive && npc.spawnTick != null && npc.despawnTick != null && npc.despawnTick > npc.spawnTick;
+    return (
+      npc.alive &&
+      npc.untargetable !== true &&
+      npc.spawnTick != null &&
+      npc.despawnTick != null &&
+      npc.despawnTick > npc.spawnTick
+    );
   }
 
   /** The NPC's charge bar while it is drawn: from its start until the NPC drops it or dies. */

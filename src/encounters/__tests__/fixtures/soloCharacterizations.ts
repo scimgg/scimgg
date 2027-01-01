@@ -4,6 +4,8 @@ import type { RunCharacterization } from '../../../test/helpers/runCharacterizat
  * What `soloCharacterization.test.ts` pins, recorded on the engine that could only hold one character. Three hold
  * later changes too: a bolt effect's cue in the first run's events, Zulrah's start phase in its state, and Verzik's
  * melee rate, the hitpoints of her webs and Nylocas, and whom she targets among her settings.
+ * Every run that casts Arceuus spells also holds the thrall's expiry in its state and the game's reply to a cast
+ * on cooldown in its events, and Yama's holds the prayer lockout of his waves among his settings.
  */
 export const SOLO_CHARACTERIZATIONS: Readonly<Record<string, RunCharacterization>> = {
   'gear, supplies and special attacks': {
@@ -32,9 +34,9 @@ export const SOLO_CHARACTERIZATIONS: Readonly<Record<string, RunCharacterization
   },
   'Arceuus casts, a thrall and a kill': {
     ticks: 61,
-    state: 'df561f84',
+    state: '7a1678e0',
     damage: 'cca2c591',
-    events: '83238539',
+    events: '7fb54aef',
     log: '3f0c1b7c',
     draws: '1d66e4f4',
   },
@@ -48,50 +50,50 @@ export const SOLO_CHARACTERIZATIONS: Readonly<Record<string, RunCharacterization
   },
   yama_p3: {
     ticks: 37,
-    state: '231bca59',
+    state: '1cab3ed3',
     damage: '8868c9d6',
-    events: 'd85f11ba',
+    events: 'b3fd8efd',
     // Not that engine's own: it logged the user's death again for each hit that landed after it.
     log: '9ab0fbfd',
     draws: 'e21216b9',
   },
   inferno: {
     ticks: 14,
-    state: '4a59c7a8',
+    state: '79ca56b3',
     damage: '891ae946',
-    events: 'efc42993',
+    events: '2a33b97d',
     log: '48fa098a',
     draws: 'cb4f6c9c',
   },
   vardorvis: {
     ticks: 90,
-    state: 'bfc1362b',
+    state: 'bb9d565d',
     damage: '82fdb7f9',
-    events: '9a8846e4',
+    events: '034843ed',
     log: '9f7c18bf',
     draws: '1cb136d4',
   },
   zulrah: {
     ticks: 90,
-    state: '1fdfb1d6',
+    state: 'a66f973e',
     damage: 'c9896175',
-    events: '8dc9882b',
+    events: '0ecb5753',
     log: '26eca998',
     draws: '1eaa679c',
   },
   leviathan: {
     ticks: 32,
-    state: '2f6d3018',
+    state: '3f3bd5e3',
     damage: '7a3d32e5',
-    events: '6e40b5da',
+    events: '6259216c',
     log: 'e505006e',
     draws: '009ba91f',
   },
   verzik: {
     ticks: 90,
-    state: '84efa547',
+    state: 'f56a0ea3',
     damage: '2dd1d54d',
-    events: 'a2e79fc9',
+    events: 'b63d982e',
     log: 'b332b3d4',
     draws: '74cbd4c6',
   },

@@ -277,6 +277,8 @@ const MALFORMED_SETTINGS = {
   statusBarsEnabled: 'false',
   statusBarsShowValues: 'false',
   animationSmoothingEnabled: 'true',
+  arceuusTimersEnabled: 'false',
+  arceuusTimers: { thrall: 'no', deathCharge: 0 },
   entityHiderEnabled: 'true',
   entityHider: 'everything',
   tzhaarHpTrackerEnabled: 1,
@@ -1041,6 +1043,18 @@ describe('usePersistedSettings RuneLite camera defaults', () => {
     expect(result.current[0].infernoAdditions).toEqual(pillarDefaults);
     expect(result.current[0].colosseumAdditionsEnabled).toBe(false);
     expect(result.current[0].colosseumAdditions).toEqual(pillarDefaults);
+  });
+
+  it('ships Arceuus Timers on with every box, and keeps the ones switched off', () => {
+    const fresh = renderHook(() => usePersistedSettings());
+    expect(fresh.result.current[0].arceuusTimersEnabled).toBe(true);
+    expect(Object.values(fresh.result.current[0].arceuusTimers)).toEqual(Array(6).fill(true));
+    fresh.unmount();
+
+    writeSettings({ arceuusTimersEnabled: false, arceuusTimers: { thrall: false, deathCharge: 'no' } });
+    const { result } = renderHook(() => usePersistedSettings());
+    expect(result.current[0].arceuusTimersEnabled).toBe(false);
+    expect(result.current[0].arceuusTimers).toEqual({ ...PERSISTED_SETTINGS_DEFAULTS.arceuusTimers, thrall: false });
   });
 
   it('keeps stored plugin options key by key, defaulting any a stored blob lacks', () => {

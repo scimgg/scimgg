@@ -238,6 +238,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=41,yama_p3=4': '51f528fe',
     'engine=42,yama_p3=4': '51f528fe',
     'engine=43,yama_p3=4': '51f528fe',
+    // Shadow waves land after the tick's attacks and switch protection prayers off.
+    'engine=43,yama_p3=5': 'f59c18a3',
   },
   'yama_p3/divine-severance': {
     'engine=17,yama_p3=1': '34ad0f2f',
@@ -272,6 +274,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=41,yama_p3=4': '34ad0f2f',
     'engine=42,yama_p3=4': '34ad0f2f',
     'engine=43,yama_p3=4': '34ad0f2f',
+    // Shadow waves land after the tick's attacks and switch protection prayers off.
+    'engine=43,yama_p3=5': '8b4bf020',
   },
   'yama_p3/forfeit-breath': {
     'engine=17,yama_p3=1': '704eb408',
@@ -306,6 +310,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=41,yama_p3=4': '704eb408',
     'engine=42,yama_p3=4': '704eb408',
     'engine=43,yama_p3=4': '704eb408',
+    // Shadow waves land after the tick's attacks and switch protection prayers off.
+    'engine=43,yama_p3=5': '342ea883',
   },
   'yama_p3/sensory-clouding': {
     'engine=17,yama_p3=1': 'ab83b27c',
@@ -341,6 +347,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=41,yama_p3=4': 'e5a0db0e',
     'engine=42,yama_p3=4': 'e5a0db0e',
     'engine=43,yama_p3=4': 'e5a0db0e',
+    // Shadow waves land after the tick's attacks and switch protection prayers off.
+    'engine=43,yama_p3=5': 'd44265e1',
   },
   'yama_p3/bloodied-blows': {
     'engine=17,yama_p3=1': 'd3aa8b58',
@@ -375,6 +383,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=41,yama_p3=4': 'd3aa8b58',
     'engine=42,yama_p3=4': 'd3aa8b58',
     'engine=43,yama_p3=4': 'd3aa8b58',
+    // Shadow waves land after the tick's attacks and switch protection prayers off.
+    'engine=43,yama_p3=5': '3ad41ee4',
   },
   'yama_p3/glyphic-attenuation': {
     'engine=17,yama_p3=1': '2072ed75',
@@ -409,6 +419,8 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
     'engine=41,yama_p3=4': '2072ed75',
     'engine=42,yama_p3=4': '2072ed75',
     'engine=43,yama_p3=4': '2072ed75',
+    // Shadow waves land after the tick's attacks and switch protection prayers off.
+    'engine=43,yama_p3=5': '0b864be5',
   },
   'sol_heredit/no-modifiers': {
     'engine=17,sol_heredit=1': 'b891d3f8',

@@ -10,7 +10,8 @@ One recording shows it triggered: `sub-820`, a special-mode Great Olm raid. Four
 |---|---|---|
 | Level 94; Earth, Astral and Death runes. Rune quantities are not modelled, as for every spell | Wiki, [Vengeance](https://oldschool.runescape.wiki/w/Vengeance) | `src/data/spellRunes.ts` |
 | Casting takes no attack time, and the spell can be recast after 50 ticks | Wiki, same page | `src/core/timers.ts` `castVengeance`, `src/core/SimulationEngine.ts` |
-| The icon is grayed out during the cooldown | Wiki, same page | `isSpellSlotEnabled` in `src/components/GamePanel/spellbookFilterUtils.ts` |
+| The icon is "slightly greyed out" during the cooldown: the normal icon at 106/256 opacity, not the dark one of a spell that cannot be cast | Jagex's words and picture, [Architectural Alliance](https://oldschool.runescape.wiki/w/Update:Architectural_Alliance); the opacity is fitted to the picture | `spellIconOpacity` in `src/components/GamePanel/spellbookFilterUtils.ts` |
+| The faded spell still takes a click, which only brings "You can only cast vengeance spells every 30 seconds." | Capture: 32 replies, as late as 48 ticks into the cooldown | `isSpellSlotEnabled` in the same file, `castVengeance` in `src/core/SimulationEngine.ts` |
 | The cast is queued with the tick's other clicks, in order, so a staff equipped just before it pays for its runes, and an action lock drops it | Policy, the same as for a thrall | `cast_vengeance` in `src/core/SimulationEngine.ts` |
 | The cast plays graphic 726 | Capture: `sub-820` shows it on what look like self-casts, and RuneLite's older `GraphicID` list calls 726 Vengeance and 725 Vengeance Other. The game's own names have them the other way round | `src/rs/config/spotanimtype/SpotAnimID.ts` |
 | Recasting while it is still up only restarts the cooldown; two casts never stack | Policy | `castVengeance` |

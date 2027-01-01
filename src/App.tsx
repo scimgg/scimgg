@@ -437,6 +437,8 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
     tickAudioMetronomeEnabled,
     tickAudioMetronomeTock,
     tickAudioMetronomeVolume,
+    arceuusTimersEnabled,
+    arceuusTimers,
     statusBarsEnabled,
     statusBarsShowValues,
     annoyanceMuteEnabled,
@@ -4107,6 +4109,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
                             bossHealthBarShowPercentage={bossHealthBarState.showPercentage}
                             bossHealthBarPosition={bossHealthBarState.position}
                             onBossHealthBarPositionChange={bossHealthBarState.setPosition}
+                            arceuusTimers={arceuusTimersEnabled ? arceuusTimers : null}
                             infoboxTextOutlineColor={infoboxTextOutlineColor}
                             infoboxTextOutlineEnabled={infoboxTextOutlineEnabled}
                             chatboxVisible={effectiveChatboxVisible}
@@ -4447,6 +4450,10 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
             }
             cameraZoomIncrement={cameraZoomIncrement}
             onCameraZoomIncrementChange={(v) => updateSetting('cameraZoomIncrement', v)}
+            arceuusTimersEnabled={arceuusTimersEnabled}
+            onArceuusTimersToggle={() => updateSetting('arceuusTimersEnabled', !arceuusTimersEnabled)}
+            arceuusTimers={arceuusTimers}
+            onArceuusTimersChange={(options) => updateSetting('arceuusTimers', options)}
             attackTimerMetronomeEnabled={attackTimerMetronomeEnabled}
             onAttackTimerMetronomeToggle={() =>
               updatePluginSetting('attackTimerMetronomeEnabled', !attackTimerMetronomeEnabled)

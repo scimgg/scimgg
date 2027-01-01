@@ -680,6 +680,7 @@ describe('TooltipProvider', () => {
       const simulationState = {
         currentTick: 1,
         encounter: lobbySnapshot(),
+        npcs: [],
         combatTimers: {
           statDecayLocks: {},
           deathChargeActiveTicks: 0,

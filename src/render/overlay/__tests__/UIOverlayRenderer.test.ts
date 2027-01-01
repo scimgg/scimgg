@@ -2264,15 +2264,22 @@ describe('NPC Attack Timer Metronome bars', () => {
     renderer.setTerrainHeights(null);
     const timed = cooldownNpc('flare', { nextAttackTick: 8, attackSpeed: 4 }, { spawnTick: 0, despawnTick: 20 });
     const untimed = cooldownNpc('yama', { nextAttackTick: 8, attackSpeed: 4 });
+    // It expires, but being untargetable it has no despawn bar to make room for.
+    const thrall = cooldownNpc(
+      'thrall',
+      { nextAttackTick: 8, attackSpeed: 4 },
+      { spawnTick: 0, despawnTick: 20, untargetable: true },
+    );
     const queue = createQueue();
 
-    renderer.buildNpcTimerBars(queue, projection, [timed, untimed], 4);
-    renderer.buildNpcAttackTimerBars(queue, projection, [timed, untimed], 4);
+    renderer.buildNpcTimerBars(queue, projection, [timed, untimed, thrall], 4);
+    renderer.buildNpcAttackTimerBars(queue, projection, [timed, untimed, thrall], 4);
 
     expect(queue.timerBars).toMatchObject([
       { key: 'npc-timerbar-flare', screenY: 202 },
       { key: 'npc-attack-timer-flare', screenY: 211 },
       { key: 'npc-attack-timer-yama', screenY: 202 },
+      { key: 'npc-attack-timer-thrall', screenY: 202 },
     ]);
   });
 

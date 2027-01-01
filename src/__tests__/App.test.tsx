@@ -3525,7 +3525,7 @@ describe('App Mobile Restart stone', () => {
 
 // The arena only mounts once the cache reports loaded, and this is the only
 // suite here that needs it mounted rather than merely reachable.
-describe('App Status Bars values', () => {
+describe('App plugin options', () => {
   beforeEach(() => {
     cacheBootstrapTestState.isFullyLoaded = true;
   });
@@ -3546,6 +3546,21 @@ describe('App Status Bars values', () => {
     expect(arenaProps.current?.statusBarsShowValues).toBe(false);
     const stored = JSON.parse(localStorage.getItem('osrs-yama-settings') ?? '{}');
     expect(stored.statusBarsShowValues).toBe(false);
+  }, 30000);
+
+  it('hands the arena the Arceuus Timers options, and null once the plugin is off', () => {
+    localStorage.removeItem('osrs-yama-settings');
+    render(<App />);
+    expect(arenaProps.current?.grid?.arceuusTimers).toMatchObject({ thrall: true, deathChargeCooldown: true });
+    fireEvent.click(screen.getByTitle('Open Plugins'));
+    fireEvent.click(screen.getByText('Arceuus Timers'));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show Thrall Timer' }));
+    expect(arenaProps.current?.grid?.arceuusTimers).toMatchObject({ thrall: false, deathChargeCooldown: true });
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Arceuus Timers' }));
+    expect(arenaProps.current?.grid?.arceuusTimers).toBeNull();
+    const stored = JSON.parse(localStorage.getItem('osrs-yama-settings') ?? '{}');
+    expect(stored).toMatchObject({ arceuusTimersEnabled: false, arceuusTimers: { thrall: false } });
   }, 30000);
 });
 

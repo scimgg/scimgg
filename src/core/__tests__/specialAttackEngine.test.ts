@@ -19,6 +19,7 @@ import { isNpcBound, type NpcActor } from '../actors/NpcActor';
 import type { DamageAppliedInfo } from '../combat/CombatSystem';
 import { applyOnFireSpecialAttackEffects } from '../combat/player/specialAttacks/postHitEffects';
 import { SPECIAL_ATTACK_REGISTRY } from '../combat/player/specialAttacks/registry';
+import { isCoreEvent } from '../events/types';
 import { recordNpcLethalTransition } from '../npcDeath';
 import { SimulationEngine } from '../SimulationEngine';
 import type { WorldState } from '../WorldState';
@@ -448,7 +449,7 @@ describe('Death Charge events', () => {
 });
 
 describe('Death Charge infoboxes', () => {
-  it('shows the charge count while live, and the cooldown once it is spent', () => {
+  it('shows the charge count while live, and the cooldown from the cast', () => {
     const harness = boot({ rite: true, voidFlares: true });
     const ids = flares(harness);
     harness.engine.castDeathCharge();
@@ -456,9 +457,8 @@ describe('Death Charge infoboxes', () => {
     const live = selectInfoboxes(harness.engine.getState()).find((box) => box.id === 'death-charge');
     expect(live?.text).toBe('2');
     expect(live?.tooltipDetail).toContain('2 kills left');
-    // The cooldown box stays hidden while the buff is live, or it would render a second countdown
-    // identical to the window's — they are both 100 ticks and start together.
-    expect(selectInfoboxes(harness.engine.getState()).some((box) => box.id === 'death-charge-cooldown')).toBe(false);
+    const cooling = selectInfoboxes(harness.engine.getState()).find((box) => box.id === 'death-charge-cooldown');
+    expect(cooling?.ticksRemaining).toBe(DEATH_CHARGE_COOLDOWN_TICKS);
 
     killNpc(harness, ids[0]);
     expect(selectInfoboxes(harness.engine.getState()).find((box) => box.id === 'death-charge')?.text).toBe('1');
@@ -507,6 +507,63 @@ describe('Death Charge cast plumbing', () => {
       expect(selfCast?.spotAnimId).toBe(spotAnimId);
       expect(selfCast?.animationId, 'human_cast_selfimbue').toBe(8970);
     }
+  });
+});
+
+describe('a cast its cooldown refuses', () => {
+  const PENDING = 'You already have a Death Charge pending on you.';
+  const COOLDOWN = 'You can only cast Death Charge every 60 seconds.';
+  /** Clicks the spell and plays the tick, returning the chat lines it brought. */
+  const click = ({ engine }: Harness, type: 'castDeathCharge' | 'castMarkOfDarkness'): string[] => {
+    engine.applyAction({ type });
+    return step(engine);
+  };
+  const step = (engine: SimulationEngine): string[] => {
+    engine.advanceTick(PLAYER);
+    return engine
+      .getLastTickEvents()
+      .flatMap((event) =>
+        isCoreEvent(event, 'game_message') && event.kind === 'game' ? event.segments.map(({ text }) => text) : [],
+      );
+  };
+
+  it('says Death Charge is pending while a charge is left, and how often it can be cast once spent', () => {
+    const harness = boot({ rite: true, voidFlares: true });
+    const ids = flares(harness);
+    expect(click(harness, 'castDeathCharge')).toEqual([]);
+    expect(click(harness, 'castDeathCharge')).toEqual([PENDING]);
+    // Once, with the next tick, and not again.
+    expect(step(harness.engine)).toEqual([]);
+    killNpc(harness, ids[0]);
+    expect(click(harness, 'castDeathCharge')).toEqual([PENDING]);
+    killNpc(harness, ids[1]);
+    expect(click(harness, 'castDeathCharge')).toEqual([COOLDOWN]);
+  });
+
+  it('says Mark of Darkness was just cast, until it can be again', () => {
+    const harness = boot();
+    harness.player.combatTimers = { ...harness.player.combatTimers, markOfDarknessCooldownTicks: 0 };
+    expect(click(harness, 'castMarkOfDarkness')).toEqual([]);
+    expect(click(harness, 'castMarkOfDarkness')).toEqual(['You just cast Mark of Darkness.']);
+    while (harness.player.combatTimers.markOfDarknessCooldownTicks > 0) step(harness.engine);
+    expect(click(harness, 'castMarkOfDarkness')).toEqual([]);
+  });
+
+  it.each(['castDeathCharge', 'castMarkOfDarkness'] as const)('changes nothing else: %s', (type) => {
+    const harness = boot({ rite: true });
+    harness.engine.applyAction({ type });
+    const { combatTimers } = harness.player;
+    const before = structuredClone(harness.engine.getState());
+    harness.engine.applyAction({ type });
+    expect(harness.player.combatTimers).toBe(combatTimers);
+    expect(harness.engine.getState()).toEqual(before);
+  });
+
+  it('says nothing of the cooldown when the runes are gone too', () => {
+    const harness = boot();
+    click(harness, 'castDeathCharge');
+    harness.player.combatSupplies = { ...harness.player.combatSupplies, runePouch: null };
+    expect(click(harness, 'castDeathCharge')).toEqual([]);
   });
 });
 

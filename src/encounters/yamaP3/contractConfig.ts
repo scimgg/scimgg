@@ -71,6 +71,8 @@ export interface YamaEncounterConfig {
   };
   waves?: {
     damage?: DamageValue;
+    /** Ticks from a hit until protection prayers work again. See {@link WAVE_PRAYER_LOCKOUT_TICKS}. */
+    prayerLockoutTicks?: number;
     periodTicks?: number;
     deltas?: readonly number[];
     speedTilesPerTick?: number;
@@ -123,6 +125,7 @@ export interface ResolvedYamaEncounterConfig {
   };
   waves: {
     damage: DamageValue;
+    prayerLockoutTicks: number;
     periodTicks: number;
     deltas: readonly number[];
     speedTilesPerTick: number;
@@ -263,6 +266,18 @@ const BASE_WAVE_DAMAGE: DamageValue = [16, 20];
 const SIGIL_WAVE_DAMAGE: DamageValue = [28, 35];
 
 /**
+ * Ticks from a shadow-wave hit until a protection prayer can be switched on again: refused on the hit
+ * tick and the one after, accepted on hit+2. Packet captures have a click refused at hit+1 and accepted
+ * at hit+2. Derivation: `docs/encounters/yama-facts-spec.md`, "Shadow waves and protection prayers".
+ */
+const WAVE_PRAYER_LOCKOUT_TICKS = 2;
+/**
+ * Divine Severance's is longer: refused at hit+4 in yama_divine_severance.txt (3703) and accepted at
+ * hit+5 in yama-contract-of-divine-severance-packet-data-1.txt (1133). One observation each way.
+ */
+const DIVINE_WAVE_PRAYER_LOCKOUT_TICKS = 5;
+
+/**
  * "Getting caught in this attack will deal up to 20 damage per explosion" (wiki,
  * Yama/Strategies § Phase 3). "Up to" is a roll. No capture isolates a fireball hitsplat, so
  * nothing constrains it.
@@ -283,6 +298,7 @@ export function resolveEncounterConfig(partial?: YamaEncounterConfig): ResolvedY
     },
     waves: {
       damage: partial?.waves?.damage ?? BASE_WAVE_DAMAGE,
+      prayerLockoutTicks: partial?.waves?.prayerLockoutTicks ?? WAVE_PRAYER_LOCKOUT_TICKS,
       periodTicks: partial?.waves?.periodTicks ?? DEFAULT_WAVE_PERIOD,
       deltas: partial?.waves?.deltas ?? DEFAULT_WAVE_DELTAS,
       speedTilesPerTick: partial?.waves?.speedTilesPerTick ?? DEFAULT_WAVE_SPEED,
@@ -423,6 +439,7 @@ export const DIVINE_SEVERANCE_CONFIG: YamaContractConfig = {
       continuousHp: 81,
     },
     autoAttacks: { rangedMagicPrayerReduction: { type: 'block' } },
+    waves: { prayerLockoutTicks: DIVINE_WAVE_PRAYER_LOCKOUT_TICKS },
   }),
   engineRules: {
     // Two ticks of protection: the activation tick and the one after it. Read this from

@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { SpellCastContext } from '../../../core/combat/runeAvailability';
+import { THRALL_VARIANTS } from '../../../core/thralls/thrallData';
 import { getAutocastableSpells } from '../../../data/spellCatalog';
 import { RUNE } from '../../../data/spellRunes';
 import { createEmptyInventory } from '../../../types/inventory';
 import type { SpellCategory, SpellFilterOptions } from '../../../types/panelFilters';
-import { SPELL_FILTER_DEFAULTS } from '../../../types/panelFilters';
+import { ALL_SPELL_CATEGORIES, SPELL_FILTER_DEFAULTS } from '../../../types/panelFilters';
 import {
   ANCIENT_GRID,
   ARCEUUS_GRID,
@@ -13,10 +14,13 @@ import {
   isSpellSimulated,
   isSpellSlotEnabled,
   LUNAR_GRID,
+  passesSpellFilter,
   SELECTABLE_SPELLBOOKS,
   SPELLBOOKS,
+  type SpellbookCastContext,
   STANDARD_GRID,
   sortSpellGrid,
+  spellIconOpacity,
 } from '../spellbookFilterUtils';
 
 const allShown: SpellFilterOptions = SPELL_FILTER_DEFAULTS;
@@ -404,6 +408,53 @@ describe('STANDARD_GRID', () => {
   it('is a selectable book', () => {
     expect(SPELLBOOKS.standard.grid).toBe(STANDARD_GRID);
     expect(SELECTABLE_SPELLBOOKS).toContain('standard');
+  });
+});
+
+describe('a spell on cooldown', () => {
+  const paid: SpellbookCastContext = {
+    equipment: {},
+    inventory: Object.values(RUNE).map((id) => ({ id })),
+    runePouch: null,
+    magicLevel: 99,
+  };
+  const everyCooldown = { vengeanceCooldownTicks: 1, deathChargeCooldownTicks: 1, resurrectCooldownTicks: 1 };
+  const castable = [...ARCEUUS_GRID, ...LUNAR_GRID].filter((slot) => isSpellSlotEnabled(slot, paid));
+
+  it('fades Vengeance, Death Charge and the nine Resurrect spells alone, each by its own cooldown', () => {
+    const fadedBy = (cooldown: Partial<SpellbookCastContext>) =>
+      castable.filter((slot) => spellIconOpacity(slot, { ...paid, ...cooldown }) < 1).map(({ label }) => label);
+    expect(fadedBy({})).toEqual([]);
+    expect(fadedBy({ vengeanceCooldownTicks: 1 })).toEqual(['Vengeance']);
+    expect(fadedBy({ deathChargeCooldownTicks: 1 })).toEqual(['Death Charge']);
+    expect(fadedBy({ resurrectCooldownTicks: 1 }).sort()).toEqual(
+      THRALL_VARIANTS.map(({ spellName }) => spellName).sort(),
+    );
+    // The game sends no cooldown for it to follow.
+    expect(castable.map(({ label }) => label)).toContain('Mark of Darkness');
+  });
+
+  it('can still be used, and no filter hides it', () => {
+    const context = { ...paid, ...everyCooldown };
+    expect(castable.filter((slot) => !isSpellSlotEnabled(slot, context))).toEqual([]);
+    const hideAll = { ...SPELL_FILTER_DEFAULTS, showLackLevel: false, showLackRunes: false };
+    const visible = (runeContext: SpellbookCastContext) =>
+      castable.filter((slot) =>
+        passesSpellFilter(slot, new Set(ALL_SPELL_CATEGORIES), hideAll, { baseMagicLevel: 99, runeContext }),
+      );
+    expect(visible(context)).toEqual(visible(paid));
+    expect(visible(context).map(({ label }) => label)).toContain('Death Charge');
+  });
+
+  it('is inert, with the dark icon unfaded, without its runes or level, cooldown or not', () => {
+    const deathCharge = ARCEUUS_GRID.find((slot) => slot.label === 'Death Charge')!;
+    for (const lacking of [{ inventory: [] }, { magicLevel: 79 }]) {
+      for (const cooldown of [{}, everyCooldown]) {
+        const context = { ...paid, ...lacking, ...cooldown };
+        expect(isSpellSlotEnabled(deathCharge, context)).toBe(false);
+        expect(spellIconOpacity(deathCharge, context)).toBe(1);
+      }
+    }
   });
 });
 

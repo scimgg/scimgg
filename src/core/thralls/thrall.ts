@@ -85,6 +85,7 @@ export function createThrallActor(input: {
 }): NpcActor<ThrallState> {
   const { variant, position, tick } = input;
   const visuals = THRALL_KIND_VISUALS[variant.kind];
+  const expiresTick = tick + input.durationTicks;
   return thrallDefinition.createActor(
     {
       id: `thrall-${tick}`,
@@ -106,6 +107,8 @@ export function createThrallActor(input: {
       blocksNpcMovement: false,
       passThruNpcs: true,
       spawnTick: tick,
+      // Published in the snapshot, for its infobox.
+      despawnTick: expiresTick,
       combat: {
         attackSpeed: THRALL_ATTACK_SPEED,
         attackRange: ATTACK_RANGE[variant.kind],
@@ -118,7 +121,7 @@ export function createThrallActor(input: {
     },
     {
       spellName: variant.spellName,
-      expiresTick: tick + input.durationTicks,
+      expiresTick,
       firstAttackTick: tick + THRALL_SPAWN_SEQ_TICKS,
       lastPlayerAttackTick: null,
       playerTargetId: null,

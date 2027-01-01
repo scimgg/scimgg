@@ -58,7 +58,7 @@ the same session (ticks 911–927). The facts are in
 | P3 starting HP | Wiki: contracts transition at ~75%/~50%; base at 1/3. Captured openings fall on both sides of half (index above): Bloodied 73 under 1500, Sensory 4 and 8 over 1250 | Practice initialization, not an exact transition: `boss.hp` = `floor(pool / 2)` (base `floor(pool / 3)`). The suite allows `bossMaxHp / 30` either side, a fitted allowance |
 | Special cadence | Packet-verified: casts every 7 ticks from control+12 in cycles of 10, specials on capture ordinals 6 and 9. Base shares this grid but also specials on ordinal 2 in its first cycle only | `beatsPerCycle: 10, fireballBeats: [0,3,7], snapFireballBeats: [0,7], voidFlareBeats: [8]` (sim beats run one ahead of capture ordinals); base adds `firstCycleSnapFireballBeats: [0,3,7]` |
 | Prayer penetration | Packet-derived, by style (§5) | ranged/magic `reduce` 12%; melee `reduce` 48% |
-| Shadow waves | Packet-verified (§5) | deltas `[0,15,22]` incl. first cycle, `randomOffsets`, damage `[28, 35]`. Wave/fire-streak frequency is not changed (unverified) |
+| Shadow waves | Packet-verified (§5) | deltas `[0,15,22]` incl. first cycle, `randomOffsets`, damage `[28, 35]`, protection prayers refused for 2 ticks (Divine Severance 5). Wave/fire-streak frequency is not changed (unverified) |
 | Void flare HP | Max 140 (`monsters.json`); P3 flares spawn at half, 71 | `voidFlares.hp: 71` |
 | Void flare fuse | Packet-verified: detonation at add + 3 + E/30 + 2, E = fuse bar `endtime`. P3 beat pairs and Divine drumbeat singles carry E=600 (explode add+25); base P3 melee-swing singles E=360 (add+17); P1/P2's add+26 is E=630. Untargetable until add+3, when both bars appear. No contract melee-flare detonation is measured: `glyphic2` records an E=360 single at control+33 that ends without detonating | `VOID_FLARE_CHARGE_TICKS = 25`, `MELEE_VOID_FLARE_CHARGE_TICKS = 17` |
 | Void flare pair cadence | Two flares at capture control+61, +131, … in every capture | `voidFlareBeats: [8]` |
@@ -117,6 +117,7 @@ Voidflares continuously. Voidflare explosions are lethal."
 | No penetration | `rangedMagicPrayerReduction: { type: 'block' }`; melee keeps the sigil `reduce` 48% | Recorded prayed ranged/magic P3 hits were zero (24 in `divine1`, 13 in `divine2`); the sim blocks those styles and keeps its melee policy. No prayed melee landing is recorded |
 | Continuous flares | `voidFlares.continuous`, `continuousIntervalTicks: 20` | Observed: ONE extra flare every 20 ticks from fight start through both transitions, **on top of** the beat pair. Base and forfeit captures have no drumbeat. The fight-long phase is not reproducible in a P3-only sim, so the simulator anchors it to P3 sim ticks with `tick % 20 === 0` and spawns it only while fewer than `maxActive` (4) flares are alive (`voidFlareCoordinator.ts`); both are simulator policy |
 | Lethal explosions | `voidFlares.explosionDamage: 'lethal'` | Lethal explosions heal Yama nothing |
+| Wave prayer lockout | `waves.prayerLockoutTicks: 5` | Refused at hit+4 and accepted at hit+5, one observation each ([§5](#shadow-waves-and-protection-prayers)) |
 | Flare HP | `continuousHp: 81` (`hp` stays 71) | Applies to the drumbeat flares only: across 36 flares in both divine captures every drumbeat flare dies to an 81 hitsplat and every beat-pair flare to 71 (NPC hitsplats are clamped to HP removed). The wiki reads as if all flares change |
 
 ### 2.2 Forfeit Breath
@@ -315,6 +316,9 @@ controlled unprayed hits at several HP levels could bound it (§3).
 - Fireball damage `[0, 20]` is unmeasured (§5).
 - No contract melee-flare detonation is measured (§1).
 - Whether contract specials do more damage (wiki says so, no values).
+- Divine Severance's wave lockout of 5 ticks: the only value that fits both of its clicks, but there is
+  only one each way ([§5](#shadow-waves-and-protection-prayers)). A click on hit+3 to hit+5 in another
+  Divine run would test it.
 
 ## 4. Engine seams
 
@@ -425,7 +429,8 @@ range, no void-flare explosion, no death-clamped splat):
 | sigil contracts | 28 28 29 31 31 33 35 | 3 of 5 | `[28, 35]` |
 
 Both bands are uniform over what was observed; true floors may be lower (base especially). Neither
-glyphic capture contributes (every contact coincides with an auto or a death clamp).
+glyphic capture contributes (every contact coincides with an auto or a death clamp). A hit also switches
+protection prayers off ([below](#shadow-waves-and-protection-prayers)).
 
 **Fireballs are `[0, 20]`** ("up to 20 damage per explosion", Yama/Strategies § Phase 3), unmeasured:
 no capture isolates a fireball hitsplat (the sensory capture has 130 overlay tile-ticks,
@@ -570,6 +575,34 @@ Contracts share the cadence (cycle bases at control+12+70k) but use deltas `[0,1
 three waves in the first cycle; the divine captures read `[0,15|16,22|23]`. The ±1 delta difference
 is consistent across contract captures (medium confidence it is intentional rather than noise).
 
+#### Shadow waves and protection prayers
+
+A wave hit drops the protection prayer on its own tick and refuses a new one for a few ticks. The Wiki says
+the waves leave "protection prayers disabled briefly" (Yama/Strategies), with no length. Packet ticks are
+each file's own; the private recordings are 418 of the base fight, all phases.
+
+| Rule | Packet captures | Private recordings |
+|---|---|---|
+| The hit sends "You've been injured and can't use protection prayers!" in red, prayer up or not | 42 of 42 hits | 137 damaging hits sent it |
+| It drops a protection prayer on the hit tick | Every one that was up | 113 of 113 up the tick before |
+| Offensive prayers stay on | | 131 of 132; the other was the player switching |
+| A click on hit+1 is refused | `yama-contract-of-glyphic-attenuation-packet-data-1.txt` 17543 (hit 17542) | All 9 refused clicks were on hit+1 |
+| A click on hit+2 works | `yama-packet-data.txt` 934 (hit 932), `yama_forfeit_breath.txt` 472 (hit 470) | 20 had protection back on hit+2; in two, an attack landing then was reduced to 2 |
+| Divine Severance: refused on hit+4, works on hit+5 | `yama_divine_severance.txt` 3703 (hit 3699); `yama-contract-of-divine-severance-packet-data-1.txt` 1133 (hit 1128) | No Divine run |
+| An attack of his landing on the same tick comes first and meets the overhead | 5 of 5, splats 0, 0, 0, 5 and 1 listed before the wave's (below) | |
+
+The five: `yama-contract-of-glyphic-attenuation-packet-data-2.txt` 19194,
+`yama-contract-of-glyphic-attenuation-packet-data-p3-void-flare-explosions.txt` 6072 and 6930,
+`yama-contract-of-glyphic-attenuation-packet-data-1.txt` 17557 and
+`yama-normal-contract-long-p3-packet-data.txt` 3367.
+
+Shipped: `waves.prayerLockoutTicks`, 2 and Divine Severance 5, as
+`EnvironmentalDamage.disablesProtectionPrayersForTicks`. `YamaEncounter` decides the hit in `resolveHazards`,
+against the tile the player starts the tick on, and lands it from `processPostTick`, after his attacks.
+Simulator policy: an attack that kills the player stops that tick's wave, and a wave decided on the tick Yama
+dies still lands. The same line also comes without damage as a phase changes; that is not a wave, and only
+phase 3 is simulated.
+
 #### Melee swings
 
 Phase 3 Yama stays in the centre and swings only at a player beside him: "Unlike the previous phases in
@@ -670,8 +703,8 @@ marked † rest on those counts alone, and so do the lists after the table where
 
 - **His stats** are taken not to change with two players. No source is recorded for it here, and the recordings
   were not used to check it.
-- **Waves** are taken to be one schedule checked on each player's own tile, and the wave immunity to be each
-  player's own. Not measured.
+- **Waves** are taken to be one schedule checked on each player's own tile, and the wave immunity and the
+  prayer lockout to be each player's own. Not measured.
 - **A flare corner a player stands on** (§3) is still not seen: 0 of 609 spawns.
 - **Solo, landing square.** Duos land on the 3x3 square above, while the user's own start is drawn from
   5x5 (`PLAYER_LANDING_MIN`, `PLAYER_LANDING_MAX`). Solo landings were not measured, and nothing is changed.

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AudioEngine } from '../../../audio/AudioEngine';
 import { coreAudioRules } from '../../../audio/coreAudioRules';
 import { EventAudioPlayer } from '../../../audio/EventAudioPlayer';
+import { selectInfoboxes } from '../../../components/InfoBox/selectInfoboxes';
 import { getSpellRuneRequirement, RUNE, SPELL_LEVEL_REQUIREMENTS } from '../../../data/spellRunes';
 import { lobbySnapshot } from '../../../test/helpers/encounterSnapshot';
 import type { Coordinate, MechanicsConfig } from '../../../types/simulation';
@@ -288,6 +289,15 @@ describe('casting a thrall', () => {
     const castTick = f.engine.currentTick;
     const state = f.thralls()[0] as NpcActor & { state: { expiresTick: number } };
     expect(state.state.expiresTick).toBe(castTick + duration);
+
+    // Its infobox counts the same time, down to the thrall's last tick.
+    const timer = () => selectInfoboxes(f.engine.getState()).find(({ id }) => id === 'thrall')?.ticksRemaining;
+    expect(timer()).toBe(duration);
+    f.runTo(castTick + duration - 1);
+    expect(timer()).toBe(1);
+    f.step();
+    expect(f.thralls()).toHaveLength(0);
+    expect(timer()).toBeUndefined();
   });
 
   it('defaults the Master Combat Achievements toggle off', async () => {
@@ -365,9 +375,30 @@ describe('casting a thrall', () => {
       expect(f.events.some((event) => isCoreEvent(event, 'spell_self_cast'))).toBe(false);
     }
 
-    it('during the cooldown', () => {
+    const messages = (f: ReturnType<typeof fixture>) =>
+      f.events.flatMap((event) => (isCoreEvent(event, 'game_message') ? event.segments.map(({ text }) => text) : []));
+
+    it('during the cooldown, with the game message', () => {
       const f = fixture();
       expectRefused(f, () => f.runTo(f.engine.currentTick + 10));
+      expect(messages(f)).toEqual(['You can only cast resurrection spells every 10 seconds.']);
+    });
+
+    it.each<[string, (f: ReturnType<typeof fixture>) => void]>([
+      ['the book of the dead', (f) => f.engine.setInventory(GREATER_RUNES.map((id) => ({ id })))],
+      [
+        'prayer',
+        (f) => {
+          f.player.prayerState = { ...f.player.prayerState, points: 5 };
+          f.player.stats.prayer.current = 5;
+        },
+      ],
+      ['its runes', (f) => f.engine.setInventory([{ id: BOOK_OF_THE_DEAD_ITEM_ID }])],
+      ['the Arceuus book', (f) => f.engine.setCombatSupplies({ ...f.player.combatSupplies, spellbook: 'standard' })],
+    ])('during the cooldown, without the cooldown message, when it lacks %s too', (_name, lose) => {
+      const f = fixture();
+      expectRefused(f, () => lose(f));
+      expect(messages(f)).toEqual([]);
     });
 
     it('without the Book of the Dead', () => {

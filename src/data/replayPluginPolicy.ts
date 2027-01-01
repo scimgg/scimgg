@@ -28,6 +28,8 @@ export const REPLAY_PLUGIN_POLICY = {
   whispererAdditions: 'snapshot',
   animationSmoothing: 'viewer',
   antiDrag: 'viewer',
+  // Its boxes come from the recorded timers; which ones show is up to the viewer.
+  arceuusTimers: 'viewer',
   attackTimerMetronome: 'snapshot',
   bossHealthBar: 'viewer',
   camera: 'viewer',

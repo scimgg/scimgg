@@ -25,6 +25,11 @@ import {
 import { INNER_ZOOM_LEVEL_MAX, INNER_ZOOM_LEVEL_MIN } from '../render/projections/Projection3D';
 import { ReplayUiPositionSchema, ReplayUiScaleSchema } from '../replay/format/presentationFormat';
 import {
+  type ArceuusTimersOptions,
+  DEFAULT_ARCEUUS_TIMERS_OPTIONS,
+  parseArceuusTimersOptions,
+} from '../types/arceuusTimers';
+import {
   type CompactOrbId,
   type CompactOrbsLayout,
   DEFAULT_COMPACT_ORBS_LAYOUT,
@@ -563,6 +568,9 @@ export interface PersistedSettings {
   statusBarsShowValues: boolean;
   /** Animation Smoothing plugin (RuneLite's), off by default as there. Presentation only. */
   animationSmoothingEnabled: boolean;
+  /** Arceuus Timers plugin (the plugin-hub one), on by default: the switch, and which infoboxes it shows. Presentation only. */
+  arceuusTimersEnabled: boolean;
+  arceuusTimers: ArceuusTimersOptions;
   /** Entity Hider plugin (RuneLite's): the switch, and what it hides while on. Presentation only. */
   entityHiderEnabled: boolean;
   entityHider: EntityHiderOptions;
@@ -889,6 +897,8 @@ export const PERSISTED_SETTINGS_DEFAULTS: PersistedSettings = {
   statusBarsEnabled: false,
   statusBarsShowValues: true,
   animationSmoothingEnabled: false,
+  arceuusTimersEnabled: true,
+  arceuusTimers: DEFAULT_ARCEUUS_TIMERS_OPTIONS,
   entityHiderEnabled: false,
   entityHider: DEFAULT_ENTITY_HIDER_OPTIONS,
   tzhaarHpTrackerEnabled: false,
@@ -1431,6 +1441,8 @@ const PersistedSettingsShape = {
   statusBarsEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.statusBarsEnabled),
   statusBarsShowValues: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.statusBarsShowValues),
   animationSmoothingEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.animationSmoothingEnabled),
+  arceuusTimersEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.arceuusTimersEnabled),
+  arceuusTimers: z.unknown().transform(parseArceuusTimersOptions),
   entityHiderEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.entityHiderEnabled),
   entityHider: z.unknown().transform(parseEntityHiderOptions),
   tzhaarHpTrackerEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.tzhaarHpTrackerEnabled),

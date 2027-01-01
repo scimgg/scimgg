@@ -6,6 +6,7 @@ import { createEmptyCombatSupplies } from '../../types/encounterLoadout';
 import { createEmptyInventory } from '../../types/inventory';
 import type { SpellbookType } from '../../types/spellbook';
 import type { EnvironmentalDamage } from '../encounters/types';
+import { isCoreEvent } from '../events/types';
 import { SimulationEngine } from '../SimulationEngine';
 import type { WorldState } from '../WorldState';
 
@@ -66,6 +67,27 @@ describe('casting Vengeance', () => {
     cast();
     expect(engine.currentTick).toBe(castTick + 50);
     expect(timers().vengeanceActive).toBe(true);
+  });
+
+  it('answers a click on cooldown with the game message and changes nothing', () => {
+    const { engine, timers, cast } = boot();
+    const messages = () => engine.getLastTickEvents().filter((event) => isCoreEvent(event, 'game_message'));
+    cast();
+    expect(messages()).toEqual([]);
+    const before = timers();
+    cast();
+    expect(messages()).toMatchObject([
+      {
+        tick: engine.currentTick,
+        kind: 'game',
+        segments: [{ text: 'You can only cast vengeance spells every 30 seconds.' }],
+      },
+    ]);
+    expect(timers()).toEqual({ ...before, vengeanceCooldownTicks: before.vengeanceCooldownTicks - 1 });
+    // Without its runes the cooldown is not what refuses it.
+    engine.setInventory(createEmptyInventory());
+    cast();
+    expect(messages()).toEqual([]);
   });
 
   it.each<[string, Parameters<typeof boot>[0]]>([

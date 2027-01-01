@@ -43,6 +43,7 @@ import {
   type SpellbookCastContext,
   type SpellSlot,
   sortSpellGrid,
+  spellIconOpacity,
 } from './spellbookFilterUtils';
 
 // Re-exported so call sites that already reach for these here keep working;
@@ -61,8 +62,8 @@ interface SpellbookContentProps {
   onThrallCast?: (spellName: string) => void;
   onReplayCursorClick?: (clientX: number, clientY: number, type: ReplayClickType, nowMs?: number) => void;
   /**
-   * Runes/gear the player has right now. Drives the grayed-out icon variant for
-   * spells they cannot pay for, and blocks arming them.
+   * Runes/gear the player has right now, and the running spell cooldowns. A spell they cannot pay
+   * for has the dark icon and cannot be used; one on cooldown has a faded icon and can.
    */
   runeContext?: SpellbookCastContext | null;
   /** Spell armed for a manual cast, awaiting a target click. */
@@ -287,7 +288,8 @@ export const SpellbookContent: React.FC<SpellbookContentProps> = ({
   /**
    * What using a spell does now, or undefined while it does nothing. The press, the reorder press and
    * the menus all go through it, so a spell the player cannot pay for is inert everywhere at once: the
-   * engine would refuse the cast, and an ungated click would look like a dead button. `x, y` is where it was
+   * engine would refuse the cast, and an ungated click would look like a dead button. A spell on cooldown is
+   * faded but used all the same: the engine answers with the game's message. `x, y` is where it was
    * used, for a spell that asks for more there.
    */
   const resolveActivation = (slot: SpellSlot): ((x: number, y: number) => void) | undefined => {
@@ -490,7 +492,7 @@ export const SpellbookContent: React.FC<SpellbookContentProps> = ({
             h: layout.slotSize,
             width: layout.slotSize,
             height: layout.slotSize,
-            opacity: slotAlpha * (hiddenSet.has(slot.icon) ? 0.3 : 1),
+            opacity: slotAlpha * (hiddenSet.has(slot.icon) ? 0.3 : 1) * spellIconOpacity(slot, runeContext),
           };
         });
 
@@ -733,7 +735,7 @@ export const SpellbookContent: React.FC<SpellbookContentProps> = ({
                 style={{
                   width: curLayout.slotSize,
                   height: curLayout.slotSize,
-                  opacity: hidden ? 0.3 : 1,
+                  opacity: (hidden ? 0.3 : 1) * spellIconOpacity(sourceSlot, runeContext),
                   pointerEvents: 'none',
                   imageRendering: 'pixelated',
                 }}

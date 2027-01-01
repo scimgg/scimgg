@@ -42,6 +42,7 @@ export const PLUGIN_HUB_SOURCES: { readonly [K in PluginKey]?: readonly PluginHu
     { name: 'Vardorvis Projectiles', author: 'InfernoStats', slug: 'vardorvis-projectiles' },
   ],
   whispererAdditions: [DT2_BOSS_UTILITIES],
+  arceuusTimers: [{ name: 'Arceuus Timers', author: 'Mantic', slug: 'arceuus-timers' }],
   attackTimerMetronome: [{ name: 'AttackTimer', author: 'ngraves95 and Lexer747', slug: 'attacktimer' }],
   compactOrbs: [{ name: 'Compact Orbs', author: 'cue', slug: 'compact-orbs' }],
   customMenuSwaps: [{ name: 'Custom Menu Swaps', author: 'geheur', slug: 'hotkeyable-menu-swaps' }],

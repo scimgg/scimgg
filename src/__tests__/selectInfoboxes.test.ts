@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { selectInfoboxes } from '../components/InfoBox/selectInfoboxes';
+import { THRALL_VARIANTS } from '../core/thralls/thrallData';
 import { yamaSnapshot } from '../test/helpers/encounterSnapshot';
+import { type ArceuusTimersOptions, DEFAULT_ARCEUUS_TIMERS_OPTIONS } from '../types/arceuusTimers';
 import { createEmptyCombatSupplies } from '../types/encounterLoadout';
 import { createEmptyStats as createEmptyEquipmentStats } from '../types/equipmentStats';
 import { createEmptyInventory } from '../types/inventory';
@@ -13,7 +15,7 @@ import {
   POISON_TICK_INTERVAL,
   SURGE_POTION_COOLDOWN_TICKS,
 } from '../types/playerState';
-import type { SimulationState } from '../types/simulation';
+import type { NpcState, SimulationState } from '../types/simulation';
 import { createDefaultPrayerState } from '../types/simulation';
 import { getTickColor } from '../util/tickColor';
 
@@ -366,6 +368,148 @@ describe('selectInfoboxes', () => {
 
     it.each([0, 1, 50, 1_000_000])('shows neither box at %i', (poisonVarp) => {
       expect(immunityBoxes(poisonVarp)).toEqual([]);
+    });
+  });
+
+  describe('Arceuus Timers', () => {
+    const ICONS = '/assets/ui/packs/pack-vanilla/spells/arceuus_spell';
+    const thrall = (spellName: string, overrides: Partial<NpcState> = {}): NpcState => ({
+      id: 'thrall-1',
+      npcTypeId: THRALL_VARIANTS.find((variant) => variant.spellName === spellName)!.npcTypeId,
+      archetypeId: 'thrall',
+      role: 'npc',
+      ownerId: 'player',
+      alive: true,
+      position: [30, 30],
+      previousPosition: [30, 30],
+      facingAngle: 0,
+      size: 1,
+      hp: 1,
+      maxHp: 1,
+      history: new Map(),
+      spawnTick: 1,
+      despawnTick: 110,
+      ...overrides,
+    });
+    /** Everything running at once, as straight after three casts. */
+    const everything = (npcs = [thrall('Resurrect Greater Ghost')]) =>
+      createMinimalState({
+        npcs,
+        markOfDarknessTicksRemaining: 297,
+        combatTimers: {
+          ...createDefaultTimers(),
+          markOfDarknessCooldownTicks: 10,
+          deathChargeActiveTicks: 100,
+          deathChargeProcsRemaining: 2,
+          deathChargeCooldownTicks: 100,
+          resurrectCooldownTicks: 16,
+        },
+      });
+    const boxes = (state: SimulationState, arceuusTimers?: ArceuusTimersOptions | null) =>
+      selectInfoboxes(state, { ...NO_TICK_COUNTER, arceuusTimers });
+    const BOX_IDS: Readonly<Record<keyof ArceuusTimersOptions, string>> = {
+      markOfDarkness: 'mark-of-darkness',
+      markOfDarknessCooldown: 'mark-of-darkness-cooldown',
+      deathCharge: 'death-charge',
+      deathChargeCooldown: 'death-charge-cooldown',
+      thrall: 'thrall',
+      thrallCooldown: 'thrall-cooldown',
+    };
+
+    it('shows each spell, then its cooldown, from the cast', () => {
+      expect(boxes(everything())).toEqual([
+        {
+          id: 'mark-of-darkness',
+          spriteUrl: `${ICONS}/mark_of_darkness.png`,
+          text: '2:59',
+          ticksRemaining: 297,
+          sampledAtTick: 10,
+          tooltipTitle: 'Mark of Darkness',
+          tooltipDetail: 'Demonbane bonus active (2:59 remaining)',
+        },
+        {
+          id: 'mark-of-darkness-cooldown',
+          spriteUrl: `${ICONS}/mark_of_darkness_disabled.png`,
+          text: '0:06',
+          ticksRemaining: 10,
+          sampledAtTick: 10,
+          tooltipTitle: 'Mark of Darkness',
+          tooltipDetail: 'Can be recast in 0:06',
+        },
+        {
+          id: 'death-charge',
+          spriteUrl: `${ICONS}/death_charge.png`,
+          text: '2',
+          tone: 'boost',
+          tooltipTitle: 'Death Charge',
+          tooltipDetail: '2 kills left to restore 15% special attack (1:00 remaining)',
+        },
+        {
+          id: 'death-charge-cooldown',
+          spriteUrl: `${ICONS}/death_charge_disabled.png`,
+          text: '1:00',
+          ticksRemaining: 100,
+          sampledAtTick: 10,
+          tooltipTitle: 'Death Charge',
+          tooltipDetail: 'Can be recast in 1:00',
+        },
+        {
+          id: 'thrall',
+          spriteUrl: `${ICONS}/ressurect_greater_ghost.png`,
+          text: '1:00',
+          ticksRemaining: 100,
+          sampledAtTick: 10,
+          tooltipTitle: 'Thrall',
+          tooltipDetail: 'Greater Ghost (1:00 remaining)',
+        },
+        {
+          id: 'thrall-cooldown',
+          spriteUrl: `${ICONS}/ressurect_greater_ghost_disabled.png`,
+          text: '0:10',
+          ticksRemaining: 16,
+          sampledAtTick: 10,
+          tooltipTitle: 'Thrall',
+          tooltipDetail: 'Can be recast in 0:10',
+        },
+      ]);
+    });
+
+    it.each(Object.keys(BOX_IDS) as (keyof ArceuusTimersOptions)[])('%s hides its own box alone', (key) => {
+      const shown = boxes(everything(), { ...DEFAULT_ARCEUUS_TIMERS_OPTIONS, [key]: false }).map(({ id }) => id);
+      expect(shown).toEqual(Object.values(BOX_IDS).filter((id) => id !== BOX_IDS[key]));
+    });
+
+    it('shows none of them while the plugin is off', () => {
+      expect(boxes(everything(), null)).toEqual([]);
+    });
+
+    it.each([
+      ['Resurrect Lesser Skeleton', 'skeleton', 'Lesser Skeleton'],
+      ['Resurrect Superior Zombie', 'zombie', 'Superior Zombie'],
+    ])('draws %s with the icon of its kind', (spellName, kind, name) => {
+      const [live, cooldown] = boxes(everything([thrall(spellName)])).slice(-2);
+      expect(live).toMatchObject({
+        spriteUrl: `${ICONS}/ressurect_greater_${kind}.png`,
+        tooltipDetail: `${name} (1:00 remaining)`,
+      });
+      expect(cooldown.spriteUrl).toBe(`${ICONS}/ressurect_greater_${kind}_disabled.png`);
+    });
+
+    it('shows no cooldown a recording from before it was kept does not hold', () => {
+      const state = everything([]);
+      const { resurrectCooldownTicks: _, ...older } = state.combatTimers;
+      const ids = boxes({ ...state, combatTimers: older as typeof state.combatTimers }).map(({ id }) => id);
+      expect(ids).toEqual(['mark-of-darkness', 'mark-of-darkness-cooldown', 'death-charge', 'death-charge-cooldown']);
+    });
+
+    it.each<[string, Partial<NpcState>]>([
+      ["a partner's thrall", { ownerId: 'partner:1' }],
+      ['another NPC of theirs', { npcTypeId: 1 }],
+      ['a thrall in a recording without its expiry', { despawnTick: undefined }],
+    ])('shows no thrall timer for %s', (_name, overrides) => {
+      const ids = boxes(everything([thrall('Resurrect Greater Ghost', overrides)])).map(({ id }) => id);
+      expect(ids).not.toContain('thrall');
+      expect(ids).toContain('thrall-cooldown');
     });
   });
 
