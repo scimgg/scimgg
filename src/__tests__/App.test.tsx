@@ -3172,6 +3172,7 @@ describe('App lobby Explore', () => {
     expect(launcher()).toMatchObject({ open: true });
     // Looking around and choosing a start are only that.
     press('Raids');
+    press('Next group');
     press('Verzik Vitur');
     press('Webs');
     // Ctrl+R has nothing to restart behind it.
@@ -3192,6 +3193,7 @@ describe('App lobby Explore', () => {
     const harness = lobby();
     openExplore();
     press('Raids');
+    press('Next group');
     press('Verzik Vitur');
     expect(getByLabel('button', 'P2', explore())).toHaveAttribute('aria-pressed', 'true');
     press('Webs');
@@ -3263,6 +3265,7 @@ describe('App lobby Explore', () => {
   const configureVerzikAtWebs = () => {
     openExplore();
     press('Raids');
+    press('Next group');
     press('Verzik Vitur');
     press('Webs');
     press('Configure');
@@ -3462,6 +3465,7 @@ describe('App lobby Explore', () => {
 
     openExplore();
     press('Raids');
+    press('Next group');
     press('Verzik Vitur');
     press('Configure');
     setupOver('verzik');
