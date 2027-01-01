@@ -38,7 +38,7 @@ export default tech({
   },
   count: OLM_COUNT,
   situation: recoverSituation('east'),
-  ...markers('east'),
+  markers: markers('east'),
   tips: [RESTART_TIP],
   comparability: RECOVER_COMPARABILITY,
   guidance: RECOVER_GUIDANCE,

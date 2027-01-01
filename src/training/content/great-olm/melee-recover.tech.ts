@@ -77,7 +77,7 @@ export default tech({
     ending: "Run a normal cycle to check. If he only hits you once, you're back.",
   },
   situation: backSituation(first),
-  ...meleePlaces(TILES, first.wall, 'stepOff'),
+  markers: meleePlaces(TILES, first.wall, 'stepOff'),
   check: OLM_LAP_CHECK,
   comparability: BACK_COMPARABILITY,
   guidance: BACK_GUIDANCE,

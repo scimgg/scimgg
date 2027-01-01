@@ -956,12 +956,33 @@ export interface ProjectedMove {
   at(tick: number): Tile;
 }
 
-/** A lesson's static markers as one set: what `Tech.places`, `placeLabels` and `cuePlaces` are. */
-export interface LessonMarkers {
+/** Static markers authored tile by tile. */
+export interface LessonPlaces {
+  /**
+   * The method's static places: the tiles a player would mark for it (a lane's markers), drawn while
+   * the learner's marked-tiles help is on. Never a timed hint such as the next tile to step on.
+   */
   readonly places: readonly Tile[];
+  /**
+   * A short name for each of `places`, in the same order and of the same length, drawn as the
+   * tile's marker label ("Start", "Second attack"); '' for a tile drawn without one. Absent: none has one.
+   */
   readonly placeLabels?: readonly string[];
+  /**
+   * Of `places`, the ones that are a cue rather than somewhere to stand: tiles a hazard is on at the
+   * moment to act ("click when the wave reaches the two marked tiles"). Marked with the rest, under
+   * the same help toggle; a presenter may give them another of the player's tile-marker colors.
+   * Still static: never a timed hint.
+   */
   readonly cuePlaces?: readonly Tile[];
+  readonly pack?: never;
 }
+
+/**
+ * A lesson's static markers: its own places (`{ places: [] }` for none), or an encounter preset drawn
+ * with the preset's positions, labels and colors. Handed on whole, from the lesson to what draws it.
+ */
+export type LessonMarkers = LessonPlaces | { readonly pack: TilePackPreset; readonly places?: never };
 
 /**
  * One world of a lesson: an alternative the fight itself would deal (which way a burst opens, which
@@ -990,12 +1011,12 @@ export interface Variation {
   /** What this world teaches differently, merged field by field over the Tech's `teaching`. */
   readonly teaching?: Partial<LessonTeaching>;
   /**
-   * This world's static markers, in place of the Tech's `places`, `placeLabels` and `cuePlaces`, all
-   * three at once: a set is never merged with the Tech's. Worlds of one `setup` and `arrangement` (every
+   * This world's static markers, in place of the Tech's `markers` as a whole: a set is never merged
+   * with the Tech's. A Tech with a pack takes none. Worlds of one `setup` and `arrangement` (every
    * world, when none names one) mark the same tiles, so a marker never tells which outcome a world deals before the
    * fight shows it; `tech()` refuses any other.
    */
-  readonly markers?: LessonMarkers;
+  readonly markers?: LessonPlaces;
   /** Other words a learner searches this world by ("east hit"). */
   readonly aliases?: readonly string[];
   /**
@@ -1054,25 +1075,8 @@ export interface Tech {
   readonly situation: Situation;
   readonly entry?: Entry;
   readonly sections: readonly Section[];
-  /**
-   * The method's static places: the tiles a player would mark for it (a lane's markers), drawn while
-   * the learner's marked-tiles help is on. Never a timed hint such as the next tile to step on.
-   */
-  readonly places?: readonly Tile[];
-  /** Use an encounter preset's own positions, labels and colors in place of individually authored places. */
-  readonly placePack?: TilePackPreset;
-  /**
-   * A short name for each of `places`, in the same order and of the same length, drawn as the
-   * tile's marker label ("Start", "Second attack"); '' for a tile drawn without one. Absent: none has one.
-   */
-  readonly placeLabels?: readonly string[];
-  /**
-   * Of `places`, the ones that are a cue rather than somewhere to stand: tiles a hazard is on at the
-   * moment to act ("click when the wave reaches the two marked tiles"). Marked with the rest, under
-   * the same help toggle; a presenter may give them another of the player's tile-marker colors.
-   * Still static: never a timed hint.
-   */
-  readonly cuePlaces?: readonly Tile[];
+  /** The tiles it marks; on a world `techVariation` made, that world's (`Variation.markers`). */
+  readonly markers: LessonMarkers;
   /**
    * The rules of thumb its mechanics have, each certified: see {@link Tip}. A binding defines one per
    * mechanic and every lesson with that mechanic lists the same one.

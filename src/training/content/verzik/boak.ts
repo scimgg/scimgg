@@ -250,8 +250,10 @@ const outOfPlace = (tile: Tile, her: Footprint): string | null =>
 
 export function boak(side: keyof typeof SIDES): Omit<Tech, 'goalVersion'> {
   const { start, startName, about, focus, burst, missedBurst, lastCrab }: Side = SIDES[side];
-  const pack = getPresetById(`verzik_boak_p2_${side}`);
-  if (!pack) throw new Error(`Missing the ${side} Boak pack`);
+  const preset = getPresetById(`verzik_boak_p2_${side}`);
+  if (!preset) throw new Error(`Missing the ${side} Boak pack`);
+  // The lesson's own copy: a session freezes what it publishes, and the presets are shared and mutable.
+  const pack = structuredClone(preset);
   const tileOf = (label: string): Tile => {
     const marker = pack.markers.find((candidate) => candidate.label === label);
     if (!marker) throw new Error(`The ${side} Boak pack has no tile ${label}`);
@@ -334,7 +336,7 @@ export function boak(side: keyof typeof SIDES): Omit<Tech, 'goalVersion'> {
     situation: worlds[0].situation,
     variations: worlds,
     count: { starts: herAttack, length: PHASE_TWO_INTERVAL },
-    placePack: pack,
+    markers: { pack },
     tips: [
       {
         text: WALK_COUNT,

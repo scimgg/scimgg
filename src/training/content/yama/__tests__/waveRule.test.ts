@@ -5,6 +5,7 @@ import { getPresetById } from '../../../../data/tilePackPresets';
 import { getWaveTiles, isWaveTile } from '../../../../encounters/yamaP3/waves';
 import { isTileInYamaMeleeRange } from '../../../../npcs/yama/yama';
 import { WaveController } from '../../../../render/effects/controllers/WaveController';
+import { placesOf } from '../../../__tests__/floorLabels';
 import { engineFor, saveArena } from '../../../__tests__/testEngine';
 import { runAttempt, scriptedPerformer, TrainingDriver } from '../../../driver';
 import { type MoveFacts, moveFactsOf, projectGroundClick, STILL } from '../../../groundClick';
@@ -434,7 +435,7 @@ describe('cues on the floor that need no counting, for a learner on the middle m
     }
   });
 
-  // The lessons mark these (`Tech.cuePlaces`), derived from the wave geometry and the home tile.
+  // The lessons mark these (`LessonPlaces.cuePlaces`), derived from the wave geometry and the home tile.
   it('the cue tiles the lessons mark are exactly where the arms land nearest the learner as the window opens: every wave', () => {
     driver().applySituation(waves);
     const [x, y] = HOME;
@@ -468,9 +469,10 @@ describe('cues on the floor that need no counting, for a learner on the middle m
     }
     // Every lesson with waves live marks them, with the tiles to stand on, and says which they are.
     for (const lesson of [shadowWaves, mageWaves]) {
-      expect(lesson.cuePlaces).toEqual(WAVE_CUE_TILES);
-      for (const cue of WAVE_CUE_TILES) expect(lesson.places).toContainEqual(cue);
-      expect(lesson.places).toContainEqual(HOME);
+      const { places, cuePlaces } = placesOf(lesson);
+      expect(cuePlaces).toEqual(WAVE_CUE_TILES);
+      for (const cue of WAVE_CUE_TILES) expect(places).toContainEqual(cue);
+      expect(places).toContainEqual(HOME);
     }
   });
 

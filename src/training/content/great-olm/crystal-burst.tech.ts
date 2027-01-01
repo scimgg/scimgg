@@ -36,6 +36,7 @@ export default tech({
     openingCommands: [{ encounter: 'great_olm', type: 'trigger-crystal-burst' }],
     seed: SEED,
   }),
+  markers: { places: [] },
   guidance: burstGuidance,
   sections: [
     {

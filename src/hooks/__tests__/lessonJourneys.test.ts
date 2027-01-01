@@ -31,7 +31,7 @@ import { type ActiveSetupFilter, EVERY_SETUP, type OffsetInput, type TakeInput, 
 import { loadPracticePath, loadTechProgress } from '../../training/progress';
 import { REARM_DELAY_MS } from '../../training/session';
 import { practiceRefsOf, type TrainingSessionView } from '../../training/sessionView';
-import { launchWorlds, markersOf, variationName, variationsOf } from '../../training/tech';
+import { launchWorlds, variationName, variationsOf } from '../../training/tech';
 import { createEmptyCombatSupplies } from '../../types/encounterLoadout';
 import { createEmptyInventory } from '../../types/inventory';
 import { DEFAULT_PLAYER_CONFIG } from '../../types/player';
@@ -206,9 +206,7 @@ const viewOf = (result: Journey): TrainingSessionView =>
 
 /** The world a session shows or plays: the lesson's variation whose markers it shows. */
 function worldOf(subject: Tech, view: TrainingSessionView): Tech {
-  const worlds = variationsOf(subject).filter(
-    (world) => JSON.stringify(markersOf(world)) === JSON.stringify(view.markers),
-  );
+  const worlds = variationsOf(subject).filter((world) => world.markers === view.markers);
   expect(worlds.length, `${subject.id}: one world shows these markers`).toBeGreaterThan(0);
   return worlds[0];
 }
@@ -488,7 +486,7 @@ describe('Journey C: a veteran', () => {
     async () => {
       const meleeCycle = lesson('olm-melee-cycle');
       const { result } = journey(meleeCycle);
-      const westMarkers = JSON.stringify(markersOf(variationsOf(meleeCycle).find((world) => world.setup === 'west')!));
+      const westMarkers = JSON.stringify(variationsOf(meleeCycle).find((world) => world.setup === 'west')!.markers);
 
       // "4:1 west drill": the full cycle, the West wall, Drill.
       const hit = searchLessons(trainingFights(), [], '4:1 west drill').results[0];

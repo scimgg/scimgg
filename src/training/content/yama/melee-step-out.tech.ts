@@ -137,7 +137,7 @@ export default tech({
     'src/data/playerPresets.ts',
   ],
   situation: situation('range'),
-  places: [INSIDE, OUTSIDE],
+  markers: { places: [INSIDE, OUTSIDE] },
   count: phase3.beatCount(),
   tips: [phase3.tips.melee, phase3.tips.prayers],
   guidance: phase3.guidance(WORLDS.map(() => [...opening.steps, ...loop.steps])),

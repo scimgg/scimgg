@@ -77,6 +77,7 @@ function drill(sections: readonly Section[], extra: Partial<Tech> = {}): Tech {
     goalVersion: 1,
     evidence: ['docs/architecture/training.md'],
     situation: { encounter: 'synthetic', baseline: {} as Baseline, prefix: [], throughTick: 0 },
+    markers: { places: [] },
     sections,
     ...extra,
   });

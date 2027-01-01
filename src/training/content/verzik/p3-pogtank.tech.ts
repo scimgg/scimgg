@@ -83,7 +83,7 @@ export default tech({
   situation: worlds[0].situation,
   variations: worlds,
   count: { starts: herAttack, length: ENRAGE_INTERVAL },
-  places: loop.corners,
+  markers: { places: loop.corners },
   tips: [
     {
       text: 'Click the corner as she attacks.',

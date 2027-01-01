@@ -203,6 +203,7 @@ export default tech({
   situation: worlds[0].situation,
   variations: worlds,
   count: { starts: herAttack, length: ENRAGE_INTERVAL },
+  markers: { places: [] },
   tips: [
     {
       text: 'Her attack is 1. Click Verzik on 2, run on 3.',

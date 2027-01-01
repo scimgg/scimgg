@@ -121,7 +121,7 @@ it(
               ? on
               : String(on) === String(start)
                 ? 'out'
-                : Number(lesson.placePack!.markers.find(({ x, y }) => x === on[0] && y === on[1])?.label),
+                : Number(lesson.markers.pack!.markers.find(({ x, y }) => x === on[0] && y === on[1])?.label),
         }));
         const [, ...walked] = marked.filter(({ tick }) => tick < thrown);
         const [out, back] = ['out', 'boss'].map((on) => walked.filter((click) => click.on === on));

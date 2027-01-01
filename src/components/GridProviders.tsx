@@ -42,7 +42,8 @@ interface GridProvidersSimulationProps {
   activeEncounterKind: string;
   activeMechanicsConfig: MechanicsConfig;
   gamePanelTabStore: GamePanelTabStore;
-  addMarker: (x: number, y: number, regionId?: number) => void;
+  /** Absent while the tiles drawn are not the player's to edit: see `GridProps.onMarkTile`. */
+  addMarker?: (x: number, y: number, regionId?: number) => void;
   antiDragState: AntiDragState;
   cacheManager: CacheManager;
   encounterDebugActions: readonly DebugActionInfo[];
@@ -129,8 +130,6 @@ interface GridProvidersSimulationProps {
   tileMarkerLastColor: string;
   tileMarkerLastOpacity: number;
   tileMarkers: TileMarker[];
-  /** Training's static places: drawn with the player's markers, never editable as theirs. */
-  teachingTileMarkers?: TileMarker[];
   /** Training's ghost for both world views; stable between changes, so the scene does not rebuild it. */
   ghostActor?: GridProps['ghostActor'];
   stepMarks?: GridProps['stepMarks'];
@@ -394,7 +393,6 @@ export function GridProviders({
     tileMarkerLastColor,
     tileMarkerLastOpacity,
     tileMarkers,
-    teachingTileMarkers,
     ghostActor = null,
     stepMarks = null,
     playerSpeech = null,
@@ -681,7 +679,7 @@ export function GridProviders({
       onDropItem: handleDropItem,
       onTakeGroundItem: handleTakeGroundItem,
       onLocInteraction: handleLocInteraction,
-      onMarkTile: (tile, regionId) => addMarker(tile[0], tile[1], regionId),
+      onMarkTile: addMarker && ((tile, regionId) => addMarker(tile[0], tile[1], regionId)),
       onMarkLine: (ref) => addLineEdge(ref),
       onUnmarkLine: (ref) => removeLineEdge(ref),
       onUpdateLineColor: (ref, color, opacity) => updateEdgeColor(ref, color, opacity),
@@ -722,7 +720,6 @@ export function GridProviders({
       tileMarkerLastColor,
       tileMarkerLastOpacity,
       tileMarkers,
-      teachingTileMarkers,
       ghostActor,
       stepMarks,
       playerSpeech,
@@ -844,7 +841,6 @@ export function GridProviders({
       tileMarkerLastColor,
       tileMarkerLastOpacity,
       tileMarkers,
-      teachingTileMarkers,
       ghostActor,
       stepMarks,
       playerSpeech,

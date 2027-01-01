@@ -271,12 +271,12 @@ describe('the hand a learner practices', () => {
       });
       await host.settle();
       const { markers } = session.getSnapshot();
-      names.add(TIMING_WORLDS.find((world) => String(markersOf(world)) === String(markers?.places))!.name);
+      names.add(TIMING_WORLDS.find((world) => markersOf(world) === markers)!.name);
       session.exit();
     }
     return [...names].sort();
   };
-  const markersOf = (world: TimingWorld) => worldOf(world).places;
+  const markersOf = (world: TimingWorld) => worldOf(world).markers;
 
   it.runIf(WITH_ITEM_STATS)('is the example’s, on its wall alone or on both when the walls are mixed', async () => {
     const both = { encounter: 'great_olm', key: 'wall', choice: EVERY_SETUP };

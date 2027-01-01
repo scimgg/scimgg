@@ -8,6 +8,7 @@ import { REAL_CACHE_TEST_TIMEOUT_MS } from '../../../../test/helpers/real-cache'
 import { getWeaponCategory } from '../../../../types/attackStyles';
 import { setStorageNamespace } from '../../../../util/storage';
 import { type FakeFrame, FakeHost } from '../../../__tests__/fakeHost';
+import { placesOf } from '../../../__tests__/floorLabels';
 import { asPlayed } from '../../../__tests__/lessonFixtures';
 import { memoryStorage } from '../../../__tests__/memoryStorage';
 import { inWorld } from '../../../__tests__/sessionFixtures';
@@ -159,7 +160,7 @@ describe('the 3:0 routes', () => {
       'Mage Far': [28, 38],
     });
     const labels = (lesson: Tech) =>
-      (lesson.places ?? []).map(
+      placesOf(lesson).places.map(
         ([x, y]) => standardLabelAt('east', [x, y]) ?? expect.fail(`[${x}, ${y}] has no label`),
       );
     expect(labels(mageDrag)).toEqual(['Pinky', 'Mage Mid / Turn']);
@@ -170,8 +171,10 @@ describe('the 3:0 routes', () => {
       const walls = variationsOf(lesson).map((world) => lesson.variations?.[world.variation ?? 0].setup as OlmWall);
       expect(new Set(walls)).toEqual(new Set(WALLS));
       for (const [index, world] of variationsOf(lesson).entries()) {
-        expect(world.places).toEqual(labels(lesson).map((label) => standardTile(walls[index], label)));
-        expect(world.placeLabels).toEqual(labels(lesson).map((label) => tileName('mage', label)));
+        expect(world.markers).toEqual({
+          places: labels(lesson).map((label) => standardTile(walls[index], label)),
+          placeLabels: labels(lesson).map((label) => tileName('mage', label)),
+        });
       }
     }
   });

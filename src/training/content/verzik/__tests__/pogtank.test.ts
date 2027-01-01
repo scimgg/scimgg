@@ -131,7 +131,7 @@ it(
         sample.state.npcs.find((npc) => npc.npcTypeId === npcTypeId)!;
       // The ticks before it are drawn, with the tornado after a player she cannot reach.
       expect([frames[0].tick, attacks[0], run.tick], world.id).toEqual([0, 5, 5]);
-      expect(run.on).toEqual(pogtank.places![0]);
+      expect(run.on).toEqual(pogtank.markers.places![0]);
       for (const { sample } of frames.slice(0, 5)) {
         expect(footprintDistance(boss(sample)!, sample.state.playerPosition), world.id).toBe(2);
       }

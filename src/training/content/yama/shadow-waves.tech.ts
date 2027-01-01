@@ -1,7 +1,7 @@
 import type { Variation } from '../../model';
 import { tech } from '../../tech';
 import { phase3 } from './binding';
-import { HOME, WAVE_CUE_TILES } from './learnerPath';
+import { HOME, WAVE_MARKERS } from './learnerPath';
 
 /**
  * Shadow waves and nothing else: Yama's own attacks, Shadow Crash and the void flares are off, and
@@ -72,8 +72,7 @@ export default tech({
     'src/data/tilePackPresets.ts',
   ],
   situation: plans[0].situation,
-  places: [HOME, ...WAVE_CUE_TILES],
-  cuePlaces: WAVE_CUE_TILES,
+  markers: WAVE_MARKERS,
   tips: [phase3.tips.waves],
   // A wave here is skipped, not fled: a click Guided takes also leaves the learner where it goes by them.
   guidance: phase3.guidance(

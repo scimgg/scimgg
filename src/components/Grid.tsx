@@ -482,22 +482,6 @@ function aimCamera(
   minimap?.setCameraYaw(cam.yaw);
 }
 
-const NO_TEACHING_MARKERS: TileMarker[] = [];
-
-/**
- * The tiles the world view draws: the player's markers while shown, plus any teaching tiles, which
- * draw even with the player's hidden. Editing (the right-click menu, the edit defaults) reads only
- * the player's own list.
- */
-export function drawnTileMarkers(
-  player: TileMarker[],
-  teaching: TileMarker[],
-  showPlayer: boolean,
-): { readonly markers: TileMarker[]; readonly show: boolean } {
-  if (teaching.length === 0) return { markers: player, show: showPlayer };
-  return { markers: showPlayer ? [...player, ...teaching] : teaching, show: true };
-}
-
 export function getSceneBuilderLifecycleKey(encounterKind: string, sceneLoadId = 0): string {
   return `${encounterKind}${SCENE_BUILDER_LIFECYCLE_DELIMITER}${sceneLoadId}`;
 }
@@ -941,8 +925,6 @@ export interface GridProps {
   quickPrayerSetupRequest?: number;
   tileMarkers?: TileMarker[];
   showTileMarkers?: boolean;
-  /** Teaching tiles (a training Tech's places): drawn with `tileMarkers`, never part of the editable list. */
-  teachingTileMarkers?: TileMarker[];
   npcHighlights?: NpcHighlightEntry[];
   showNpcHighlights?: boolean;
   /** The highlights the scene draws (`sceneNpcHighlights`): the player's while their plugin is on, plus the encounter's declared ones. Absent, the scene draws the player's while `showNpcHighlights`. The menu and panel read only `npcHighlights`. */
@@ -956,7 +938,11 @@ export interface GridProps {
   customMenuSwaps?: string;
   showTileMarkerLabels?: boolean;
   tileMarkerWidth?: number;
-  /** `regionId`: the marker's own region (`TileMarker.regionId`), as in the marker edits below. */
+  /**
+   * Absent: the tiles drawn are not the player's to edit (a lesson's, a replay's). The right-click menu
+   * offers no tile-marker entry, and an open menu or tile editor closes as it goes.
+   * `regionId`: the marker's own region (`TileMarker.regionId`), as in the marker edits below.
+   */
   onMarkTile?: (tile: Coordinate, regionId?: number) => void;
   onUnmarkTile?: (tile: Coordinate, regionId?: number) => void;
   lineMarkers?: LineMarker[];
@@ -1097,6 +1083,11 @@ const ViewportContextMenuBridge: React.FC<{
   useEffect(() => {
     if (covered && visible) hideContextMenu();
   }, [covered, visible, hideContextMenu]);
+  // An open menu keeps the callbacks it was built with, so one offering tile edits must not outlive them.
+  const tilesEditable = onMarkTile !== undefined;
+  useEffect(() => {
+    if (!tilesEditable) hideContextMenu();
+  }, [tilesEditable, hideContextMenu]);
   const hasMarker = useCallback(
     (tile: Coordinate) => {
       return tileMarkers.some((marker) => marker.x === tile[0] && marker.y === tile[1]);
@@ -1714,7 +1705,6 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     quickPrayerSetupOpen,
     quickPrayerSetupRequest,
     tileMarkers = [],
-    teachingTileMarkers = NO_TEACHING_MARKERS,
     showTileMarkers = true,
     npcHighlights = [],
     showNpcHighlights = true,
@@ -1789,10 +1779,6 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
   const scenePlayerConfig = useMemo(
     () => (playerConfig && shownEquipment ? { ...playerConfig, equipment: shownEquipment } : playerConfig),
     [playerConfig, shownEquipment],
-  );
-  const drawnMarkers = useMemo(
-    () => drawnTileMarkers(tileMarkers, teachingTileMarkers, showTileMarkers),
-    [tileMarkers, teachingTileMarkers, showTileMarkers],
   );
   // What the scene draws of the player's list, by its own memoized rule, so a hidden region's marker is not offered.
   // The scene still gets the whole list: it filters for the snapshot it draws, and a replay scrub never commits that here.
@@ -3261,6 +3247,13 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     setLabelEditorState(null);
   }, []);
 
+  const tilesEditable = onMarkTile !== undefined;
+  useEffect(() => {
+    if (tilesEditable) return;
+    setColorPickerState(null);
+    setLabelEditorState(null);
+  }, [tilesEditable]);
+
   const [lineLabelEditorState, setLineLabelEditorState] = useState<{
     ref: TileEdgeRef;
     tile: Coordinate;
@@ -3470,8 +3463,8 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                         showCoordinates={showCoordinates}
                         tileGrid={tileGrid}
                         encounterDebugFlags={encounterDebugFlags}
-                        showTileMarkers={drawnMarkers.show}
-                        tileMarkers={drawnMarkers.markers}
+                        showTileMarkers={showTileMarkers}
+                        tileMarkers={tileMarkers}
                         tileIndicatorConfig={tileIndicatorConfig}
                         showNpcHighlights={drawnNpcHighlights.length > 0}
                         npcHighlights={drawnNpcHighlights}
@@ -3568,8 +3561,8 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                         sceneInputBlocked={sceneInputBlocked}
                         showCoordinates={showCoordinates}
                         encounterDebugFlags={encounterDebugFlags}
-                        showTileMarkers={drawnMarkers.show}
-                        tileMarkers={drawnMarkers.markers}
+                        showTileMarkers={showTileMarkers}
+                        tileMarkers={tileMarkers}
                         tileIndicatorConfig={tileIndicatorConfig}
                         showNpcHighlights={drawnNpcHighlights.length > 0}
                         npcHighlights={drawnNpcHighlights}

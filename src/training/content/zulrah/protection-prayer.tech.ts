@@ -88,7 +88,7 @@ export default tech({
     'src/training/content/zulrah/__tests__/zulrahSight.test.ts',
   ],
   situation: situation(3),
-  places: [NE_TIP],
+  markers: { places: [NE_TIP] },
   tips: [zulrah.tips.green, zulrah.tips.blue],
   guidance: zulrah.guidance(),
   sections: [zulrah.sections.prayer({ phaseIndex: 1, color: 'green', within: PRAYER_TICKS, say: SAY_GREEN })],

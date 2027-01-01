@@ -88,7 +88,7 @@ describe('duke-gaze-cover', () => {
   });
 
   it('marks the cover tile behind the west front pillar', () => {
-    expect(gazeCover.places).toEqual([[27, 51]]);
+    expect(gazeCover.markers).toEqual({ places: [[27, 51]] });
   });
 
   it('does not hold Guided for the step when the learner is already behind a pillar at the tell', () => {

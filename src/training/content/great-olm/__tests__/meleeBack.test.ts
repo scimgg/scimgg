@@ -54,7 +54,7 @@ describe('the worlds of "Get back into the cycle"', () => {
       'West wall, claw special',
     ]);
     for (const wall of WALLS) {
-      const floors = WORLDS.filter((each) => each.wall === wall).map(({ world }) => [world.places, world.placeLabels]);
+      const floors = WORLDS.filter((each) => each.wall === wall).map(({ world }) => world.markers);
       expect(floors[1]).toEqual(floors[0]);
     }
     // Guided and Drill say the lesson's own words, which hold for both (`TrainingSessionView.practiceTeaching`).

@@ -87,7 +87,7 @@ explains the field.
 | `purpose`, `topic`, `about` | Where the chooser lists it and its goal: what the exercise is | [Purpose, topics, paths and practice offers](#purpose-topics-paths-and-practice-offers) |
 | `evidence` | Repository paths of the committed facts the lesson relies on | [Certification](#certification) |
 | `situation: phase3.situation({...})` | The pinned fight: loadout, mechanics, seeds, start tile and `throughTick` | [Situation and baseline](#situation-and-baseline) |
-| `places`, `cuePlaces`, `placeLabels` | Static tiles drawn while Marked tiles is on, with optional labels | [Presenters](#presenters) |
+| `markers` | Static tiles drawn while Marked tiles is on: places with optional labels and cues, or a tile pack | [Presenters](#presenters) |
 | `count` (not in this lesson) | The count a method is taught on, shown by the player's Tick Counter | [Presenters](#presenters) |
 | `sections[0].start`, `until` | The signal a cycle starts on (`phase3.wavesNear`), and the signal that ends the section, with a bound | [Sections, anchors and entry](#sections-anchors-and-entry) |
 | `sections[0].example` | The take: steps into each wave, with decisions marked | [The example take and decisions](#the-example-take-and-decisions) |
@@ -271,10 +271,18 @@ Guided's holds and certification are all derived from it, so they cannot disagre
   shown with live. Comparability never decides a Guided hold, a marker or the judge, and Watch
   never asks it.
 
-A Tech may also list `places`, the method's static tiles, and mark some as `cuePlaces`: tiles a
-hazard is on at the moment to act. They are never timed hints. `placeLabels`, when present, names
-each place in the same order (one line each, one per place, `''` for a tile drawn without a label;
-`tech()` checks both).
+Every Tech has `markers` (`LessonMarkers`), its static tiles, in one of two forms:
+
+- `{ places, placeLabels?, cuePlaces? }`: the method's own tiles. `cuePlaces` are the ones a hazard is
+  on at the moment to act. `placeLabels`, when present, names each place in the same order (one line
+  each, one per place, `''` for a tile drawn without a label; `tech()` checks both). A lesson with no
+  fixed tiles writes `{ places: [] }`.
+- `{ pack }`: an encounter preset with its own positions, labels and colors, for a lesson that teaches
+  that exact preset. Give the lesson its own copy (`structuredClone`): the session freezes what it
+  publishes, and the presets are shared.
+
+They are never timed hints. The set is passed on whole, as authored, from the lesson to its worlds, the
+session's view and the presenter: no step copies it field by field.
 
 ### Goal and evidence
 
@@ -476,8 +484,8 @@ A variation may also carry:
   (`resolvedTeaching`), for a world whose opening or result reads differently
   ([Teaching](#teaching-search-words-and-the-course-menu));
 - `setup`: its choice of the course's setup filter ([Setup filter](#setup-filter));
-- `markers`: its own static markers (`LessonMarkers`: `places`, `placeLabels` and `cuePlaces`),
-  replacing the Tech's three as one set, never merged with them;
+- `markers`: its own places (`LessonPlaces`), replacing the Tech's `markers` as a whole, never merged
+  with them (a Tech with a pack takes none: every world shows the pack);
 - `aliases`: words a learner searches that world by ("east hit");
 - `watchFirst`: Watch opens on this world rather than on the first (at most one per `setup`).
 
@@ -508,10 +516,10 @@ plays out the same way trains memory of the drill
 A variation cannot change the encounter's constructor options, because the app plays every world
 on the engine already mounted; `tech()` refuses one that does.
 
-**Per-world markers.** The static markers shown are the shown world's set (`markersOf`, published as
-`TrainingSessionView.markers`; Review shows the reviewed world's). `useTraining` draws only that set
+**Per-world markers.** The static markers shown are the shown world's `markers`, published as
+`TrainingSessionView.markers` (Review shows the reviewed world's). `useTraining` draws only that set
 while Marked tiles is on, so a lesson whose worlds stand at different walls marks only the wall in
-play. Worlds of one `setup` (every world, when none names one) must mark the same tiles: a marker
+play. Worlds of one `setup` and `arrangement` (every world, when none names one) must mark the same tiles: a marker
 that told them apart would give away which outcome the fight deals before it shows it. `tech()`
 refuses any other.
 
@@ -1239,18 +1247,21 @@ input, picking, audio, the camera or a recording.
 |---|---|---|---|
 | **Rail** | The lesson's title, mode switch, prompt, rhythm of the current cycle, notes and misses | `TrainingSessionView` through `stripModel.ts` | `components/TrainingStrip.tsx`, `CycleBar.tsx`, `Transport.tsx` |
 | **Results** | One settled receipt: reason, tip, report, practice offers | `ResultReceipt` | `components/Results.tsx` |
-| **Marked tiles** | The Tech's static `places`, labeled by `placeLabels`, or its chosen `placePack` with the preset's own colors and labels | `lessonPlaceMarkers` in `useTraining.ts` | The player's tile-marker renderer |
+| **Marked tiles** | The world's `markers`: its places with their labels, or a pack with the preset's own colors and labels | `lessonPlaceMarkers` in `useTraining.ts` | The player's tile-marker renderer |
 | **Step markers** | One marked tile with an arrow over it, at a ground-click decision; at a click on a scenery object, the arrow alone over the object | `TrainingSessionView.stepMarks` and `objectMarks` through `src/hooks/trainingStepMarks.ts` | `src/render/ghost/stepMarks.ts`, `stepArrow.ts` |
 | **Pointer** | The demonstration's visible mouse, in Watch and the preview | `pointerCues` in `pointer.ts`, resolved on screen by `src/hooks/trainingPointer.ts` | `components/TrainingPointer.tsx`, `pointerModel.ts` |
 | **Ghost** | The example as a translucent second player beside the learner | `ExampleTrack` through `src/hooks/trainingGhost.ts` | `src/render/ghost/GhostActor.ts` |
 | **Overhead lines** | A decision's line over the example's figure; a state label over the learner | `spokenLines` through `src/hooks/trainingSpeech.ts` | The overhead speech overlay |
 | **Tick count** | The lesson's number in the player's Tick Counter, for a Tech with a `count` | `TrainingSessionView.count` through `tickCounterNumber` in `useTraining.ts` | The Tick Counter plugin: its infobox and its overhead number |
 
-- **Marked tiles** stand in for the encounter's tile packs while training runs: from a preview or
-  any mode until training ends, `App.tsx` draws the player's own markers and the lesson's places,
-  using the lesson's own preset when specified. The player's active packs return when training ends. The
-  chooser with no example running shows the ordinary markers, and a replay its recorded ones. With
-  Marked tiles off, neither the places nor the packs are drawn.
+- **Marked tiles** are the only tile markers on screen while training runs, from a preview or any mode
+  until it ends. `App.tsx` picks one source for the tile overlay (`tileOverlay`): a replay's recorded
+  markers, else the lesson's, else the player's. A lesson's tiles and labels show whatever the player's
+  Show markers and Show Labels settings are; the player's border width applies. With Marked tiles off,
+  no static tile markers are drawn. The player's own markers and packs are hidden, never written, and return when
+  training ends; until then the scene's menu offers no tile-marker entries and the Tile Markers plugin
+  is read-only. Line markers are a separate plugin and are unaffected. The chooser with no example
+  running shows the ordinary markers.
 - **The rail** is placed in a free slot at an edge of the scene, measured from the interface's own
   painted boxes (`cueSlot.ts`, `useCueDock.ts`), so it stays out of the play area and off open
   panels ([On screen](../design/training-guidelines.md#on-screen)). It carries the way back to
@@ -1442,7 +1453,7 @@ what each kind of change touches.
 | File | Holds |
 |---|---|
 | `model.ts` | Every type of the Tech model |
-| `tech.ts` | `tech()` validation, the author helpers (`beforeOffset`, `decision`, `walkTo`, `protect`, `clickSpawned`, `clickObject`, checkpoint helpers), variations, `resolvedTeaching`, `markersOf`, `caseTell`, `watchOpensOn`, `eligibleVariations`, `launchWorlds` |
+| `tech.ts` | `tech()` validation, the author helpers (`beforeOffset`, `decision`, `walkTo`, `protect`, `clickSpawned`, `clickObject`, checkpoint helpers), variations, `resolvedTeaching`, `caseTell`, `watchOpensOn`, `eligibleVariations`, `launchWorlds` |
 | `catalog.ts` | Discovery by glob, `validateCatalog` (with the menu and setup checks), `missingTeaching`, `MAX_TECH_TICKS` |
 | `lessonLaunch.ts` | The Lessons surface's contract with the app: `LessonLaunch`, `LessonSelection`, `LessonReturn`, `ExampleBookmark`, `PendingLeave` |
 | `driver.ts` | `TrainingDriver` (baseline and seek), `sampleOf`, performers, `runAttempt`, input resolution |

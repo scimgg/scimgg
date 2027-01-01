@@ -74,7 +74,7 @@ export default tech({
   }),
   spawns: { voidflare: phase3.voidFlares() },
   guidance: phase3.guidance([]),
-  places: MAGE_TILES,
+  markers: { places: MAGE_TILES },
   tips: [phase3.tips.flares],
   sections: [
     {

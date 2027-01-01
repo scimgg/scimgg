@@ -224,11 +224,11 @@ export interface TrainingSessionView {
    */
   readonly practiceTeaching?: LessonTeaching | null;
   /**
-   * The static markers of the world shown, as one set (`Variation.markers`, else the Tech's own):
-   * only that world's wall, say. Worlds of one setup share them (`tech()` checks), so they never tell
-   * a recognition outcome apart. Optional only so hand-built views compile.
+   * The static markers of the world shown (`Variation.markers`, else the Tech's own), the authored
+   * object itself: only that world's wall, say. Worlds of one setup and arrangement
+   * mark the same tiles (`tech()` checks), so they never tell a recognition outcome apart.
    */
-  readonly markers?: LessonMarkers | null;
+  readonly markers: LessonMarkers;
   /**
    * No attempt is recorded on any lesson yet (`hasRecordedAttempt`): the rule for what counts is
    * still to be said before practice. In every mode and state, until one is recorded. Optional only
@@ -1133,6 +1133,7 @@ export function fakeTrainingView(overrides: Partial<TrainingSessionView> = {}): 
     tickMs: OSRS_TICK_MS,
     authoring: null,
     variation: null,
+    markers: { places: [] },
     reports: [],
     ...overrides,
   };

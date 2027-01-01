@@ -991,8 +991,7 @@ export function shadowLesson(
   | 'purpose'
   | 'evidence'
   | 'situation'
-  | 'places'
-  | 'placeLabels'
+  | 'markers'
   | 'comparability'
   | 'guidance'
   | 'lap'
@@ -1006,7 +1005,7 @@ export function shadowLesson(
     purpose: 'method',
     evidence: [...SHADOW_EVIDENCE],
     situation: shadowSituation(span, options),
-    ...shadowPlaces(wall),
+    markers: shadowPlaces(wall),
     comparability: SHADOW_COMPARABILITY,
     guidance: shadowGuidance(span),
     lap: lapSign(span),

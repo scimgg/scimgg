@@ -463,9 +463,9 @@ A variation may also give:
   (the Great Olm's wall). Every variation names one, or none does, and each must be one of the
   filter's choices. A setup is the arrangement the learner chose, never the outcome they must read.
   Guided and Drill play the setup the example showed unless the learner asks for them mixed.
-- `markers`: its own `places`, `placeLabels` and `cuePlaces`, all three as one set, for a world that
-  stands somewhere else (another wall). Worlds of one setup must mark the same tiles, or a marker
-  would give the outcome away; `tech()` refuses any other.
+- `markers`: its own `{ places, placeLabels?, cuePlaces? }`, replacing the Tech's whole set, for a world
+  that stands somewhere else (another wall). Worlds of one setup and arrangement must mark the
+  same tiles, or a marker would give the outcome away; `tech()` refuses any other.
 
 - `watchFirst: true`: Watch opens on this world instead of the first, where the case the lesson adds is
   not the first (the Great Olm's missed cast). At most one for each `setup`. Never reorder `variations`
@@ -1061,18 +1061,22 @@ observe: (sample, cycle) => {
   the player stood on before the tick's step, and `playerPosition`, the tile after it. An
   encounter that checks a tile before movement, as Duke's gaze does, judged the previous one,
   so a player shown arriving in cover on the check tick was still caught.
-- **Places** name the static tiles of a method; a Tech's `places` lists them for the
-  marked-tiles toggle, and `placeLabels` can name each one (same order and length). While a
-  lesson runs, the encounter's tile packs are not drawn, so the places are the only method tiles
-  on screen: label them as the player's pack would. A tile pack in
+- **Markers** are the static tiles of a method, drawn while Marked tiles is on. Every Tech has
+  `markers`: `{ places }`, with `placeLabels` to name each one (same order and length) and `cuePlaces`
+  for those a hazard is on at the moment to act; `{ pack }`, for a lesson that teaches that exact preset,
+  in its own colors and labels (give it a `structuredClone` of the preset, as `verzik/boak.ts` does); or
+  `{ places: [] }` for a lesson with no fixed tiles. While a lesson runs they are the only tile markers
+  on screen, with the player's own hidden: label places as the player's pack would. A tile pack in
   [`src/data/tilePackPresets.ts`](../../../src/data/tilePackPresets.ts) can be the source: read
   its markers in the content, and pin them in a test, so a pack that is gone or changed fails by
   name rather than shipping no places. Cite the pack's own source in `evidence`, as it cites its
   own. The learner path's mage tiles (`learnerPath.ts`, pinned in `learnerPath.test.ts`):
 
 ```ts
-const MAGE_PACK = getPresetById('yama_p3_mage_contract');
-export const MAGE_TILES: readonly Tile[] = (MAGE_PACK?.markers ?? [])
+const MAGE_PACK_ID = 'yama_p3_mage_contract';
+const MAGE_PACK = getPresetById(MAGE_PACK_ID);
+if (MAGE_PACK === undefined) throw new Error(`Yama training: tile pack ${MAGE_PACK_ID} is gone`);
+export const MAGE_TILES: readonly Tile[] = MAGE_PACK.markers
   .filter((marker, _, markers) => marker.color === markers[0].color)
   .map((marker): Tile => [marker.x, marker.y]);
 ```

@@ -16,7 +16,7 @@ import { useTraining } from '../../hooks/useTraining';
 import { engineFor, itemStatsAvailable, loadItemStats, saveArena } from '../../training/__tests__/testEngine';
 import { TECHS } from '../../training/catalog';
 import { type ActiveSetupFilter, EVERY_SETUP } from '../../training/model';
-import { markersOf, variationsOf } from '../../training/tech';
+import { variationsOf } from '../../training/tech';
 import { createEmptyCombatSupplies } from '../../types/encounterLoadout';
 import { createEmptyInventory } from '../../types/inventory';
 import { DEFAULT_PLAYER_CONFIG } from '../../types/player';
@@ -218,9 +218,7 @@ function facedFromTheFirstFrame(): number {
 
 /** The yaw that faces the wall the running lesson plays, by its marked tiles. */
 function wallYaw(): number {
-  const world = variationsOf(lesson).find(
-    (each) => JSON.stringify(markersOf(each)) === JSON.stringify(current.training.view?.markers),
-  );
+  const world = variationsOf(lesson).find((each) => each.markers === current.training.view?.markers);
   return world?.setup === 'west' ? 90 : 270;
 }
 

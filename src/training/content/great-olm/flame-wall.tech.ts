@@ -72,7 +72,7 @@ export default tech({
       "Before the wall spawns, run where it won't fit. Already trapped? Put out a fire between you and the start, then run through.",
   },
   situation: flameSituation(first),
-  ...markers(first),
+  markers: markers(first),
   spawns: { fire: startFires },
   tips: [...FLAME_TIPS, ...WAY_BACK_TIPS],
   comparability: FLAME_COMPARABILITY,

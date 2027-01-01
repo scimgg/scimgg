@@ -20,7 +20,7 @@ export default tech({
   ],
   // Vents is the first phase that opens with Duke awake; from the front lane, one step from cover.
   situation: duke.awake({ phase: 'vents', start: [28, 51], throughTick: 25 }),
-  places: [duke.westPillarCover],
+  markers: { places: [duke.westPillarCover] },
   guidance: duke.coverGuidance(),
   sections: [
     {

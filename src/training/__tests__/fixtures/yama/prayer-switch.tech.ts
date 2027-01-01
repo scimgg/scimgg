@@ -15,6 +15,7 @@ export default tech({
     prefix: [beforeTick(11, protect('magic'))],
     throughTick: 18,
   }),
+  markers: { places: [] },
   guidance: yama.prayerSwitchGuidance(),
   sections: [
     {

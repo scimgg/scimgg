@@ -35,7 +35,7 @@ export default tech({
   },
   count: OLM_COUNT,
   situation: timingSituation(first),
-  ...timingPlaces(first),
+  markers: timingPlaces(first),
   comparability: TIMING_COMPARABILITY,
   guidance: TIMING_GUIDANCE,
   sections: [

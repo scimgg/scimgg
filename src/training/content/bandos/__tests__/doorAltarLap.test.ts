@@ -7,6 +7,7 @@ import { BANDOS_MIDDLE_ROW } from '../../../../encounters/bandos/constants';
 import { BANDOS_APPEARANCE_KEY } from '../../../../encounters/bandos/controls';
 import type { ObjTypeLoader } from '../../../../rs/config/objtype/ObjTypeLoader';
 import { REAL_CACHE_TEST_TIMEOUT_MS } from '../../../../test/helpers/real-cache';
+import { placesOf } from '../../../__tests__/floorLabels';
 import { itemStatsAvailable, loadItemStats, saveArena } from '../../../__tests__/testEngine';
 import { TECHS } from '../../../catalog';
 import type { TickInput } from '../../../model';
@@ -85,8 +86,9 @@ describe('the door-altar route', () => {
     }
     for (const id of ['bandos-run-under', 'bandos-door-altar-lap', 'bandos-door-altar']) {
       const lesson = TECHS.find((candidate) => candidate.id === id)!;
-      expect(lesson.places, id).toBeDefined();
-      expect(lesson.placeLabels, id).toEqual(rowLabels(lesson.places!));
+      const { places, placeLabels } = placesOf(lesson);
+      expect(places.length, id).toBeGreaterThan(0);
+      expect(placeLabels, id).toEqual(rowLabels(places));
     }
     expect(() => rowLabels([[53, 42]])).toThrow('[53, 42] is not a tile of the altar-door middle row');
   });

@@ -1691,6 +1691,30 @@ describe('PluginsPanel replay plugin settings', () => {
     expect(row.querySelector('.setting-row__reset')).toBeNull();
   });
 
+  it('locks the tile markers a lesson hides, saying so, and leaves the line markers editable', () => {
+    const { container } = render(
+      <PluginsPanel
+        {...baseProps}
+        lessonHidesTileMarkers
+        showTileMarkers={false}
+        tileMarkers={[{ x: 1, y: 2, color: '#123456', opacity: 1 }]}
+        lineMarkers={[{ x: 1, y: 2, orientation: 'vertical', color: '#123456', opacity: 1 }]}
+      />,
+    );
+    expect(lockedKeys(container)).toEqual(['tileMarkers']);
+    const tiles = expandPluginRow(container, 'Tile Markers');
+    expect(tiles.textContent).toContain('Your tile markers are hidden during lessons.');
+    expect(tiles.textContent).not.toContain('Changes apply when enabled');
+    const open = [...tiles.querySelectorAll<HTMLButtonElement>('.plugin-body :is(button, input)')].filter(
+      (control) => !control.disabled && !control.closest('[inert]'),
+    );
+    expect(new Set(open.map((control) => control.textContent))).toEqual(new Set(['Export']));
+
+    const lines = expandPluginRow(container, 'Line Markers');
+    expect(lines.querySelector('.tile-marker-io-status')).toBeNull();
+    for (const name of ['Clear All', 'Import']) expect(getByLabel('button', name, lines)).toBeEnabled();
+  });
+
   it('paints a recorded swatch as a color only, never as an image to load', () => {
     const { container } = render(
       <PluginsPanel

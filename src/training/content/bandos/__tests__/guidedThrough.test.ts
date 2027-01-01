@@ -5,6 +5,7 @@ import type { ObjTypeLoader } from '../../../../rs/config/objtype/ObjTypeLoader'
 import { REAL_CACHE_TEST_TIMEOUT_MS } from '../../../../test/helpers/real-cache';
 import { setStorageNamespace } from '../../../../util/storage';
 import { type FakeFrame, FakeHost } from '../../../__tests__/fakeHost';
+import { placesOf } from '../../../__tests__/floorLabels';
 import { asPlayed } from '../../../__tests__/lessonFixtures';
 import { memoryStorage } from '../../../__tests__/memoryStorage';
 import { engineFor, itemStatsAvailable, loadItemStats, plainEngineFor, saveArena } from '../../../__tests__/testEngine';
@@ -167,8 +168,8 @@ describe('the Shadow 5:0 lessons start on tile 1', () => {
   it('marks the five attack tiles by what the player does there, and no other tile', () => {
     for (const id of SHADOW_LESSONS) {
       const lesson = LESSONS.find((each) => each.id === id)!;
-      expect(lesson.places, id).toEqual([TILE_1, [49, 51], [54, 44], [51, 40], TILE_5]);
-      expect(lesson.placeLabels, id).toEqual([
+      expect(placesOf(lesson).places, id).toEqual([TILE_1, [49, 51], [54, 44], [51, 40], TILE_5]);
+      expect(placesOf(lesson).placeLabels, id).toEqual([
         'Start',
         'Second attack',
         'Third attack',

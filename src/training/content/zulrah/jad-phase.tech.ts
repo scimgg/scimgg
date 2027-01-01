@@ -79,7 +79,7 @@ export default tech({
     'src/training/content/zulrah/__tests__/zulrahSight.test.ts',
   ],
   situation: situation(WEST),
-  places: [JAD_TILE],
+  markers: { places: [JAD_TILE] },
   tips: [zulrah.tips.jadOpening, zulrah.tips.jadSwitch],
   guidance: zulrah.guidance(),
   // The example's attacks come on schedule; a learner out of Zulrah's sight puts them off.

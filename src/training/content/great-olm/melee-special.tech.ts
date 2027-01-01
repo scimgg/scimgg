@@ -52,7 +52,7 @@ export default tech({
   },
   study: SPECIAL_STUDY,
   situation: meleeSituation('east', { throughTick: THROUGH, fov: true }),
-  ...meleePlaces(TILES, 'east'),
+  markers: meleePlaces(TILES, 'east'),
   comparability: MELEE_COMPARABILITY,
   guidance: meleeGuidance({ special: 'special' }),
   variations,

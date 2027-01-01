@@ -21,7 +21,7 @@ import type { PlayerSpeechInput } from '../render/overlay/overheadSpeech';
 import type { Authoring } from '../training/authoring';
 import { TECHS } from '../training/catalog';
 import type { ExampleBookmark, LessonReturn } from '../training/lessonLaunch';
-import { type ActiveSetupFilter, EVERY_SETUP, type Tech } from '../training/model';
+import { type ActiveSetupFilter, EVERY_SETUP, type LessonMarkers, type Tech } from '../training/model';
 import { loadPracticePath, recordPracticeStart, type TechProgress } from '../training/progress';
 import { type PracticeLinks, type TrainingControls, TrainingSession } from '../training/session';
 import {
@@ -159,7 +159,7 @@ export interface UseTrainingReturn {
   readonly lessonOpening: LessonOpening | null;
   /** The world of the miss Review shows, as of its frame shown; null unless Review is open. */
   readonly reviewedWorld: LessonOpening | null;
-  /** The Tech's static places, while the learner's marked-tiles help is on. */
+  /** The world's static markers, ready to draw; empty while the learner's marked-tiles help is off. */
   readonly placeMarkers: TileMarker[];
   /**
    * The renderer's ghost from the running session's example track; null when none runs. One object
@@ -278,13 +278,14 @@ let sessionSerial = 0;
 
 const NO_VIEW = (): TrainingSessionView | null => null;
 const NO_SUBSCRIPTION = (): (() => void) => () => {};
-export function lessonPlaceMarkers(
-  lesson?: Pick<Tech, 'places' | 'cuePlaces' | 'placeLabels' | 'placePack'>,
-): TileMarker[] {
-  if (lesson?.placePack) return lesson.placePack.markers.map((marker) => ({ ...marker }));
-  return (lesson?.places ?? []).map(([x, y], index) => {
-    const cue = lesson?.cuePlaces?.some(([cx, cy]) => x === cx && y === cy);
-    const label = lesson?.placeLabels?.[index];
+
+/** The tile markers to draw for a lesson's static markers: a pack's own, or its places in training's colors. */
+export function lessonPlaceMarkers(markers: LessonMarkers): TileMarker[] {
+  if (markers.pack) return markers.pack.markers.map((marker) => ({ ...marker }));
+  const { places, placeLabels, cuePlaces } = markers;
+  return places.map(([x, y], index) => {
+    const cue = cuePlaces?.some(([cx, cy]) => x === cx && y === cy);
+    const label = placeLabels?.[index];
     // The picker's Rose is distinct from gold step marks, cyan actor outlines and the pale wave.
     return {
       x,
@@ -711,8 +712,8 @@ export function useTraining({
   }, [controls, session]);
 
   // The world shown's own set: only its wall's tiles, say, never the lesson's other worlds'.
-  const markedWorld = view?.help.markedTiles ? (view.markers ?? undefined) : undefined;
-  const placeMarkers = useMemo(() => lessonPlaceMarkers(markedWorld), [markedWorld]);
+  const shownMarkers = view?.help.markedTiles ? view.markers : null;
+  const placeMarkers = useMemo(() => (shownMarkers === null ? [] : lessonPlaceMarkers(shownMarkers)), [shownMarkers]);
 
   // The track changes only when the session publishes, so it is read again with each view.
   const ghostActor = useMemo(

@@ -98,6 +98,7 @@ export default tech({
     throughTick: GRAARDOR_DIES_ON - 1,
   }),
   // The prayer and the attack of a kill are read as the tick resolves: either click can come first.
+  markers: { places: [] },
   guidance: { applies: cleanupApplies, otherAnswer: (beat) => otherClick(beat, null, true), anyOrder: true },
   comparability: cleanupComparability(GRAARDOR_DIES_ON),
   sections: CLEANUP_ORDER.map(part),

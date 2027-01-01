@@ -136,8 +136,10 @@ export default tech({
   variations: worlds,
   count: { starts: herAttack, length: ENRAGE_INTERVAL },
   // The run turns a tile outside the corner the loop later uses, so the two have names of their own.
-  places: [WEB_TILES.west, WEB_TILES.northwest, WEB_TILES.north, ...loop.corners],
-  placeLabels: ['West', 'Turn', 'Claw', 'NE', 'SE', 'SW', 'NW'],
+  markers: {
+    places: [WEB_TILES.west, WEB_TILES.northwest, WEB_TILES.north, ...loop.corners],
+    placeLabels: ['West', 'Turn', 'Claw', 'NE', 'SE', 'SW', 'NW'],
+  },
   tips: loop.tips,
   comparability: loop.comparability,
   guidance: {

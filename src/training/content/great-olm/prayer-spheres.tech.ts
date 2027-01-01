@@ -76,6 +76,7 @@ export default tech({
     focus: 'Read the chat message. Turn on the matching prayer and keep it on until the sphere lands.',
   },
   situation: situation('magic'),
+  markers: { places: [] },
   guidance: sphereGuidance,
   sections: [
     {

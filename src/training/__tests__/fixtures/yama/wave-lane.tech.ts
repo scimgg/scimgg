@@ -17,7 +17,7 @@ export default tech({
   goalVersion: 1,
   evidence: ['docs/encounters/yama-facts-spec.md#wave-timing'],
   situation: yama.wavesOnly({ start: [30, 40], throughTick: 97 }),
-  places: lane.places,
+  markers: { places: lane.places },
   guidance: lane.guidance,
   sections: [
     {

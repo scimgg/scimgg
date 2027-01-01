@@ -244,6 +244,7 @@ export default tech({
     'src/training/content/bandos/__tests__/offtickProof.test.ts',
   ],
   situation: situationOf(WORLDS[0]),
+  markers: { places: [] },
   guidance: { applies: offtickApplies },
   comparability: OFFTICK_COMPARABILITY,
   sections: [

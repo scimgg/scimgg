@@ -3,7 +3,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { ObjTypeLoader } from '../../../../rs/config/objtype/ObjTypeLoader';
 import { REAL_CACHE_TEST_TIMEOUT_MS } from '../../../../test/helpers/real-cache';
-import { shownText } from '../../../__tests__/floorLabels';
+import { placesOf, shownText } from '../../../__tests__/floorLabels';
 import { itemStatsAvailable, loadItemStats, plainEngineFor, saveArena } from '../../../__tests__/testEngine';
 import { TECHS } from '../../../catalog';
 import { controlWorlds, guidedAnswerOf, type TechControls } from '../../../controls';
@@ -113,9 +113,9 @@ describe('the Olm method tiles, as a learner reads them', () => {
       for (const world of worlds) {
         const wall = world.setup as OlmWall;
         const at = `${lesson.id}, ${wall}`;
-        const floor = world.placeLabels ?? [];
-        const under = new Map(world.places?.map((tile, index) => [`${tile}`, floor[index]]));
-        for (const tile of world.places ?? []) expect(under.get(`${tile}`), at).toBe(floorNameAt(method, wall, tile));
+        const { places, placeLabels = [] } = placesOf(world);
+        const under = new Map(places.map((tile, index) => [`${tile}`, placeLabels[index]]));
+        for (const tile of places) expect(under.get(`${tile}`), at).toBe(floorNameAt(method, wall, tile));
         // Every run names the tile it goes to, but for the third cast's: any tile on that way does.
         for (const { input, decision } of world.sections.flatMap((section) => section.example)) {
           if (input.kind !== 'walk') continue;
@@ -137,7 +137,7 @@ describe('the Olm method tiles, as a learner reads them', () => {
     for (const wall of ['east', 'west']) {
       const markers = variationsOf(mageRepeat)
         .filter((world) => world.setup === wall)
-        .map(({ places, placeLabels }) => ({ places, placeLabels }));
+        .map(placesOf);
       expect(markers).toHaveLength(2);
       expect(markers[1]).toEqual(markers[0]);
       expect(markers[0].placeLabels).toContain('After a miss');

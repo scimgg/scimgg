@@ -32,9 +32,10 @@ const SPOKEN: Readonly<Record<string, string>> = {
 it('names no marker in a ground click prompt but the one it asks for', () => {
   let named = 0;
   for (const world of LESSONS.flatMap(variationsOf)) {
-    const markers = world.placePack
-      ? world.placePack.markers.map(({ x, y, label }) => ({ tile: [x, y], label }))
-      : (world.places ?? []).map((tile, index) => ({ tile, label: world.placeLabels?.[index] }));
+    const placeLabels = world.markers.pack ? undefined : world.markers.placeLabels;
+    const markers = world.markers.pack
+      ? world.markers.pack.markers.map(({ x, y, label }) => ({ tile: [x, y], label }))
+      : world.markers.places.map((tile, index) => ({ tile, label: placeLabels?.[index] }));
     for (const { decision: prompt, input } of Object.values(exampleTake(world)).flat()) {
       if (prompt === undefined || input.kind !== 'walk') continue;
       for (const { tile, label } of markers) {

@@ -121,7 +121,6 @@ export type SimulationGridContextValue = Pick<
   | 'lineMarkerWidth'
   | 'simulationState'
   | 'sceneState'
-  | 'teachingTileMarkers'
   | 'quickPrayerSetupOpen'
   | 'quickPrayerSetupRequest'
   | 'spotAnimModelLoader'

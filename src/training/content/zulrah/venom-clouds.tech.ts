@@ -46,7 +46,7 @@ export default tech({
     prefix: [{ beforeTick: 2, input: walkTo(NE_TIP) }],
     throughTick: THROUGH_TICK,
   }),
-  places: [WEST_SIDE],
+  markers: { places: [WEST_SIDE] },
   tips: [zulrah.tips.crossing],
   guidance: zulrah.guidance(),
   sections: [

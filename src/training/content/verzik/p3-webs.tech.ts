@@ -62,8 +62,7 @@ export default tech({
     'src/training/content/verzik/__tests__/webs.test.ts',
   ],
   situation: webSituation({ seed: 7, hp: '40', throughTick: START - 1 }),
-  places: NAMES.map((name) => WEB_TILES[name]),
-  placeLabels: NAMES.map((name) => LABELS[name]),
+  markers: { places: NAMES.map((name) => WEB_TILES[name]), placeLabels: NAMES.map((name) => LABELS[name]) },
   tips: [
     {
       text: 'Click her as you reach the middle of the side.',

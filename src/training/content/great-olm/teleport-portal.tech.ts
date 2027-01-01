@@ -48,7 +48,7 @@ export default tech({
     ending: "Standing on the portal stopped the teleport. Olm's next claw special was your cue to run back in.",
   },
   situation: portalFight(first),
-  ...meleePlaces(TILES, first.wall),
+  markers: meleePlaces(TILES, first.wall),
   tips: WAY_BACK_TIPS,
   comparability: RETURN_COMPARABILITY,
   guidance: RETURN_GUIDANCE,

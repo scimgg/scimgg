@@ -1,4 +1,5 @@
-import type { Tech } from '../model';
+import { expect } from 'vitest';
+import type { LessonPlaces, Tech } from '../model';
 
 /**
  * What a lesson's text says of the tiles on its floor. A line names a tile by the label drawn on it: "the
@@ -38,8 +39,19 @@ export function tilesNamed(text: string): string[] {
   return [...text.matchAll(NAMED)].map((match) => match[1]).filter((name) => !NOT_LAST_WORD.test(name));
 }
 
+/** The places `world` marks; a lesson on a preset pack has none of its own. */
+export function placesOf(world: Pick<Tech, 'markers'>): LessonPlaces {
+  return world.markers.pack ? expect.fail('expected places, got a pack') : world.markers;
+}
+
+/** The labels drawn on `world`'s floor: its places', or its pack's. */
+export function floorLabels({ markers }: Pick<Tech, 'markers'>): readonly string[] {
+  if (markers.pack) return markers.pack.markers.flatMap(({ label }) => label ?? []);
+  return markers.placeLabels ?? [];
+}
+
 /** The lines of `texts` that name a tile by a label `world`'s floor does not show. */
-export function unmarkedTiles(world: Pick<Tech, 'placeLabels'>, texts: readonly string[]): string[] {
-  const floor = world.placeLabels ?? [];
+export function unmarkedTiles(world: Pick<Tech, 'markers'>, texts: readonly string[]): string[] {
+  const floor = floorLabels(world);
   return texts.filter((text) => tilesNamed(text).some((name) => !floor.includes(name)));
 }

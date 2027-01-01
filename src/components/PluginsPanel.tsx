@@ -257,6 +257,11 @@ interface PluginsPanelProps {
    * this is what makes that visible instead of swallowing the click.
    */
   markersReadOnly?: boolean;
+  /**
+   * A lesson is drawing its own tiles in place of the player's markers and packs: the Tile Markers
+   * row is read-only, as under a replay, and the Line Markers row is not.
+   */
+  lessonHidesTileMarkers?: boolean;
   /** A replay is drawing its recorder's settings for the plugins it carries (`ReplayPluginSettings`). */
   pluginsReadOnly?: boolean;
   /** A replay is drawing its recorder's layout (`ReplayPresentationState`). */
@@ -476,6 +481,8 @@ interface PluginToggleProps {
   onToggleExpand: () => void;
   /** Leaves the row readable and expandable, but refuses the toggle. */
   toggleDisabled?: boolean;
+  /** Refuses the toggle and every option, as a replay's lock does; the row's own content says why. */
+  locked?: boolean;
   /** The row's own line while a replay locks it, for one that does not show the recorder's settings. */
   replayNote?: string;
   /**
@@ -522,6 +529,7 @@ const PluginRow: React.FC<PluginToggleProps & { children?: React.ReactNode }> = 
   expanded,
   onToggleExpand,
   toggleDisabled,
+  locked = false,
   replayNote,
   absentOptions,
   scope,
@@ -529,6 +537,7 @@ const PluginRow: React.FC<PluginToggleProps & { children?: React.ReactNode }> = 
 }) => {
   const scopeId = useId();
   const replayLock = useReplayLock(pluginKey);
+  const rowLocked = locked || replayLock !== null;
   const hubSources = PLUGIN_HUB_SOURCES[pluginKey];
   const lockedNote =
     replayLock === null || replayLock === 'markers'
@@ -586,7 +595,7 @@ const PluginRow: React.FC<PluginToggleProps & { children?: React.ReactNode }> = 
           <OsrsToggle
             checked={!!isOn}
             onChange={() => onToggle()}
-            disabled={toggleDisabled || replayLock !== null}
+            disabled={toggleDisabled || rowLocked}
             size="default"
             accessibleLabel={label}
           />
@@ -617,14 +626,14 @@ const PluginRow: React.FC<PluginToggleProps & { children?: React.ReactNode }> = 
           {lockedNote !== null ? (
             <p className="plugin-off-note">{lockedNote}</p>
           ) : (
-            replayLock === null &&
+            !rowLocked &&
             children &&
             onToggle &&
             isOn === false && <p className="plugin-off-note">Plugin is off. Changes apply when enabled.</p>
           )}
           {/* Locks the setting rows. A control outside one is disabled on its own, so links, export and
               a list's scrolling still work. */}
-          <SettingRowsLockedContext.Provider value={replayLock !== null}>{children}</SettingRowsLockedContext.Provider>
+          <SettingRowsLockedContext.Provider value={rowLocked}>{children}</SettingRowsLockedContext.Provider>
         </div>
       )}
     </div>
@@ -1297,6 +1306,7 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
   onImportLineMarkers,
   lineImportStatus,
   markersReadOnly = false,
+  lessonHidesTileMarkers = false,
   pluginsReadOnly = false,
   layoutReadOnly = false,
   replaying = false,
@@ -1578,6 +1588,7 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
     special: MINIMAP.orbSpecialIcon,
   };
 
+  const tileMarkersReadOnly = markersReadOnly || lessonHidesTileMarkers;
   const replayLocks = useMemo<ReplayLocks>(
     () => ({
       snapshot: pluginsReadOnly,
@@ -3326,10 +3337,15 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
               onToggle={onToggleShowTileMarkers}
               expanded={expandedPlugins.tileMarkers}
               onToggleExpand={() => toggleExpand('tileMarkers')}
+              locked={tileMarkersReadOnly}
             >
               <div className="tile-marker-panel">
-                {markersReadOnly && (
-                  <div className="tile-marker-io-status">This replay is drawing its own markers.</div>
+                {tileMarkersReadOnly && (
+                  <div className="tile-marker-io-status">
+                    {markersReadOnly
+                      ? 'This replay is drawing its own markers.'
+                      : 'Your tile markers are hidden during lessons.'}
+                  </div>
                 )}
                 {availablePresets.length > 0 && (
                   <div className="tile-preset-section">
@@ -3339,7 +3355,9 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                         <OsrsButton
                           variant="small"
                           onClick={onDeactivateAllPresets}
-                          disabled={markersReadOnly || !availablePresets.some((p) => activePresetIds.includes(p.id))}
+                          disabled={
+                            tileMarkersReadOnly || !availablePresets.some((p) => activePresetIds.includes(p.id))
+                          }
                         >
                           Clear
                         </OsrsButton>
@@ -3354,7 +3372,7 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                               <button
                                 type="button"
                                 className="tile-preset-item-toggle"
-                                disabled={markersReadOnly}
+                                disabled={tileMarkersReadOnly}
                                 onClick={() => onTogglePreset(preset.id)}
                               >
                                 <div className="tile-preset-item-info">
@@ -3365,7 +3383,7 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                               <OsrsToggle
                                 checked={isActive}
                                 onChange={() => onTogglePreset(preset.id)}
-                                disabled={markersReadOnly}
+                                disabled={tileMarkersReadOnly}
                                 size="small"
                               />
                               {preset.link && (
@@ -3431,7 +3449,7 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                           <HoverHintButton
                             type="button"
                             className="tile-marker-panel-remove-btn"
-                            disabled={markersReadOnly}
+                            disabled={tileMarkersReadOnly}
                             onClick={() => onRemoveMarker(marker.x, marker.y, marker.regionId)}
                             aria-label="Remove marker"
                           >
@@ -3447,7 +3465,7 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                       <OsrsButton
                         className="tile-marker-panel-clear-btn"
                         onClick={onClearAllMarkers}
-                        disabled={markersReadOnly || tileMarkers.length === 0}
+                        disabled={tileMarkersReadOnly || tileMarkers.length === 0}
                       >
                         Clear All
                       </OsrsButton>
@@ -3463,7 +3481,7 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                         variant="small"
                         className="tile-marker-io-btn"
                         onClick={onImportMarkers}
-                        disabled={markersReadOnly}
+                        disabled={tileMarkersReadOnly}
                       >
                         Import
                       </OsrsButton>
@@ -3479,14 +3497,14 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                   <SettingRow
                     isModified={!showTileMarkerLabels}
                     onReset={onToggleShowTileMarkerLabels}
-                    hideReset={markersReadOnly}
+                    hideReset={tileMarkersReadOnly}
                     searchId={pluginSearchId('tileMarkers', 'Show Labels')}
                   >
                     <OsrsCheckbox
                       label="Show Labels"
                       checked={showTileMarkerLabels}
                       onChange={() => onToggleShowTileMarkerLabels()}
-                      disabled={markersReadOnly}
+                      disabled={tileMarkersReadOnly}
                     />
                   </SettingRow>
                   <SettingRow
@@ -3495,7 +3513,7 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                       onTileMarkerWidthChange(DEFAULT_TILE_MARKER_WIDTH);
                       setEditingTileWidth(null);
                     }}
-                    hideReset={markersReadOnly}
+                    hideReset={tileMarkersReadOnly}
                     searchId={pluginSearchId('tileMarkers', 'Border width')}
                   >
                     <div className="plugin-setting-row">
@@ -3505,7 +3523,7 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                         max={TILE_MARKER_WIDTH_MAX}
                         step={TILE_MARKER_WIDTH_STEP}
                         value={editingTileWidth ?? String(tileMarkerWidth)}
-                        disabled={markersReadOnly}
+                        disabled={tileMarkersReadOnly}
                         onMouseDown={blockNonLeftClick}
                         onChange={(e) => {
                           const raw = e.target.value;

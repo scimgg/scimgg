@@ -19,7 +19,7 @@ import { TrainingDriver } from '../../training/driver';
 import { NOT_ASKED } from '../../training/guided';
 import type { HostEvent, IntentDecision, LearnerIntent } from '../../training/host';
 import { TechJudge } from '../../training/judge';
-import { type ActiveSetupFilter, EVERY_SETUP, type LessonMarkers, type Tech } from '../../training/model';
+import { type ActiveSetupFilter, EVERY_SETUP, type LessonPlaces, type Tech } from '../../training/model';
 import { loadPracticePath, loadTechProgress, recordPracticeStart, recordSoloVerdict } from '../../training/progress';
 import { REARM_DELAY_MS, TrainingSession } from '../../training/session';
 import type { ResultReceipt } from '../../training/sessionView';
@@ -43,8 +43,8 @@ type WiringParams = Parameters<typeof useSimulationWiring>[0];
 /** The catalog, with the framework's fixture Techs these tests start by id: a second encounter's among them. */
 const shortFight = { ...prayerSwitch, id: 'short-test-fight', purpose: 'fight' } as const;
 /** The prayer switch on two walls of a course with a wall filter: two worlds on East, one on West. */
-const EAST_TILE: LessonMarkers = { places: [[31, 37]], placeLabels: ['East tile'] };
-const WEST_TILE: LessonMarkers = { places: [[30, 36]], placeLabels: ['West tile'] };
+const EAST_TILE: LessonPlaces = { places: [[31, 37]], placeLabels: ['East tile'] };
+const WEST_TILE: LessonPlaces = { places: [[30, 36]], placeLabels: ['West tile'] };
 const walledSwitch = tech({
   ...prayerSwitch,
   id: 'walled-switch',
@@ -64,7 +64,7 @@ const walledSwitch = tech({
       },
     },
   },
-  ...EAST_TILE,
+  markers: EAST_TILE,
   variations: [
     { name: 'East', setup: 'east' },
     { name: 'East again', setup: 'east' },
@@ -774,12 +774,19 @@ describe('useTraining over the live wiring', () => {
     expect(result.current.training.placeMarkers).toEqual([]);
   });
 
-  it('draws the exact side preset for each P2 Boak lesson', () => {
-    for (const side of ['east', 'west']) {
-      const pack = getPresetById(`verzik_boak_p2_${side}`)!;
-      const lesson = TECHS.find(({ id }) => id === `verzik-p2-boak-${side}`)!;
-      expect(lessonPlaceMarkers(lesson)).toEqual(pack.markers);
-    }
+  it.each(['east', 'west'])('draws the exact side preset while the P2 %s Boak lesson runs', async (side) => {
+    const pack = getPresetById(`verzik_boak_p2_${side}`)!;
+    const lesson = TECHS.find(({ id }) => id === `verzik-p2-boak-${side}`)!;
+    const { result, rerender } = render();
+    act(() => result.current.sim.setEngine(engineFor(lesson)));
+    rerender({ ...props, settled: 'verzik' });
+    act(() => result.current.training.startTech(lesson.id, 'solo'));
+    await settle();
+    expect(result.current.training.placeMarkers).toEqual(pack.markers);
+    // The session freezes the view it publishes, never the preset the plugin shares.
+    expect(Object.isFrozen(pack) || Object.isFrozen(pack.markers[0])).toBe(false);
+    act(() => result.current.training.controls!.setHelp('markedTiles', false));
+    expect(result.current.training.placeMarkers).toEqual([]);
   });
 
   it("draws each place with the Tech's label for it", () => {
@@ -1200,7 +1207,7 @@ describe('the way back from offered practice', () => {
     await start(techId, mode, { variation });
     expect(training()).toMatchObject({ runningTechId: walledSwitch.id, returnTo: null });
     expect(training().view?.mode).toBe('solo');
-    expect(training().view?.markers?.places).toEqual(WEST_TILE.places);
+    expect(training().view?.markers).toBe(WEST_TILE);
     await start(offeredSwitch.id, 'drill', { offered: true });
     await start(walledSwitch.id, 'drill', { offered: true });
     expect(training().returnTo).toBeNull();

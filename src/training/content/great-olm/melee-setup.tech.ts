@@ -58,7 +58,7 @@ export default tech({
     ending: "You're in the cycle. Keep going until the melee hand falls.",
   },
   situation: meleeSituation('east', { throughTick: THROUGH }),
-  ...meleePlaces(TILES, 'east'),
+  markers: meleePlaces(TILES, 'east'),
   check: OLM_LAP_CHECK,
   comparability: MELEE_COMPARABILITY,
   guidance: meleeGuidance({ setup: 'setup', cycle: 'lap' }),

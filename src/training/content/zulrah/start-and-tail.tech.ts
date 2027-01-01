@@ -37,7 +37,7 @@ export default tech({
     'src/training/content/zulrah/__tests__/zulrahBinding.test.ts',
   ],
   situation: zulrah.situation({ rotation: 2, snakelings: false }),
-  places: [NE_TIP, TAIL_DODGE],
+  markers: { places: [NE_TIP, TAIL_DODGE] },
   tips: [zulrah.tips.clouds, zulrah.tips.tail],
   guidance: zulrah.guidance(),
   // The example's stares, as its own run locks them (checked in `__tests__/zulrahBinding.test.ts`).

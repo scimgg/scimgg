@@ -60,7 +60,7 @@ export default tech({
     focus: 'If Olm turns to the mage hand, run back and cast. If he stops in the middle, run farther and skip a cast.',
   },
   situation: repeatSituation(first.wall, first.branch),
-  ...standardPlaces('mage', TILES, first.wall),
+  markers: standardPlaces('mage', TILES, first.wall),
   tips: [LAP_TIP],
   comparability: repeatComparability(WORLDS.map(({ branch }) => branch)),
   guidance: mageGuidance(repeatRouteOf),

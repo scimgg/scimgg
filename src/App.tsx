@@ -164,7 +164,7 @@ import { TECHS } from './training/catalog';
 import { TrainingPointer } from './training/components/TrainingPointer';
 import { TrainingStrip } from './training/components/TrainingStrip';
 import { phase3 } from './training/content/yama/binding';
-import { HOME, WAVE_CUE_TILES } from './training/content/yama/learnerPath';
+import { HOME, WAVE_MARKERS } from './training/content/yama/learnerPath';
 import type { ExampleBookmark, LessonSelection } from './training/lessonLaunch';
 import type { ActiveSetupFilter } from './training/model';
 import type { PracticeOffer } from './training/sessionView';
@@ -242,7 +242,7 @@ const devWaveCue =
   typeof window !== 'undefined' &&
   new URLSearchParams(window.location.search).has('trainingCueDebug')
     ? {
-        markers: lessonPlaceMarkers({ places: [HOME, ...WAVE_CUE_TILES], cuePlaces: WAVE_CUE_TILES }),
+        markers: lessonPlaceMarkers(WAVE_MARKERS),
         tick:
           new URLSearchParams(window.location.search).get('trainingCueDebug') === 'wave'
             ? phase3.waveArrivals(HOME, 70)[0] - 2
@@ -1130,11 +1130,6 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
   const { lineImportStatus, handleImportLines } = useLineMarkerClipboard({
     activeEncounterKind,
     importLines: importLineMarkers,
-  });
-  const { importExportStatus, handleExportMarkers, handleExportPreset, handleImportMarkers } = useTileMarkerClipboard({
-    activeEncounterKind,
-    markers,
-    importMarkers,
   });
   // A getter, not a value: recording reads the tab at execution time, so a tab
   // change needs no App render to reach the recorder.
@@ -2178,13 +2173,18 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
    * back to is never written here, so exiting the replay restores the viewer's.
    */
   const displayOverlays = replay.displayOverlays;
-  // A lesson draws its own places (`teachingTileMarkers`), so while training runs the encounter's
-  // tile packs stay off screen: only the player's own markers are kept. The packs' choices are not
-  // touched, so they reappear when training ends.
-  const displayTileMarkers = useMemo(
-    () => (displayOverlays ? [...displayOverlays.tileMarkers] : training.active ? markers : effectiveMarkers),
-    [displayOverlays, training.active, markers, effectiveMarkers],
-  );
+  /** The tiles a lesson draws in place of the player's markers and packs; null while no lesson runs. */
+  const lessonTiles = devWaveCue?.markers ?? (training.active ? training.placeMarkers : null);
+  // The one source of the tile overlay, with its own switches: a recording's, a lesson's (always shown,
+  // with labels), or the player's. Never a mix, and the player's settings are not written.
+  const tileOverlay = useMemo(() => {
+    if (displayOverlays) {
+      const { tileMarkers, showTileMarkers, showTileMarkerLabels } = displayOverlays;
+      return { tileMarkers: [...tileMarkers], showMarkers: showTileMarkers, showLabels: showTileMarkerLabels };
+    }
+    if (lessonTiles) return { tileMarkers: lessonTiles, showMarkers: true, showLabels: true };
+    return { tileMarkers: effectiveMarkers, showMarkers, showLabels };
+  }, [displayOverlays, lessonTiles, effectiveMarkers, showMarkers, showLabels]);
   const displayLineMarkers = useMemo(
     () => (displayOverlays ? [...displayOverlays.lineMarkers] : lineMarkers),
     [displayOverlays, lineMarkers],
@@ -2198,27 +2198,37 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
    * panel. In the scene the tile under the cursor carries the RECORDER's marker, so
    * "Remove" would either do nothing or delete the viewer's own marker on that tile;
    * in the Plugins panel every control would edit a list that is not on screen, so
-   * "Clear all" would wipe the viewer's markers with no visible effect at all.
+   * "Clear all" would wipe the viewer's markers with no visible effect at all. A lesson's
+   * tiles replace the player's in the same way, but leave their line markers alone.
    * Routed through one object so the display and the edits cannot disagree.
    */
   const markersReadOnly = displayOverlays !== null;
+  const tileMarkersReadOnly = markersReadOnly || lessonTiles !== null;
+  const { importExportStatus, handleExportMarkers, handleExportPreset, handleImportMarkers } = useTileMarkerClipboard({
+    activeEncounterKind,
+    markers,
+    importMarkers,
+    readOnly: tileMarkersReadOnly,
+  });
   const markerEdits = useMemo(() => {
     const editable = !markersReadOnly;
+    const tilesEditable = !tileMarkersReadOnly;
     return {
-      addMarker: editable ? addMarker : ignoreMarkerEdit,
-      removeMarker: editable ? removeMarker : ignoreMarkerEdit,
-      updateMarkerColor: editable ? updateMarkerColor : ignoreMarkerEdit,
-      updateMarkerLabel: editable ? updateMarkerLabel : ignoreMarkerEdit,
+      // Absent rather than ignored: the scene offers no tile edit without it.
+      addMarker: tilesEditable ? addMarker : undefined,
+      removeMarker: tilesEditable ? removeMarker : ignoreMarkerEdit,
+      updateMarkerColor: tilesEditable ? updateMarkerColor : ignoreMarkerEdit,
+      updateMarkerLabel: tilesEditable ? updateMarkerLabel : ignoreMarkerEdit,
       addLineEdge: editable ? addLineEdge : ignoreMarkerEdit,
       removeLineEdge: editable ? removeLineEdge : ignoreMarkerEdit,
       updateEdgeColor: editable ? updateLineEdgeColor : ignoreMarkerEdit,
       updateEdgeLabel: editable ? updateLineEdgeLabel : ignoreMarkerEdit,
-      toggleShowMarkers: editable ? toggleShowMarkers : ignoreMarkerEdit,
-      toggleShowLabels: editable ? toggleShowLabels : ignoreMarkerEdit,
-      setTileMarkerWidth: editable ? setTileMarkerWidth : ignoreMarkerEdit,
-      clearAllMarkers: editable ? clearAllMarkers : ignoreMarkerEdit,
-      togglePreset: editable ? togglePreset : ignoreMarkerEdit,
-      importMarkers: editable ? handleImportMarkers : ignoreMarkerEdit,
+      toggleShowMarkers: tilesEditable ? toggleShowMarkers : ignoreMarkerEdit,
+      toggleShowLabels: tilesEditable ? toggleShowLabels : ignoreMarkerEdit,
+      setTileMarkerWidth: tilesEditable ? setTileMarkerWidth : ignoreMarkerEdit,
+      clearAllMarkers: tilesEditable ? clearAllMarkers : ignoreMarkerEdit,
+      togglePreset: tilesEditable ? togglePreset : ignoreMarkerEdit,
+      importMarkers: tilesEditable ? handleImportMarkers : ignoreMarkerEdit,
       toggleShowLineMarkers: editable ? toggleShowLineMarkers : ignoreMarkerEdit,
       toggleShowLineMarkerLabels: editable ? toggleShowLineMarkerLabels : ignoreMarkerEdit,
       setLineMarkerWidth: editable ? setLineMarkerWidth : ignoreMarkerEdit,
@@ -2230,6 +2240,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
     };
   }, [
     markersReadOnly,
+    tileMarkersReadOnly,
     addMarker,
     removeMarker,
     updateMarkerColor,
@@ -3919,10 +3930,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
                             sceneLoadId,
                             quickPrayerSetupOpen,
                             quickPrayerSetupRequest,
-                            showLabels: shownOverlays.showTileMarkerLabels,
-                            showMarkers: shownOverlays.showTileMarkers,
-                            // Drawn by the scene even with the player's markers off; never editable as theirs.
-                            teachingTileMarkers: devWaveCue?.markers ?? training.placeMarkers,
+                            ...tileOverlay,
                             ghostActor: training.ghostActor,
                             stepMarks: devStepMarks ?? training.stepMarks,
                             playerSpeech:
@@ -3938,7 +3946,6 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
                             tileIndicatorState: shownTileIndicatorState,
                             tileMarkerLastColor: lastColor,
                             tileMarkerLastOpacity: lastOpacity,
-                            tileMarkers: displayTileMarkers,
                             tileMarkerWidth: shownOverlays.tileMarkerWidth ?? DEFAULT_TILE_MARKER_WIDTH,
                             updateMarkerColor: markerEdits.updateMarkerColor,
                             updateMarkerLabel: markerEdits.updateMarkerLabel,
@@ -4378,6 +4385,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
             onImportLineMarkers={markerEdits.importLineMarkers}
             lineImportStatus={lineImportStatus ?? undefined}
             markersReadOnly={markersReadOnly}
+            lessonHidesTileMarkers={lessonTiles !== null}
             replaying={replay.replayMode}
             pluginsReadOnly={pluginsReadOnly}
             layoutReadOnly={layoutReadOnly}
@@ -4589,7 +4597,7 @@ function AppShell({ devHarness }: { devHarness?: DevHarnessBoot } = {}) {
             activePresetIds={activePresetIds}
             onTogglePreset={markerEdits.togglePreset}
             onDeactivateAllPresets={() =>
-              markersReadOnly
+              tileMarkersReadOnly
                 ? undefined
                 : deactivateAllPresets(getPresetsForEncounter(activeEncounterKind).map((p) => p.id))
             }

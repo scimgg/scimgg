@@ -28,7 +28,7 @@ export default tech({
       "You got both swings in and made Olm turn. You'll still take damage after each swing. Step out again next cycle while you're dripping acid.",
   },
   situation: acidSituation('east'),
-  ...meleePlaces(TILES, 'east', 'stepOut'),
+  markers: meleePlaces(TILES, 'east', 'stepOut'),
   tips: [ACID_TIP],
   comparability: MELEE_COMPARABILITY,
   guidance: ACID_GUIDANCE,

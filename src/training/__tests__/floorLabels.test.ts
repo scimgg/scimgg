@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TECHS } from '../catalog';
 import { variationName, variationsOf } from '../tech';
-import { shownText, tilesNamed, unmarkedTiles } from './floorLabels';
+import { floorLabels, shownText, tilesNamed, unmarkedTiles } from './floorLabels';
 
 /** What every shipped lesson says of its floor and its cycle study, whichever fight it is. */
 
@@ -10,8 +10,10 @@ describe('the tiles a lesson names', () => {
     for (const lesson of TECHS) {
       // Its sign spells out the order of the numbers (`shadowTiles.ts`).
       if (lesson.id.startsWith('olm-shadow-')) continue;
+      // A whole pack keeps its own labels.
+      if (lesson.markers.pack) continue;
       for (const world of variationsOf(lesson)) {
-        for (const label of world.placeLabels ?? []) {
+        for (const label of floorLabels(world)) {
           expect(label.trim(), `${lesson.id}, ${variationName(world)}`).not.toMatch(/^(?:[a-z]|\d+)$/i);
         }
       }
@@ -25,10 +27,24 @@ describe('the tiles a lesson names', () => {
     // Not labels: a plain tile, and a sentence that goes on to mention one.
     expect(tilesNamed('Click the marked tile.')).toEqual([]);
     expect(tilesNamed('Leave before the Shadow Crash hits your tile.')).toEqual([]);
-    expect(unmarkedTiles({ placeLabels: ['Start'] }, ['On the Start tile.', 'On the Third cast tile.'])).toEqual([
-      'On the Third cast tile.',
+    expect(
+      unmarkedTiles({ markers: { places: [[1, 2]], placeLabels: ['Start'] } }, [
+        'On the Start tile.',
+        'On the Third cast tile.',
+      ]),
+    ).toEqual(['On the Third cast tile.']);
+    expect(unmarkedTiles({ markers: { places: [] } }, ['On the Start tile.'])).toEqual(['On the Start tile.']);
+    const marker = { x: 1, y: 2, color: '#fff', opacity: 1 };
+    const pack = {
+      id: 'pack',
+      name: '',
+      description: '',
+      encounterKind: '',
+      markers: [marker, { ...marker, label: 'Start' }],
+    };
+    expect(unmarkedTiles({ markers: { pack } }, ['On the Start tile.', 'On the Turn tile.'])).toEqual([
+      'On the Turn tile.',
     ]);
-    expect(unmarkedTiles({}, ['On the Start tile.'])).toEqual(['On the Start tile.']);
   });
 
   // A miss's reason and Guided's refusals are built as the fight runs: the contract test checks those.

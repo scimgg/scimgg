@@ -108,7 +108,7 @@ describe('Great Olm teaching', () => {
       return rest;
     };
     for (const index of [1, 2, 3]) expect(shown(index)).toEqual(shown(0));
-    const floors = variationsOf(mageRepeat).map(({ places, placeLabels }) => ({ places, placeLabels }));
+    const floors = variationsOf(mageRepeat).map(({ markers }) => markers);
     expect(floors[1]).toEqual(floors[0]);
     expect(floors[3]).toEqual(floors[2]);
   });

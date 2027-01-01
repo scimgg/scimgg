@@ -1,5 +1,5 @@
 import { getPresetById } from '../../../data/tilePackPresets';
-import type { LessonTeaching, OffsetInput, Take, Tech, Tile, Variation } from '../../model';
+import type { LessonPlaces, LessonTeaching, OffsetInput, Take, Tech, Tile, Variation } from '../../model';
 import { beforeOffset, decision, tech } from '../../tech';
 import { type CrashAim, type PhaseLayers, phase3, type RouteStep } from './binding';
 
@@ -16,8 +16,10 @@ import { type CrashAim, type PhaseLayers, phase3, type RouteStep } from './bindi
  * The wiki's Yama Mage Contract tiles (`yama_p3_mage_contract`): the five solid tiles a mage stands
  * on in phase 3, which share the pack's first color; the rest of the pack is reference marks.
  */
-const MAGE_PACK = getPresetById('yama_p3_mage_contract');
-export const MAGE_TILES: readonly Tile[] = (MAGE_PACK?.markers ?? [])
+const MAGE_PACK_ID = 'yama_p3_mage_contract';
+const MAGE_PACK = getPresetById(MAGE_PACK_ID);
+if (MAGE_PACK === undefined) throw new Error(`Yama training: tile pack ${MAGE_PACK_ID} is gone`);
+export const MAGE_TILES: readonly Tile[] = MAGE_PACK.markers
   .filter((marker, _, markers) => marker.color === markers[0].color)
   .map((marker): Tile => [marker.x, marker.y]);
 
@@ -25,6 +27,11 @@ export const MAGE_TILES: readonly Tile[] = (MAGE_PACK?.markers ?? [])
 export const HOME: Tile = [30, 36];
 /** The tiles a wave's arms reach as the moment to click comes, for a learner on the middle tile (`phase3.waveCueTiles`). */
 export const WAVE_CUE_TILES: readonly Tile[] = phase3.waveCueTiles(HOME);
+/**
+ * The marks of a lesson with waves live: the middle tile, the only one to stand on there (one step passes
+ * a wave), and the two cues.
+ */
+export const WAVE_MARKERS: LessonPlaces = { places: [HOME, ...WAVE_CUE_TILES], cuePlaces: WAVE_CUE_TILES };
 
 /**
  * The fights the learner meets, the same in every Tech of the path. Yama's first attack is either
@@ -201,10 +208,7 @@ export function learnerTech(definition: {
       ...(layers.waves === true ? [phase3.tips.waves] : []),
       ...(layers.voidFlares === true ? [phase3.tips.flares] : []),
     ],
-    // With waves live, the two tiles their arms reach as the moment to click comes are marked too.
-    // With waves, only the middle tile is one to stand on (one step passes a wave there): it and the cues.
-    places: layers.waves === true ? [HOME, ...WAVE_CUE_TILES] : MAGE_TILES,
-    ...(layers.waves === true ? { cuePlaces: WAVE_CUE_TILES } : {}),
+    markers: layers.waves === true ? WAVE_MARKERS : { places: MAGE_TILES },
     guidance: phase3.guidance(plans.map((plan) => plan.route)),
     comparability: phase3.comparable(
       phase3.castOrder(WORLDS.map((world) => world.opener)),

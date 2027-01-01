@@ -7,7 +7,7 @@ import {
   type AuthoredInput,
   type Checkpoint,
   EVERY_SETUP,
-  type LessonMarkers,
+  type LessonPlaces,
   type LessonTeaching,
   type OffsetInput,
   type Section,
@@ -314,20 +314,15 @@ export function tech(definition: Tech): Tech {
     );
   }
 
-  if (definition.placePack) {
-    if (definition.placePack.encounterKind !== definition.situation.encounter) {
-      fail('placePack', "expected a pack for the lesson's encounter", 'placePack.encounterKind');
+  const { markers } = definition;
+  if (markers.pack) {
+    if (markers.pack.encounterKind !== situation.encounter) {
+      fail('markers', "expected a pack for the lesson's encounter", 'markers.pack.encounterKind');
     }
-    if (
-      definition.places ||
-      definition.placeLabels ||
-      definition.cuePlaces ||
-      definition.variations?.some((variation) => variation.markers !== undefined)
-    ) {
-      fail('placePack', 'expected the pack to supply all static markers', 'placePack');
+    if (definition.variations?.some((variation) => variation.markers !== undefined)) {
+      fail('markers', 'expected the pack to supply all static markers', 'variations[].markers');
     }
-  }
-  checkMarkers(markersOf(definition), '', fail);
+  } else checkPlaces(markers, 'markers', fail);
   for (const [index, tip] of (definition.tips ?? []).entries()) {
     const problem = tipTextProblem(tip.text);
     if (problem !== null) fail('tips', `${problem}: "${tip.text}"`, `tips[${index}].text`);
@@ -463,14 +458,13 @@ export function tech(definition: Tech): Tech {
 type Fail = (where: string, expected: string, inspect: string) => never;
 
 /**
- * A marker set (the Tech's own, or a variation's at `at`): whole tiles, one one-line label for each
+ * The places at `at` (the Tech's own, or a variation's): whole tiles, one one-line label for each
  * place when labeled, and cue places among the places.
  */
-function checkMarkers(markers: LessonMarkers, at: string, fail: Fail): void {
-  const where = (field: string) => (at === '' ? field : `${at}.${field}`);
+function checkPlaces(markers: LessonPlaces, at: string, fail: Fail): void {
   for (const [index, place] of markers.places.entries()) {
     if (!Number.isInteger(place[0]) || !Number.isInteger(place[1])) {
-      fail('places', `expected whole tiles, got [${place.join(',')}]`, `${where('places')}[${index}]`);
+      fail('places', `expected whole tiles, got [${place.join(',')}]`, `${at}.places[${index}]`);
     }
   }
   if (markers.placeLabels !== undefined) {
@@ -479,7 +473,7 @@ function checkMarkers(markers: LessonMarkers, at: string, fail: Fail): void {
       fail(
         'placeLabels',
         `expected one label for each of its ${places} places, got ${markers.placeLabels.length}`,
-        where('placeLabels'),
+        `${at}.placeLabels`,
       );
     }
     for (const [index, label] of markers.placeLabels.entries()) {
@@ -487,29 +481,16 @@ function checkMarkers(markers: LessonMarkers, at: string, fail: Fail): void {
         fail(
           'placeLabels',
           `expected a one-line label, or '' for none, got ${JSON.stringify(label)}`,
-          `${where('placeLabels')}[${index}]`,
+          `${at}.placeLabels[${index}]`,
         );
       }
     }
   }
   for (const [index, cue] of (markers.cuePlaces ?? []).entries()) {
     if (!markers.places.some((place) => place[0] === cue[0] && place[1] === cue[1])) {
-      fail('cuePlaces', `expected one of its places, got [${cue.join(',')}]`, `${where('cuePlaces')}[${index}]`);
+      fail('cuePlaces', `expected one of its places, got [${cue.join(',')}]`, `${at}.cuePlaces[${index}]`);
     }
   }
-}
-
-/** A world's marker set: its variation's, whole, or else the Tech's own. */
-export function markersOf(
-  lesson: Pick<Tech, 'places' | 'placeLabels' | 'cuePlaces'>,
-  variation?: Variation,
-): LessonMarkers {
-  if (variation?.markers !== undefined) return variation.markers;
-  return {
-    places: lesson.places ?? [],
-    ...(lesson.placeLabels === undefined ? {} : { placeLabels: lesson.placeLabels }),
-    ...(lesson.cuePlaces === undefined ? {} : { cuePlaces: lesson.cuePlaces }),
-  };
 }
 
 /** The seek: a tick to stop on, and prefix inputs in tick order inside it. `where` prefixes the location. */
@@ -626,14 +607,14 @@ function checkVariations(definition: Tech, fail: Fail): void {
     );
     checkAliases(variation.aliases, `${at}.aliases`, (_where, expected, inspect) => fail(where, expected, inspect));
     if (variation.markers !== undefined) {
-      checkMarkers(variation.markers, `${at}.markers`, (_where, expected, inspect) => fail(where, expected, inspect));
+      checkPlaces(variation.markers, `${at}.markers`, (_where, expected, inspect) => fail(where, expected, inspect));
     }
   }
   // Worlds of one setup (and arrangement, which the learner sees from the start) are the outcomes the fight
   // deals there: a marker that told them apart would give the outcome away before the fight shows it.
   const bySetup = new Map<string, { readonly index: number; readonly markers: string }>();
   for (const [index, variation] of variations.entries()) {
-    const markers = canonicalJson(markersOf(definition, variation));
+    const markers = canonicalJson(variation.markers ?? definition.markers);
     const setup = variation.setup ?? '';
     const key = canonicalJson([setup, variation.arrangement ?? null]);
     const first = bySetup.get(key);
@@ -906,15 +887,11 @@ export function worldContextOf(tech: Tech): WorldContext {
 
 function world(lesson: Tech, variation: Variation, index: number): Tech {
   const example = variation.example ?? {};
-  const { teaching: _own, places: _places, placeLabels: _labels, cuePlaces: _cues, ...shared } = lesson;
+  const { teaching: _own, ...shared } = lesson;
   const teaching = completeTeaching(resolvedTeaching(lesson, index));
-  const markers = markersOf(lesson, variation);
   const made: Tech = Object.freeze({
     ...shared,
-    // The world's marker set as a whole: a variation's replaces all three fields.
-    ...(markers.places.length === 0 && lesson.places === undefined ? {} : { places: markers.places }),
-    ...(markers.placeLabels === undefined ? {} : { placeLabels: markers.placeLabels }),
-    ...(markers.cuePlaces === undefined ? {} : { cuePlaces: markers.cuePlaces }),
+    markers: variation.markers ?? lesson.markers,
     ...(teaching === null ? {} : { teaching: Object.freeze(teaching) }),
     ...(variation.setup === undefined ? {} : { setup: variation.setup }),
     situation: variation.situation ?? lesson.situation,

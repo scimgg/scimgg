@@ -54,7 +54,7 @@ export default tech({
   study: LAP_STUDY,
   check: OLM_LAP_CHECK,
   situation: meleeSituation('east', { throughTick: THROUGH }),
-  ...meleePlaces(TILES, 'east'),
+  markers: meleePlaces(TILES, 'east'),
   comparability: MELEE_COMPARABILITY,
   guidance: meleeGuidance({ cycle: 'lap' }),
   variations,

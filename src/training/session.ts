@@ -45,7 +45,6 @@ import {
   EVERY_SETUP,
   type LapCheck,
   type LapPlace,
-  type LessonMarkers,
   type OffsetInput,
   type Sample,
   type TakeInput,
@@ -109,7 +108,6 @@ import {
   type CaseTell,
   caseTell,
   launchWorlds,
-  markersOf,
   resolvedTeaching,
   TrainingError,
   techVariation,
@@ -445,8 +443,6 @@ export class TrainingSession<Frame = unknown> {
   private readonly worlds: readonly number[];
   /** The learner asked for every setup mixed (`EVERY_SETUP`): see {@link dealt}. */
   private readonly mixesSetups: boolean;
-  /** The static markers of the world `tech` is (`TrainingSessionView.markers`), one object per world. */
-  private shownMarkers: LessonMarkers;
   /** See `TrainingSessionView.practiceRuleDue`. */
   private practiceRuleDue: boolean;
   /**
@@ -683,7 +679,6 @@ export class TrainingSession<Frame = unknown> {
     this.preview = options.preview === true;
     this.pickVariation = options.pickVariation ?? randomVariation;
     this.tech = variationsOf(lesson)[this.worlds[0]];
-    this.shownMarkers = markersOf(this.tech);
     this.practiceRuleDue = !hasRecordedAttempt();
     this.practice = options.practice ?? null;
     this.next = this.practice?.next() ?? null;
@@ -1242,7 +1237,6 @@ export class TrainingSession<Frame = unknown> {
   private enterWorld(world: Tech): void {
     if (world === this.tech) return;
     this.tech = world;
-    this.shownMarkers = markersOf(world);
     this.performance = null;
     this.performer = scriptedPerformer(exampleTake(world), world);
   }
@@ -3201,7 +3195,7 @@ export class TrainingSession<Frame = unknown> {
       watch: mode === 'watch' ? this.watchView(shown?.tick ?? null) : null,
       // Before the fight shows which world it deals, a drill says only what the lesson says of all.
       practiceTeaching: mode === 'solo' || mode === 'guided' ? (this.lesson.teaching ?? null) : null,
-      markers: reviewed === null ? this.shownMarkers : markersOf(reviewed.world),
+      markers: tech.markers,
       practiceRuleDue: this.practiceRuleDue,
       latestJudged: this.latestJudged,
       next: this.next,

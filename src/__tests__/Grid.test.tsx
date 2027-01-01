@@ -19,7 +19,7 @@ import * as menuBuilders from '../components/ContextMenu/contextMenuBuilders';
 import * as chatLog from '../components/chatLog';
 import { EncounterTitleCard } from '../components/EncounterTitleCard';
 import type { BarTextTarget, BarValuePaintSpec } from '../components/GamePanel/statusBarsPaint';
-import { drawnTileMarkers, Grid, getSceneBuilderLifecycleKey } from '../components/Grid';
+import { Grid, getSceneBuilderLifecycleKey } from '../components/Grid';
 import {
   presentationTimelineKey,
   replayNpcHighlightResolver,
@@ -2412,7 +2412,7 @@ describe('Grid', () => {
       ...mockState,
       encounter: { kind: 'whisperer', state: { shadowRealm } } as unknown as SimulationState['encounter'],
     });
-    const arena = (tileMarkers: TileMarker[], shadowRealm: boolean, callbacks: ReturnType<typeof edits>) => (
+    const arena = (tileMarkers: TileMarker[], shadowRealm: boolean, callbacks: Partial<ReturnType<typeof edits>>) => (
       <Grid
         {...gridProps}
         rendererType="webgl"
@@ -2447,6 +2447,39 @@ describe('Grid', () => {
       expect(openMenu()).toEqual(['Mark tile']);
       choose(/^Mark/);
       expect(callbacks.onMarkTile).toHaveBeenCalledExactlyOnceWith([30, 30], SHADOW);
+    });
+
+    it('draws tiles it is given no way to mark, a lesson’s, and offers no entry to edit them', () => {
+      const { onMarkTile: _none, ...callbacks } = edits();
+      render(arena([over], false, callbacks));
+      expect(viewportProps.current).toMatchObject({ tileMarkers: [over], showTileMarkers: true });
+      expect(openMenu()).toEqual([]);
+    });
+
+    it('closes an open menu and both tile editors when the tiles stop being editable, for good', () => {
+      const editable = edits();
+      const { onMarkTile: _none, ...locked } = editable;
+      const show = (callbacks: Partial<ReturnType<typeof edits>>) => arena([over], false, callbacks);
+      const { rerender } = render(show(editable));
+      const surfaces = [
+        { entry: null, shown: () => screen.queryByRole('menu') },
+        { entry: /^Label/, shown: () => screen.queryByDisplayValue('over') },
+        { entry: /^Color/, shown: () => screen.queryByText('Tile Marker Color') },
+      ];
+      for (const { entry, shown } of surfaces) {
+        openMenu();
+        if (entry) choose(entry);
+        expect(shown()).not.toBeNull();
+        rerender(show(locked));
+        expect(shown()).toBeNull();
+        rerender(show(editable));
+        expect(shown()).toBeNull();
+      }
+      // Only as it changes: a menu opened while locked stays.
+      rerender(show(locked));
+      openMenu();
+      rerender(show({ ...locked }));
+      expect(screen.getByRole('menuitem', { name: /^Walk here/ })).toBeInTheDocument();
     });
 
     it('marks a tile neither region marks in both', () => {
@@ -3055,26 +3088,6 @@ describe('Grid', () => {
 });
 
 describe("Grid's helpers", () => {
-  describe('drawnTileMarkers', () => {
-    const own = { x: 30, y: 38, color: '#00FFFF', opacity: 1 };
-    const place = (x: number, y: number) => ({ x, y, color: '#FFD700', opacity: 0.9 });
-
-    it("draws a training-only tile with the player's markers hidden, and none of the player's", () => {
-      expect(drawnTileMarkers([own], [place(30, 40)], false)).toEqual({ markers: [place(30, 40)], show: true });
-    });
-
-    it("draws an overlapping place over the player's own marker only while those are shown", () => {
-      expect(drawnTileMarkers([own], [place(30, 38)], false)).toEqual({ markers: [place(30, 38)], show: true });
-      expect(drawnTileMarkers([own], [place(30, 38)], true)).toEqual({ markers: [own, place(30, 38)], show: true });
-    });
-
-    it('is the player list, as is, with no places', () => {
-      const markers = [own];
-      expect(drawnTileMarkers(markers, [], false)).toEqual({ markers, show: false });
-      expect(drawnTileMarkers(markers, [], true).markers).toBe(markers);
-    });
-  });
-
   describe('getSceneBuilderLifecycleKey', () => {
     it('changes for same-encounter reloads', () => {
       expect(getSceneBuilderLifecycleKey('yama_p3', 1)).not.toBe(getSceneBuilderLifecycleKey('yama_p3', 2));

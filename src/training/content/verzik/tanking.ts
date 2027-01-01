@@ -112,6 +112,7 @@ export function tanking(route: keyof typeof ROUTES): Omit<Tech, 'goalVersion'> {
     situation: worlds[0].situation,
     variations: worlds,
     count: { starts: herAttack, length: BASIC_INTERVAL },
+    markers: { places: [] },
     tips: [
       {
         text: tip,

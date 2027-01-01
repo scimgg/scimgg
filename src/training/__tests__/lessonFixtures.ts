@@ -34,6 +34,7 @@ export function lobbyTech(definition: Pick<Tech, 'id' | 'sections'> & Partial<Te
       prefix: [],
       throughTick: 2,
     },
+    markers: { places: [] },
     ...definition,
   });
 }

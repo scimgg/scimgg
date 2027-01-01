@@ -6,6 +6,7 @@ import {
 } from '../../../../encounters/verzik/constants';
 import { runTile } from '../../../../encounters/verzik/partner/webRun';
 import { REAL_CACHE_TEST_TIMEOUT_MS } from '../../../../test/helpers/real-cache';
+import { placesOf } from '../../../__tests__/floorLabels';
 import { itemStatsAvailable, plainEngineFor, saveArena } from '../../../__tests__/testEngine';
 import { exampleTake, runAttempt, scriptedPerformer } from '../../../driver';
 import type { Tech, Tile } from '../../../model';
@@ -46,9 +47,9 @@ it(
     const { frames } = playExample(lesson, await loadRoom());
     const swings = frames.filter(({ sample }) => swung(sample, VERZIK_PHASE_THREE_ID));
     // Clockwise from the south: the middle of a side, then the corner after it.
-    const places = lesson.places!;
+    const { places, placeLabels } = placesOf(lesson);
     const [sides, corners] = [0, 1].map((side) => places.filter((_, index) => index % 2 === side));
-    expect(lesson.placeLabels).toEqual(['South', 'SW', 'West', 'NW', 'North', 'NE', 'East', 'SE']);
+    expect(placeLabels).toEqual(['South', 'SW', 'West', 'NW', 'North', 'NE', 'East', 'SE']);
     const swungFrom = swings.map(({ sample }) => sample.state.playerPosition);
     expect(swungFrom).toHaveLength(6);
     expect(swungFrom).toEqual([...sides, ...sides.slice(0, 2)]);

@@ -59,7 +59,7 @@ export default tech({
     'src/training/content/zulrah/__tests__/zulrahSight.test.ts',
   ],
   situation: zulrah.situation({ rotation: 2, snakelings: true }),
-  places: [NE_TIP, TAIL_DODGE, WEST_SIDE],
+  markers: { places: [NE_TIP, TAIL_DODGE, WEST_SIDE] },
   tips: [zulrah.tips.clouds, zulrah.tips.tail, zulrah.tips.blue, zulrah.tips.crossing],
   guidance: zulrah.guidance(),
   // The example's stares, as its own run locks them, the same as the first lesson's, and blue's attacks

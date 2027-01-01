@@ -39,7 +39,7 @@ export default tech({
     ending: 'Olm turned both times instead of attacking.',
   },
   situation: openingSituation('east', { fov: true }),
-  ...standardPlaces('mage', TILES, 'east'),
+  markers: standardPlaces('mage', TILES, 'east'),
   tips: [CAST_RHYTHM_TIP],
   comparability: facingComparability(ROUTES),
   guidance: mageGuidance(ROUTES.routeOf),

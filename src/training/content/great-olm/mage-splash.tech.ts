@@ -43,7 +43,7 @@ export default tech({
       'Your first spell splashed, but running farther kept you out of sight. Skipping one cast got you back into the cycle.',
   },
   situation: openingSituation('east', { firstCast: 'splashes' }),
-  ...standardPlaces('mage', TILES, 'east'),
+  markers: standardPlaces('mage', TILES, 'east'),
   tips: [MAGE_FAR_TIP],
   comparability: facingComparability(ROUTES),
   guidance: mageGuidance(ROUTES.routeOf),

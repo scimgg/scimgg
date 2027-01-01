@@ -7,6 +7,7 @@ import { controls, controlWorlds } from '../controls';
 import {
   type ActiveSetupFilter,
   EVERY_SETUP,
+  type LessonMarkers,
   type LessonTeaching,
   type Section,
   type SetupFilter,
@@ -682,35 +683,52 @@ describe('tech() validation', () => {
     );
   });
 
+  const marked = (markers: LessonMarkers) => variant((definition) => ({ ...definition, markers }));
+
   it('takes static places as whole tiles', () => {
-    expect(prayerSwitch.places).toBeUndefined();
-    expect(variant((definition) => ({ ...definition, places: [[1, 2]] })).places).toEqual([[1, 2]]);
-    expect(() => variant((definition) => ({ ...definition, places: [[1.5, 2]] }))).toThrow(
-      'yama-prayer-switch / places: expected whole tiles, got [1.5,2]. Inspect places[0].',
+    expect(marked({ places: [[1, 2]] }).markers).toEqual({ places: [[1, 2]] });
+    expect(() => marked({ places: [[1.5, 2]] })).toThrow(
+      'yama-prayer-switch / places: expected whole tiles, got [1.5,2]. Inspect markers.places[0].',
+    );
+  });
+
+  it("takes a pack of the lesson's own encounter, which every world then shows", () => {
+    const pack = { id: 'pack', name: 'Pack', description: '', encounterKind: 'yama_p3', markers: [] };
+    expect(marked({ pack }).markers).toEqual({ pack });
+    expect(() => marked({ pack: { ...pack, encounterKind: 'verzik' } })).toThrow(
+      "yama-prayer-switch / markers: expected a pack for the lesson's encounter. Inspect markers.pack.encounterKind.",
+    );
+    expect(() =>
+      variant((definition) => ({
+        ...definition,
+        markers: { pack },
+        variations: [{ name: 'one' }, { name: 'two', markers: { places: [] } }],
+      })),
+    ).toThrow(
+      'yama-prayer-switch / markers: expected the pack to supply all static markers. Inspect variations[].markers.',
     );
   });
 
   it('takes a one-line label for each place, or none', () => {
     const labeled = (placeLabels: readonly string[]) =>
-      variant((definition) => ({
-        ...definition,
+      marked({
         places: [
           [1, 2],
           [3, 4],
         ],
         placeLabels,
-      }));
-    expect(labeled(['1 · Start', '2']).placeLabels).toEqual(['1 · Start', '2']);
+      });
+    expect(labeled(['1 · Start', '2']).markers).toMatchObject({ placeLabels: ['1 · Start', '2'] });
     // One a player's own pack leaves without a label.
-    expect(labeled(['1 · Start', '']).placeLabels).toEqual(['1 · Start', '']);
+    expect(labeled(['1 · Start', '']).markers).toMatchObject({ placeLabels: ['1 · Start', ''] });
     expect(() => labeled(['1 · Start'])).toThrow(
-      'yama-prayer-switch / placeLabels: expected one label for each of its 2 places, got 1. Inspect placeLabels.',
+      'yama-prayer-switch / placeLabels: expected one label for each of its 2 places, got 1. Inspect markers.placeLabels.',
     );
-    expect(() => variant((definition) => ({ ...definition, placeLabels: ['Start'] }))).toThrow(
-      'yama-prayer-switch / placeLabels: expected one label for each of its 0 places, got 1. Inspect placeLabels.',
+    expect(() => marked({ places: [], placeLabels: ['Start'] })).toThrow(
+      'yama-prayer-switch / placeLabels: expected one label for each of its 0 places, got 1. Inspect markers.placeLabels.',
     );
     expect(() => labeled(['1', ' '])).toThrow(
-      `yama-prayer-switch / placeLabels: expected a one-line label, or '' for none, got " ". Inspect placeLabels[1].`,
+      `yama-prayer-switch / placeLabels: expected a one-line label, or '' for none, got " ". Inspect markers.placeLabels[1].`,
     );
   });
 

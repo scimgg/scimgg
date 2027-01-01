@@ -41,7 +41,7 @@ export default tech({
   },
   study: CYCLE_STUDY,
   situation: openingSituation('east'),
-  ...standardPlaces('mage', TILES, 'east'),
+  markers: standardPlaces('mage', TILES, 'east'),
   tips: [CAST_RHYTHM_TIP],
   comparability: facingComparability(ROUTES),
   guidance: mageGuidance(ROUTES.routeOf),

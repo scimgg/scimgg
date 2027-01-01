@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { getPresetById } from '../../../../data/tilePackPresets';
 import { isOlmMainFloorTile, lateralOffset } from '../../../../encounters/greatOlm/constants';
+import { placesOf } from '../../../__tests__/floorLabels';
 import { TECHS } from '../../../catalog';
 import { variationsOf } from '../../../tech';
 import type { OlmWall } from '../binding';
@@ -92,7 +93,8 @@ describe('the Great Olm standard tiles', () => {
     const marked = { west: new Map<string, string>(), east: new Map<string, string>() };
     for (const world of SHADOW_LESSONS) {
       const wall = world.setup as OlmWall;
-      const shown = new Map(world.places?.map((tile, index) => [tile.join(), world.placeLabels![index]]));
+      const { places, placeLabels } = placesOf(world);
+      const shown = new Map(places.map((tile, index) => [tile.join(), placeLabels![index]]));
       if (marked[wall].size === 0) marked[wall] = shown;
       // Every step of a method shows the same tiles.
       expect(shown, world.id).toEqual(marked[wall]);
@@ -134,7 +136,7 @@ describe('the Great Olm standard tiles', () => {
     const walled = TECHS.filter(
       (lesson) =>
         lesson.situation.encounter === 'great_olm' &&
-        lesson.places !== undefined &&
+        placesOf(lesson).places.length > 0 &&
         lesson.variations &&
         !SHADOW_LESSONS.some(({ id }) => id === lesson.id),
     );
@@ -144,10 +146,11 @@ describe('the Great Olm standard tiles', () => {
         const wall = world.setup as OlmWall;
         const at = `${lesson.id} world ${world.variation}`;
         expect(['east', 'west'], at).toContain(wall);
+        const { places, placeLabels } = placesOf(world);
         expect(
-          world.places?.map((tile) => floorNameAt(lesson.topic === '3:0 mage hand' ? 'mage' : 'melee', wall, tile)),
+          places.map((tile) => floorNameAt(lesson.topic === '3:0 mage hand' ? 'mage' : 'melee', wall, tile)),
           at,
-        ).toEqual(world.placeLabels);
+        ).toEqual(placeLabels);
       }
     }
   });

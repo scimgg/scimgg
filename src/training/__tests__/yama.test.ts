@@ -81,7 +81,7 @@ describe('yama-wave-lane', () => {
   });
 
   it('marks the lane: home and the three markers', () => {
-    expect(waveLane.places).toEqual([
+    expect(waveLane.markers.places).toEqual([
       [30, 40],
       [30, 38],
       [30, 36],

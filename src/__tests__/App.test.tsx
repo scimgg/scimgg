@@ -183,7 +183,6 @@ const arenaProps = vi.hoisted(() => ({
     viewportInsets?: { left: number; right: number; top: number; bottom: number };
     stepMarks?: StepMarksInput | null;
     tileMarkers?: readonly TileMarker[];
-    teachingTileMarkers?: readonly TileMarker[];
     tickCounterNumber?: { readonly value: number | null; readonly max: number };
     engine?: SimulationEngine | null;
     loadout?: TopChromeProps['loadout'];
@@ -237,7 +236,6 @@ vi.mock('../components/Grid', async () => {
         viewportInsets: settings?.viewportInsets,
         stepMarks: simulation?.stepMarks,
         tileMarkers: simulation?.tileMarkers,
-        teachingTileMarkers: simulation?.teachingTileMarkers,
         tickCounterNumber: simulation?.tickCounterNumber,
         engine: simulation?.engine,
         grid: props,
@@ -959,7 +957,7 @@ async function startDrillFromPicker(id: string): Promise<void> {
   await waitFor(() => expect(document.querySelector('.training-strip')).toHaveAttribute('data-mode', 'solo'));
 }
 
-// A lesson draws its own places: the encounter's tile packs stay off screen while one runs.
+// A lesson draws its own tiles alone: the player's markers and tile packs stay off screen while one runs.
 describe('App tile markers while a lesson runs', () => {
   afterEach(() => {
     cacheBootstrapTestState.isFullyLoaded = false;
@@ -969,11 +967,13 @@ describe('App tile markers while a lesson runs', () => {
     setArenaConfig({ bounds: null, walkableTiles: null, collisionMap: null }, true);
   });
 
-  it("shows exactly the lesson's places and the player's own markers, and the packs again once it ends", async () => {
+  it("shows the lesson's tiles alone, labels and all, and the player's markers, packs and settings again once it ends", async () => {
     const OWN: TileMarker = { x: 5, y: 5, color: '#123456', opacity: 1 };
     const [pack] = getPresetsForEncounter('yama_p3');
     saveSetting(TILE_MARKER_STORAGE_KEY, {
       ...TILE_MARKER_DEFAULTS,
+      showMarkers: false,
+      showLabels: false,
       markersByEncounter: { yama_p3: [OWN] },
       presetOverrides: { yama_p3: { [pack.id]: true } },
     });
@@ -984,37 +984,53 @@ describe('App tile markers while a lesson runs', () => {
     render(<HarnessApp devHarness={{ onReady: (ref) => (source.ref = ref) }} />);
     const harness = () => source.ref?.current ?? expect.fail('Expected the harness source');
     await waitFor(() => expect(harness().sceneKind).toBe('encounter'));
-    const shown = () => ({ own: arenaProps.current?.tileMarkers, lesson: arenaProps.current?.teachingTileMarkers });
-    const ordinary = shown().own;
-    expect(ordinary).toEqual(expect.arrayContaining([OWN, ...pack.markers.slice(0, 1)]));
-    expect(ordinary!.length).toBeGreaterThan(1);
+    const shown = () => {
+      const { tileMarkers, showTileMarkers, showTileMarkerLabels, onMarkTile, onMarkLine } =
+        arenaProps.current?.simulation ?? expect.fail('Expected the simulation context');
+      return {
+        tiles: tileMarkers,
+        shown: showTileMarkers,
+        labels: showTileMarkerLabels,
+        // What the scene's menu offers to mark.
+        marks: { tiles: onMarkTile !== undefined, lines: onMarkLine !== undefined },
+      };
+    };
+    const ordinary = shown();
+    expect(ordinary).toMatchObject({ shown: false, labels: false, marks: { tiles: true, lines: true } });
+    expect(ordinary.tiles).toEqual(expect.arrayContaining([OWN, ...pack.markers.slice(0, 1)]));
+    const lesson = (tiles: readonly TileMarker[]) => ({
+      tiles,
+      shown: true,
+      labels: true,
+      marks: { tiles: false, lines: true },
+    });
 
-    const placesOf = (id: string) => lessonPlaceMarkers(TECHS.find((candidate) => candidate.id === id));
+    const placesOf = (id: string) => lessonPlaceMarkers(TECHS.find((candidate) => candidate.id === id)!.markers);
     act(() => harness().ui.openEncounterPicker());
     fireEvent.click(pickerButton('Learn'));
     await waitFor(() => expect(document.querySelector('[data-training-menu]')).not.toBeNull());
     // The chooser with no example running: the ordinary markers.
-    expect(shown()).toEqual({ own: ordinary, lesson: [] });
+    expect(shown()).toEqual(ordinary);
     await startDrillFromPicker('yama-shadow-waves');
     await waitFor(() => expect(document.querySelector('.training-strip')).toHaveAttribute('data-mode', 'solo'));
     expect(placesOf('yama-shadow-waves')).toHaveLength(3);
-    expect(shown()).toEqual({ own: [OWN], lesson: placesOf('yama-shadow-waves') });
+    expect(shown()).toEqual(lesson(placesOf('yama-shadow-waves')));
 
-    // Marked tiles off: neither the lesson's places nor the packs.
+    // Marked tiles off: none at all.
     fireEvent.click(getByLabel('button', 'Visual aids'));
     fireEvent.click(screen.getByRole('switch', { name: 'Marked tiles' }));
-    await waitFor(() => expect(shown()).toEqual({ own: [OWN], lesson: [] }));
+    await waitFor(() => expect(shown()).toEqual(lesson([])));
     fireEvent.click(screen.getByRole('switch', { name: 'Marked tiles' }));
-    await waitFor(() => expect(shown().lesson).toEqual(placesOf('yama-shadow-waves')));
+    await waitFor(() => expect(shown()).toEqual(lesson(placesOf('yama-shadow-waves'))));
 
     // Another lesson shows its own places, none of the last one's.
     fireEvent.click(within(stripRegion()).getByRole('button', { name: 'Lessons' }));
     await startDrillFromPicker('yama-melee-step-out');
-    await waitFor(() => expect(shown()).toEqual({ own: [OWN], lesson: placesOf('yama-melee-step-out') }));
+    await waitFor(() => expect(shown()).toEqual(lesson(placesOf('yama-melee-step-out'))));
 
     fireEvent.click(menuButton('Exit lesson') ?? expect.fail("Missing the menu's Exit lesson"));
     await waitFor(() => expect(document.querySelector('.training-strip')).toBeNull());
-    expect(shown()).toEqual({ own: ordinary, lesson: [] });
+    expect(shown()).toEqual(ordinary);
     expect(localStorage.getItem(TILE_MARKER_STORAGE_KEY)).toBe(saved);
   }, 30000);
 });

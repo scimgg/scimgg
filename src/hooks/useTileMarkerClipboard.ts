@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { getPresetsForEncounter } from '../data/tilePackPresets';
 import type { TileMarker } from '../types/tileMarkers';
 import { copyToClipboard, exportRuneLiteMarkers, importRuneLiteMarkers, readFromClipboard } from '../util/tilePackIO';
@@ -7,6 +7,8 @@ interface UseTileMarkerClipboardArgs {
   activeEncounterKind: string;
   markers: TileMarker[];
   importMarkers: (markers: TileMarker[]) => void;
+  /** The player's markers are not on screen to edit. An import still reading the clipboard then is dropped. */
+  readOnly: boolean;
 }
 
 interface UseTileMarkerClipboardReturn {
@@ -22,8 +24,12 @@ export function useTileMarkerClipboard({
   activeEncounterKind,
   markers,
   importMarkers,
+  readOnly,
 }: UseTileMarkerClipboardArgs): UseTileMarkerClipboardReturn {
   const [importExportStatus, setImportExportStatus] = useState<string | null>(null);
+
+  const readOnlyRef = useRef(readOnly);
+  readOnlyRef.current = readOnly;
 
   const clearStatusSoon = useCallback(() => {
     window.setTimeout(() => setImportExportStatus(null), STATUS_TIMEOUT_MS);
@@ -65,6 +71,11 @@ export function useTileMarkerClipboard({
 
   const handleImportMarkers = useCallback(() => {
     readFromClipboard().then((text) => {
+      if (readOnlyRef.current) {
+        setImportExportStatus('Markers not imported');
+        clearStatusSoon();
+        return;
+      }
       if (!text) {
         setImportExportStatus('Clipboard empty or access denied');
         clearStatusSoon();

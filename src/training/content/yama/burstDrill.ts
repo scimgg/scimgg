@@ -98,7 +98,7 @@ export function burstTech(definition: {
       ...definition.evidence,
     ],
     situation: plans[0].situation,
-    places: MAGE_TILES,
+    markers: { places: MAGE_TILES },
     tips: [phase3.tips.crash(HOME)],
     guidance: phase3.guidance(
       plans.map((plan) => plan.route.steps),

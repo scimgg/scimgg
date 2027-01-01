@@ -10,7 +10,7 @@ import {
   type ActiveSetupFilter,
   EVERY_SETUP,
   type Hazard,
-  type LessonMarkers,
+  type LessonPlaces,
   type LessonTeaching,
   type Measure,
   type Opportunity,
@@ -41,18 +41,7 @@ import {
   type TrainingSessionView,
   topicOrder,
 } from '../sessionView';
-import {
-  beforeOffset,
-  caseTell,
-  decision,
-  markersOf,
-  onTile,
-  protect,
-  tech,
-  techVariation,
-  variationsOf,
-  walkTo,
-} from '../tech';
+import { beforeOffset, caseTell, decision, onTile, protect, tech, techVariation, variationsOf, walkTo } from '../tech';
 import type { FakeHost } from './fakeHost';
 import lineDodge from './fixtures/lobby/line-dodge.tech';
 import {
@@ -1828,8 +1817,8 @@ describe('a Tech with variations', () => {
 });
 
 describe('a setup filter', () => {
-  const EAST_MARKERS: LessonMarkers = { places: [SPOT], placeLabels: ['East spot'] };
-  const WEST_MARKERS: LessonMarkers = { places: [AWAY], placeLabels: ['West spot'], cuePlaces: [AWAY] };
+  const EAST_MARKERS: LessonPlaces = { places: [SPOT], placeLabels: ['East spot'] };
+  const WEST_MARKERS: LessonPlaces = { places: [AWAY], placeLabels: ['West spot'], cuePlaces: [AWAY] };
   const TEACHING: LessonTeaching = {
     opening: 'Olm is on his wall.',
     focus: 'Watch where he turns.',
@@ -1856,7 +1845,7 @@ describe('a setup filter', () => {
         },
       },
     },
-    ...EAST_MARKERS,
+    markers: EAST_MARKERS,
     // Two outcomes on the east wall, which the learner must read, and one world on the west.
     variations: [
       { name: 'East, hit', setup: 'east' },
@@ -2074,6 +2063,24 @@ describe('a setup filter', () => {
     );
   });
 
+  it('marks the missed wall in Review, and the one being played again once it closes', async () => {
+    const { host, session, view, played } = launched(at(EVERY_SETUP), [2, 0]);
+    await host.settle();
+    session.start();
+    host.tickUntil(() => view().phase === 'verdict');
+    const miss = view().latestJudged!;
+    expect(miss.outcome).toBe('miss');
+    session.restart();
+    await host.settle();
+    expect(played()).toEqual([world(2), world(0)]);
+    session.review(miss.id);
+    expect(view().mode).toBe('review');
+    expect(view().markers).toBe(WEST_MARKERS);
+    session.closeReview();
+    expect(view().mode).toBe('solo');
+    expect(view().markers).toBe(EAST_MARKERS);
+  });
+
   it('shows Watch a world the filter keeps, and refuses one it excludes', async () => {
     const { host, session, view } = launched(at('west'), [], 'watch');
     await host.settle();
@@ -2160,10 +2167,8 @@ describe('a setup filter', () => {
     ).toThrow(
       "expected the markers of variation 0, which shares its setup 'east': worlds of one setup mark the same tiles",
     );
-    // West's set replaces all three fields: no East label or cue is left over.
-    expect(world(2)).toMatchObject({ places: [AWAY], placeLabels: ['West spot'], cuePlaces: [AWAY] });
-    expect(world(0).cuePlaces).toBeUndefined();
-    expect(markersOf(world(1))).toEqual(EAST_MARKERS);
+    expect(world(2).markers).toBe(WEST_MARKERS);
+    for (const index of [0, 1]) expect(world(index).markers).toBe(EAST_MARKERS);
   });
 });
 
@@ -2290,7 +2295,7 @@ describe('the example of the case a miss was', () => {
   });
 });
 
-describe('every lesson with variations, before its tell', () => {
+describe('every lesson, before its tell', () => {
   /** A host that never finishes a preparation: the session stays on its launch view. */
   const stillHost = (): TrainingHost =>
     ({
@@ -2310,15 +2315,10 @@ describe('every lesson with variations, before its tell', () => {
       setTimer: () => () => {},
       leave: () => {},
     }) satisfies TrainingHost;
-  const varied = TECHS.filter((lesson) => variationsOf(lesson).length > 1);
-
-  it('covers the catalog', () => {
-    expect(varied.length).toBeGreaterThan(0);
-  });
 
   it.each(
-    varied.map((lesson) => [lesson.id, lesson] as const),
-  )('%s says only its own teaching in Drill and Guided, and marks worlds of one setup and arrangement alike', (_id, lesson) => {
+    TECHS.map((lesson) => [lesson.id, lesson] as const),
+  )('%s says only its own teaching in Drill and Guided, shows the markers authored for each world, and marks worlds of one setup and arrangement alike', (_id, lesson) => {
     const worlds = variationsOf(lesson);
     for (const mode of ['solo', 'guided'] as const) {
       for (const [index, played] of worlds.entries()) {
@@ -2327,13 +2327,13 @@ describe('every lesson with variations, before its tell', () => {
         session.exit();
         expect(shown.variation).toBeNull();
         expect(shown.practiceTeaching).toEqual(lesson.teaching ?? null);
-        expect(shown.markers).toEqual(markersOf(played));
+        expect(shown.markers).toBe(lesson.variations?.[index].markers ?? lesson.markers);
         // Its worlds of the same setup and arrangement: the outcomes it deals there, which nothing may tell apart.
         const arranged = (at: number) => lesson.variations?.[at].arrangement;
         const outcomes = worlds.filter(
           (other, at) => other !== played && other.setup === played.setup && arranged(at) === arranged(index),
         );
-        for (const other of outcomes) expect(markersOf(other)).toEqual(markersOf(played));
+        for (const other of outcomes) expect(other.markers).toEqual(played.markers);
         const own = lesson.variations?.[index];
         const text = JSON.stringify(shown);
         for (const secret of [
