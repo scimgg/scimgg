@@ -24,6 +24,12 @@ import { WHISPERER_COLUMN_OUTLINES_KEY } from './whisperer';
 
 export interface MechanicsConfig {
   infiniteHealth: boolean;
+  /**
+   * Infinite Boss Health: hits, heals and regeneration leave the boss's health where it is (`isHealthHeld`). Off when
+   * absent, and with no entry in {@link DEFAULT_MECHANICS_CONFIG}: takeover compares a rebuilt run's config with the
+   * recorded one, and recordings from before this aid have no such key.
+   */
+  infiniteBossHealth?: boolean;
   infiniteSpecialAttack?: boolean;
   infinitePrayer?: boolean;
   autoPrepot?: boolean;
@@ -153,6 +159,7 @@ export const BOOLEAN_MECHANICS_KEYS = [
   'voidFlares',
   'infiniteStamina',
   'infiniteHealth',
+  'infiniteBossHealth',
   'infiniteSpecialAttack',
   'infinitePrayer',
   'doubleDeathCharge',

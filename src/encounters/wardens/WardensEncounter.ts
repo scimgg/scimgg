@@ -446,7 +446,7 @@ export class WardensEncounter implements Encounter {
   private enrage(ctx: EncounterContext): void {
     const warden = ctx.world.getNpc(WARDEN_ACTOR_ID);
     if (!warden) return;
-    applyNpcHealing(warden, Math.floor(warden.vitals.maxHp * ENRAGE_HEAL_FRACTION), ctx.tickEvents);
+    applyNpcHealing(warden, Math.floor(warden.vitals.maxHp * ENRAGE_HEAL_FRACTION), ctx.tickEvents, 'phase');
     if (warden.debuffs) delete warden.debuffs.defenceDrain;
     emitEncounterVisual(ctx.tickEvents, {
       animations: [

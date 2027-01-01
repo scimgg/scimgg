@@ -1,5 +1,6 @@
 import type { NpcActor } from '../../../core/actors/NpcActor';
 import { applyNpcHealing } from '../../../core/combat/npcHealing';
+import { damageableHitpoints, isHealthHeld } from '../../../core/combat/npcHealthHold';
 import type { EncounterContext } from '../../../core/encounters/types';
 import { emitEncounterVisual } from '../../../core/events/encounterVisual';
 import type { TickEvents } from '../../../core/events/TickEvents';
@@ -53,9 +54,9 @@ interface Soul {
 
 /** Damage from the souls to her, never her last hitpoint: the marks stand far above it. */
 export function hurtBySouls(boss: NpcActor, amount: number, events: TickEvents, otherSource?: true): void {
-  const dealt = Math.min(amount, boss.vitals.hp - 1);
+  const dealt = Math.min(amount, damageableHitpoints(boss) - 1);
   if (dealt <= 0) return;
-  boss.vitals = { ...boss.vitals, hp: boss.vitals.hp - dealt };
+  if (!isHealthHeld(boss)) boss.vitals = { ...boss.vitals, hp: boss.vitals.hp - dealt };
   events.emit({
     type: 'hitsplat_spawned',
     targetId: boss.id,

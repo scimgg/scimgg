@@ -138,6 +138,14 @@ export interface NpcActor<State extends object = object> extends ActorBase {
    * over 50 becomes 45-50). Applied at impact, before the remaining-HP clamp. Absent means no cap.
    */
   incomingHitCap?: IncomingHitCap;
+  /**
+   * Whether this NPC's hitpoints are the boss's own, which Infinite Boss Health holds ({@link isHealthHeld}). Absent,
+   * its role says. True for another part whose death ends a phase (Great Olm's claws); false while the boss's bar is
+   * something else's (the Doom's demonic shield).
+   */
+  bossHealth?: boolean;
+  /** Infinite Boss Health is on. The engine alone sets it, on every NPC; read it through {@link isHealthHeld}. */
+  bossHealthHeld?: true;
   spawnTick?: TickNumber;
   despawnTick?: TickNumber;
   /** Encounter-owned respawn lifecycle retains this corpse until revival or explicit despawn. */

@@ -47,7 +47,7 @@ describe('BossHealthControl', () => {
     fireEvent.focus(preJad);
 
     const card = screen.getByRole('tooltip');
-    expect(card.textContent).toBe('Damage Zuk to spawn Jad.');
+    expect(card.textContent).toBe('Jad spawns when a hit takes Zuk below 480.');
     expect(preJad.getAttribute('aria-describedby')).toBe(card.id);
   });
 

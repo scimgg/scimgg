@@ -1068,6 +1068,7 @@ export class SimulationEngine {
     this.replayTakeoverWork?.admitNpcs(this.getNpcCount(), 1);
     this.npcDefinitions.validateActor(actor);
     this.applyEncounterMonsterStatOverride(actor);
+    this.applyBossHealthHold(actor);
     delete actor.crawlMovement;
     delete actor.leapMovement;
     this.worldState.registerNpc(actor);
@@ -1086,6 +1087,15 @@ export class SimulationEngine {
       npc.formulaStats,
       this.getMonsterStatOverride(npc.npcTypeId),
     );
+  }
+
+  /**
+   * Infinite Boss Health, at registration and on every mechanics change. It is the run's: the boss is held against
+   * partners and thralls as against the user. Which NPCs it holds is theirs to say (`isHealthHeld`).
+   */
+  private applyBossHealthHold(npc: NpcActor): void {
+    if (this.mechanicsConfig.infiniteBossHealth === true) npc.bossHealthHeld = true;
+    else delete npc.bossHealthHeld;
   }
 
   /** Engine-owned vanish (OSRS `del`). See {@link EncounterContext.despawnNpc}. */
@@ -1308,6 +1318,7 @@ export class SimulationEngine {
     this.replayTakeoverWork?.admitNpcs(this.getNpcCount(), 1);
     this.npcDefinitions.validateActor(npc);
     this.applyEncounterMonsterStatOverride(npc);
+    this.applyBossHealthHold(npc);
     delete npc.crawlMovement;
     delete npc.leapMovement;
     this.worldState.registerNpc(npc);
@@ -1354,6 +1365,7 @@ export class SimulationEngine {
     for (const npc of npcs) {
       this.npcDefinitions.validateActor(npc);
       this.applyEncounterMonsterStatOverride(npc);
+      this.applyBossHealthHold(npc);
       delete npc.crawlMovement;
       delete npc.leapMovement;
       this.worldState.registerNpc(npc);
@@ -1641,6 +1653,7 @@ export class SimulationEngine {
       ...this.playerMechanicsConfig,
       ...this.runMechanicsOverride,
     });
+    for (const npc of this.worldState.getNpcs()) this.applyBossHealthHold(npc);
   }
 
   public getEncounterDefaultMechanicsConfig(): Partial<MechanicsConfig> {

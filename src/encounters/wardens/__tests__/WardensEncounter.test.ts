@@ -144,6 +144,14 @@ describe('starts', () => {
     expect(npc(engine, WARDEN_ACTOR_ID).vitals.hp).toBeLessThanOrEqual(123 + 492 + 1);
   });
 
+  it('heals into the enrage under Infinite Boss Health too, and stays there', () => {
+    const { engine, step } = run({ wardensStart: 'enrage', wardensRaidLevel: '450', infiniteBossHealth: true });
+    step(2);
+    expect(npc(engine, WARDEN_ACTOR_ID).vitals.hp).toBe(123 + 492);
+    step(150);
+    expect(npc(engine, WARDEN_ACTOR_ID).vitals.hp).toBe(123 + 492);
+  });
+
   it('rebuilds the opening when the setup changes before the first tick', () => {
     const { engine } = run();
     engine.setMechanicsConfig({ ...engine.getState().mechanicsConfig, wardensStart: 'enrage', wardensRaidLevel: '0' });

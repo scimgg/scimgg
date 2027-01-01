@@ -105,11 +105,14 @@ function doomFormulaStats(npcTypeId: number): NpcFormulaStats {
 
 /**
  * Turns him into another of his three forms, with that form's own stats and immunities (W-D infobox). His health,
- * drained Defence, poison and binds stay as they are.
+ * drained Defence, poison and binds stay as they are. In his shielded form the bar is the demonic shield's, which
+ * Infinite Boss Health leaves alone: it has to break for the fight to go on (simulator policy 40).
  */
 export function setDoomForm(actor: NpcActor, npcTypeId: number): void {
   actor.formulaStats = doomFormulaStats(npcTypeId);
   actor.npcTypeId = npcTypeId;
+  if (npcTypeId === DOOM_SHIELDED_NPC_ID) actor.bossHealth = false;
+  else delete actor.bossHealth;
 }
 
 export function createDoom(options: {

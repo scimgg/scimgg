@@ -18,9 +18,17 @@ export type VictoryStats = {
 };
 
 /**
+ * The health a hit took, so overkill counts for nothing in any recording. A hit that left a living target's health
+ * where it was (Infinite Boss Health) counts for what it showed.
+ */
+function damageCounted({ hpBefore, hpAfter, effectiveDamage }: DamageHistoryEntry): number {
+  return hpBefore > 0 && hpAfter === hpBefore ? effectiveDamage : Math.max(0, hpBefore - hpAfter);
+}
+
+/**
  * Encounter-agnostic: the completion actor set comes from the typed
  * {@link EncounterOutcome}, never from encounter-specific state. Dealt damage is
- * the overkill-safe HP loss inflicted on the completion actors only, so adds and
+ * {@link damageCounted} on the completion actors only, so adds and
  * void flares (which are not completion actors) never inflate the total. Every number but the kill time
  * is the user's own; a simulated partner's damage is counted apart, by the same rule.
  */
@@ -34,7 +42,7 @@ export function deriveVictoryStats(state: VictoryStatSource): VictoryStats | nul
   const damageBy = (dealt: (entry: DamageHistoryEntry) => boolean): number =>
     state.damageHistory
       .filter((entry) => dealt(entry) && completionActorIds.has(entry.targetId))
-      .reduce((total, entry) => total + Math.max(0, entry.hpBefore - entry.hpAfter), 0);
+      .reduce((total, entry) => total + damageCounted(entry), 0);
   const damageTaken = state.damageHistory
     .filter((entry) => entry.targetId === 'player')
     .reduce((total, entry) => total + entry.effectiveDamage, 0);

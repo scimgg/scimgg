@@ -234,6 +234,15 @@ describe('Venator bow ricochet', () => {
     ]);
   });
 
+  it('returns to a boss whose health is held, whom no arrow kills', () => {
+    const { fire } = fixture([
+      npc('primary', [10, 10], { role: 'boss', bossHealthHeld: true, vitals: { hp: 1, maxHp: 1 } }),
+      npc('second', [11, 10]),
+    ]);
+
+    expect(fire()).toMatchObject({ ricochets: [{ targetId: 'second' }, { targetId: 'primary' }] });
+  });
+
   it("judges a kill at launch by the target's hit cap, so a capped arrow does not count as lethal", () => {
     const weakness = { formulaStats: { ...STATS, alwaysMaximumPlayerHitStyles: ['range' as const] } };
     const { shooter } = fixture([]);

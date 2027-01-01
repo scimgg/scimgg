@@ -60,6 +60,19 @@ describe('deriveVictoryStats', () => {
     expect(stats?.damageDealt).toBe(100);
   });
 
+  it('counts what a hit showed where it left the health it hit unmoved (Infinite Boss Health)', () => {
+    const source = makeSource({
+      damageHistory: [
+        makeDamage({ effectiveDamage: 40, hpBefore: 1, hpAfter: 1 }),
+        makeDamage({ effectiveDamage: 30, hpBefore: 100, hpAfter: 70 }),
+        // Overkill on a corpse, in a recording from before hits were capped at the health left.
+        makeDamage({ effectiveDamage: 25, hpBefore: 0, hpAfter: 0 }),
+      ],
+    });
+
+    expect(deriveVictoryStats(source)?.damageDealt).toBe(70);
+  });
+
   it('totals damage from every player-targeted history entry', () => {
     const source = makeSource({
       damageHistory: [

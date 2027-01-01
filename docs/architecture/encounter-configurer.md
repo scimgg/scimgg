@@ -91,8 +91,8 @@ leave either. Opened there from the picker it keeps Start Encounter. Replays dis
   (`mechanicsConfigPerEncounter`), modifiers (`modifiersPerEncounter`), starting hitpoints
   (`startingHpPerEncounter`) and simulated partners (`partnersPerEncounter`, see [Simulated partners](#simulated-partners)), resolved as defaults -> variant's saved entry -> account toggles
   (`__player__`). Opening or closing a surface never resets anything. Practice aids (Infinite
-  Health, Infinite Prayer, Infinite Special Attack, Infinite Run Energy, Auto-Prepot) are remembered
-  like any other choice.
+  Health, Infinite Boss Health, Infinite Prayer, Infinite Special Attack, Infinite Run Energy,
+  Auto-Prepot) are remembered like any other choice.
 - **Edits save at once** from the configurer, desktop and mobile Practice and the Inferno layout
   workbench.
 - **Modifiers** are saved per encounter kind as the whole selection: `{}` is "every modifier off",

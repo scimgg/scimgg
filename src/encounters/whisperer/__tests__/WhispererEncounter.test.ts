@@ -52,10 +52,12 @@ import {
   SEEDS_FAIL_MAX_DAMAGE,
   SEEDS_TICKS,
   SHOT_IMPACT_TICKS,
+  SOULS_ALL_DAMAGE,
   SOULS_FAIL_DAMAGE,
   SOULS_FAIL_PRAYER,
   SOULS_FAIL_SANITY,
   SOULS_PAYOUT_TICKS,
+  SOULS_REWARD_DAMAGE,
   SPECIAL_ACTIVATION_TICKS,
   SPECIAL_HP,
   SPECIAL_SPOTANIMS,
@@ -503,6 +505,20 @@ describe('WhispererEncounter', () => {
     expect(isInMeleeReach([35, 35], WHISPERER_TILE)).toBe(false);
     expect(isInMeleeReach([32, 36], WHISPERER_TILE)).toBe(false);
     expect([protectedMeleeDamage(50), protectedMeleeDamage(72)]).toEqual([37, 52]);
+  });
+
+  it('heals from the slider’s 0 into the enrage while her health is held, and dies at the next', () => {
+    const { engine, advance } = start();
+    engine.setMechanicsConfig({ ...engine.getMechanicsConfig(), infiniteBossHealth: true });
+    advance(12);
+    engine.setBossHp(0);
+    advance(1);
+    expect(bossOf(engine)).toMatchObject({ alive: true, hp: ENRAGE_HP });
+    advance(20);
+    expect(bossOf(engine)).toMatchObject({ alive: true, hp: ENRAGE_HP });
+    engine.setBossHp(0);
+    advance(1);
+    expect(engine.getEncounterOutcome().phase).toBe('resolving');
   });
 
   it('heals at 0 into the enrage, and wins after the second kill', () => {
@@ -1443,6 +1459,39 @@ describe('WhispererEncounter', () => {
     expect(lands('Ice Rush')).toBe(true);
     expect(lands('Entangle')).toBe(true);
     expect([lands('Blood Barrage'), lands()]).toEqual([false, false]);
+  });
+
+  it('shows the souls’ hit, and blocks their heal, on a health that is held', () => {
+    for (const [killed, splat] of [
+      [
+        ['vita', 'oratio', 'sanitas', 'mors'],
+        ['damage', SOULS_ALL_DAMAGE],
+      ],
+      [
+        ['oratio', 'sanitas', 'mors'],
+        ['damage', SOULS_REWARD_DAMAGE],
+      ],
+      [[], null],
+    ] as const) {
+      const run = start('souls', [32, 45]);
+      run.engine.setMechanicsConfig({ ...run.engine.getMechanicsConfig(), infiniteBossHealth: true });
+      const hp = worldBoss(run.engine).vitals.hp;
+      playUntil(
+        'the souls',
+        () => run.engine.getState().npcs.some(({ id }) => id.startsWith('whisperer-soul')),
+        () => run.advance(1),
+      );
+      killSouls(run, killed);
+      const seen: [string, number][] = [];
+      for (let tick = 0; tick < 60; tick++) {
+        run.advance(1);
+        for (const type of ['damage', 'heal'])
+          for (const { targetId, amount } of splats(run.engine, type))
+            if (targetId === WHISPERER_ID) seen.push([type, amount]);
+        expect(worldBoss(run.engine).vitals.hp).toBe(hp);
+      }
+      expect(seen).toEqual(splat === null ? [] : [splat]);
+    }
   });
 
   it('chants on to the end after the last soul, then hits her once, a tick after the result, as recorded', () => {

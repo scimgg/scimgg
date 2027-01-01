@@ -19,6 +19,7 @@ import type { CombatBridge, CombatSystem, DamageAppliedInfo } from '../CombatSys
 import { chebyshevDistanceToRect, isInAttackRange, isUnderNpc } from '../distance';
 import type { CombatFormulaStyle } from '../formulas';
 import { calculateHitDelay, calculateProjectileEndTime, hitDelayFromEndTime, PROJ_ANIM_TIMINGS } from '../hitDelay';
+import { damageableHitpoints } from '../npcHealthHold';
 import type { ReadyPlayerAttackPlan } from '../playerAttackTypes';
 import { appliedPlayerHitDamage } from '../playerHitApplication';
 import { checkSpellCast } from '../runeAvailability';
@@ -747,5 +748,5 @@ function isLethalAtLaunch(
     const applied = appliedPlayerHitDamage(hit, hit.accurate, hit.damage, application);
     return total + (cap !== undefined && applied > cap.above ? cap.min : applied);
   }, 0);
-  return damage >= target.vitals.hp;
+  return damage >= damageableHitpoints(target);
 }

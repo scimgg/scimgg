@@ -1,5 +1,6 @@
 import type { NpcActor } from '../actors/NpcActor';
 import { canReceiveHealing } from '../npcDeath';
+import { isHealthHeld } from './npcHealthHold';
 
 /** Mod Ash’s NPC timer list (9 July 2026), cited in docs/encounters/npc-regeneration-open-questions.md. */
 export const NPC_HITPOINT_REGEN_INTERVAL_TICKS = 100;
@@ -21,7 +22,8 @@ export function initializeNpcHitpointRegen(npc: NpcActor, addedTick: number): vo
 
 /**
  * Advances the regen clock. It runs on a fixed cadence whether or not the NPC is hurt, so a heal
- * that lands at full HP is simply lost (N:7403 at 1500/1500, then 7503 heals as usual).
+ * that lands at full HP is simply lost (N:7403 at 1500/1500, then 7503 heals as usual), and so is one that lands
+ * while the NPC's health is held.
  */
 export function advanceNpcHitpointRegen(npc: NpcActor, tick: number): void {
   const interval = npc.hitpointRegenIntervalTicks ?? NPC_HITPOINT_REGEN_INTERVAL_TICKS;
@@ -30,5 +32,6 @@ export function advanceNpcHitpointRegen(npc: NpcActor, tick: number): void {
   const elapsed = tick - nextTick;
   // Missed opportunities expire while an actor cannot take a living turn.
   npc.hitpointRegenNextTick = nextTick + (Math.floor(elapsed / interval) + 1) * interval;
-  if (elapsed % interval === 0 && npc.vitals.hp > 0 && npc.vitals.hp < npc.vitals.maxHp) npc.vitals.hp++;
+  if (elapsed % interval !== 0 || isHealthHeld(npc)) return;
+  if (npc.vitals.hp > 0 && npc.vitals.hp < npc.vitals.maxHp) npc.vitals.hp++;
 }

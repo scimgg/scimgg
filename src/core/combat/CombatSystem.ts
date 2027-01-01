@@ -40,6 +40,7 @@ import {
 } from './damageCalculation';
 import { applyElysianDamageMitigation, ELYSIAN_SPIRIT_SHIELD_ID } from './elysian';
 import { applyNpcHealing } from './npcHealing';
+import { damageableHitpoints, isHealthHeld } from './npcHealthHold';
 import { advanceNpcPoison } from './npcPoison';
 import { type EquipmentHitEffectsSnapshot, resolveEquipmentHitEffects } from './player/equipmentHitEffects';
 import { endPowerOfDeathOnDamage, powerOfDeathMeleeMultiplier } from './player/specialAttacks/instantSpecial';
@@ -1791,10 +1792,10 @@ export class CombatSystem {
     // A hit on an NPC deals and shows at most its remaining HP: Colosseum captures, every player
     // hit on a 1-HP Bee swarm splats 1 (17/17), and no Fremennik warbander's splats exceed its HP (30/30).
     const effectiveDamage = this.isNpcActor(target)
-      ? Math.min(capReplacedDamage, Math.max(0, hpBefore))
+      ? Math.min(capReplacedDamage, Math.max(0, damageableHitpoints(target)))
       : capReplacedDamage;
 
-    const isProtected = bridge.infiniteHealth && target.kind === 'player';
+    const isProtected = this.isNpcActor(target) ? isHealthHeld(target) : bridge.infiniteHealth;
     if (!isProtected && this.isPlayerActor(target)) {
       endPowerOfDeathOnDamage(target, effectiveDamage);
     }

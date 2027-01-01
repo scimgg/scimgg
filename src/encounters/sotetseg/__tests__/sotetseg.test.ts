@@ -980,6 +980,27 @@ describe('his hitpoints at a maze', () => {
     expect(bossOf(engine).alive).toBe(false);
   });
 
+  it('stop nothing while they are held: a whole hit beside a maze, his partners’ too, and one maze at its mark', () => {
+    const held = { infiniteHealth: true, infiniteBossHealth: true };
+    const { engine, play } = fight(3, sprint, 2, null, held);
+    engine.advanceTick([...engine.playerPosition]);
+    engine.setBossHp(2005);
+    hitHim(engine);
+    engine.advanceTick([...engine.playerPosition]);
+    expect(damageShown(engine).some((amount) => Number(amount) > 5)).toBe(true);
+    play(() => engine.getDamageHistory().some((hit) => hit.source === 'PartnerAttack' && hit.effectiveDamage > 5));
+    expect(bossOf(engine).vitals.hp).toBe(2005);
+    expect(stateOf(engine)).toMatchObject({ phase: 1 });
+
+    engine.setBossHp(2000);
+    play(() => mazeOf(engine) !== undefined);
+    play(() => mazeOf(engine) === undefined);
+    for (let n = 0; n < 40; n++) engine.advanceTick([...engine.playerPosition]);
+    expect(mazeOf(engine)).toBeUndefined();
+    expect(stateOf(engine)).toMatchObject({ phase: 2 });
+    expect(bossOf(engine).vitals.hp).toBe(2000);
+  });
+
   it("stop a thrall's hit too, and one on the tick a practice change owes a maze", () => {
     const { engine } = fight(3, undefined, 0);
     const world = engine['worldState'];

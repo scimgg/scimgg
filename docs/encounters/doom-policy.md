@@ -403,3 +403,12 @@ earth six ticks on. With Doom Attacks off he stands idle on the phase's health.
 
 It is the run's setup, as the acid is: read before the first tick, kept by a recording, and what a new attempt opens
 at, whatever chip was picked last. Tests: `DoomEncounter.test.ts` "the starting phase", `doomRestart.test.ts`.
+
+### 40. Infinite Boss Health and his shield
+
+The aid holds his own health, not the demonic shield's: the shield takes its damage and breaks as ever. The bar shown
+then is the shield's (facts spec), so it does go down. Held, the shield could only end with his beam, for 99, and no
+one could practice breaking it or the burrow that follows. Broken, the fight goes round again through the burrow, the
+volley and his next shield, on the health he had. What the broken shield and a larva's blast cost him (policies 26 and
+8) show as hits and take nothing, and a larva taken in heals him nothing outside the shield phase. Tests:
+`doomPhases.test.ts` "under Infinite Boss Health".

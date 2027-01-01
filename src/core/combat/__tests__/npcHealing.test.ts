@@ -47,6 +47,18 @@ describe('applyNpcHealing', () => {
     expect(events.flush()).toEqual([]);
   });
 
+  it('refuses a held boss every heal but the one that opens a phase', () => {
+    const target = createInfernoActor('zuk', 'parent', [4, 4]);
+    target.vitals.hp = 100;
+    target.bossHealthHeld = true;
+    const events = new TickEvents();
+
+    expect(applyNpcHealing(target, 20, events)).toBe(0);
+    expect(events.flush()).toEqual([]);
+    expect(applyNpcHealing(target, 20, events, 'phase')).toBe(20);
+    expect(target.vitals.hp).toBe(120);
+  });
+
   it('preserves Yama heal-before-explosion event ordering when a flare detonates', () => {
     const target = createInfernoActor('jad', 'boss', [4, 4]);
     target.vitals.hp -= 100;

@@ -11,6 +11,7 @@ import type { AttackResolution, DamageAppliedInfo } from '../CombatSystem';
 import { chebyshevDistanceToRect } from '../distance';
 import type { CombatFormulaStyle } from '../formulas';
 import { calculateProjectileEndTime } from '../hitDelay';
+import { damageableHitpoints } from '../npcHealthHold';
 import type { BoltEffect } from '../playerAttackTypes';
 import { appliedPlayerHitDamage } from '../playerHitApplication';
 import { notifyNpcOfPlayerAttack } from '../retaliation';
@@ -109,7 +110,7 @@ export function launchPlayerAttack(input: PlayerAttackLaunchInput): void {
   const forcedMiss = isForcedMiss(input, input.target, firstHit);
   const supplementalLaunches = (input.supplementalTargets ?? []).map((supplemental) => ({
     ...supplemental,
-    hpAtLaunch: supplemental.target.vitals.hp,
+    hpAtLaunch: damageableHitpoints(supplemental.target),
     forcedMisses: supplemental.hits.map((hit) => isForcedMiss(input, supplemental.target, hit)),
   }));
   const onKillEffect = input.isSpecialAttack
@@ -117,7 +118,7 @@ export function launchPlayerAttack(input: PlayerAttackLaunchInput): void {
     : input.manualCast
       ? undefined
       : kerisSunKillHeal(input.player.equipment.weapon, input.deps.encounterRules?.raid);
-  const targetHpAtLaunch = input.target.vitals.hp;
+  const targetHpAtLaunch = damageableHitpoints(input.target);
   const equipmentHitEffects = captureEquipmentHitEffects(input.player.equipment, input.formulaStyle);
   const accuracySucceeded = !forcedMiss && firstHit.accurate;
   // A crossbow shot is one hit on one target, so only the primary's first hit can carry a bolt effect.

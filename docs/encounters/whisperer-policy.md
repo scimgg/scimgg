@@ -48,6 +48,7 @@ Rules the simulator adopts where the [facts spec](./whisperer-facts-spec.md) set
 ## Simulator only
 
 - Infinite Health also keeps sanity full, by the setting on the tick of each drain or hit.
+- Infinite Boss Health holds her health through the souls' hits and heal as through any other. At 0, which only the health slider takes her to then, she still heals into the enrage.
 - A practice health preset opens its phase afresh from any state: she is up on her own tile, the player is free, outside the Shadow Realm and at full sanity, and nothing in flight lands. The health slider keeps the fight as it is, but at 0 it enrages her even as the Odd Figure, as a kill with no other hit in flight does.
 - A Practice action starts its attack on her next turn, in place of whatever is under way, which goes as it does for a preset; her place, her health and the sanity stay, but the enrage sets its own 250. She wakes for it if she is still the Odd Figure. Tentacles alone replace nothing, and at most one wave rises a tick. A special started this way is not one of her eight. At 0 hitpoints the actions do nothing.
 - **Tentacles**, **Volleys** and **Bind and chase**, on by default and live during a run, each stop new ones of that attack; one under way finishes. Her clocks and random draws run on, so with one off the rest of the fight keeps its timing (but for the chase's own steps, which draw), and nothing is made up for once it is back on.

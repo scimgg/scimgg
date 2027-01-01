@@ -35,6 +35,7 @@ export const TIPS: readonly Tip[] = [
   { text: 'Open Settings from the Menu to change playback speed, graphics and the interface.' },
   { text: 'Turn on extras like tile markers, NPC highlights, tick counters and XP drops in Plugins.' },
   { text: 'In an encounter, open Practice to switch mechanics on or off. Infinite Health is under Practice aids.' },
+  { text: 'To practice one phase as long as you like, pick it in Practice and turn on Infinite Boss Health.' },
   { text: 'New here? Lessons in the Menu has guided tours: Getting Started and Advanced Tools.' },
   { text: 'Pick a preset loadout when you set up an encounter, or save your own.' },
   { text: 'Ctrl+click a tile to flip run on or off for that one move.', device: 'desktop' },

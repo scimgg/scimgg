@@ -72,6 +72,8 @@ function makeOlmActor(params: {
   readonly wikiVersion?: string;
   readonly archetypeId: string;
   readonly role: NpcActor['role'];
+  /** A claw's death ends a phase, so Infinite Boss Health holds the claws with the head. */
+  readonly bossHealth?: true;
   readonly size: number;
   readonly defaultHp: number;
   readonly attackRange: number;
@@ -89,6 +91,7 @@ function makeOlmActor(params: {
     npcTypeId,
     archetypeId,
     role,
+    ...(params.bossHealth ? { bossHealth: true } : {}),
     position: [...options.position],
     previousPosition: [...options.position],
     size,
@@ -147,6 +150,7 @@ export function createOlmLeftClawActor(options: CreateOlmPartOptions): NpcActor 
         wikiVersion: OLM_WIKI_VERSION.leftClaw,
         archetypeId: 'olm_left_claw',
         role: 'minion',
+        bossHealth: true,
         size: OLM_SIZE,
         defaultHp: OLM_CLAW_FALLBACK_HP,
         attackRange: 20,
@@ -167,6 +171,7 @@ export function createOlmRightClawActor(options: CreateOlmPartOptions): NpcActor
       wikiVersion: OLM_WIKI_VERSION.rightClaw,
       archetypeId: 'olm_right_claw',
       role: 'minion',
+      bossHealth: true,
       size: OLM_SIZE,
       defaultHp: OLM_CLAW_FALLBACK_HP,
       attackRange: 20,

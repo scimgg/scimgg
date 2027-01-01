@@ -574,7 +574,7 @@ export class WhispererEncounter implements Encounter {
   /** "Upon reaching 0 health, the Whisperer will heal" (Wiki, Enrage phase), at once. A new life: the player's hits still in flight are lost. */
   private healIntoEnrage(boss: NpcActor, ctx: EncounterContext): void {
     reviveNpc(boss);
-    applyNpcHealing(boss, C.ENRAGE_HP, ctx.tickEvents);
+    applyNpcHealing(boss, C.ENRAGE_HP, ctx.tickEvents, 'phase');
     emitWhispererAudio(ctx.tickEvents, 'enrageHeal');
   }
 

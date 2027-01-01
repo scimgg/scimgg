@@ -263,6 +263,7 @@ describe('encounter registration invariants', () => {
       'doomLarvae',
       'doomShieldTrueTile',
       'infiniteHealth',
+      'infiniteBossHealth',
       'infinitePrayer',
       'infiniteSpecialAttack',
       'infiniteStamina',
@@ -1385,6 +1386,12 @@ describe('encounter catalog invariants', () => {
 
 describe('infinite cheat aids', () => {
   const INFINITE_HEALTH_TOGGLE = { key: 'infiniteHealth', label: 'Infinite Health', group: 'aid' };
+  const INFINITE_BOSS_HEALTH_TOGGLE = {
+    key: 'infiniteBossHealth',
+    label: 'Infinite Boss Health',
+    group: 'aid',
+    info: "Your hits land, but the boss's health stays where you set it. Other enemies still die.",
+  };
   const INFINITE_SPECIAL_ATTACK_TOGGLE = {
     key: 'infiniteSpecialAttack',
     label: 'Infinite Special Attack',
@@ -1400,6 +1407,10 @@ describe('infinite cheat aids', () => {
         `'${kind}' HUD toggle list`,
       ).toEqual([INFINITE_HEALTH_TOGGLE]);
       expect(
+        toggles.filter((toggle) => toggle.key === 'infiniteBossHealth'),
+        `'${kind}' HUD toggle list`,
+      ).toEqual([INFINITE_BOSS_HEALTH_TOGGLE]);
+      expect(
         toggles.filter((toggle) => toggle.key === 'infiniteSpecialAttack'),
         `'${kind}' HUD toggle list`,
       ).toEqual([INFINITE_SPECIAL_ATTACK_TOGGLE]);
@@ -1411,14 +1422,15 @@ describe('infinite cheat aids', () => {
     }
   });
 
-  it('lists Infinite Prayer right after Infinite Health for every registered kind', () => {
+  it('lists Infinite Boss Health and Infinite Prayer right after Infinite Health for every registered kind', () => {
     for (const kind of encounterRegistry.getRegisteredKinds()) {
       const keys = (encounterControlsForKind(kind)?.mechanicsToggles ?? []).map((toggle) => toggle.key);
       expect(
         keys.filter((key) => key === 'infinitePrayer'),
         `'${kind}' HUD toggle list`,
       ).toHaveLength(1);
-      expect(keys[keys.indexOf('infiniteHealth') + 1], `'${kind}' HUD toggle list`).toBe('infinitePrayer');
+      const at = keys.indexOf('infiniteHealth');
+      expect(keys.slice(at + 1, at + 3), `'${kind}' HUD toggle list`).toEqual(['infiniteBossHealth', 'infinitePrayer']);
       expect(
         encounterControlsForKind(kind)?.mechanicsToggles.find((toggle) => toggle.key === 'infinitePrayer'),
       ).toEqual({
@@ -1434,6 +1446,7 @@ describe('infinite cheat aids', () => {
       const toggles = encounterControlsForKind(kind)?.mechanicsToggles ?? [];
       const setupKeys = selectSetupToggles(toggles).map((toggle) => toggle.key);
       expect(setupKeys, `'${kind}' setup rail`).not.toContain('infiniteHealth');
+      expect(setupKeys, `'${kind}' setup rail`).not.toContain('infiniteBossHealth');
       expect(setupKeys, `'${kind}' setup rail`).not.toContain('infiniteSpecialAttack');
       expect(setupKeys, `'${kind}' setup rail`).not.toContain('infinitePrayer');
       expect(setupKeys, `'${kind}' setup rail`).not.toContain('infiniteStamina');
@@ -1445,6 +1458,8 @@ describe('infinite cheat aids', () => {
       const defaults = encounterControlsForKind(kind)?.defaultMechanicsConfig;
       const merged = mergeMechanicsConfig(defaults);
       expect(merged.infiniteHealth, `'${kind}' starts invulnerable`).toBe(false);
+      // Absent rather than false: a default would be a key no older recording has, and refuse its takeover.
+      expect(merged, `'${kind}' starts with infinite boss health`).not.toHaveProperty('infiniteBossHealth');
       expect(merged.infiniteSpecialAttack, `'${kind}' starts with infinite special attack`).toBe(false);
       expect(merged.infinitePrayer, `'${kind}' starts with infinite prayer`).toBe(false);
       expect(merged.infiniteStamina, `'${kind}' starts with infinite run energy`).toBe(false);

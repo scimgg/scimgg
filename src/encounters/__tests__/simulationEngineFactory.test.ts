@@ -183,6 +183,48 @@ describe('unified encounter setup', () => {
     expect(original.getState().npcs.some(({ id }) => id === 'leviathan-tornado')).toBe(after);
   });
 
+  it('rebuilds and continues a run whose Infinite Boss Health was switched in the middle of it', () => {
+    setArenaConfig({ bounds: null, collisionMap: null, walkableTiles: null }, true);
+    const original = newRun({
+      encounterConfig: { kind: 'yama_p3', mechanics: { infiniteHealth: true, voidFlares: false } },
+      // A godsword, which walks up to him.
+      equipment: { weapon: 11806 },
+      startPosition: [31, 37],
+    });
+    const config = original.getRunConfig();
+    expect(config.bootstrap?.mechanicsConfig).not.toHaveProperty('infiniteBossHealth');
+    const recorder = new ReplayRecorder();
+    recorder.startRun(config);
+    recorder.recordFrame(0, original.playerPosition, original.getState(), []);
+    const hpOf = () => original.getState().npcs.find(({ id }) => id === 'yama')?.hp ?? 0;
+    const act = (action: EngineAction) => {
+      original.applyAction(action);
+      recorder.recordAction(action);
+    };
+    const trace: number[] = [];
+    act({ type: 'attackTarget', targetId: 'yama' });
+    for (let tick = 1; tick <= 60; tick++) {
+      if (tick === 20 || tick === 40)
+        original.setMechanicsConfig({ ...original.getMechanicsConfig(), infiniteBossHealth: tick === 20 });
+      if (tick === 30) act({ type: 'setBossHp', hp: 300 });
+      const input = original.playerPosition;
+      original.advanceTick(input);
+      recorder.recordFrame(tick, input, original.getState(), original.getLastTickEvents());
+      trace[tick] = hpOf();
+    }
+    expect(trace[19]).toBeLessThan(trace[1]);
+    expect(new Set(trace.slice(20, 30))).toEqual(new Set([trace[19]]));
+    expect(new Set(trace.slice(30, 40))).toEqual(new Set([300]));
+    expect(trace[60]).toBeLessThan(300);
+
+    for (const through of [15, 25, 35, 60]) {
+      const rebuilt = reconstructReplayPrefix(config, recorder.exportData().frames, through, null);
+      const recorded = recorder.getFrame(through);
+      if (!rebuilt || !recorded) throw new TypeError('Missing reconstruction');
+      expect(diffResumableState(recorded.state, rebuilt.getState()), `through ${through}`).toEqual([]);
+    }
+  });
+
   it('rebuilds and continues a Whisperer run through its practice switches and actions', () => {
     setArenaConfig({ bounds: null, collisionMap: null, walkableTiles: null }, true);
     const act = (attack: WhispererEncounterCommand['attack']): EngineAction => ({

@@ -3,6 +3,7 @@ import { clearBurnStacks, type NpcActor } from '../../core/actors/NpcActor';
 import type { ActorId } from '../../core/actors/types';
 import { didPrayCorrectly } from '../../core/combat/damageCalculation';
 import { resolveAttackRequest } from '../../core/combat/npcAttackRequest';
+import { isHealthHeld } from '../../core/combat/npcHealthHold';
 import { chebyshevDistance, exactBearing } from '../../core/coordinates';
 import { ACTIVE_ENCOUNTER_OUTCOME, type EncounterOutcome } from '../../core/encounters/outcome';
 import type { EncounterSnapshot } from '../../core/encounters/snapshot';
@@ -378,10 +379,15 @@ export class SotetsegEncounter implements Encounter {
     };
   }
 
-  /** What a hit on him does: it stops at the next maze he owes, and nothing hurts him from then until that is over. */
-  private damageTaken({ id, vitals: { hp, maxHp } }: Readonly<NpcActor>, damage: number): number {
-    if (id !== SOTETSEG_ID) return damage;
+  /**
+   * What a hit on him does: it stops at the next maze he owes, and nothing hurts him from then until that is over.
+   * Held, his health goes nowhere, so there is no maze for a hit to stop at.
+   */
+  private damageTaken(target: Readonly<NpcActor>, damage: number): number {
+    if (target.id !== SOTETSEG_ID) return damage;
     if (this.summons !== null || this.maze !== null) return 0;
+    if (isHealthHeld(target)) return damage;
+    const { hp, maxHp } = target.vitals;
     const share = SOTETSEG_MAZE_SHARES.at(this.mazesBegun);
     return share === undefined ? damage : Math.min(damage, Math.max(0, hp - sotetsegHpAt(maxHp, share)));
   }

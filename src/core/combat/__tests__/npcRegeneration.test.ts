@@ -54,6 +54,15 @@ describe('NPC hitpoint regeneration', () => {
     expect([107, 108, 207, 208].map((tick) => trace.get(tick))).toEqual([400, 401, 401, 402]);
   });
 
+  it('loses the heals due while a boss is held, and keeps the cadence for when he is not', () => {
+    const npc = { ...makeNpc(400), role: 'boss' as const, bossHealthHeld: true as const } as NpcActor;
+    register(npc, 7);
+    expect(hpTrace(npc, 7, 150).get(150)).toBe(400);
+    delete npc.bossHealthHeld;
+    const trace = hpTrace(npc, 151, 208);
+    expect([207, 208].map((tick) => trace.get(tick))).toEqual([400, 401]);
+  });
+
   it('keeps its cadence at full HP, so the heal due then is lost rather than deferred', () => {
     const npc = makeNpc(500);
     register(npc, 0);

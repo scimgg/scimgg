@@ -35,8 +35,8 @@ export function buildZukControls(): EncounterControls {
         hp: maxHp,
         hint: 'Heals the shield and resets set spawns.',
       },
-      { label: 'Pre-Jad', hp: 480, hint: 'Damage Zuk to spawn Jad.' },
-      { label: 'Pre-Healers', hp: 240, hint: 'Damage Zuk to spawn healers.' },
+      { label: 'Pre-Jad', hp: 480, hint: 'Jad spawns when a hit takes Zuk below 480.' },
+      { label: 'Pre-Healers', hp: 240, hint: 'Healers spawn when a hit takes Zuk below 240.' },
     ],
     defaultMechanicsConfig: {
       infiniteHealth: false,

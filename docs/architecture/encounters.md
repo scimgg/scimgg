@@ -554,6 +554,16 @@ Raw HP edits synchronize phase state without spawning actors. Named phase preset
 actors, removing dead and living remnants. An adjudicated defeat cannot be revived by HP edit or
 spawn command (reset instead); reviving before the defeat is adjudicated is supported.
 
+**Infinite Boss Health** (`infiniteBossHealth`) holds the boss's hitpoints where the slider, a phase chip or the
+fight's own opening put them. Hits land in full, at 1 hitpoint too, and count for DPS and experience, but no hit,
+burn, poison, heal or regeneration moves them, whoever it comes from. The engine puts the run's setting on every NPC
+(`NpcActor.bossHealthHeld`) and `isHealthHeld` (`npcHealthHold.ts`) says which it holds: those with the `boss`
+role, unless the actor's `bossHealth` says otherwise. It is true on Great Olm's claws, whose deaths end his phases, and
+false while the Doom's bar is his demonic shield's. An encounter that changes a boss's hitpoints outside
+`CombatSystem` and `applyNpcHealing` during the fight has to ask `isHealthHeld` too, and one that caps a hit at the
+boss's health uses `damageableHitpoints`. A step into a phase with a health of its own still happens: it sets the
+hitpoints outright, or heals with `applyNpcHealing(..., 'phase')`.
+
 Named practice entries skip the transitions before them, keep the playable preparation that is useful
 to practise, and then run the real cadence. The encounter owns the schedule each entry opens on, and
 a fresh start and its matching jump share it (Verzik's `phaseThreeOpeningDelay`: the captured +6 for

@@ -155,7 +155,7 @@ export interface EncounterCoreModule {
   readonly enableIntro?: boolean;
   /**
    * Static control surface the UI renders without instantiating a fight. The Infinite Health,
-   * Infinite Prayer, Infinite Special Attack and Infinite Run Energy aids are appended by
+   * Infinite Boss Health, Infinite Prayer, Infinite Special Attack and Infinite Run Energy aids are appended by
    * {@link encounterControlsForKind}; listing one here again renders it twice.
    */
   readonly controls: EncounterControls;
@@ -783,6 +783,12 @@ export function partnersForKind(kind: string): EncounterPartners | undefined {
  * mid-fight. Every encounter gets the infinite cheats through this one path.
  */
 const INFINITE_HEALTH_TOGGLE: MechanicsToggleInfo = { key: 'infiniteHealth', label: 'Infinite Health', group: 'aid' };
+const INFINITE_BOSS_HEALTH_TOGGLE: MechanicsToggleInfo = {
+  key: 'infiniteBossHealth',
+  label: 'Infinite Boss Health',
+  group: 'aid',
+  info: "Your hits land, but the boss's health stays where you set it. Other enemies still die.",
+};
 const INFINITE_PRAYER_TOGGLE: MechanicsToggleInfo = { key: 'infinitePrayer', label: 'Infinite Prayer', group: 'aid' };
 const INFINITE_SPECIAL_ATTACK_TOGGLE: MechanicsToggleInfo = {
   key: 'infiniteSpecialAttack',
@@ -806,6 +812,7 @@ const CONTROLS_BY_KIND: ReadonlyMap<string, EncounterControls> = new Map(
           mechanicsToggles: [
             ...controls.mechanicsToggles,
             INFINITE_HEALTH_TOGGLE,
+            INFINITE_BOSS_HEALTH_TOGGLE,
             INFINITE_PRAYER_TOGGLE,
             INFINITE_SPECIAL_ATTACK_TOGGLE,
             INFINITE_RUN_ENERGY_TOGGLE,

@@ -5,6 +5,7 @@ import type { DamageType } from '../../core/actors/types';
 import type { ArenaConfig } from '../../core/arena/ArenaConfig';
 import { type AttackPlan, resolveAttackRequest } from '../../core/combat/npcAttackRequest';
 import { applyNpcHealing } from '../../core/combat/npcHealing';
+import { damageableHitpoints, isHealthHeld } from '../../core/combat/npcHealthHold';
 import { getArenaAllowUnboundedFallback, setArenaConfig } from '../../core/constants';
 import { ACTIVE_ENCOUNTER_OUTCOME, type EncounterOutcome } from '../../core/encounters/outcome';
 import type { EncounterSnapshot, EncounterSnapshotContext } from '../../core/encounters/snapshot';
@@ -1322,9 +1323,9 @@ export class DoomEncounter implements Encounter {
     const [low, high] = DOOM_LARVA_DOOM_DAMAGE;
     const rolled = low + Math.floor(this.random() * (high - low + 1));
     // Simulator policy 8: a larva's blast never takes his last hitpoint.
-    const dealt = Math.min(rolled, boss.vitals.hp - 1);
+    const dealt = Math.min(rolled, damageableHitpoints(boss) - 1);
     if (dealt <= 0) return;
-    boss.vitals = { ...boss.vitals, hp: boss.vitals.hp - dealt };
+    if (!isHealthHeld(boss)) boss.vitals = { ...boss.vitals, hp: boss.vitals.hp - dealt };
     ctx.tickEvents.emit({ type: 'hitsplat_spawned', targetId: boss.id, amount: dealt, hitsplatType: 'damage' });
     this.struck(boss, ctx.tick, ctx);
     if (this.phase === 'normal') this.sprayAcid(boss, ctx);
@@ -2189,9 +2190,9 @@ export class DoomEncounter implements Encounter {
   private shieldBreakHit(damage: number, ctx: EncounterContext): void {
     const boss = ctx.world.getNpc(this.bossId);
     if (!boss?.alive || this.stage !== 'fight' || this.phase !== 'burrow') return;
-    const dealt = Math.min(damage, boss.vitals.hp - 1);
+    const dealt = Math.min(damage, damageableHitpoints(boss) - 1);
     if (dealt <= 0) return;
-    boss.vitals = { ...boss.vitals, hp: boss.vitals.hp - dealt };
+    if (!isHealthHeld(boss)) boss.vitals = { ...boss.vitals, hp: boss.vitals.hp - dealt };
     ctx.tickEvents.emit({ type: 'hitsplat_spawned', targetId: boss.id, amount: dealt, hitsplatType: 'damage' });
     this.struck(boss, ctx.tick, ctx);
   }
