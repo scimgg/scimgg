@@ -94,9 +94,8 @@ the square have no walkable tile at the room (C: collision bake per level, seed 
 | Defend / death sequence | 7019 / 7020 | 6155 / 6156 | 6155 / 6156 | 6155 / 6156 | runelite (names); packet (P for the sergeants, A-3282 for Graardor) |
 | Respawn | Added again 157 ticks after his death sequence starts: removed after 8, added 149 later (packet, K12, 12 removals and 11 respawns). The Wiki gives 150 | With him, on the next tick of a five-tick cycle (packet, K12) | as Strongstack | as Strongstack | packet (K12); wiki (W-G: 150); video (V: his overlay is gone at 10:23.0 and he is back at 11:53.0, 150 ticks) |
 
-The hitpoints, levels and bonuses above are the four rows added to `src/data/osrs/monsters.json`,
-transcribed by hand from the four infobox pages on 2026-12-11 (see
-[`data-provenance.md`](../legal/data-provenance.md)); the NPCs read them through
+The hitpoints, levels and bonuses above are the four NPCs' rows in `src/data/osrs/monsters.json`, synced from
+their infoboxes (see [`data-provenance.md`](../legal/data-provenance.md)); the NPCs read them through
 `getMonsterFormulaStats`.
 
 Frame sounds (C: the sequences' own frame tables): Graardor's walk 7016 plays 3834, his melee 7018

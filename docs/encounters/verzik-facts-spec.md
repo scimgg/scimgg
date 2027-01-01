@@ -238,8 +238,8 @@ The adds' infoboxes give their own stats. The Normal Mode Verzik Matomenos (8385
 Strength 1, Defence 50, Magic 50 and Ranged 1, no bonuses and a 15% fire weakness. The Maiden
 variant's levels of 100 do not apply; with Defence 50 its defence roll is `(50 + 9) × 64 = 3,776`.
 It has 150 HP at raid scales up to three ([Scaling](#scaling)). The combat Nylocas (Ischyros 8381, Toxobolos 8382, Hagios 8383)
-share a 15% fire weakness and 100% poison and venom resistance. Their levels keep the solo model's
-low-defence approximation, as the webs' do.
+share a 15% fire weakness and 100% poison and venom resistance. Their infoboxes give 0 for
+every level; here each is 1, the solo model's low-defence approximation, as the webs' are.
 [Nylocas Matomenos](https://oldschool.runescape.wiki/w/Nylocas_Matomenos?oldid=15434131) · [Nylocas Ischyros](https://oldschool.runescape.wiki/w/Nylocas_Ischyros?oldid=15359977) · [Nylocas Toxobolos](https://oldschool.runescape.wiki/w/Nylocas_Toxobolos?oldid=15359978) · [Nylocas Hagios](https://oldschool.runescape.wiki/w/Nylocas_Hagios?oldid=15372974)
 
 ## Phase boundaries

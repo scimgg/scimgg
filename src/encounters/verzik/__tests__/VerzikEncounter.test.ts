@@ -5197,6 +5197,8 @@ describe('Verzik add stats', () => {
     expect(nylo.formulaStats).toMatchObject({
       poisonResistance: 100,
       elementalWeakness: { element: 'fire', percent: 15 },
+      // Not the infoboxes' 0.
+      levels: { attack: 1, strength: 1, defence: 1, ranged: 1, magic: 1 },
     });
     expect(web.formulaStats?.poisonResistance).toBeUndefined();
     expect(web.formulaStats?.elementalWeakness).toBeUndefined();

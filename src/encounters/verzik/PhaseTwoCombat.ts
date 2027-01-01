@@ -30,8 +30,9 @@ import { createNpcStepOccupancyPredicate, npcFootprintsOverlap } from '../../cor
 import { findNpcTileRoute } from '../../core/npcRouteFinding';
 import { createNpcDefinition } from '../../core/npcs';
 import { getEquipmentCombatBaseId } from '../../data/equipmentCombatFamilies';
+import { requireMonsterFormulaStats } from '../../data/monsterData';
 import { actorVisualTarget, npcProjectileSource } from '../../npcs/projectileCue';
-import { beginAddExit, createVerzikNpc, VERZIK_ADD_STATS } from '../../npcs/verzik/actors';
+import { beginAddExit, createVerzikNpc } from '../../npcs/verzik/actors';
 import { athanatosHp, matomenosHp, verzikMaxHp } from '../../npcs/verzik/scaling';
 import { type Coordinate, PrayerType } from '../../types/simulation';
 import {
@@ -118,24 +119,9 @@ const BOUNCE_DIRECTIONS: readonly Coordinate[] = [
   [1, -1],
 ];
 const PHASE_TWO_STATS: NpcFormulaStats = {
-  levels: { attack: 400, strength: 400, defence: 200, ranged: 400, magic: 400 },
-  offensive: { atk: 0, str: 0, magic: 80, magicStr: 80, ranged: 80, rangedStr: 80 },
-  defensive: { stab: 100, slash: 60, crush: 100, magic: 70, rangedLight: 250, rangedStandard: 250, rangedHeavy: 250 },
+  ...requireMonsterFormulaStats(VERZIK_PHASE_TWO_NPC_ID),
+  // In every phase, which the infobox has no field for (facts spec, Normal Mode combat stats).
   magicDefenceUsesDefenceLevel: true,
-  poisonResistance: 100,
-};
-// Normal Mode Verzik's Matomenos (8385), not the Maiden variant's levels of 100:
-// https://oldschool.runescape.wiki/w/Nylocas_Matomenos?oldid=15434131, version "Normal Mode Verzik".
-const MATOMENOS_STATS: NpcFormulaStats = {
-  ...VERZIK_ADD_STATS,
-  levels: { attack: 1, strength: 1, defence: 50, ranged: 1, magic: 50 },
-  elementalWeakness: { element: 'fire', percent: 15 },
-};
-const ATHANATOS_STATS: NpcFormulaStats = {
-  ...VERZIK_ADD_STATS,
-  levels: { ...VERZIK_ADD_STATS.levels, defence: 50, magic: 50 },
-  elementalWeakness: { element: 'fire', percent: 15 },
-  poisonResistance: 100,
 };
 
 /** The first tile of her footprint on the straight line from one player to another, where a bolt between them ends. */
@@ -575,7 +561,7 @@ export class PhaseTwoCombat {
         archetypeId: 'Nylocas Matomenos',
         role: 'minion',
         deathPolicy: 'queued',
-        formulaStats: structuredClone(MATOMENOS_STATS),
+        formulaStats: requireMonsterFormulaStats(VERZIK_MATOMENOS_NPC_ID),
         combat: {
           ...red.combat,
           animations: { ...red.combat.animations, death: VERZIK_MATOMENOS_ABSORB_SEQ_ID },
@@ -775,7 +761,7 @@ export class PhaseTwoCombat {
               ...purple,
               archetypeId: 'Nylocas Athanatos',
               role: 'minion',
-              formulaStats: structuredClone(ATHANATOS_STATS),
+              formulaStats: requireMonsterFormulaStats(VERZIK_ATHANATOS_NPC_ID),
               // Its own two-point regeneration in processPostTick replaces the default NPC timer.
               hitpointRegenIntervalTicks: false,
             });

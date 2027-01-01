@@ -40,35 +40,17 @@ Retrieved from the OSRS Wiki's public Bucket API by
 
 **Endpoint:** `https://oldschool.runescape.wiki/api.php?action=bucket`
 
-**Retrieved:** 2026-09-16, except `monsters.json`, re-synced on 2026-11-27 when Zulrah's rows were
-added (its other rows came out unchanged; `equipment.json` and `itemAliases.json` were not
-re-synced).
+**Retrieved:** `monsters.json` on 2026-12-31, every row through the sync script. `equipment.json` and
+`itemAliases.json` on 2026-09-16: they were not re-synced with it.
 
-The Duke Sucellus entries in `monsters.json` were retrieved on 2026-11-25. The Leviathan entries were retrieved on 2026-11-30 (the other rows came out unchanged).
+Some infoboxes give several versions under the same NPC ids, and their rows come in no particular order: the Doom of
+Mokhaiotl's forms (ids 14707 to 14709) have one for each delve, and Tumeken's Warden (11762) has "Enraged" and
+"Damaged". The code names the version it reads. The Doom's larvae, volatile earth and earthen shield have no monster
+infobox on the Wiki and no entry.
 
-The Vardorvis entries in `monsters.json` were retrieved on 2026-11-28.
-
-The Whisperer entries in `monsters.json` were entered by hand on 2026-12-13 from the infobox of the Wiki's The Whisperer page, not through the sync script.
-
-The Great Olm entries in `monsters.json` (both versions of the head and each claw) were retrieved on
-2026-12-03.
-
-The General Graardor, Sergeant Strongstack, Sergeant Steelwill and Sergeant Grimspike entries in
-`monsters.json` were transcribed by hand on 2026-12-11 from the monster infobox on each of the four
-Wiki pages, in the sync script's field layout, and not through the Bucket API. The next run of
-`sync-osrs-data.ts` regenerates them; a difference then is a transcription error or a Wiki edit.
-
-The three Doom of Mokhaiotl entries in `monsters.json` (its plain, shielded and burrowed forms, ids
-14707 to 14709) were transcribed by hand on 2026-12-15 from the first version of each form's monster
-infobox on the Wiki's Doom of Mokhaiotl page (revision 15432060), in the sync script's field
-layout, and not through the Bucket API: hitpoints, levels, bonuses, attack speed and the demon
-attribute. That version is delve 1 (hitpoints 525) for the plain and shielded forms and delve 5
-(hitpoints 625) for the burrowed form, whose infobox starts there; its hitpoints were corrected
-from 525 on 2026-12-23. Delve 8's hitpoints (675), maximum hit and attack speed are the encounter's
-(`src/encounters/doom/constants.ts`); the infobox gives the same levels and bonuses for every delve. The
-larvae, volatile earth and earthen shield have no monster infobox on the Wiki and no entry. The
-next run of `sync-osrs-data.ts` regenerates the three rows; a difference then is a transcription
-error or a Wiki edit.
+Where the simulator keeps a value that differs from the synced row, the code says so beside it, as for the combat
+Nylocas's levels (`src/npcs/verzik/nylocas.ts`) and the Warden's freeze resistance and offensive bonuses
+(`src/npcs/wardens/constants.ts`).
 
 The table lists the fields each file keeps after the transformations below, not every field the
 bucket offers. A field the sync script reads and then discards is not redistributed.
@@ -118,9 +100,7 @@ because these shapes are ours rather than the Wiki's.
   the uncharged Tonalztics of Ralos, since only the charged glaive is modeled.
 - **Monsters filtered.** `sync-osrs-data.ts` filters `monsters.json` to the NPCs the simulator can
   spawn, the NPC roots the cache trim follows (`collectCacheRoots(discoverCacheUsage(...))`).
-  When the simulator gains NPCs, the filter is re-applied to the same 2026-09-16 retrieval, so the
-  rows it adds are unchanged from that retrieval; the Fortis Colosseum wave monsters (NPCs
-  12810–12813 and 12817–12819) were added this way, with no new request to the Wiki.
+  When the simulator gains NPCs, their rows need another run of the script.
 - **Alias derivation.** Two ids alias only when they share a base name after stripping selected
   qualifiers (`(or)`, `(l)`, `(deadman)`, `(beta)`, `(bh)`, `(cr)`, `(ritual)`, `(nz)`), an
   equipment slot, and a byte-identical stat line. Derived mechanically, with no hand-maintained

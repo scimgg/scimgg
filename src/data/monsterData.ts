@@ -108,6 +108,13 @@ export function getMonsterFormulaStats(
   };
 }
 
+/** {@link getMonsterFormulaStats} for an actor that cannot be built without them. */
+export function requireMonsterFormulaStats(npcId: number, version?: string): NpcFormulaStats {
+  const stats = getMonsterFormulaStats(npcId, version);
+  if (!stats) throw new TypeError(`Missing monster formula stats for NPC ${npcId}${version ? ` (${version})` : ''}`);
+  return stats;
+}
+
 /**
  * Fold an encounter's {@link MonsterStatOverride} into an actor's formula stats, so the
  * restat reaches percentage defence drains, player projections, and NPC-vs-NPC rolls from

@@ -32,6 +32,7 @@ import {
 import { createNpcDefinition, NpcDefinitionCollection } from '../../core/npcs';
 import { PLAYER_ACTOR_ID } from '../../core/players/playerIds';
 import { mulberry32 } from '../../core/rng';
+import { requireMonsterFormulaStats } from '../../data/monsterData';
 import { actorVisualTarget, npcProjectileSource } from '../../npcs/projectileCue';
 import type { Coordinate, MechanicsConfig, NpcAttackTimer } from '../../types/simulation';
 import { effectiveRaidScale, RAID_SCALE_KEY } from '../raidScale';
@@ -77,7 +78,6 @@ import {
   SOTETSEG_SOUND_EVENT,
   SOTETSEG_SPLIT_AFTER_ORB,
   SOTETSEG_SPOTS,
-  SOTETSEG_STATS,
   SOTETSEG_TEAM_START,
   SOTETSEG_TELEPORT_SEQ,
   SOTETSEG_TILE,
@@ -322,7 +322,7 @@ export class SotetsegEncounter implements Encounter {
             tick: 0,
           }),
           vitals: { hp, maxHp },
-          formulaStats: structuredClone(SOTETSEG_STATS),
+          formulaStats: requireMonsterFormulaStats(SOTETSEG_NPC_ID),
           defenceDrainFloor: SOTETSEG_DEFENCE_FLOOR,
           immuneToLifeLeech: true,
           alwaysShowHealthBar: true,

@@ -23,6 +23,7 @@ import type { TickEvents } from '../../core/events/TickEvents';
 import { NPC_OVERHEAD_TEXT_CYCLES } from '../../core/events/types';
 import { eventOwner, PLAYER_ACTOR_ID } from '../../core/players/playerIds';
 import { mulberry32 } from '../../core/rng';
+import { requireMonsterFormulaStats } from '../../data/monsterData';
 import { actorVisualTarget } from '../../npcs/projectileCue';
 import type { Coordinate, MechanicsConfig } from '../../types/simulation';
 import { effectiveRaidScale, RAID_SCALE_KEY } from '../raidScale';
@@ -56,7 +57,6 @@ import {
   XARPUS_SPIT_INTERVAL,
   XARPUS_SPOTS,
   XARPUS_STARE_INTERVAL,
-  XARPUS_STATS,
   XARPUS_TILE,
   XARPUS_TWO_SPLATTERS_CHANCE,
   type XarpusSound,
@@ -124,7 +124,7 @@ function createXarpusNpc(
     history: new Map(),
     spawnTick,
     vitals: { hp, maxHp },
-    formulaStats: structuredClone(XARPUS_STATS),
+    formulaStats: requireMonsterFormulaStats(XARPUS_NPC_ID),
     alwaysShowHealthBar: true,
     combat: {
       attackSpeed: XARPUS_SPIT_INTERVAL,

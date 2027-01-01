@@ -5,24 +5,11 @@ import { isArenaFootprintWalkable } from '../../core/npcMovementCollision';
 import { findNpcExactTileRoute } from '../../core/npcRouteFinding';
 import type { Coordinate } from '../../types/simulation';
 
-// Low-defence solo targets until the exact web and Verzik Nylocas rolls are measured.
+// Low-defence solo targets until the exact web and combat Nylocas rolls are measured.
 export const VERZIK_ADD_STATS: NpcFormulaStats = {
   levels: { attack: 1, strength: 1, defence: 1, ranged: 1, magic: 1 },
   offensive: { atk: 0, str: 0, ranged: 0, rangedStr: 0, magic: 0, magicStr: 0 },
   defensive: { stab: 0, slash: 0, crush: 0, rangedLight: 0, rangedStandard: 0, rangedHeavy: 0, magic: 0 },
-};
-
-/**
- * The combat Nylocas (Ischyros 8381, Toxobolos 8382, Hagios 8383) on the same approximation, with
- * their published 15% fire weakness and 100% poison and venom resistance:
- * https://oldschool.runescape.wiki/w/Nylocas_Ischyros?oldid=15359977,
- * https://oldschool.runescape.wiki/w/Nylocas_Toxobolos?oldid=15359978 and
- * https://oldschool.runescape.wiki/w/Nylocas_Hagios?oldid=15372974.
- */
-export const VERZIK_NYLOCAS_STATS: NpcFormulaStats = {
-  ...VERZIK_ADD_STATS,
-  elementalWeakness: { element: 'fire', percent: 15 },
-  poisonResistance: 100,
 };
 
 /**

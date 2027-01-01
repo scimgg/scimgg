@@ -1366,7 +1366,7 @@ describe("his forms' own stats and immunities (W-D)", () => {
     toT0(run);
     const boss = run.boss()!;
     const poison = () => applyNpcPoison({ target: boss, sourceId: run.player.id, severity: 20, tick: run.world.tick });
-    const own = () => expect(boss.formulaStats).toEqual(getMonsterFormulaStats(boss.npcTypeId!));
+    const own = () => expect(boss.formulaStats).toEqual(getMonsterFormulaStats(boss.npcTypeId!, 'Delve 8'));
     boss.debuffs = { ...boss.debuffs, defenceDrain: 20 };
     own();
     expect(boss.formulaStats).toMatchObject({ poisonResistance: 0, freezeResistance: 0 });

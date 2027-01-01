@@ -6,7 +6,7 @@
 import type { NpcActor } from '../../core/actors/NpcActor';
 import type { NpcFormulaStats } from '../../core/actors/types';
 import { createNpcDefinition, NpcDefinitionCollection } from '../../core/npcs';
-import { getMonsterFormulaStats } from '../../data/monsterData';
+import { requireMonsterFormulaStats } from '../../data/monsterData';
 import type { Coordinate } from '../../types/simulation';
 
 /** NPC ids (cache 2772; RuneLite gameval `NpcID.DOM_*`). */
@@ -98,10 +98,9 @@ function baseCombat(): NpcActor['combat'] {
   };
 }
 
+/** The infobox has a version of each form for every delve, and they differ in none of these stats. The fight is delve 8. */
 function doomFormulaStats(npcTypeId: number): NpcFormulaStats {
-  const formulaStats = getMonsterFormulaStats(npcTypeId);
-  if (!formulaStats) throw new TypeError(`Missing Doom of Mokhaiotl formula stats for ${npcTypeId}`);
-  return formulaStats;
+  return requireMonsterFormulaStats(npcTypeId, 'Delve 8');
 }
 
 /**

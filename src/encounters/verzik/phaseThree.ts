@@ -2,6 +2,7 @@ import type { NpcActor } from '../../core/actors/NpcActor';
 import type { ActorId, NpcFormulaStats } from '../../core/actors/types';
 import type { AttackPlan } from '../../core/combat/npcAttackRequest';
 import { chebyshevDistance } from '../../core/coordinates';
+import { requireMonsterFormulaStats } from '../../data/monsterData';
 import { npcProjectileSource } from '../../npcs/projectileCue';
 import { createVerzikNpc } from '../../npcs/verzik/actors';
 import { verzikMaxHp } from '../../npcs/verzik/scaling';
@@ -20,12 +21,9 @@ import { BASIC_INTERVAL, ENRAGE_INTERVAL, MELEE_MAX_HIT } from './hazards';
 /** Her hitpoints at or below which she enrages. */
 export const enrageHp = (maxHp: number): number => Math.floor(maxHp / 5);
 const PHASE_THREE_STATS: NpcFormulaStats = {
-  levels: { attack: 400, strength: 400, defence: 150, ranged: 300, magic: 300 },
-  offensive: { atk: 80, str: 30, ranged: 80, rangedStr: 5, magic: 80, magicStr: 5 },
-  defensive: { stab: 70, slash: 30, crush: 70, rangedLight: 230, rangedStandard: 230, rangedHeavy: 230, magic: 100 },
+  ...requireMonsterFormulaStats(VERZIK_PHASE_THREE_NPC_ID),
+  // In every phase, which the infobox has no field for (facts spec, Normal Mode combat stats).
   magicDefenceUsesDefenceLevel: true,
-  elementalWeakness: { element: 'fire', percent: 50 },
-  poisonResistance: 100,
 };
 
 /** How an active Phase 3 form opens: from the transition or a P3 start, at Webs, or at Enrage. */

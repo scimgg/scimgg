@@ -1,4 +1,3 @@
-import type { NpcFormulaStats } from '../../core/actors/types';
 import type { Coordinate } from '../../types/simulation';
 
 /**
@@ -107,12 +106,3 @@ export type XarpusSound = keyof typeof XARPUS_SOUNDS;
 /** Played to the attacker alone, at full volume, for each hitsplat on him, misses included. */
 export const XARPUS_HIT_SOUND = 4018;
 export const XARPUS_HIT_SOUND_EVENT = 'xarpus_hit_sound';
-
-// https://oldschool.runescape.wiki/w/Xarpus?oldid=15315550, Normal Mode
-export const XARPUS_STATS: NpcFormulaStats = {
-  levels: { attack: 1, strength: 1, defence: 250, ranged: 100, magic: 220 },
-  offensive: { atk: 0, str: 0, ranged: 0, rangedStr: 0, magic: 0, magicStr: 0 },
-  defensive: { stab: 0, slash: 0, crush: 0, rangedLight: 160, rangedStandard: 160, rangedHeavy: 160, magic: 0 },
-  elementalWeakness: { element: 'air', percent: 50 },
-  poisonResistance: 100,
-};

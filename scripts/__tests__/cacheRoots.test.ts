@@ -104,9 +104,6 @@ const WITHOUT_MONSTER_DATA: Readonly<Record<number, string>> = {
   7707: 'Ancestral Glyph',
   7709: 'Rocky support',
   7710: 'Rocky support',
-  8371: 'Verzik Phase 1 to 2 transition actor, untargetable',
-  8373: 'Verzik Phase 2 to 3 transition actor, untargetable',
-  8375: 'Verzik death form, untargetable',
   8376: 'Verzik web: attackable to break it, with placeholder stats; no Wiki infobox is cited for it',
   8377: 'Verzik collapsing pillar, scenery',
   8378: 'Verzik pillar rubble, scenery',
@@ -126,7 +123,6 @@ const WITHOUT_MONSTER_DATA: Readonly<Record<number, string>> = {
   10886: 'Greater zombie thrall',
   11708: 'Orb of Darkness encounter hazard',
   11765: "remains of Tumeken's Warden, untargetable",
-  11756: "Tumeken's Warden standing, drawn as his lobby statue and setup portrait, never fought",
   11767: 'phantom behind the Wardens, untargetable',
   11768: 'phantom behind the Wardens, enraged form, untargetable',
   11774: "Zebak's Phantom, an untargetable attacker with fixed hits",
@@ -162,27 +158,6 @@ const WITHOUT_MONSTER_DATA: Readonly<Record<number, string>> = {
   14715: 'Earthen shield (Doom of Mokhaiotl): the protective area, untargetable',
   14788: 'Giant demonic range larva (Doom of Mokhaiotl): an Infobox NPC, no combat stats',
   14789: 'Giant demonic magic larva (Doom of Mokhaiotl): an Infobox NPC, no combat stats',
-};
-
-/**
- * Targetable NPCs whose stats come from Wiki monster infoboxes (THIRD_PARTY_NOTICES.md) but have no
- * `monsters.json` row yet. Only the Bucket sync (`scripts/sync-osrs-data.ts`) adds one, and it needs
- * network access and the Wiki's consent (docs/legal/data-provenance.md), so until it is re-run each
- * encounter carries the cited values itself. When a sync adds a row the test below fails: delete the
- * id here and read the stats through `getMonsterFormulaStats`, overriding only the encounter's own
- * values (Verzik's solo HP).
- */
-const AWAITING_MONSTER_DATA_SYNC: Readonly<Record<number, string>> = {
-  8340: 'Xarpus, Normal Mode (XARPUS_STATS in encounters/xarpus/constants.ts)',
-  8388: 'Sotetseg, Normal Mode (SOTETSEG_STATS in encounters/sotetseg/constants.ts)',
-  8372: 'Verzik Vitur, Normal Mode Phase 2 (PHASE_TWO_STATS in encounters/verzik/PhaseTwoCombat.ts)',
-  8374: 'Verzik Vitur, Normal Mode Phase 3 (PHASE_THREE_STATS in encounters/verzik/phaseThree.ts)',
-  8381: 'Nylocas Ischyros (VERZIK_NYLOCAS_STATS in npcs/verzik/actors.ts)',
-  8382: 'Nylocas Toxobolos (VERZIK_NYLOCAS_STATS in npcs/verzik/actors.ts)',
-  8383: 'Nylocas Hagios (VERZIK_NYLOCAS_STATS in npcs/verzik/actors.ts)',
-  8384: 'Nylocas Athanatos (ATHANATOS_STATS in encounters/verzik/PhaseTwoCombat.ts)',
-  8385: 'Nylocas Matomenos (MATOMENOS_STATS in encounters/verzik/PhaseTwoCombat.ts)',
-  11762: "Tumeken's Warden (WARDEN_BASE_STATS in npcs/wardens/constants.ts)",
 };
 
 describe('collectCacheRoots', () => {
@@ -360,11 +335,13 @@ describe('what the scan of src/ and the roots keep', () => {
   });
 
   // monsters.json is trimmed to the simulator's NPCs (scripts/sync-osrs-data.ts filters by the
-  // cache roots), so a newly referenced NPC needs a re-sync, not just a new id.
+  // cache roots), so a newly referenced NPC needs a re-sync, not just a new id. The sync makes automated requests to
+  // the Wiki, which need its operator's consent (docs/legal/data-provenance.md).
   it('has a monsters.json entry for every NPC the simulator can spawn, and for no other monster', () => {
-    const exempt = { ...WITHOUT_MONSTER_DATA, ...AWAITING_MONSTER_DATA_SYNC };
-    expect([...roots.npcs.keys()].filter((id) => !(id in exempt) && getMonsterName(id) === undefined)).toEqual([]);
-    expect(Object.keys(exempt).filter((id) => getMonsterName(Number(id)) !== undefined)).toEqual([]);
+    expect(
+      [...roots.npcs.keys()].filter((id) => !(id in WITHOUT_MONSTER_DATA) && getMonsterName(id) === undefined),
+    ).toEqual([]);
+    expect(Object.keys(WITHOUT_MONSTER_DATA).filter((id) => getMonsterName(Number(id)) !== undefined)).toEqual([]);
     expect(monsters.filter((m) => !m.ids.some((id) => roots.npcs.has(id))).map((m) => m.name)).toEqual([]);
   });
 

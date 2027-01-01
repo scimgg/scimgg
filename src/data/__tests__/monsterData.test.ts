@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { createOlmHeadActor, createOlmLeftClawActor, createOlmRightClawActor } from '../../npcs/olm/actors';
 import type { Coordinate } from '../../types/simulation';
-import { applyMonsterStatOverrideToFormulaStats, getMonsterFormulaStats, getMonsterName } from '../monsterData';
+import {
+  applyMonsterStatOverrideToFormulaStats,
+  getMonsterFormulaStats,
+  getMonsterName,
+  requireMonsterFormulaStats,
+} from '../monsterData';
 import monsters from '../osrs/monsters.json';
 
 describe('monsterData', () => {
@@ -73,16 +78,19 @@ describe('monsterData', () => {
     expect(getMonsterFormulaStats(12821)).not.toHaveProperty('elementalWeakness');
   });
 
-  // The first version of each form's infobox (/w/Doom_of_Mokhaiotl?oldid=15432060): Delve 1, except the
-  // burrowed form, which starts at Delve 5.
-  it("carries each Doom of Mokhaiotl form from its infobox's first version", () => {
+  // The rows of one id come in no particular order, so a lookup without a version would take any delve's.
+  it("carries each Doom of Mokhaiotl form's delve 8 version", () => {
     const row = (id: number) => {
-      const { levels, attackSpeed } = monsters.find((m) => m.ids.includes(id))!;
+      const { levels, attackSpeed } = monsters.find((m) => m.ids.includes(id) && m.version === 'Delve 8')!;
       return { hitpoints: levels.hitpoints, attackSpeed };
     };
-    expect(row(14707)).toEqual({ hitpoints: 525, attackSpeed: 6 });
-    expect(row(14708)).toEqual({ hitpoints: 525, attackSpeed: 6 });
-    expect(row(14709)).toEqual({ hitpoints: 625, attackSpeed: 6 });
+    expect(row(14707)).toEqual({ hitpoints: 675, attackSpeed: 4 });
+    expect(row(14708)).toEqual({ hitpoints: 675, attackSpeed: 6 });
+    expect(row(14709)).toEqual({ hitpoints: 675, attackSpeed: 6 });
+  });
+
+  it('fails on a version the data does not have instead of falling back to another', () => {
+    expect(() => requireMonsterFormulaStats(11762, 'Delve 8')).toThrow('NPC 11762 (Delve 8)');
   });
 
   it('gives Great Olm parts xerician + dragon attributes and 50% earth elemental weakness', () => {

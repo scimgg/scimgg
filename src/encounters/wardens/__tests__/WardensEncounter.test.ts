@@ -1041,6 +1041,12 @@ describe('raid level', () => {
     expect(levels.defence).toBe(180);
     expect(defensive.crush + 64).toBeCloseTo((20 + 64) * 3);
   });
+
+  it('keeps his freeze immunity and his zero offensive bonuses, which differ from the infobox', () => {
+    const { freezeResistance, offensive } = wardenFormulaStats(0);
+    expect(freezeResistance).toBe(100);
+    expect(Object.values(offensive).every((bonus) => bonus === 0)).toBe(true);
+  });
 });
 
 describe('path level damage', () => {

@@ -5,6 +5,7 @@
  * docs/encounters/wardens-facts-spec.md, and the simulator's own choices in wardens-policy.md.
  */
 import type { NpcFormulaStats } from '../../core/actors/types';
+import { requireMonsterFormulaStats } from '../../data/monsterData';
 
 export const TUMEKENS_WARDEN_NPC_ID = 11762;
 /** The five actors that take the Warden's place as he dies. */
@@ -52,21 +53,20 @@ export const WARDENS_PHANTOM_SPOTANIMS = {
 
 /** https://oldschool.runescape.wiki/w/Tumeken%27s_Warden: solo Hitpoints at raid level 0. */
 export const WARDEN_BASE_HP = 880;
-/** The wiki's Defence, which the enrage restores, and the lowest a drain takes it. */
-const WARDEN_BASE_DEFENCE = 180;
+/** The lowest a drain takes his Defence. */
 export const WARDEN_DEFENCE_FLOOR = 120;
 
 /**
- * The Warden's infobox stats at raid level 0 (https://oldschool.runescape.wiki/w/Tumeken%27s_Warden).
- * Kept here until the Wiki sync adds NPC 11762 to `monsters.json` (`AWAITING_MONSTER_DATA_SYNC`).
+ * The Warden's infobox stats at raid level 0 (https://oldschool.runescape.wiki/w/Tumeken%27s_Warden), for the whole
+ * fight: its "Enraged" version, whose Defence of 180 the enrage restores. The "Damaged" one differs in its Defence, 150.
  */
 export const WARDEN_BASE_STATS: NpcFormulaStats = {
+  ...requireMonsterFormulaStats(TUMEKENS_WARDEN_NPC_ID, 'Enraged'),
+  // The infobox leaves this empty, which syncs as 0.
   freezeResistance: 100,
-  poisonResistance: 100,
-  elementalWeakness: { element: 'earth', percent: 50 },
-  levels: { attack: 150, strength: 150, defence: WARDEN_BASE_DEFENCE, ranged: 150, magic: 150 },
+  // Not the infobox's (magic 230, ranged 300, and 40 for each strength). He makes no attack that rolls them, but his
+  // magic bonus would raise a Twisted bow's accuracy and damage on him.
   offensive: { atk: 0, str: 0, ranged: 0, rangedStr: 0, magic: 0, magicStr: 0 },
-  defensive: { stab: 40, slash: 40, crush: 20, rangedLight: 20, rangedStandard: 20, rangedHeavy: 20, magic: 20 },
 };
 
 /**

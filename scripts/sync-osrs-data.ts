@@ -476,8 +476,8 @@ function buildMonsters(rows: BucketRow[]): MonsterRecord[] {
       ...(attackSpeed > 0 ? { attackSpeed } : {}),
       immunities: {
         burn: burnImmunity(row.burn_immune),
-        cannon: str(row.cannon_immune) === 'Yes' || row.cannon_immune === true,
-        thrall: str(row.thrall_immune) === 'Yes' || row.thrall_immune === true,
+        cannon: str(row.cannon_immune) === 'Immune',
+        thrall: str(row.thrall_immune) === 'Immune',
         poison: num(row.poison_resistance),
         venom: num(row.venom_resistance),
         freeze: num(row.freeze_resistance),

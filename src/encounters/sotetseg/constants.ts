@@ -1,4 +1,3 @@
-import type { NpcFormulaStats } from '../../core/actors/types';
 import { chebyshevDistanceToRect } from '../../core/combat/chebyshevDistance';
 import type { EncounterLocInteractionTarget } from '../../core/encounters/types';
 import type { Coordinate } from '../../types/simulation';
@@ -192,12 +191,5 @@ export type SotetsegSound = keyof typeof SOTETSEG_SOUNDS;
 /** The Barbarian Assault horn, which Sotetseg Additions can play for the ball's sound. */
 export const SOTETSEG_ALARM_SOUND_ID = 3302;
 
-// https://oldschool.runescape.wiki/w/Sotetseg?oldid=15366015, Normal Mode
-export const SOTETSEG_STATS: NpcFormulaStats = {
-  levels: { attack: 250, strength: 250, defence: 200, ranged: 250, magic: 250 },
-  offensive: { atk: 0, str: 48, ranged: -10, rangedStr: 60, magic: -10, magicStr: 60 },
-  defensive: { stab: 70, slash: 70, crush: 70, rangedLight: 150, rangedStandard: 150, rangedHeavy: 150, magic: 30 },
-  poisonResistance: 100,
-};
 /** No drain takes his Defence below this. */
 export const SOTETSEG_DEFENCE_FLOOR = 100;

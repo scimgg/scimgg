@@ -88,22 +88,22 @@ Licensed under [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3
   (revision 15434940) pages and its acid blood, earthen shield, volatile earth and demonic larva
   pages. Each value cites its source key in
   [`docs/encounters/doom-facts-spec.md`](./docs/encounters/doom-facts-spec.md); the timings measured
-  from recorded runs are not Wiki-derived. The Doom's hitpoints, levels and bonuses are the three
+  from recorded runs are not Wiki-derived. The Doom's levels and bonuses are its
   infobox rows in `src/data/osrs/monsters.json` ([data provenance](./docs/legal/data-provenance.md)).
 - **The values transcribed from Wiki tables** in `src/data/spellRunes.ts` (rune costs),
   `src/data/itemEffects.ts` (food and potion effects), `src/types/simulation.ts` (the prayer
   table's drain effects and stat boosts, and its conflict groups) and the test fixture
   `src/types/__tests__/fixtures/wikiPrayerTable.ts` (the same prayer table, transcribed separately to
   check against), each citing its article.
-- **The Normal Mode combat stats** in `src/encounters/verzik/constants.ts` (her solo HP),
-  `src/encounters/verzik/PhaseTwoCombat.ts`, `src/encounters/verzik/phaseThree.ts` and
-  `src/npcs/verzik/actors.ts` come from the [Verzik Vitur](https://oldschool.runescape.wiki/w/Verzik_Vitur),
+- **The Normal Mode hitpoints** of Verzik and her Nylocas in `src/npcs/verzik/scaling.ts` come from the
+  [Verzik Vitur](https://oldschool.runescape.wiki/w/Verzik_Vitur),
   [Nylocas Athanatos](https://oldschool.runescape.wiki/w/Nylocas_Athanatos),
   [Nylocas Matomenos](https://oldschool.runescape.wiki/w/Nylocas_Matomenos?oldid=15434131),
   [Nylocas Ischyros](https://oldschool.runescape.wiki/w/Nylocas_Ischyros?oldid=15359977),
   [Nylocas Toxobolos](https://oldschool.runescape.wiki/w/Nylocas_Toxobolos?oldid=15359978) and
   [Nylocas Hagios](https://oldschool.runescape.wiki/w/Nylocas_Hagios?oldid=15372974) infoboxes, as detailed in the
-  [Verzik facts spec](./docs/encounters/verzik-facts-spec.md#normal-mode-combat-stats).
+  [Verzik facts spec](./docs/encounters/verzik-facts-spec.md#normal-mode-combat-stats). Their levels and bonuses are
+  the infobox rows in `src/data/osrs/monsters.json` ([data provenance](./docs/legal/data-provenance.md)).
 
 Elsewhere, Wiki articles are cited as evidence beside the code that implements individual mechanics.
 The published bolt damage caps in the [Duke capture analysis](./docs/encounters/duke-capture-analysis.md#magic-bolt-damage-rolls)
