@@ -137,7 +137,9 @@ export function galleryLayout(
   // Stay local when the controls fit, otherwise let them extend below the
   // other names. The figures and their buttons never move to make room.
   const selected = stations[selectedIndex];
-  const layout = { stations, compact, tight, row, gap, foot, head };
+  // Under a phone browser's bars an open chooser takes the header's place too, or a wave row would not fit in it.
+  const chooserHead = height < 334 ? 2 : head;
+  const layout = { stations, compact, tight, row, gap, foot, head, chooserHead };
   if (!selected) return { ...layout, panel: undefined };
   const sideBySide = oneRow && hasStarts;
   const shared = sideBySide || narrowest < 294;

@@ -220,7 +220,7 @@ keeps a least height for them, because backing away to fit any less would take i
 the lobby and under the floor. A phone held sideways gets that short once its browser's bars
 are counted, which device presets leave out: check 844 x 300 and 740 x 260 as well as the
 full screen. Below 334px of height the start picker sits beside the launch buttons, where
-the width allows, to leave the figures more room. The same
+the width allows, to leave the figures more room, and the open picker covers the header. The same
 projection places each name below its figure. On narrow screens, selecting a boss can
 bring it closer to make room for its controls. Tap the boss again or the group name
 to see the others. When adding or resizing a statue, check

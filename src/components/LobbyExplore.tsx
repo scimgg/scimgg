@@ -691,6 +691,7 @@ function Gallery(props: LobbyExploreProps) {
       data-framed={ready}
       data-choosing={popup === 'starts'}
       data-search-header={popup === 'search' && width < (compact ? 760 : 860)}
+      data-chooser-header={popup === 'starts' && layout.chooserHead < layout.head}
       onMouseDown={(event) => {
         if ((event.target as Element).closest('button')) event.preventDefault();
       }}
@@ -812,7 +813,13 @@ function Gallery(props: LobbyExploreProps) {
                 <Starts
                   starts={picked}
                   width={panel.column}
-                  chooser={galleryChooser(width, { ...panel, width: panel.column }, layout.head, layout.row, picked)}
+                  chooser={galleryChooser(
+                    width,
+                    { ...panel, width: panel.column },
+                    layout.chooserHead,
+                    layout.row,
+                    picked,
+                  )}
                   open={popup === 'starts'}
                   toggle={() => setPopup(popup === 'starts' ? undefined : 'starts')}
                   choose={(start) => {

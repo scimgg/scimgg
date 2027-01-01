@@ -115,6 +115,19 @@ describe('Lobby exploration', () => {
     expect(gallery).toHaveAttribute('data-search-header', 'false');
   });
 
+  it('gives the header’s place to an open start chooser only where the scene is too short for both', () => {
+    const { resize } = setup({ width: 844, height: 300, mobile: true, initialSelection: { kind: 'inferno' } });
+    const gallery = screen.getByRole('dialog');
+    expect(gallery).toHaveAttribute('data-chooser-header', 'false');
+    click(/^Wave \d+$/);
+    expect(gallery).toHaveAttribute('data-chooser-header', 'true');
+    resize({ height: 390 });
+    expect(gallery).toHaveAttribute('data-chooser-header', 'false');
+    resize({ height: 300 });
+    click('Close wave picker');
+    expect(gallery).toHaveAttribute('data-chooser-header', 'false');
+  });
+
   it('opens on the physical group, not an automatic selection, and sends only meaningful view changes', () => {
     const { props, view, resize, unmount } = setup();
     expect(screen.getByRole('dialog', { name: 'Explore encounters' })).toHaveClass('lobby-explore');

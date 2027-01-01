@@ -276,6 +276,32 @@ describe('Explore placement against the settled camera', () => {
     }
   });
 
+  it.each([
+    [844, 300],
+    [740, 260],
+    [932, 250],
+    [568, 300],
+    [568, 270],
+  ])('fits a whole wave row in the open chooser under a phone browser’s bars, at %i x %i', (w, h) => {
+    const at = cards.findIndex((card) => card.kind === 'inferno');
+    const kinds = ['inferno', 'sol_heredit'];
+    const anchors = lobbyExploreAnchors({ section: 'Waves', kinds, compact: true }, w, h);
+    const { panel, row, chooserHead } = galleryLayout(w, h, true, anchors, 0, 336);
+    const chooser = { ...panel!, width: panel!.column };
+    const { left, width, maxHeight } = galleryChooser(
+      w,
+      chooser,
+      chooserHead,
+      row,
+      lobbyStarts({ ...cards[at], variants: [] }),
+    );
+    // The readout and borders, then a row that shares its page with the heading.
+    expect(maxHeight).toBeGreaterThanOrEqual(46 + 66);
+    expect(panel!.top - 4 - maxHeight).toBeGreaterThanOrEqual(0);
+    expect(panel!.left + left).toBeGreaterThanOrEqual(8);
+    expect(panel!.left + left + width).toBeLessThanOrEqual(w - 8);
+  });
+
   it('uses the projected front edge when present and leaves a fixed gap at a fallback station', () => {
     const anchors = [
       { x: 400, y: 450, captionY: 528 },

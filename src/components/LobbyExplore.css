@@ -90,8 +90,8 @@
   top: max(var(--gallery-inset), var(--safe-top, 0px));
 }
 
-/* Replace the header where the search would cut through its title or Back. */
-.lobby-explore[data-search-header="true"] .lobby-explore__header {
+/* Replace the header where the search or an open chooser would cut through its title or Back. */
+.lobby-explore:is([data-search-header="true"], [data-chooser-header="true"]) .lobby-explore__header {
   visibility: hidden;
 }
 
