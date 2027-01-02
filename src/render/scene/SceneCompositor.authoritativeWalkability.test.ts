@@ -801,6 +801,52 @@ describe('SceneCompositor marker command reuse', () => {
     scene.dispose();
   });
 
+  it("keeps the encounter's ground marks beside the user's, which hiding those leaves alone", () => {
+    const { scene, draw } = shotScene();
+    scene['prepareCenterTerrain'](flat(-128), bounds);
+    const marks: TileMarker[] = [{ x: 5, y: 5, color: '#00ffff', opacity: 1, outlineWidth: 5, label: '1' }];
+    scene['encounterRenderConfig'] = { ...scene['encounterRenderConfig'], groundMarks: () => marks };
+    const build = (showTileMarkers: boolean) => {
+      const queue = draw(0, [], {
+        tileMarkers: tiles,
+        options: {
+          renderMode: '3d',
+          showCoordinates: false,
+          showNpcClickbox: false,
+          showTileMarkers,
+          showTileMarkerLabels: showTileMarkers,
+          showLineMarkers: false,
+          showLineMarkerLabels: false,
+          smoothTerrain: false,
+          brightness: 1,
+          contrast: 1,
+          saturation: 1,
+          encounterDebugFlags: {},
+        },
+      });
+      return {
+        marks: queue.commands.filter(
+          ({ zIndex }) => zIndex === Z_LAYERS.TILE_MARKERS || zIndex === Z_LAYERS.TILE_MARKERS - 1,
+        ),
+        left: Math.min(...markerVertices(queue).map(([x]) => x)),
+        labels: (queue.tileMarkerLabels ?? []).map(({ key, text, bold }) => [key, text, bold]),
+      };
+    };
+    const both = build(true);
+    expect(both.marks).toHaveLength(5);
+    // On one tile, and still two labels.
+    expect(both.labels).toEqual([
+      ['5,5', 'A', false],
+      ['ground:5,5', '1', true],
+    ]);
+    expectSame(build(true).marks, both.marks);
+    const alone = build(false);
+    expectSame(alone.marks, both.marks.slice(-1));
+    expect(alone.left).toBeCloseTo(4.95);
+    expect(alone.labels).toEqual([['ground:5,5', '1', true]]);
+    scene.dispose();
+  });
+
   it('draws the region the drawn snapshot shows, reusing its commands while it does', () => {
     const { scene, draw, state } = shotScene();
     scene['prepareCenterTerrain'](flat(-128), bounds);

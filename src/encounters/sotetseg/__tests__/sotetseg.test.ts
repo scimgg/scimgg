@@ -5,9 +5,11 @@ import {
   clearResolvedArenaConfigs,
   getArenaAllowUnboundedFallback,
   getArenaConfig,
+  type getCollisionMap,
   setArenaConfig,
 } from '../../../core/constants';
 import { isEncounterVisualEvent } from '../../../core/events/encounterVisual';
+import { playerMoveAutopath } from '../../../core/movement';
 import type { Tile } from '../../../core/partners/view';
 import { PLAYER_ACTOR_ID } from '../../../core/players/playerIds';
 import { mulberry32 } from '../../../core/rng';
@@ -19,16 +21,20 @@ import { isPartnerPresentAt } from '../../../render/core/partnerTimeline';
 import type { ObjTypeLoader } from '../../../rs/config/objtype/ObjTypeLoader';
 import { enqueueEnginePendingHit, type TestPendingHitDraft } from '../../../test/helpers/pendingHits';
 import { loadCacheLoaders, skipWithoutRealCache } from '../../../test/helpers/real-cache';
-import type { MechanicsConfig } from '../../../types/simulation';
+import type { Coordinate, MechanicsConfig, SimulationState } from '../../../types/simulation';
 import { createPartnerEngine } from '../../partnerFight';
 import { requestedPartners } from '../../partnerRoster';
 import { RAID_SCALE_KEY } from '../../raidScale';
+import { sotetsegPlaceholderArena } from '../arena';
 import {
+  SOTETSEG_BOUNDS,
   SOTETSEG_KIND,
   SOTETSEG_MAZE_SHARES,
   SOTETSEG_PORTAL_KEY,
+  SOTETSEG_RUNNER_START,
   SOTETSEG_SOUND_EVENT,
   SOTETSEG_SPOTS,
+  SOTETSEG_TEAM_START,
   SOTETSEG_TELEPORT_SEQ,
   SOTETSEG_TORNADO_IDS,
   SOTETSEG_TORNADO_SPLASHES,
@@ -39,7 +45,14 @@ import {
   sotetsegSplitShot,
   sotetsegTornadoSplash,
 } from '../constants';
-import { SOTETSEG_CONTROLS, SOTETSEG_MAZE_ROLE_KEY, SOTETSEG_START_KEY, SOTETSEG_TICK_EAT_KEY } from '../controls';
+import {
+  SOTETSEG_CONTROLS,
+  SOTETSEG_MARK_MISTAKES_KEY,
+  SOTETSEG_MAZE_ROLE_KEY,
+  SOTETSEG_MAZE_ROUTE_KEY,
+  SOTETSEG_START_KEY,
+  SOTETSEG_TICK_EAT_KEY,
+} from '../controls';
 import { MazeFlash, mazeLightStrength, mazeWordsTop } from '../MazeFlash';
 import {
   drawMazePath,
@@ -48,9 +61,12 @@ import {
   MAZE,
   MAZE_LAST_Y,
   mazeRow,
+  tileKey,
   toArenaTile,
   toShadowTile,
 } from '../maze';
+import { sotetsegMazeMarks } from '../mazeMarks';
+import { createMazeRoutePlanner } from '../mazeRoute';
 import { sotetsegCertification } from '../partner/certification';
 import { extendKnownPath, finishStraightNorth, mazeStep } from '../partner/mazeWalk';
 import { sotetsegMelee } from '../partner/melee';
@@ -196,6 +212,16 @@ const sprintAndStay = (engine: SimulationEngine): Tile =>
   isInShadowRealm(engine.playerPosition) && (!mazeOf(engine) || toArenaTile(engine.playerPosition)[1] > MAZE_LAST_Y)
     ? engine.playerPosition
     : sprint(engine);
+/** As {@link sprint}, but straight up the column beside the path's first tile, whatever is safe there. */
+const straightThrough = (engine: SimulationEngine): Tile => {
+  const maze = mazeOf(engine);
+  const { playerPosition } = engine;
+  const [x, y] = toArenaTile(playerPosition);
+  if (!maze || y > MAZE_LAST_Y) return sprint(engine);
+  const column = maze.path[0][0] + (maze.path[0][0] > 14 ? -1 : 1);
+  const to: Tile = y < MAZE.minY && x !== column ? [column, MAZE.minY - 1] : [column, MAZE_LAST_Y + 1];
+  return isInShadowRealm(playerPosition) ? toShadowTile(to) : to;
+};
 /** Puts `id` on `tile` as if the last tick had left them there. */
 const place = (engine: SimulationEngine, id: string, [x, y]: Tile) => {
   const actor = engine['worldState'].getPlayerById(id)!;
@@ -290,10 +316,13 @@ describe('the maze', () => {
   });
 
   it.each([
-    ['above', 'follow'],
-    ['below', 'run'],
-  ])('sets off the last of the wrong tiles run across on one tick, %s', (_, role) => {
-    const { engine, play } = fight(1, undefined, 1, null, { infiniteHealth: true, [SOTETSEG_MAZE_ROLE_KEY]: role });
+    ['sets off the last of the wrong tiles run across on one tick', 'follow'],
+    ['does nothing where the runner runs across wrong tiles below', 'run'],
+  ])('%s, and notes them all', (_, role) => {
+    const { engine, play, hitsOn } = fight(1, undefined, 1, null, {
+      infiniteHealth: true,
+      [SOTETSEG_MAZE_ROLE_KEY]: role,
+    });
     engine.setBossHp(2000);
     play(() => mazeOf(engine) !== undefined);
     engine.advanceTick([...engine.playerPosition]);
@@ -308,13 +337,20 @@ describe('the maze', () => {
     const wrong = [3, 2, 1].map((off) => realm([safe[0] - step * off, safe[1]]));
     place(engine, PLAYER_ACTOR_ID, realm([safe[0], safe[1]]));
     engine['worldState'].getPlayerById(PLAYER_ACTOR_ID)!.movementPath = wrong;
+    engine['encounter'].processPostTick(engine['buildEncounterCtx'](new Map()), {});
+    // At once, and only the wrong ones of those it ran across.
+    const noted = wrong.filter((tile) => !path.some((safeTile) => String(safeTile) === String(toArenaTile(tile))));
+    expect(noted.length).toBeGreaterThan(0);
+    expect(mazeOf(engine)!.mistakes).toEqual(noted);
     engine.advanceTick([...engine.playerPosition]);
     const shown = visualsOf(engine).flatMap(({ graphics }) =>
       graphics.filter(({ spotAnimId }) => spotAnimId === SOTETSEG_SPOTS.wrongTile),
     );
-    expect(shown.map(({ target }) => target)).toEqual([{ kind: 'tile', position: wrong[2] }]);
-    expect(eventsOf(engine).filter(({ sound }) => sound === 'wrongTile')).toMatchObject([{ position: wrong[2] }]);
-    expect(mazeOf(engine)!.wrong).toEqual(role === 'run' ? [wrong[2]] : []);
+    const went = role === 'run' ? [] : [wrong[2]];
+    expect(shown.map(({ target }) => target)).toEqual(went.map((position) => ({ kind: 'tile', position })));
+    expect(eventsOf(engine).flatMap(({ sound, position }) => (sound === 'wrongTile' ? [position] : []))).toEqual(went);
+    engine.advanceTick([...engine.playerPosition]);
+    expect(hitsOn('Sotetseg maze').map(({ targetId }) => targetId)).toEqual(went.map(() => PLAYER_ACTOR_ID));
   });
 
   it('is run by the default team without a wrong tile, whoever is chosen', () => {
@@ -351,18 +387,218 @@ describe('the maze', () => {
       for (const share of SOTETSEG_MAZE_SHARES) expect(playMaze(share).behind, `seed ${seed}`).toBeLessThanOrEqual(4);
     }
   });
+});
 
-  it('hurts whoever leaves the path', () => {
-    const { engine, play, hitsOn } = fight(3, (current) => {
-      const maze = mazeOf(current);
-      if (!maze) return null;
-      const x = maze.path[0][0] === MAZE.minX ? MAZE.minX + 3 : maze.path[0][0] - 1;
-      return toArenaTile(current.playerPosition)[0] === current.playerPosition[0]
-        ? [x, MAZE.minY]
-        : toShadowTile([x, MAZE.minY]);
+describe('the maze aids', () => {
+  const messagesOf = (engine: SimulationEngine) =>
+    engine
+      .getLastTickEvents()
+      .flatMap((event) =>
+        event.type === 'game_message'
+          ? (event as unknown as { segments: { text: string }[] }).segments.map(({ text }) => text)
+          : [],
+      )
+      .filter((text) => text.startsWith('Maze crossed'));
+  /** Both mazes, with the crossing messages, the user's mistakes in each, and what there was of everyone on each tick. */
+  const playBoth = (walk: typeof sprint, partners: number, mechanics: Partial<MechanicsConfig>) => {
+    const { engine, play } = fight(3, walk, partners, null, { infiniteHealth: true, ...mechanics });
+    const messages: string[] = [];
+    const ticks: unknown[] = [];
+    const mazes = SOTETSEG_MAZE_SHARES.map((share) => {
+      engine.setBossHp(sotetsegHpAt(3000, share));
+      play(() => mazeOf(engine) !== undefined);
+      const opening = mazeOf(engine)!.mistakes;
+      let mistakes: readonly Coordinate[] = [];
+      let last = -1;
+      play(() => {
+        const { currentTick } = engine.getState();
+        if (currentTick === last) return mazeOf(engine) === undefined;
+        last = currentTick;
+        messages.push(...messagesOf(engine));
+        ticks.push([playersOf(engine), engine['worldState'].getPlayers().map(({ vitals }) => vitals.hp)]);
+        mistakes = mazeOf(engine)?.mistakes ?? mistakes;
+        return mazeOf(engine) === undefined;
+      });
+      return { opening, mistakes };
     });
+    return { messages, mazes, ticks };
+  };
+  const counted = (count: number) => `Maze crossed with ${count || 'no'} wrong ${count === 1 ? 'tile' : 'tiles'}.`;
+
+  it.each([
+    ['the runner', 2, 'run'],
+    ['a follower', 2, 'follow'],
+    ['a lone player', 0, 'random'],
+  ])('count the wrong tiles of %s once a crossing, and start over with the next maze', (_, partners, role) => {
+    const mechanics = { [SOTETSEG_MAZE_ROLE_KEY]: role };
+    const { messages, mazes } = playBoth(straightThrough, partners, mechanics);
+    const expected = mazes.flatMap(({ opening, mistakes }, index) => {
+      expect(opening).toEqual([]);
+      expect(new Set(mistakes.map(tileKey)).size).toBe(mistakes.length);
+      const below = mistakes.filter(isInShadowRealm).length;
+      const above = mistakes.length - below;
+      // The wrong tiles can kill the team, which leaves the user alone in the second.
+      if (index === 0) expect([below > 0, above > 0]).toEqual([role !== 'follow', role !== 'run']);
+      return [below, above].filter((count) => count > 0).map(counted);
+    });
+    expect(messages).toEqual(expected);
+    const clean = playBoth(sprint, partners, mechanics);
+    expect(clean.messages).toEqual(Array.from({ length: partners === 0 ? 4 : 2 }, () => counted(0)));
+    expect(clean.mazes.flatMap(({ mistakes }) => mistakes)).toEqual([]);
+  });
+
+  it('change nothing in the fight, and say nothing while the mistakes are off', () => {
+    const off = playBoth(straightThrough, 2, { [SOTETSEG_MARK_MISTAKES_KEY]: false, [SOTETSEG_MAZE_ROUTE_KEY]: 'off' });
+    const on = playBoth(straightThrough, 2, { [SOTETSEG_MARK_MISTAKES_KEY]: true, [SOTETSEG_MAZE_ROUTE_KEY]: 'all' });
+    expect(off.messages).toEqual([]);
+    expect(on.messages).not.toEqual([]);
+    expect(off.mazes).toEqual(on.mazes);
+    expect(off.ticks).toEqual(on.ticks);
+  });
+
+  it('say one tile as one', () => {
+    const { engine, play } = fight(1, undefined, 0);
     engine.setBossHp(2000);
-    play(() => hitsOn('Sotetseg maze').some(({ targetId }) => targetId === PLAYER_ACTOR_ID));
+    play(() => mazeOf(engine) !== undefined);
+    const [x, y] = mazeOf(engine)!.path.at(-1)!;
+    place(engine, PLAYER_ACTOR_ID, toShadowTile([x + (x > 14 ? -1 : 1), y]) as Tile);
+    engine.advanceTick([...engine.playerPosition]);
+    const [belowX, belowY] = engine.playerPosition;
+    engine.advanceTick([belowX, belowY + 1]);
+    expect(messagesOf(engine)).toEqual(['Maze crossed with 1 wrong tile.']);
+  });
+
+  /** The marks of a fight in a maze, the user on `tile`, as if its state came out of a recording. */
+  const marksAt = (
+    path: readonly Coordinate[],
+    tile: Coordinate,
+    route: string,
+    mistakes: readonly Coordinate[] = [],
+    mechanics: Partial<MechanicsConfig> = {},
+  ) =>
+    sotetsegMazeMarks({
+      encounter: {
+        kind: SOTETSEG_KIND,
+        state: { maze: { path: structuredClone(path), mistakes: structuredClone(mistakes) } },
+      },
+      isAlive: true,
+      playerPosition: [...tile],
+      mechanicsConfig: { [SOTETSEG_MAZE_ROUTE_KEY]: route, ...mechanics },
+    } as unknown as SimulationState);
+
+  // The first remaining click takes the heavy outline. The tiles keep their numbers.
+  const remaining = (all: ReturnType<typeof marksAt>, done: number) =>
+    all.slice(done).map(({ x, y, label }, index) => ({ ...all[index], x, y, label }));
+
+  it('mark mistakes and clicks apart, and give the same list for the same state', () => {
+    setArenaConfig(sotetsegPlaceholderArena());
+    const path = drawMazePath(mulberry32(5));
+    const all = marksAt(path, SOTETSEG_RUNNER_START, 'all');
+    expect(all.map(({ label }) => label)).toEqual(all.map((_, index) => String(index + 1)));
+    expect(all[0].outlineWidth).toBeGreaterThan(all[1].outlineWidth!);
+    expect(all.every(({ x }) => isInShadowRealm([x, 0]))).toBe(true);
+    expect(marksAt(path, SOTETSEG_RUNNER_START, 'all')).toBe(all);
+    expect(marksAt(path, SOTETSEG_RUNNER_START, 'next')).toEqual([all[0]]);
+    // An unknown saved value is the default.
+    for (const route of ['off', 'sideways']) expect(marksAt(path, SOTETSEG_RUNNER_START, route)).toEqual([]);
+
+    // On both, a mistake is covered by the next click alone.
+    const at = ({ x, y }: { x: number; y: number }): Coordinate => [x, y];
+    const both = marksAt(path, SOTETSEG_RUNNER_START, 'all', [at(all[0]), at(all[1])]);
+    expect(both.slice(0, 2).map(({ label }) => label)).toEqual(['1', 'X']);
+    expect(both[1].color).not.toBe(both[0].color);
+    const off = { [SOTETSEG_MARK_MISTAKES_KEY]: false };
+    expect(marksAt(path, SOTETSEG_RUNNER_START, 'all', [at(all[1])], off)).toEqual(all);
+    // Past the maze the mistakes stay, and there is nowhere left to go.
+    expect(marksAt(path, [96, 39], 'all', [at(all[1])]).map(({ label }) => label)).toEqual(['X']);
+  });
+
+  it('plan a maze once, not on every tick of it', () => {
+    let asked = 0;
+    const collisionMap = { hasFlag: () => ++asked < 0 } as unknown as ReturnType<typeof getCollisionMap>;
+    setArenaConfig({ ...sotetsegPlaceholderArena(), collisionMap });
+    const path = drawMazePath(mulberry32(5));
+    const all = marksAt(path, SOTETSEG_RUNNER_START, 'all');
+    expect(asked).toBeGreaterThan(0);
+    asked = 0;
+    // On the first click, with only those after it left.
+    expect(marksAt(path, [all[0].x, all[0].y], 'all')).toEqual(remaining(all, 1));
+    expect(asked).toBe(0);
+  });
+
+  it('read a maze recorded before the mistakes were', () => {
+    setArenaConfig(sotetsegPlaceholderArena());
+    const state = {
+      encounter: { kind: SOTETSEG_KIND, state: { maze: { path: drawMazePath(mulberry32(5)), wrong: [] } } },
+      isAlive: true,
+      playerPosition: SOTETSEG_RUNNER_START,
+      mechanicsConfig: {},
+    } as unknown as SimulationState;
+    expect(sotetsegMazeMarks(state)).toEqual([]);
+  });
+
+  const run = (from: Coordinate, click: Coordinate) => playerMoveAutopath(from, click, true, SOTETSEG_BOUNDS);
+
+  it.each([
+    ['below', SOTETSEG_RUNNER_START],
+    ['in the arena', SOTETSEG_TEAM_START],
+  ] as const)('show clicks that touch no wrong tile and lose no tick, %s', (_, start) => {
+    setArenaConfig(sotetsegPlaceholderArena());
+    const random = mulberry32(11);
+    const there = (tile: Coordinate): Coordinate => (isInShadowRealm(start) ? toShadowTile(tile) : tile);
+    for (let n = 0; n < 60; n++) {
+      const arenaPath = drawMazePath(random);
+      const path = arenaPath.map(there);
+      const safe = new Set(path.map(tileKey));
+      const route = createMazeRoutePlanner(path)(start)!;
+      const all = marksAt(arenaPath, start, 'all');
+      let at: Coordinate = [...start];
+      let ticks = 0;
+      route.clicks.forEach((click, index) => {
+        while (tileKey(at) !== tileKey(click)) {
+          // Their numbers stay on the way: what is done goes, and the rest is as it was.
+          expect(marksAt(arenaPath, at, 'all')).toEqual(remaining(all, index));
+          const { position, stepTiles } = run(at, click);
+          for (const tile of stepTiles) if (isOnMaze(toArenaTile(tile))) expect(safe).toContain(tileKey(tile));
+          at = position;
+          ticks += 1;
+        }
+      });
+      expect(toArenaTile(at)[1]).toBeGreaterThan(MAZE_LAST_Y);
+      expect(ticks).toBe(route.ticks);
+
+      let partnerTicks = 0;
+      for (at = [...start]; toArenaTile(at)[1] <= MAZE_LAST_Y; partnerTicks++) {
+        const [x, y] = mazeStep(toArenaTile(at), arenaPath as Tile[], true);
+        at = run(at, there([x, y])).position;
+      }
+      expect(route.ticks).toBeLessThanOrEqual(partnerTicks);
+    }
+  });
+
+  it('show a new route from a wrong tile, over as few more as there are', () => {
+    setArenaConfig(sotetsegPlaceholderArena());
+    const random = mulberry32(12);
+    for (let n = 0; n < 20; n++) {
+      const path = drawMazePath(random);
+      const safe = new Set(path.map(tileKey));
+      // Beside an even row's only tile, so the path is one step away.
+      const [x, y] = path.find(([, row]) => mazeRow(row) === 6)!;
+      const astray: Coordinate = [x + (x > 14 ? -1 : 1), y];
+      const route = createMazeRoutePlanner(path)(astray)!;
+      expect(marksAt(path, astray, 'all').map(({ label }) => label)).toEqual(route.clicks.map((_, i) => `${i + 1}`));
+      let at = astray;
+      let wrong = 0;
+      for (const click of route.clicks) {
+        while (tileKey(at) !== tileKey(click)) {
+          const { position, stepTiles } = run(at, click);
+          wrong += stepTiles.filter((tile) => isOnMaze(tile) && !safe.has(tileKey(tile))).length;
+          at = position;
+        }
+      }
+      expect(wrong).toBe(0);
+      expect(at[1]).toBeGreaterThan(MAZE_LAST_Y);
+    }
   });
 });
 
@@ -1112,7 +1348,6 @@ describe('a lone player', () => {
       middle: Tile | null;
       tornadoes: number;
       tile: Tile;
-      wrong: number;
       sounds: string[];
       maze: SotetsegMaze;
     }[] = [];
@@ -1138,7 +1373,6 @@ describe('a lone player', () => {
             middle: tornado ? [tornado.position[0] + 1, tornado.position[1] + 1] : null,
             tornadoes: tornado ? 1 + others.length : 0,
             tile: engine.playerPosition,
-            wrong: maze.wrong.length,
             sounds: events.flatMap(({ sound }) => sound ?? []),
             maze,
           });
@@ -1161,20 +1395,15 @@ describe('a lone player', () => {
     for (const tick of hurt) expect(graphics).toContain(tick - 2);
   });
 
-  it('is hurt by a wrong tile below as the others are above, and sees it go off a tick after the step', () => {
-    const { hits, seen } = runBoth(3, (engine) => {
-      const maze = mazeOf(engine);
-      if (!maze || !isInShadowRealm(engine.playerPosition)) return sprint(engine);
-      const [x, y] = toArenaTile(engine.playerPosition);
-      if (y > MAZE_LAST_Y) return enterPortal(engine);
-      return toShadowTile([maze.path[0][0] === x ? (x > 14 ? x - 1 : x + 1) : x, MAZE_LAST_Y + 1]);
-    });
-    const wrong = seen.filter((tick) => tick.wrong > 0);
-    expect(wrong.length).toBeGreaterThan(0);
-    for (const { tick, sounds } of wrong) {
-      expect(sounds).toContain('wrongTile');
-      expect(hits('Sotetseg maze').map((hit) => hit.tick)).toContain(tick + 1);
-    }
+  it('is hurt by a wrong tile above and by none below', () => {
+    const { hits, seen } = runBoth(3, straightThrough);
+    const noted = seen.flatMap(({ maze }) => maze.mistakes ?? []);
+    expect(new Set(noted.map(isInShadowRealm))).toEqual(new Set([true, false]));
+    const back = new Set(seen.flatMap(({ tick, below }) => (below ? [] : [tick])));
+    const hurt = hits('Sotetseg maze');
+    expect(hurt.length).toBeGreaterThan(0);
+    for (const { tick } of hurt) expect(back).toContain(tick);
+    for (const { below, sounds } of seen) if (below) expect(sounds).not.toContain('wrongTile');
   });
 
   it('comes back to where a team starts and has the arena to cross, with nothing glowing there', () => {

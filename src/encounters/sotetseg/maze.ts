@@ -8,6 +8,8 @@ export const toArenaTile = (tile: readonly [number, number]): Coordinate =>
   isInShadowRealm(tile) ? [tile[0] - SHADOW_X, tile[1] - SHADOW_Y] : [tile[0], tile[1]];
 export const toShadowTile = ([x, y]: readonly [number, number]): Coordinate => [x + SHADOW_X, y + SHADOW_Y];
 
+export const tileKey = ([x, y]: readonly [number, number]): string => `${x},${y}`;
+
 /** The maze's 14 × 15 tiles. Row 0 is the southernmost, where everyone starts. */
 export const MAZE = { minX: 9, minY: 22, columns: 14, rows: 15 } as const;
 export const MAZE_LAST_Y = MAZE.minY + MAZE.rows - 1;

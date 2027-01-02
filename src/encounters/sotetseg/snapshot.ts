@@ -17,8 +17,11 @@ export interface SotetsegMaze {
   readonly path: readonly Coordinate[];
   /** The arena tile over the one the runner stands on below, safe or not, which glows for everyone else. */
   readonly lit: Coordinate | null;
-  /** The Shadow Realm tiles that went off under the runner on this tick. */
-  readonly wrong: readonly Coordinate[];
+  /**
+   * Every wrong tile the user has stepped on or run across in this maze, once each, where it was: in the arena or in the
+   * Shadow Realm. Missing from recordings of `replayVersion` 1.
+   */
+  readonly mistakes?: readonly Coordinate[];
 }
 
 /** Who is in the Shadow Realm. They can still be there after the maze is over. */

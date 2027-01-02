@@ -364,6 +364,7 @@ export interface TileMarkerLabelOverlay {
   screenY: number;
   text: string;
   color: string;
+  bold?: boolean;
   key: string;
 }
 

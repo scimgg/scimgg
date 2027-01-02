@@ -45,8 +45,6 @@ export const SOTETSEG_SEQS = {
 export const SOTETSEG_IDLE_TILE_LOC_ID = 33033;
 export const SOTETSEG_MAZE_TILE_LOC_ID = 33034;
 export const SOTETSEG_ACTIVE_TILE_LOC_ID = 33035;
-/** Lies for a tick on a tile the runner was hurt by. */
-export const SOTETSEG_WRONG_TILE_LOC_ID = 33036;
 export const SOTETSEG_SPOTS = {
   /** On whoever a magic orb reaches. */
   magicImpact: 131,
@@ -154,7 +152,7 @@ export const SOTETSEG_RUNNER_RETURN: Coordinate = [11, 39];
 export const SOTETSEG_TEAM_START: Coordinate = [10, 19];
 /** The room's clock: only on the last tick of each cycle does it look whether everyone is past the maze. */
 export const SOTETSEG_ROOM_CYCLE = 4;
-/** What a wrong tile does to whoever steps on it, and to everyone within its reach of them. */
+/** What a wrong tile of the arena does to whoever steps on it, and to everyone within its reach of them. */
 export const sotetsegWrongTileDamage = (hp: number): number => 15 + Math.floor(hp / 15);
 export const sotetsegWrongTileSplash = (hp: number): number => 10 + Math.floor(hp / 20);
 export const SOTETSEG_WRONG_TILE_REACH = 3;

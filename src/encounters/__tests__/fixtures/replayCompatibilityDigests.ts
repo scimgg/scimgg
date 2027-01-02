@@ -1317,5 +1317,7 @@ export const REPLAY_COMPATIBILITY_DIGESTS: Readonly<Record<string, Readonly<Reco
   'sotetseg/opening': {
     'engine=43,sotetseg=1': 'ff3d2c7e',
     'engine=44,sotetseg=1': 'ff3d2c7e',
+    // Version 2: no change here, as this scenario has no maze.
+    'engine=44,sotetseg=2': 'ff3d2c7e',
   },
 };

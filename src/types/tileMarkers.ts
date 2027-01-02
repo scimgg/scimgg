@@ -4,6 +4,8 @@ export interface TileMarker {
   color: string;
   /** Border alpha, 0-1. */
   opacity: number;
+  /** Encounter cues can set their own outline width. User markers share the plugin's width. */
+  outlineWidth?: number;
   /**
    * Interior fill alpha, 0-1, absent meaning none. A marked tile is an outline
    * by default the way it is in RuneLite; the fill is opt-in per marker from the

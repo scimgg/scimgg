@@ -24,7 +24,6 @@ export function syncTileMarkerLabels(container: HTMLElement, labels: readonly Ti
       span.style.left = '0';
       span.style.top = '0';
       span.style.pointerEvents = 'none';
-      span.style.fontFamily = "'RuneScape Small', sans-serif";
       span.style.fontSize = '16px';
       span.style.lineHeight = '1';
       span.style.whiteSpace = 'nowrap';
@@ -36,6 +35,9 @@ export function syncTileMarkerLabels(container: HTMLElement, labels: readonly Ti
     }
     const { text, screenX, screenY, color } = label;
     const drawn = drawnLabels.get(span);
+    if (!drawn || drawn.bold !== label.bold) {
+      span.style.fontFamily = label.bold ? "'RuneScape Bold 12', sans-serif" : "'RuneScape Small', sans-serif";
+    }
     if (drawn?.text !== text) span.textContent = text;
     // translate3d carries the position and keeps the original -50% centering,
     // replacing the layout-affecting left/top writes.
