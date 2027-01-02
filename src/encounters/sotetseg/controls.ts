@@ -35,6 +35,26 @@ export function readSotetsegMazeRole(value: unknown): SotetsegMazeRole {
   return MAZE_ROLES.find((role) => role.value === value)?.value ?? DEFAULT_MAZE_ROLE;
 }
 
+/** Both of these only show things: the fight is the same whatever they are set to. */
+export const SOTETSEG_MARK_MISTAKES_KEY = 'sotetsegMarkMistakes';
+export const SOTETSEG_MAZE_ROUTE_KEY = 'sotetsegMazeRoute';
+
+/** Whether the user's wrong tiles are shown and counted: unless it is turned off. */
+export const marksSotetsegMistakes = (mechanics: Readonly<Partial<MechanicsConfig>>): boolean =>
+  mechanics[SOTETSEG_MARK_MISTAKES_KEY] !== false;
+
+const MAZE_ROUTES = [
+  { value: 'off', label: 'Off' },
+  { value: 'next', label: 'Next click' },
+  { value: 'all', label: 'All clicks' },
+] as const;
+export type SotetsegMazeRoute = (typeof MAZE_ROUTES)[number]['value'];
+const DEFAULT_MAZE_ROUTE = 'off' satisfies SotetsegMazeRoute;
+
+export function readSotetsegMazeRoute(value: unknown): SotetsegMazeRoute {
+  return MAZE_ROUTES.find((route) => route.value === value)?.value ?? DEFAULT_MAZE_ROUTE;
+}
+
 /** The usual team, chosen from the start. His hitpoints are the same for fewer. */
 const DEFAULT_SCALE = '3';
 const MAZE_ROLE_PARAM = 'maze-role';
@@ -64,6 +84,8 @@ export const SOTETSEG_CONTROLS: EncounterControls = {
     [SOTETSEG_START_KEY]: DEFAULT_START,
     [SOTETSEG_MAZE_ROLE_KEY]: DEFAULT_MAZE_ROLE,
     [SOTETSEG_TICK_EAT_KEY]: false,
+    [SOTETSEG_MARK_MISTAKES_KEY]: true,
+    [SOTETSEG_MAZE_ROUTE_KEY]: DEFAULT_MAZE_ROUTE,
     [RAID_SCALE_KEY]: DEFAULT_SCALE,
   },
   mechanicsToggles: [
@@ -88,6 +110,19 @@ export const SOTETSEG_CONTROLS: EncounterControls = {
       info: 'Partners no longer share the ball.',
       group: 'party',
       setup: true,
+    },
+    {
+      key: SOTETSEG_MARK_MISTAKES_KEY,
+      label: 'Mark wrong tiles',
+      group: 'aid',
+      info: 'Puts an X on each wrong tile you touch. Chat shows the total when you cross.',
+    },
+    {
+      key: SOTETSEG_MAZE_ROUTE_KEY,
+      label: 'Maze route',
+      group: 'aid',
+      info: 'Numbers the tiles to click in order. The thick outline marks your next click.',
+      choices: MAZE_ROUTES.map(({ value, label }) => ({ value, label })),
     },
   ],
   bossHpPresets: SOTETSEG_PRACTICE_PHASES.map(({ label, phase, share }) => ({

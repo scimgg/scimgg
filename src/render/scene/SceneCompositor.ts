@@ -394,6 +394,7 @@ export class SceneCompositor {
     readonly byMeshId: Map<string, OutlineGeometry>;
   } | null = null;
   private tileMarkerMeshes: MarkerMeshes | null = null;
+  private groundMarkMeshes: MarkerMeshes | null = null;
   private lineMarkerMeshes: MarkerMeshes | null = null;
   protected encounterRenderConfig: EncounterRenderConfig | undefined;
   private smoothTerrain = false;
@@ -1989,6 +1990,7 @@ export class SceneCompositor {
     this.cachedTileGrid = null;
     this.cachedOutlines = null;
     this.tileMarkerMeshes = null;
+    this.groundMarkMeshes = null;
     this.lineMarkerMeshes = null;
     this.walkableLookup.clear();
     this.arenaWalkabilityChecker = null;
@@ -2570,6 +2572,11 @@ export class SceneCompositor {
         ctx.options.showTileMarkerLabels,
         ctx.options.tileMarkerWidth,
       );
+    }
+    const groundMarks = this.encounterRenderConfig?.groundMarks?.(simulationState) ?? [];
+    if (groundMarks.length > 0) {
+      const { tileMarkerWidth } = ctx.options;
+      this.buildTileMarkers(queue, projection, groundMarks, is2D, true, tileMarkerWidth, 'groundMarkMeshes');
     }
     if (ctx.options.showLineMarkers && ctx.lineMarkers && ctx.lineMarkers.length > 0) {
       this.buildLineMarkers(
@@ -4421,6 +4428,8 @@ export class SceneCompositor {
     is2D: boolean,
     showLabels: boolean = true,
     uiWidth: number = DEFAULT_TILE_MARKER_WIDTH,
+    /** Where this list's meshes are kept, so that the user's markers and the encounter's do not replace each other. */
+    meshes: 'tileMarkerMeshes' | 'groundMarkMeshes' = 'tileMarkerMeshes',
   ): void {
     if (!is2D && !this.terrainHeights) return;
 
@@ -4434,20 +4443,24 @@ export class SceneCompositor {
             projection,
             [marker.x, marker.y],
             fillAlpha > 0 ? rgba(0, 0, 0, fillAlpha) : undefined,
-            marker.opacity > 0 ? { color: rgbaFromHex(marker.color, marker.opacity), widthPx: width } : undefined,
+            marker.opacity > 0
+              ? { color: rgbaFromHex(marker.color, marker.opacity), widthPx: marker.outlineWidth ?? width }
+              : undefined,
             Z_LAYERS.TILE_MARKERS,
           ),
         );
       }
     } else {
-      this.tileMarkerMeshes = this.reuseMarkerMeshes(this.tileMarkerMeshes, markers, width, () =>
+      const built = this.reuseMarkerMeshes(this[meshes], markers, width, () =>
         this.createTileMarkerMeshes(markers, width),
       );
-      for (const command of this.tileMarkerMeshes.commands) queue.commands.push(command);
+      this[meshes] = built;
+      for (const command of built.commands) queue.commands.push(command);
     }
 
     if (!showLabels) return;
 
+    const groundMark = meshes === 'groundMarkMeshes';
     for (const marker of markers) {
       const label = marker.label?.trim();
       if (!label) {
@@ -4472,10 +4485,10 @@ export class SceneCompositor {
 
         queue.commands.push({
           kind: 'text2d',
-          position: vec2(center.x - label.length * 3, center.y + 4),
+          position: vec2(center.x - label.length * (groundMark ? 4 : 3), center.y + 4),
           text: label,
           color: rgbaFromHex(marker.color),
-          font: '16px "RuneScape Small", sans-serif',
+          font: groundMark ? '16px "RuneScape Bold 12", sans-serif' : '16px "RuneScape Small", sans-serif',
           zIndex: Z_LAYERS.TEXT,
           shadow: { color: rgba(0, 0, 0, 1), blurPx: 0, offsetPx: vec2(1, 1) },
         });
@@ -4499,7 +4512,8 @@ export class SceneCompositor {
           screenY: screen.y,
           text: label,
           color: marker.color,
-          key: `${marker.x},${marker.y}`,
+          bold: groundMark,
+          key: `${groundMark ? 'ground:' : ''}${marker.x},${marker.y}`,
         });
       }
     }
@@ -4533,7 +4547,7 @@ export class SceneCompositor {
             marker.x,
             marker.y,
             this.hexToPackedHsl(marker.color),
-            markerWidthWorld(width),
+            markerWidthWorld(marker.outlineWidth ?? width),
             Z_LAYERS.TILE_MARKERS,
             marker.opacity,
           ),

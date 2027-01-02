@@ -251,12 +251,14 @@ export const ENCOUNTER_CATALOG: readonly EncounterCatalogEntry[] = [
     replayVersion: 2,
     partnerReplayVersion: 10,
   },
+  // 2: a wrong tile does nothing to a runner in the Shadow Realm, and the recorded settings gained the two maze aids
+  // (`sotetsegMarkMistakes`, `sotetsegMazeRoute`). Version 1 plays back only.
   {
     kind: 'sotetseg',
     variantKinds: [],
     slug: 'sotetseg',
     registered: true,
-    replayVersion: 1,
+    replayVersion: 2,
     partnerReplayVersion: 1,
   },
 ];

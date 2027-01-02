@@ -102,6 +102,7 @@ import {
   sotetsegWrongTileSplash,
 } from './constants';
 import {
+  marksSotetsegMistakes,
   readSotetsegMazeRole,
   readSotetsegStart,
   SOTETSEG_CONTROLS,
@@ -111,7 +112,7 @@ import {
   type SotetsegMazeRole,
   type SotetsegStart,
 } from './controls';
-import { drawMazePath, isInShadowRealm, isOnMaze, MAZE_LAST_Y, mazeRow, toArenaTile } from './maze';
+import { drawMazePath, isInShadowRealm, isOnMaze, MAZE_LAST_Y, mazeRow, tileKey, toArenaTile } from './maze';
 import { SOTETSEG_MAX_PARTNERS, sotetsegPlayerStart } from './players';
 import {
   type SotetsegBelow,
@@ -131,7 +132,6 @@ const DEATH_TICKS = 4;
 const LIGHT_TICKS = Math.ceil((SOTETSEG_WORDS_STAY + SOTETSEG_WORDS_LEAVE) / 30);
 const seedsSchema = z.object({ encounterSeed: z.number().int().min(0).max(0xffffffff) }).strict();
 const drawSeed = (): number => Math.floor(Math.random() * 0x100000000);
-const key = ([x, y]: Coordinate): string => `${x},${y}`;
 
 type OrbStyle = 'magic' | 'range';
 type Orb = {
@@ -162,6 +162,9 @@ type Tornado = {
   readonly struckOn: number | null;
 };
 type Maze = SotetsegMaze & {
+  readonly mistakes: readonly Coordinate[];
+  /** Which of the two mazes the user last got past: a lone player has both to cross. */
+  readonly crossed: 'below' | 'arena' | null;
   /** 1 or 2, the first or the second, and so how many tornadoes it has. */
   readonly number: number;
   readonly safe: ReadonlySet<string>;
@@ -171,6 +174,8 @@ type Maze = SotetsegMaze & {
   /** Who the last tick's wrong tiles still hurt, and by which rule. */
   readonly pending: readonly WrongTileHit[];
 };
+/** Whether `tile` of the arena is one of the maze's wrong ones. */
+const isWrongTile = ({ safe }: Maze, tile: Coordinate): boolean => isOnMaze(tile) && !safe.has(tileKey(tile));
 /** The runner's own stay below, which the maze neither ends nor waits for. */
 type Below = SotetsegBelow & {
   /** The partners out of the user's sight: the runner, or everyone else when the user runs. */
@@ -452,7 +457,7 @@ export class SotetsegEncounter implements Encounter {
                 startedOn: maze.startedOn,
                 path: maze.path.map((tile): Coordinate => [...tile]),
                 lit: maze.lit === null ? null : [...maze.lit],
-                wrong: maze.wrong.map((tile): Coordinate => [...tile]),
+                mistakes: maze.mistakes.map((tile): Coordinate => [...tile]),
               },
             }),
         ...(below === null
@@ -528,7 +533,7 @@ export class SotetsegEncounter implements Encounter {
   moveNpc(npc: NpcActor): NpcMovementRequest[] {
     if (!this.maze?.tornado || !SOTETSEG_TORNADO_IDS.some((id) => id === npc.id)) return [];
     const tile = this.tornadoTile(this.maze, this.maze.tornado.at);
-    return key(tile) === key(npc.position) ? [] : [{ npcId: npc.id, path: [tile] }];
+    return tileKey(tile) === tileKey(npc.position) ? [] : [{ npcId: npc.id, path: [tile] }];
   }
 
   completeNpcBand(ctx: EncounterContext): EnvironmentalDamage[] {
@@ -588,14 +593,14 @@ export class SotetsegEncounter implements Encounter {
     const runner = ctx.party.find(({ id }) => id === playerId);
     if (!runner?.actor.alive) return;
     // Policy: someone already standing there goes a tick sooner, as at Olm's barrier.
-    const hasArrived = key(runner.actor.previousPosition) !== key(runner.actor.position);
+    const hasArrived = tileKey(runner.actor.previousPosition) !== tileKey(runner.actor.position);
     const leavesOn = ctx.tick + SOTETSEG_PORTAL_DELAY - (hasArrived ? 0 : 1);
     this.below = { ...below, leavesOn };
     // Every recorded runner is still where they came back a tick later.
     runner.bindMovementUntil(leavesOn + 3);
   }
 
-  processPostTick(ctx: EncounterContext): EnvironmentalDamage[] {
+  processPostTick(ctx: EncounterContext, mechanics: Readonly<Partial<MechanicsConfig>>): EnvironmentalDamage[] {
     if (this.outcome.phase === 'resolving' && ctx.tick >= this.outcome.completionTick) {
       this.outcome = { ...this.outcome, phase: 'victory' };
     }
@@ -604,8 +609,30 @@ export class SotetsegEncounter implements Encounter {
     if (runner?.actor.alive && this.below?.leavesOn === ctx.tick) this.stepIntoPortal(runner, ctx);
     if (this.maze === null) return [];
     const tile = runner?.actor.alive ? toArenaTile(runner.actor.position) : null;
-    this.maze = { ...this.maze, lit: tile && isOnMaze(tile) ? tile : null };
+    this.maze = this.followUser({ ...this.maze, lit: tile && isOnMaze(tile) ? tile : null }, ctx, mechanics);
     return [];
+  }
+
+  /** Notes the wrong tiles the user touched on this tick, and tells them how many it was once they are through. */
+  private followUser(maze: Maze, ctx: EncounterContext, mechanics: Readonly<Partial<MechanicsConfig>>): Maze {
+    const user = ctx.party.find(({ id }) => id === PLAYER_ACTOR_ID)?.actor;
+    if (!user?.alive) return maze;
+    const mistakes = [...maze.mistakes];
+    for (const [x, y] of [...user.movementPath, user.position]) {
+      const isNew = !mistakes.some((tile) => tileKey(tile) === tileKey([x, y]));
+      if (isNew && isWrongTile(maze, toArenaTile([x, y]))) mistakes.push([x, y]);
+    }
+    const isBelow = isInShadowRealm(user.position);
+    const crossing = isBelow ? 'below' : 'arena';
+    // A runner who comes back to a team has no maze up here to cross.
+    const isCrossing = isBelow || maze.isAlone || maze.runnerId !== PLAYER_ACTOR_ID;
+    const isThrough = isCrossing && toArenaTile(user.position)[1] > MAZE_LAST_Y;
+    if (!isThrough || maze.crossed === crossing) return { ...maze, mistakes };
+    if (marksSotetsegMistakes(mechanics)) {
+      const count = mistakes.filter((tile) => isInShadowRealm(tile) === isBelow).length;
+      this.say(ctx, `Maze crossed with ${count || 'no'} wrong ${count === 1 ? 'tile' : 'tiles'}.`);
+    }
+    return { ...maze, mistakes, crossed: crossing };
   }
 
   private stepIntoPortal(runner: EncounterPartyMember, ctx: EncounterContext): void {
@@ -865,12 +892,13 @@ export class SotetsegEncounter implements Encounter {
       startedOn: ctx.tick,
       number: this.mazesBegun,
       path,
-      safe: new Set(path.map(key)),
+      safe: new Set(path.map(tileKey)),
       lit: null,
       isAlone,
       tornado: null,
       pending: [],
-      wrong: [],
+      mistakes: [],
+      crossed: null,
     };
     // Whoever is still below from the maze before is moved with the rest.
     this.below = {
@@ -921,7 +949,7 @@ export class SotetsegEncounter implements Encounter {
     return damages;
   }
 
-  /** The tiles stepped on a tick ago go off. Gives who is hurt at once; the others are a tick later. */
+  /** The arena's tiles stepped on a tick ago go off. Gives who is hurt at once; the others are a tick later. */
   private setOffWrongTiles(
     maze: Maze,
     living: readonly EncounterPartyMember[],
@@ -929,19 +957,12 @@ export class SotetsegEncounter implements Encounter {
   ): EnvironmentalDamage[] {
     const atOnce: WrongTileHit[] = [];
     const pending: WrongTileHit[] = [];
-    const wrongBelow: Coordinate[] = [];
     for (const [turn, member] of living.entries()) {
       const { actor, id, position } = member;
-      // Of several run across on one tick, the last goes off.
-      const wrong = [...actor.movementPath, position]
-        .filter((tile) => {
-          const over = toArenaTile(tile);
-          return isOnMaze(over) && !maze.safe.has(key(over));
-        })
-        .at(-1);
+      // Of several run across on one tick, the last goes off. The Shadow Realm's do nothing.
+      const wrong = [...actor.movementPath, position].filter((tile) => isWrongTile(maze, tile)).at(-1);
       if (wrong === undefined) continue;
       this.emitGraphic(ctx, SOTETSEG_SPOTS.wrongTile, { kind: 'tile', position: [wrong[0], wrong[1]] });
-      if (isInShadowRealm(wrong)) wrongBelow.push([wrong[0], wrong[1]]);
       this.emitSound(ctx, 'wrongTile', wrong);
       // Recorded two ticks after the step on whoever took it, and one or two after on those near, as if by turn order.
       pending.push({ targetId: id, damage: sotetsegWrongTileDamage });
@@ -950,7 +971,7 @@ export class SotetsegEncounter implements Encounter {
         (otherTurn > turn ? atOnce : pending).push({ targetId: other.id, damage: sotetsegWrongTileSplash });
       }
     }
-    if (this.maze) this.maze = { ...this.maze, pending, wrong: wrongBelow };
+    if (this.maze) this.maze = { ...this.maze, pending };
     return wrongTileDamages(atOnce, living);
   }
 

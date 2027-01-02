@@ -10,6 +10,7 @@ import {
   SOTETSEG_SPOTS,
   SOTETSEG_TORNADO_NPC_ID,
 } from './constants';
+import { sotetsegMazeMarks } from './mazeMarks';
 import { SotetsegSceneObjectController } from './sceneObjects';
 import { sotetsegRoomTick } from './snapshot';
 
@@ -29,6 +30,7 @@ export const SOTETSEG_RENDER_CONFIG: AuthoredEncounterRenderConfig = {
   locRender: { bounds: { ...SOTETSEG_ROOM, maxX: SOTETSEG_SHADOW_ROOM.maxX }, marginTiles: 8, levels: [0] },
   createSceneObjectController: () => new SotetsegSceneObjectController(),
   playerCounter: sotetsegInstanceTimer,
+  groundMarks: sotetsegMazeMarks,
   // Sotetseg Additions' replacements are drawn on his projectiles' flights while chosen.
   spotAnimIds: [...SOTETSEG_SPOT_ANIM_IDS, ...SOTETSEG_REPLACEMENT_SPOT_ANIM_IDS],
   preloadNpcTypes: [

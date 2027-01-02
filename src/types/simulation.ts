@@ -60,6 +60,10 @@ export interface MechanicsConfig {
   xarpusBounces?: boolean;
   /** Sotetseg: teammates leave the death ball to whoever it is for, who has to tick eat it. */
   sotetsegTickEat?: boolean;
+  /** Sotetseg: the wrong tiles the user touches in a maze are marked, and counted as they get through. Presentation only. */
+  sotetsegMarkMistakes?: boolean;
+  /** Sotetseg: which clicks of the way through a maze are shown ('off' | 'next' | 'all'). Presentation only. */
+  sotetsegMazeRoute?: string;
   zulrahSnakelings?: boolean;
   zulrahVenom?: boolean;
   solHereditSand?: boolean;
@@ -175,6 +179,7 @@ export const BOOLEAN_MECHANICS_KEYS = [
   'zulrahClouds',
   'xarpusBounces',
   'sotetsegTickEat',
+  'sotetsegMarkMistakes',
   'zulrahSnakelings',
   'zulrahVenom',
   'solHereditSand',

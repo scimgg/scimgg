@@ -140,6 +140,12 @@ export interface EncounterRenderConfig {
   /** A number kept beside the user's head, such as a raid room's own clock; null for none. */
   playerCounter?: (state: SimulationState) => PlayerCounter | null;
   /**
+   * Tiles the encounter marks on the ground, drawn as the user's own tile markers are and over them, whether or not
+   * those are shown. Asked for on every frame: return the same array while nothing on it changed, since its meshes are
+   * kept by the list's identity.
+   */
+  groundMarks?: (state: SimulationState) => TileMarker[];
+  /**
    * Declare the projectile and graphic spot animations here. The base scene preloads them and waits
    * for them to settle before presenting a 3D replay frame.
    */
