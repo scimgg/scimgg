@@ -1020,19 +1020,17 @@ function inventoryOptionHandler(
 function inventoryOptions(
   itemId: number,
   index: number,
-  objType: ObjType | undefined,
+  item: Partial<Pick<ObjType, 'name'>> & Pick<ObjType, 'inventoryActions'>,
   callbacks: InventoryMenuCallbacks,
 ): { entries: SwappableEntry[]; defaults: Record<MenuEntrySwapMode, string> } {
-  // Without a cache (the UI harness) an item is still used or worn.
-  const cacheActions = objType ? objType.inventoryActions : [ITEM_ACTIONS[itemId] ? 'Use' : 'Wear'];
-  const left = resolveDefaultInventoryAction(itemId, cacheActions) ?? 'Use';
-  const options = resolveInventoryActions(itemId, cacheActions).filter(
+  const left = resolveDefaultInventoryAction(itemId, item.inventoryActions) ?? 'Use';
+  const options = resolveInventoryActions(itemId, item.inventoryActions).filter(
     (action): action is string => action !== undefined && action !== null,
   );
   // Use and Drop are client-side ops in OSRS: no item has to carry them in `inventoryActions`.
   for (const option of ['Use', 'Drop']) if (!options.includes(option)) options.push(option);
 
-  const target = resolveEquipmentItemName(itemId, objType?.name);
+  const target = resolveEquipmentItemName(itemId, item.name);
   const swapTarget: MenuSwapTarget = { kind: 'item', id: getItemVariantGroupId(itemId) };
   return {
     entries: options.map((action) => ({
@@ -1054,7 +1052,10 @@ export function resolveInventoryClick(
   shift: boolean,
   menuEntrySwaps?: MenuEntrySwapControls,
 ): ContextMenuEntry {
-  const { entries, defaults } = inventoryOptions(itemId, index, loadObjType(itemId, objTypeLoader), callbacks);
+  // With no cache at all (the UI harness), an item that is not used is worn. One that fails to load does nothing.
+  const noCacheActions = objTypeLoader || ITEM_ACTIONS[itemId] ? [] : ['Wear'];
+  const item = loadObjType(itemId, objTypeLoader) ?? { inventoryActions: noCacheActions };
+  const { entries, defaults } = inventoryOptions(itemId, index, item, callbacks);
   const { chosen } = orderBySwaps(entries, menuEntrySwapContext(menuEntrySwaps, shift));
   const byDefault = defaults[shift ? 'shift' : 'left'];
   return chosen[0] ?? entries.find(({ action }) => action === byDefault) ?? entries[0];

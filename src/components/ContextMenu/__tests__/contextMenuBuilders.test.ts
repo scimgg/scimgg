@@ -999,6 +999,16 @@ describe('buildInventoryContextMenu', () => {
     expect(menu?.entries.find((entry) => entry.action === 'Use')?.onClick).toBeUndefined();
   });
 
+  it('does nothing on a click of an item that fails to load, rather than wearing it', () => {
+    const failing = {
+      load: () => {
+        throw new Error('missing');
+      },
+    } as unknown as ObjTypeLoader;
+    expect(resolveInventoryClick(995, 0, failing, {}, false)).toMatchObject({ action: 'Use', onClick: undefined });
+    expect(resolveInventoryClick(995, 0, undefined, {}, false).action).toBe('Wear');
+  });
+
   it('offers item swaps without each click\u2019s default, and trades the swapped option with the top', () => {
     const loader = createCachedObjTypeLoader('Super restore(4)', ['Drink', undefined, 'Empty']);
     const swaps = swapsOf(['left', { kind: 'item', id: 3030 }, 'Drop']);
