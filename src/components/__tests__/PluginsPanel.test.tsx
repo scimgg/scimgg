@@ -44,6 +44,12 @@ const noop = () => {};
 const settingsEntryById = (id: string) => SETTINGS_SEARCH_ENTRIES.find((entry) => entry.id === id);
 
 const baseProps: React.ComponentProps<typeof PluginsPanel> = {
+  lowDetailEnabled: PERSISTED_SETTINGS_DEFAULTS.lowDetailEnabled,
+  onLowDetailToggle: noop,
+  groundObjectHiderEnabled: PERSISTED_SETTINGS_DEFAULTS.groundObjectHiderEnabled,
+  onGroundObjectHiderToggle: noop,
+  groundObjectHider: PERSISTED_SETTINGS_DEFAULTS.groundObjectHider,
+  onGroundObjectHiderChange: noop,
   visible: true,
   onClose: noop,
   encounterKind: 'lobby',
@@ -1003,6 +1009,26 @@ describe('PluginsPanel Leviathan Additions', () => {
       [{ ...defaults, tornadoMarker: 'tile' }],
       [{ ...defaults, pathfinderArea: 'off' }],
       [{ ...defaults, pathfinderColor: '#00ff00' }],
+    ]);
+  });
+});
+
+describe('PluginsPanel Ground Object Hider', () => {
+  it('reports Hide all, one object shown again, and Clear All', () => {
+    const onChange = vi.fn();
+    const groundObjectHider = { hideAll: false, hiddenIds: [48430, 29787] };
+    const { container } = render(
+      <PluginsPanel {...baseProps} groundObjectHider={groundObjectHider} onGroundObjectHiderChange={onChange} />,
+    );
+    const row = expandPluginRow(container, 'Ground Object Hider');
+    fireEvent.click(checkboxByLabel(row, 'Hide all'));
+    fireEvent.click(within(row).getByRole('button', { name: 'Show object 48430' }));
+    fireEvent.click(within(row).getByRole('button', { name: 'Clear All' }));
+
+    expect(onChange.mock.calls).toEqual([
+      [{ hideAll: true, hiddenIds: [48430, 29787] }],
+      [{ hideAll: false, hiddenIds: [29787] }],
+      [{ hideAll: false, hiddenIds: [] }],
     ]);
   });
 });

@@ -37,6 +37,11 @@ import {
   type EntityHiderOptions,
 } from '../types/entityHider';
 import {
+  DEFAULT_GROUND_OBJECT_HIDER_OPTIONS,
+  type GroundObjectHiderOptions,
+  toggleHiddenGroundObject,
+} from '../types/groundObjects';
+import {
   DEFAULT_LEVIATHAN_ADDITIONS_OPTIONS,
   LEVIATHAN_MARKER_STYLES,
   type LeviathanAdditionsOptions,
@@ -412,6 +417,12 @@ interface PluginsPanelProps {
   onEntityHiderToggle: () => void;
   entityHider: EntityHiderOptions;
   onEntityHiderOptionToggle: (option: keyof EntityHiderOptions) => void;
+  lowDetailEnabled: boolean;
+  onLowDetailToggle: () => void;
+  groundObjectHiderEnabled: boolean;
+  onGroundObjectHiderToggle: () => void;
+  groundObjectHider: GroundObjectHiderOptions;
+  onGroundObjectHiderChange: (options: GroundObjectHiderOptions) => void;
   tzhaarHpTrackerEnabled: boolean;
   tobMistakesEnabled: boolean;
   onTobMistakesToggle: () => void;
@@ -1452,6 +1463,12 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
   onEntityHiderToggle,
   entityHider,
   onEntityHiderOptionToggle,
+  lowDetailEnabled,
+  onLowDetailToggle,
+  groundObjectHiderEnabled,
+  onGroundObjectHiderToggle,
+  groundObjectHider,
+  onGroundObjectHiderChange,
   tzhaarHpTrackerEnabled,
   tobMistakesEnabled,
   onTobMistakesToggle,
@@ -2497,6 +2514,80 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
             </PluginRow>
 
             <PluginRow
+              label="Ground Object Hider"
+              pluginKey="groundObjectHider"
+              isOn={groundObjectHiderEnabled}
+              onToggle={onGroundObjectHiderToggle}
+              expanded={expandedPlugins.groundObjectHider}
+              onToggleExpand={() => toggleExpand('groundObjectHider')}
+            >
+              <SettingRow
+                isModified={groundObjectHider.hideAll !== DEFAULT_GROUND_OBJECT_HIDER_OPTIONS.hideAll}
+                onReset={() =>
+                  onGroundObjectHiderChange({
+                    ...groundObjectHider,
+                    hideAll: DEFAULT_GROUND_OBJECT_HIDER_OPTIONS.hideAll,
+                  })
+                }
+                searchId={pluginSearchId('groundObjectHider', 'Hide all')}
+              >
+                <OsrsCheckbox
+                  label="Hide all"
+                  checked={groundObjectHider.hideAll}
+                  onChange={() =>
+                    onGroundObjectHiderChange({ ...groundObjectHider, hideAll: !groundObjectHider.hideAll })
+                  }
+                />
+              </SettingRow>
+              <div className="tile-marker-panel">
+                <div className="tile-marker-section">
+                  <div
+                    className="tile-marker-header"
+                    data-search-id={pluginSearchId('groundObjectHider', 'Hidden Objects')}
+                  >
+                    <span className="tile-marker-title">Hidden Objects</span>
+                    <div className="tile-marker-count-badge">{groundObjectHider.hiddenIds.length}</div>
+                  </div>
+                  <div className="tile-marker-panel-list">
+                    {groundObjectHider.hiddenIds.length === 0 ? (
+                      <div className="tile-marker-panel-empty">
+                        <kbd className="kbd">Shift + Right-click</kbd> an object to hide
+                      </div>
+                    ) : (
+                      groundObjectHider.hiddenIds.map((locId) => (
+                        <div key={locId} className="tile-marker-panel-item">
+                          <span className="tile-marker-panel-item-info">
+                            <span className="tile-marker-panel-item-text">Object {locId}</span>
+                          </span>
+                          <HoverHintButton
+                            type="button"
+                            className="tile-marker-panel-remove-btn"
+                            onClick={() =>
+                              onGroundObjectHiderChange(toggleHiddenGroundObject(groundObjectHider, locId))
+                            }
+                            aria-label={`Show object ${locId}`}
+                          >
+                            <span>&times;</span>
+                          </HoverHintButton>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                  <div className="tile-marker-panel-actions">
+                    <button
+                      type="button"
+                      className="tile-marker-panel-clear-btn"
+                      onClick={() => onGroundObjectHiderChange({ ...groundObjectHider, hiddenIds: [] })}
+                      disabled={groundObjectHider.hiddenIds.length === 0}
+                    >
+                      Clear All
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </PluginRow>
+
+            <PluginRow
               label="Instant Inventory"
               pluginKey="instantInventory"
               isOn={instantInventoryEnabled}
@@ -2755,6 +2846,15 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                 </div>
               </div>
             </PluginRow>
+
+            <PluginRow
+              label="Low Detail"
+              pluginKey="lowDetail"
+              isOn={lowDetailEnabled}
+              onToggle={onLowDetailToggle}
+              expanded={expandedPlugins.lowDetail}
+              onToggleExpand={() => toggleExpand('lowDetail')}
+            />
 
             <PluginRow
               label="Menu Entry Swapper"

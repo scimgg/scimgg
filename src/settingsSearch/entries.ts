@@ -1315,6 +1315,28 @@ const PLUGIN_ENTRIES: SearchEntry[] = [
     keywords: ['hide thrall', 'hide summons', 'ghost', 'skeleton', 'zombie', 'resurrect'],
   }),
 
+  plugin('groundObjectHider', 'Ground Object Hider', {
+    keywords: [
+      'ground objects',
+      'object hider',
+      'floor clutter',
+      'ground clutter',
+      'decorations',
+      'clean floor',
+      'declutter',
+    ],
+  }),
+  pluginOption('groundObjectHider', 'Ground Object Hider', 'Hide all', {
+    resultTitle: 'Hide all ground objects',
+    description: 'Hides every floor decoration except ones you can use and ones with a map icon.',
+    keywords: ['hide all', 'clean floor', 'remove decorations', 'ground clutter'],
+  }),
+  pluginOption('groundObjectHider', 'Ground Object Hider', 'Hidden Objects', {
+    resultTitle: 'Hidden ground objects',
+    description: 'The ground objects you have hidden, to show again one by one or all at once.',
+    keywords: ['unhide', 'show again', 'hidden list', 'object ids', 'clear hidden'],
+  }),
+
   plugin('instantInventory', 'Instant Inventory', {
     keywords: ['gear swap', 'item swap', 'instant swap', 'switches', 'responsive', 'inventory delay'],
   }),
@@ -1353,6 +1375,19 @@ const PLUGIN_ENTRIES: SearchEntry[] = [
   pluginOption('lineMarkers', 'Line Markers', 'Line width', {
     resultTitle: 'Line marker width',
     keywords: ['thickness', 'line thickness', 'width'],
+  }),
+
+  plugin('lowDetail', 'Low Detail', {
+    keywords: [
+      'low memory',
+      'performance',
+      'fps',
+      'lag',
+      'ground decorations',
+      'ground detail',
+      'textures',
+      'clean floor',
+    ],
   }),
 
   plugin('menuEntrySwapper', 'Menu Entry Swapper', {

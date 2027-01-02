@@ -389,6 +389,8 @@ export interface RenderQueue {
   brightness?: number;
   contrast?: number;
   saturation?: number;
+  /** Samples every texture at half its size or smaller (the Low Detail plugin). */
+  simplifyTextures?: boolean;
 }
 
 export function createQueue(clear?: ColorRGBA): RenderQueue {
@@ -418,5 +420,6 @@ export function resetQueue(queue: RenderQueue, clear?: ColorRGBA): RenderQueue {
   queue.brightness = undefined;
   queue.contrast = undefined;
   queue.saturation = undefined;
+  queue.simplifyTextures = undefined;
   return queue;
 }

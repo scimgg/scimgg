@@ -27,6 +27,9 @@ export function sotetsegInstanceTimer({ encounter, currentTick }: SimulationStat
 
 export const SOTETSEG_RENDER_CONFIG: AuthoredEncounterRenderConfig = {
   locRender: { bounds: { ...SOTETSEG_ROOM, maxX: SOTETSEG_SHADOW_ROOM.maxX }, marginTiles: 8, levels: [0] },
+  // The Shadow Realm's maze tiles are the map's. Ground Object Hider hides nothing in this room either
+  // (BSD-2, dey0/pluginhub-plugins 49ec9440, `ObjectHiderPlugin.tryHideGroundObjectOnTile`).
+  keepsGroundObjects: true,
   createSceneObjectController: () => new SotetsegSceneObjectController(),
   playerCounter: sotetsegInstanceTimer,
   // Sotetseg Additions' replacements are drawn on his projectiles' flights while chosen.

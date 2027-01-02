@@ -25,6 +25,7 @@ import {
   buildInventoryContextMenu,
   buildInventoryTagSubmenu,
   buildViewportContextMenu,
+  findGroundObjectsAtTile,
   type InventoryTagMenuContext,
   type LineMarkerContext,
   type NpcHighlightMenuContext,
@@ -102,6 +103,49 @@ describe('buildViewportContextMenu — tile marker gating', () => {
       tileMarkerContext: tileMarkerContext({ shiftKey: false }),
     });
     expect(actions(content)).not.toContain('Mark');
+  });
+});
+
+describe('buildViewportContextMenu — Ground Object Hider', () => {
+  const loc = (id: number, x: number, y: number, type = 22, locType: object = {}) =>
+    ({
+      location: { id, localX: x, localY: y, level: 0, type, rotation: 1 },
+      locType: { name: 'null', actions: [], mapFunctionId: -1, sizeX: 1, sizeY: 1, ...locType },
+    }) as unknown as LocWithType;
+  const none = { all: false, ids: new Set<number>() };
+
+  it("finds the tile's ground objects by turned footprint, once each, and no scenery", () => {
+    const locs = [
+      loc(1, 30, 32),
+      loc(1, 30, 32),
+      loc(2, 29, 32, 22, { sizeY: 2, name: 'Tendril' }),
+      loc(3, 30, 32, 10),
+      loc(4, 31, 32),
+    ];
+    expect(findGroundObjectsAtTile(TILE, locs, [], none)).toEqual([
+      { locId: 1, name: 'ground object', hidden: false },
+      { locId: 2, name: 'Tendril', hidden: false },
+    ]);
+  });
+
+  it('offers a listed object to unhide, and none that only Hide All hides', () => {
+    const hidden = { all: true, ids: new Set([1]) };
+    expect(findGroundObjectsAtTile(TILE, [loc(1, 30, 32), loc(2, 30, 32)], [1], hidden)).toEqual([
+      { locId: 1, name: 'ground object', hidden: true },
+    ]);
+  });
+
+  it('adds Hide or Unhide to the menu, and neither without the plugin', () => {
+    const onToggle = vi.fn();
+    const objectsAt = () => [
+      { locId: 1, name: 'ground object', hidden: false },
+      { locId: 2, name: 'Tendril', hidden: true },
+    ];
+    const content = buildViewportContextMenu({ tile: TILE, groundObjectContext: { objectsAt, onToggle } });
+    expect(actions(content)).toEqual(['Hide', 'Unhide', 'Walk here', 'Cancel']);
+    content?.entries[1]?.onClick?.();
+    expect(onToggle).toHaveBeenCalledWith(2);
+    expect(actions(buildViewportContextMenu({ tile: TILE }))).toEqual(['Walk here', 'Cancel']);
   });
 });
 

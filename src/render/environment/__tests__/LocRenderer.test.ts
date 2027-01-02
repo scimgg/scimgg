@@ -316,6 +316,8 @@ function makeLocType(overrides: Partial<LocType> = {}): LocType {
     contouredGround: -1,
     ambient: 0,
     contrast: 0,
+    actions: [] as string[],
+    mapFunctionId: -1,
     ...overrides,
   } as LocType;
 }
@@ -1539,6 +1541,57 @@ describe('LocRenderer', () => {
       expect(stagings()).toBe(afterHide);
       renderer.setHiddenLocIds(new Set());
       expect(drawn(renderer)).toEqual(ordinary);
+    });
+
+    describe('ground objects', () => {
+      const GROUND = 22;
+      const picked = (...ids: number[]) => ({ all: false, ids: new Set(ids) });
+      const ALL = { all: true, ids: new Set<number>() };
+      const pebbles = (x = 32, locType?: Partial<LocType>) => makeLocWithType(x, 32, locType, 7, GROUND);
+
+      it('leaves a picked id out where it is a ground object, and keeps it where it is scenery', async () => {
+        const scenery = makeLocWithType(36, 32, undefined, 7);
+        const rest = drawn(await loaded([scenery]));
+        const renderer = await loaded([scenery, pebbles()]);
+        const ordinary = drawn(renderer);
+
+        renderer.setHiddenLocIds(new Set(), picked(7));
+        expect(drawn(renderer)).toEqual(rest);
+        renderer.setHiddenLocIds(new Set(), picked(8));
+        expect(drawn(renderer)).toEqual(ordinary);
+      });
+
+      it('leaves out every decoration for Hide All, but not one the player can use', async () => {
+        const usable = makeLocWithType(36, 32, { actions: ['Mine'] }, 9, GROUND);
+        const rest = drawn(await loaded([usable]));
+        const renderer = await loaded([usable, pebbles()]);
+
+        renderer.setHiddenLocIds(new Set(), ALL);
+        expect(drawn(renderer)).toEqual(rest);
+      });
+
+      it('does not rebuild the merged scenery for a request that hides the same objects', async () => {
+        const loader = createMockLoader();
+        const renderer = await loaded([makeLocWithType(30, 30), pebbles()], undefined, loader);
+        renderer.setHiddenLocIds(new Set(), ALL);
+        const stagings = vi.mocked(loader.getLocModelData).mock.calls.length;
+        renderer.setHiddenLocIds(new Set(), picked(7, 99));
+        expect(vi.mocked(loader.getLocModelData).mock.calls.length).toBe(stagings);
+      });
+
+      it('leaves out animated ground objects, and not the same id placed as scenery', async () => {
+        const animated = { seqId: 42 };
+        const loader = createMockLoader({ animatedFn: () => makeAnimatedLocData(2) });
+        const renderer = await loaded([pebbles(30, animated), makeLocWithType(36, 32, animated, 7)], undefined, loader);
+        const count = () => {
+          const queue = createQueue();
+          renderer.renderLocs(queue);
+          return queue.commands.length;
+        };
+        const both = count();
+        renderer.setHiddenLocIds(new Set(), ALL);
+        expect(count()).toBe(both / 2);
+      });
     });
 
     it('rebuilds a source without its hidden ids after an eviction', async () => {

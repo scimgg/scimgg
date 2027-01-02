@@ -2418,6 +2418,7 @@ export class SceneCompositor {
     queue.brightness = options.brightness;
     queue.contrast = options.contrast;
     queue.saturation = options.saturation;
+    queue.simplifyTextures = options.displayEdits?.simplifyTextures ?? false;
 
     frameProfiler.beginPhase('syncNpcs');
     this.npcInterpFraction = Math.max(0, Math.min(1, (interpolatedTick ?? currentTick) - currentTick));
@@ -2504,7 +2505,11 @@ export class SceneCompositor {
       const locRenderer = alternate?.locs ?? this.locRenderer;
       locRenderer.setTerrainHeights(this.terrainHeights);
       locRenderer.setSpeedMultiplier(this.speedMultiplier);
-      locRenderer.setHiddenLocIds(hiddenLocIds);
+      locRenderer.setHiddenLocIds(
+        hiddenLocIds,
+        (this.encounterRenderConfig?.keepsGroundObjects ? null : options.displayEdits?.hiddenGroundObjects) ??
+          NO_SCENE_DISPLAY_EDITS.hiddenGroundObjects,
+      );
       // The viewport draws this queue with this very camera, unchanged, so it may reject off-view LOCs.
       locRenderer.renderLocs(queue, isCamera3D(projection) ? projection : null);
       frameProfiler.endPhase('locs');

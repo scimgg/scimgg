@@ -95,12 +95,18 @@ export function createTextureArray(
 
 const DEFAULT_TEXTURE_ARRAY_LAYERS = 2048;
 const TEXTURE_SIZE = 128;
+/** TEXTURE_MIN_LOD's initial value: no lower bound. */
+const FULL_DETAIL_MIN_LOD = -1000;
+/** The first mipmap, half the texture's size: what a simplified texture is sampled at up close. */
+const SIMPLIFIED_MIN_LOD = 1;
 
 export class TextureArrayManager {
   private textureLoader: TextureLoader;
   private textureIdToIndex: Map<number, number> = new Map();
   private loadedTextureIds: number[] = [];
   private textureArray: Texture | null = null;
+  /** Whether `textureArray` is set to simplified sampling; a new array starts at full detail. */
+  private simplified = false;
 
   constructor(textureLoader: TextureLoader) {
     this.textureLoader = textureLoader;
@@ -173,6 +179,8 @@ export class TextureArrayManager {
       maxAnisotropy: 16,
     });
 
+    this.simplified = false;
+
     const gl = app.gl;
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.textureArray.texture);
     profiler.start('TextureArrayManager.generateMipmap');
@@ -197,6 +205,16 @@ export class TextureArrayManager {
     this.textureArray = null;
     if (this.loadedTextureIds.length === 0) return null;
     return this.loadTextures(app, this.loadedTextureIds, size, brightness);
+  }
+
+  /** Samples the array from its half-size mipmap down, or at full detail; cheap to call every frame. */
+  setSimplified(gl: WebGL2RenderingContext, simplified: boolean): void {
+    const texture = this.textureArray;
+    if (!texture || simplified === this.simplified) return;
+    this.simplified = simplified;
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture.texture);
+    gl.texParameterf(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_LOD, simplified ? SIMPLIFIED_MIN_LOD : FULL_DETAIL_MIN_LOD);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
   }
 
   /**

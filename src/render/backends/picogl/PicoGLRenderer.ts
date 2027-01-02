@@ -1716,6 +1716,7 @@ export class PicoGLRenderer implements ContextStatusRenderer {
     const brightness = queue.brightness ?? 0.6;
     const contrast = queue.contrast ?? 1.0;
     const saturation = queue.saturation ?? 1.0;
+    this.textureArrayManager?.setSimplified(this.gl, queue.simplifyTextures ?? false);
     this.textureAnimTimeCycles = (performance.now() / CLIENT_TICK_MS) % TEXTURE_ANIM_CYCLE_PERIOD;
 
     if (camera.kind === '3d' && this.programs.size > 0 && queue.commands.length > 0) {

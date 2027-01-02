@@ -2003,6 +2003,27 @@ describe('PicoGLRenderer', () => {
       expect(renderer.getTextureArrayManager()).toBeNull();
     });
 
+    it('samples textures from their half-size mipmap while simplified, and sets it only on a change', () => {
+      const renderer = new PicoGLRenderer();
+      renderer.init(canvas);
+      renderer.resize(createMockViewport());
+      renderer.loadTextures(createMockTextureLoader());
+      const setLod = vi.mocked(mockGL.texParameterf);
+      setLod.mockClear();
+      const draw = (simplifyTextures: boolean) => {
+        const frame = createMockRenderFrame();
+        frame.queue.simplifyTextures = simplifyTextures;
+        renderer.render(frame);
+      };
+
+      draw(false);
+      expect(setLod).not.toHaveBeenCalled();
+      draw(true);
+      draw(true);
+      draw(false);
+      expect(setLod.mock.calls.map((call) => call[2])).toEqual([1, -1000]);
+    });
+
     it('dispose then init does not restore textures', () => {
       const renderer = new PicoGLRenderer();
       renderer.init(canvas);

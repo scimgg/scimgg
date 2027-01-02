@@ -193,6 +193,11 @@ export interface EncounterRenderConfig {
    */
   nonInteractiveLocIds?: readonly number[];
   /**
+   * Keeps every ground object drawn whatever Low Detail and Ground Object Hider ask, for a room whose map
+   * ground objects are part of a mechanic.
+   */
+  keepsGroundObjects?: boolean;
+  /**
    * Cache LOCs that are the floor actors stand on, for an arena whose visible floor is scenery raised
    * above the terrain (`topHeight` units above the LOC's tile). Actors, projectiles and graphics on a
    * tile holding one stand on its top instead of the terrain or bridge surface under it. `onTile` limits an entry to

@@ -46,6 +46,7 @@ export const PLUGIN_HUB_SOURCES: { readonly [K in PluginKey]?: readonly PluginHu
   attackTimerMetronome: [{ name: 'AttackTimer', author: 'ngraves95 and Lexer747', slug: 'attacktimer' }],
   compactOrbs: [{ name: 'Compact Orbs', author: 'cue', slug: 'compact-orbs' }],
   customMenuSwaps: [{ name: 'Custom Menu Swaps', author: 'geheur', slug: 'hotkeyable-menu-swaps' }],
+  groundObjectHider: [{ name: 'Ground Object Hider', author: 'Leo288, De0 and umer-rs', slug: 'object-hider' }],
   instantInventory: [{ name: 'Instant Inventory', author: 'Elg', slug: 'instant-inventory' }],
   lineMarkers: [{ name: 'Line Markers', author: 'Skretzo', slug: 'line-markers' }],
   tickCounter: [{ name: 'Visual Metronome', author: 'Vincent0955', slug: 'visual-metronome' }],

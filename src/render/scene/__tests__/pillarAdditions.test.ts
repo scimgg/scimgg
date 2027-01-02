@@ -8,7 +8,7 @@ import {
   INFERNO_PILLAR_LOC_IDS,
   type PillarAdditionsOptions,
 } from '../../../types/pillarAdditions';
-import type { SceneDisplayEdits } from '../../../types/sceneDisplayEdits';
+import { NO_SCENE_DISPLAY_EDITS, type SceneDisplayEdits } from '../../../types/sceneDisplayEdits';
 import type { SimulationState } from '../../../types/simulation';
 import { DEFAULT_VARDORVIS_ADDITIONS_OPTIONS, vardorvisDisplayEdits } from '../../../types/vardorvisAdditions';
 import type { Projection2D } from '../../core/camera';
@@ -105,6 +105,18 @@ describe('SceneCompositor Inferno and Colosseum Additions', () => {
       INFERNO_PILLAR_LOC_IDS.size + COLOSSEUM_PILLAR_LOC_IDS.size,
       INFERNO_PILLAR_LOC_IDS.size + COLOSSEUM_PILLAR_LOC_IDS.size,
     ]);
+  });
+
+  it("hands the hidden ground objects to the map's scenery, except in a room that keeps them", () => {
+    const staticScenery = vi.spyOn(internals.locRenderer, 'setHiddenLocIds');
+    const hiddenGroundObjects = { all: true, ids: new Set<number>() };
+    const edits = { ...NO_SCENE_DISPLAY_EDITS, hiddenGroundObjects };
+
+    build(null, edits);
+    expect(staticScenery.mock.lastCall?.[1]).toBe(hiddenGroundObjects);
+    scene['encounterRenderConfig'] = { keepsGroundObjects: true };
+    build(null, edits);
+    expect(staticScenery.mock.lastCall?.[1]).toBe(NO_SCENE_DISPLAY_EDITS.hiddenGroundObjects);
   });
 
   it("adds the encounter plugin's hidden LOCs and hands its projectile swaps to the flights only", () => {

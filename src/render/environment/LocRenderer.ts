@@ -5,6 +5,13 @@ import type { LocType } from '../../rs/config/loctype/LocType';
 import type { SeqType } from '../../rs/config/seqtype/SeqType';
 import type { ModelData } from '../../rs/model/ModelData';
 import type { SeqFrameLoader } from '../../rs/model/seq/SeqFrameLoader';
+import {
+  type HiddenGroundObjects,
+  isGroundDecoration,
+  isGroundObject,
+  isGroundObjectHidden,
+  NO_HIDDEN_GROUND_OBJECTS,
+} from '../../types/groundObjects';
 import { log } from '../../util/Logger';
 import { profiler } from '../../util/Profiler';
 import { LocAnimated } from '../backends/picogl/LocAnimated';
@@ -32,7 +39,7 @@ import {
   resolveBoundaryDisplacement,
   resolveLocPlacement,
 } from './locPlacement';
-import { resolveLocRenderFilter, resolveRenderLoc } from './locRenderFilter';
+import { type ResolvedRenderLoc, resolveLocRenderFilter, resolveRenderLoc } from './locRenderFilter';
 import type { LocRenderOptions } from './locRenderOptions';
 import {
   createStaticLocCommands,
@@ -72,7 +79,11 @@ interface AnimatedLocViewBounds {
 }
 
 /** A staged static model and the (drawn) LOC id it belongs to. */
-type StagedLocModel = StaticLocRenderModel & { readonly locId: number };
+type StagedLocModel = StaticLocRenderModel & {
+  readonly locId: number;
+  /** Set for a ground object: whether it is only decoration (`isGroundDecoration`). */
+  readonly groundObject?: { readonly decoration: boolean };
+};
 type ShareLightLocModel = StagedStaticLoc & StagedLocModel;
 
 /** The tiles a static LOC placement stands on, in scene tiles. */
@@ -87,6 +98,14 @@ export interface StaticLocFootprint {
 
 const NO_LOC_IDS: ReadonlySet<number> = new Set();
 
+/** What the merged scenery leaves out, by the ids it holds: every placement of one, or its ground objects only. */
+interface ExcludedLocs {
+  readonly locIds: ReadonlySet<number>;
+  readonly groundObjectIds: ReadonlySet<number>;
+}
+
+const NO_EXCLUDED_LOCS: ExcludedLocs = { locIds: NO_LOC_IDS, groundObjectIds: NO_LOC_IDS };
+
 export class LocRenderer {
   /** `idPrefix` sets this scenery's meshes apart from another renderer's in the same scene. */
   constructor(private readonly idPrefix = '') {}
@@ -99,13 +118,16 @@ export class LocRenderer {
   private stagedLocIds: ReadonlySet<number> = NO_LOC_IDS;
   /** The ids {@link setHiddenLocIds} asked for, and those of them the merged scenery leaves out. */
   private requestedHiddenLocIds: ReadonlySet<number> = NO_LOC_IDS;
-  private excludedLocIds: ReadonlySet<number> = NO_LOC_IDS;
+  private requestedHiddenGroundObjects: HiddenGroundObjects = NO_HIDDEN_GROUND_OBJECTS;
+  private excludedLocs: ExcludedLocs = NO_EXCLUDED_LOCS;
+  /** Every ground object the static scenery has a model of, and whether it is only decoration. */
+  private stagedGroundObjects: ReadonlyMap<number, boolean> = new Map();
   private footprintsByIds = new Map<ReadonlySet<number>, readonly StaticLocFootprint[]>();
 
   private animatedLocs: Map<string, LocAnimated> = new Map();
   private animatedLocFrameMeshes: Map<string, NpcMesh3DCommand[][]> = new Map();
-  /** The LOC id of each animated placement, by loc key. */
-  private animatedLocIds = new Map<string, number>();
+  /** The LOC of each animated placement, by loc key. */
+  private animatedLocSources = new Map<string, ResolvedRenderLoc>();
   /** Each animated placement's model matrix and all-frame bounds, by loc key, for view rejection. */
   private animatedLocViewBounds = new Map<string, AnimatedLocViewBounds>();
   /** The camera `renderLocs` was given, as `projection × view`; scratch, read only within that call. */
@@ -122,11 +144,13 @@ export class LocRenderer {
     this.recipe = null;
     this.stagedLocIds = NO_LOC_IDS;
     this.requestedHiddenLocIds = NO_LOC_IDS;
-    this.excludedLocIds = NO_LOC_IDS;
+    this.requestedHiddenGroundObjects = NO_HIDDEN_GROUND_OBJECTS;
+    this.excludedLocs = NO_EXCLUDED_LOCS;
+    this.stagedGroundObjects = new Map();
     this.footprintsByIds.clear();
     this.animatedLocs.clear();
     this.animatedLocFrameMeshes.clear();
-    this.animatedLocIds.clear();
+    this.animatedLocSources.clear();
     this.animatedLocViewBounds.clear();
     this.seqFrameLoader = null;
     this.terrainHeights = null;
@@ -173,8 +197,11 @@ export class LocRenderer {
       const staged = stageStaticLocModels(recipe, this.createAnimatedLocPlacer(locModelLoader, animatedFallbacks));
       this.recipe = recipe;
       this.stagedLocIds = new Set(staged.map((model) => model.locId));
+      this.stagedGroundObjects = new Map(
+        staged.flatMap(({ locId, groundObject }) => (groundObject ? [[locId, groundObject.decoration] as const] : [])),
+      );
       this.footprintsByIds.clear();
-      this.buildMergedScenery(staged, this.presentHiddenLocIds(this.requestedHiddenLocIds));
+      this.buildMergedScenery(staged, this.presentHiddenLocs());
 
       profiler.end('LocRenderer.load');
     } catch (error) {
@@ -187,16 +214,23 @@ export class LocRenderer {
   }
 
   /**
-   * Stops drawing every placement of `locIds`, static or animated; a presentation setting, so call it
+   * Stops drawing every placement of `locIds` and the ground objects `groundObjects` names, static or
+   * animated; a presentation setting, so call it
    * every frame with the current choice. Static ones are left out of the merged scenery, which is
    * rebuilt (as a RuneLite plugin reloads the scene) only when the set of hidden ids it actually
    * holds changes: with none of them present, or none hidden, it is the scene's ordinary build.
    */
-  setHiddenLocIds(locIds: ReadonlySet<number>): void {
-    if (locIds === this.requestedHiddenLocIds) return;
+  setHiddenLocIds(locIds: ReadonlySet<number>, groundObjects: HiddenGroundObjects = NO_HIDDEN_GROUND_OBJECTS): void {
+    if (locIds === this.requestedHiddenLocIds && groundObjects === this.requestedHiddenGroundObjects) return;
     this.requestedHiddenLocIds = locIds;
-    const excluded = this.presentHiddenLocIds(locIds);
-    if (!this.recipe || sameLocIds(excluded, this.excludedLocIds)) return;
+    this.requestedHiddenGroundObjects = groundObjects;
+    const excluded = this.presentHiddenLocs();
+    if (
+      !this.recipe ||
+      (sameLocIds(excluded.locIds, this.excludedLocs.locIds) &&
+        sameLocIds(excluded.groundObjectIds, this.excludedLocs.groundObjectIds))
+    )
+      return;
     const recipe = this.recipe;
     this.buildMergedScenery(
       stageStaticLocModels(recipe, ({ locKey }) => recipe.animatedFallbacks.get(locKey) ?? null),
@@ -215,18 +249,27 @@ export class LocRenderer {
     return footprints;
   }
 
-  private presentHiddenLocIds(locIds: ReadonlySet<number>): ReadonlySet<number> {
-    if (locIds.size === 0) return NO_LOC_IDS;
-    const present = [...locIds].filter((locId) => this.stagedLocIds.has(locId));
-    return present.length === 0 ? NO_LOC_IDS : new Set(present);
+  /** The requested hidden LOCs that the static scenery has a model of. */
+  private presentHiddenLocs(): ExcludedLocs {
+    const { all, ids } = this.requestedHiddenGroundObjects;
+    const locIds = [...this.requestedHiddenLocIds].filter((locId) => this.stagedLocIds.has(locId));
+    const groundObjectIds = [...this.stagedGroundObjects]
+      .filter(([locId, decoration]) => ids.has(locId) || (all && decoration))
+      .map(([locId]) => locId);
+    return locIds.length === 0 && groundObjectIds.length === 0
+      ? NO_EXCLUDED_LOCS
+      : { locIds: new Set(locIds), groundObjectIds: new Set(groundObjectIds) };
   }
 
-  private buildMergedScenery(staged: readonly StagedLocModel[], excluded: ReadonlySet<number>): void {
+  private buildMergedScenery(staged: readonly StagedLocModel[], excluded: ExcludedLocs): void {
     if (!this.recipe) return;
-    const kept = excluded.size === 0 ? staged : staged.filter((model) => !excluded.has(model.locId));
-    const source = createStaticLocSource(this.recipe, excluded, finalizeStaticLocModels(kept));
+    const source = createStaticLocSource(
+      this.recipe,
+      excluded,
+      finalizeStaticLocModels(withoutExcludedLocs(staged, excluded)),
+    );
     this.cachedLocMeshes = createStaticLocCommands(source);
-    this.excludedLocIds = excluded;
+    this.excludedLocs = excluded;
   }
 
   /**
@@ -292,7 +335,7 @@ export class LocRenderer {
         });
         const frameMeshes = placeLocFrameGeometry(animated.frames, { modelMatrix, zIndex: Z_LOC });
         this.animatedLocFrameMeshes.set(locKey, frameMeshes);
-        this.animatedLocIds.set(locKey, location.id);
+        this.animatedLocSources.set(locKey, { location, locType });
         this.animatedLocViewBounds.set(locKey, { modelMatrix, bounds: animated.bounds, tweens: animated.tweens });
         const dummyDrawRanges: AnimationFrames = {
           frames: Array.from({ length: animated.frameCount }, (_, i) => [i, 0, 0] as [number, number, number]),
@@ -327,14 +370,21 @@ export class LocRenderer {
     if (this.animatedLocs.size === 0) {
       return;
     }
-    const hidden = this.requestedHiddenLocIds;
+    const hiddenLocIds = this.requestedHiddenLocIds;
+    const hiddenGroundObjects = this.requestedHiddenGroundObjects;
     const viewProjection = this.viewProjection;
     const rejectOutsideView = camera !== null && writeViewProjection(camera, viewProjection);
 
     const cycle = performance.now() / (20 / this.speedMultiplier);
 
     for (const [locKey, locAnimated] of this.animatedLocs) {
-      if (hidden.size > 0 && hidden.has(this.animatedLocIds.get(locKey) ?? -1)) continue;
+      const source = this.animatedLocSources.get(locKey);
+      if (
+        source &&
+        (hiddenLocIds.has(source.location.id) ||
+          isGroundObjectHidden(source.location, source.locType, hiddenGroundObjects))
+      )
+        continue;
       const frameMeshes = this.animatedLocFrameMeshes.get(locKey);
       if (!frameMeshes || frameMeshes.length === 0) {
         log.warn('LocRenderer', `No frame meshes for ${locKey}`);
@@ -418,19 +468,29 @@ interface StaticLocRecipe {
 }
 
 /**
- * The static scenery's resident source, without the `excluded` LOC ids. Its own function so the
+ * The static scenery's resident source, without the `excluded` LOCs. Its own function so the
  * rebuild closure's scope holds the recipe and that set and nothing else: not the first build,
  * and not the staged models.
  */
 function createStaticLocSource(
   recipe: StaticLocRecipe,
-  excluded: ReadonlySet<number>,
+  excluded: ExcludedLocs,
   firstBuild: readonly MeshUploadData[],
 ): ImmutableMeshSource {
   return new ImmutableMeshSource(recipe.sourceId, firstBuild, () => {
     const staged = stageStaticLocModels(recipe, ({ locKey }) => recipe.animatedFallbacks.get(locKey) ?? null);
-    return finalizeStaticLocModels(excluded.size === 0 ? staged : staged.filter((model) => !excluded.has(model.locId)));
+    return finalizeStaticLocModels(withoutExcludedLocs(staged, excluded));
   });
+}
+
+function withoutExcludedLocs(
+  staged: readonly StagedLocModel[],
+  { locIds, groundObjectIds }: ExcludedLocs,
+): readonly StagedLocModel[] {
+  if (locIds.size === 0 && groundObjectIds.size === 0) return staged;
+  return staged.filter(
+    ({ locId, groundObject }) => !locIds.has(locId) && !(groundObject && groundObjectIds.has(locId)),
+  );
 }
 
 function sameLocIds(left: ReadonlySet<number>, right: ReadonlySet<number>): boolean {
@@ -574,6 +634,7 @@ function stageStaticLocModels(recipe: StaticLocRecipe, placeAnimated: PlaceAnima
       });
       const staticModel: StagedLocModel = {
         locId: location.id,
+        ...(isGroundObject(location) ? { groundObject: { decoration: isGroundDecoration(locType) } } : {}),
         model,
         modelMatrix,
         ambient: locType.ambient + 64,
