@@ -530,7 +530,7 @@ describe('the attack a special rides on', () => {
   // Death and Condemn are outside the rule.
   it('is declared for every special whose weapon category attacks by range or magic', () => {
     const RANGED = new Set(['bow', 'crossbow', 'thrown', 'chinchompa']);
-    const MAGIC = new Set(['staff', 'powered_staff']);
+    const MAGIC = new Set(['staff', 'powered_staff', 'powered_book']);
     for (const [id, def] of Object.entries(SPECIAL_ATTACK_REGISTRY)) {
       const category =
         findWeaponCategoryKey(Number(id)) ??

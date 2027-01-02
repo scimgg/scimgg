@@ -236,6 +236,10 @@ const baseProps: React.ComponentProps<typeof PluginsPanel> = {
   onArceuusTimersToggle: noop,
   arceuusTimers: PERSISTED_SETTINGS_DEFAULTS.arceuusTimers,
   onArceuusTimersChange: noop,
+  zoryasTomeStacksEnabled: PERSISTED_SETTINGS_DEFAULTS.zoryasTomeStacksEnabled,
+  onZoryasTomeStacksToggle: noop,
+  zoryasTomeStacks: PERSISTED_SETTINGS_DEFAULTS.zoryasTomeStacks,
+  onZoryasTomeStacksChange: noop,
   entityHiderEnabled: PERSISTED_SETTINGS_DEFAULTS.entityHiderEnabled,
   onEntityHiderToggle: noop,
   entityHider: PERSISTED_SETTINGS_DEFAULTS.entityHider,
@@ -870,6 +874,24 @@ describe('PluginsPanel Arceuus Timers', () => {
     rerender(<PluginsPanel {...props} arceuusTimers={{ ...defaults, [key]: false }} />);
     fireEvent.click(optionRow(row, label).querySelector('.setting-row__reset')!);
     expect(onArceuusTimersChange).toHaveBeenLastCalledWith(defaults);
+  });
+});
+
+describe("PluginsPanel Zorya's Tome Stacks", () => {
+  it('changes each option alone and credits the Hub plugin', () => {
+    const onZoryasTomeStacksChange = vi.fn();
+    const defaults = PERSISTED_SETTINGS_DEFAULTS.zoryasTomeStacks;
+    const { container } = render(<PluginsPanel {...baseProps} onZoryasTomeStacksChange={onZoryasTomeStacksChange} />);
+    const row = expandPluginRow(container, "Zorya's Tome Stacks");
+    expect(row.querySelector('.plugin-credit')?.textContent).toContain("Zorya's Tome Stacks by bop");
+
+    const [infobox, timer] = row.querySelectorAll('[role="checkbox"]');
+    fireEvent.click(infobox!);
+    expect(onZoryasTomeStacksChange).toHaveBeenLastCalledWith({ ...defaults, showInfobox: false });
+    fireEvent.click(timer!);
+    expect(onZoryasTomeStacksChange).toHaveBeenLastCalledWith({ ...defaults, showTimer: false });
+    fireEvent.change(row.querySelector('select')!, { target: { value: 'seconds' } });
+    expect(onZoryasTomeStacksChange).toHaveBeenLastCalledWith({ ...defaults, timerUnit: 'seconds' });
   });
 });
 

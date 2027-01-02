@@ -66,6 +66,7 @@ import type { SpecialAttackDef } from './specialAttacks/types';
 import { selectSecondarySpellTargets } from './spellAreaTargets';
 import { twinflameWeaknessSpell } from './twinflame';
 import { wearsRequiredPieces } from './wornPieces';
+import { afterZoryasTomeAttack, isZoryasTome } from './zoryasFlow';
 
 export interface PlayerAutoAttackDeps {
   world: WorldState;
@@ -351,7 +352,7 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
     return;
   }
   const attackKind = formulaStyleToAttackKind(formulaStyle);
-  const weaponMotion = manualCastSpell ? undefined : weaponAttackMotion(player, formulaStyle);
+  const weaponMotion = manualCastSpell ? undefined : weaponAttackMotion(player, formulaStyle, isSpecAttack);
 
   const spellId = attackResources.kind === 'spell' ? attackResources.spellId : activeSpell?.name;
   const conflictionAttack = resolveConflictionAttackIdentity({
@@ -530,6 +531,14 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
   // Only now, with this attack's damage already rolled above, so its own stack cannot boost it.
   if (!manualCastSpell && isSoulreaperAxe(player.equipment.weapon)) {
     player.soulreaper = afterSoulreaperAttack(player.soulreaper, deps.world.tick, isSpecAttack);
+  }
+  if (!manualCastSpell && isZoryasTome(player.equipment.weapon)) {
+    player.zoryasFlow = afterZoryasTomeAttack(player.zoryasFlow, deps.world.tick, {
+      isSpecialAttack: isSpecAttack,
+      successful:
+        primaryResult.hits[0]?.accurate === true &&
+        deps.encounterRules?.validateAttack?.(finalKind, npc.id, encounterCtx) !== false,
+    });
   }
   if (weaponMotion === 'right' || weaponMotion === 'left') player.ascensionCrossbowSide = weaponMotion;
 

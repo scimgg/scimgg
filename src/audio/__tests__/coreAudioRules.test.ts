@@ -993,6 +993,57 @@ describe('coreAudioRules', () => {
     expect(mockAudioEngine.play.mock.calls.map(([id, options]) => [id, options.delayMs])).toEqual(expected);
   });
 
+  // Recorded: a cast's 1460 comes only when it lands, the special's either way; `endtime = 35 + 5 * distance`.
+  it.each([
+    {
+      what: 'a landed cast',
+      usingSpecialAttack: false,
+      accurate: true,
+      expected: [
+        [12662, undefined],
+        [1460, 75 * 20],
+      ],
+    },
+    { what: 'a splashed cast', usingSpecialAttack: false, accurate: false, expected: [[12662, undefined]] },
+    {
+      what: 'a landed special',
+      usingSpecialAttack: true,
+      accurate: true,
+      expected: [
+        [12661, undefined],
+        [1460, 75 * 20],
+      ],
+    },
+    {
+      what: 'a splashed special',
+      usingSpecialAttack: true,
+      accurate: false,
+      expected: [
+        [12661, undefined],
+        [1460, 75 * 20],
+      ],
+    },
+  ])("plays Zorya's tome's sounds on $what", ({ usingSpecialAttack, accurate, expected }) => {
+    const player = createPlayer();
+    const event: GameEvent = {
+      type: 'attack_started',
+      eventId: 59,
+      tick: 0,
+      sourceId: 'player',
+      targetId: 'whisperer',
+      style: 'magic',
+      attackKind: 'magic_fire',
+      weaponId: 34725,
+      usingSpecialAttack,
+      impactDelayTicks: 3,
+      spellCast: { sourcePosition: [10, 18], targetPosition: [10, 10], targetSize: 1, accurate },
+    };
+
+    player.onEvents([event], [10, 18]);
+
+    expect(mockAudioEngine.play.mock.calls.map(([id, options]) => [id, options.delayMs])).toEqual(expected);
+  });
+
   it.each([
     // The weapon sweep capture, by tick.
     { what: 'Armadyl godsword', weaponId: 11802, attackKind: 'melee_slash', expected: [[3869, undefined]] }, // 892

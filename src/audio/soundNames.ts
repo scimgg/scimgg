@@ -204,6 +204,8 @@ export const SOUND_NAMES: Record<number, string> = {
   12655: 'Obligator Thrust (Impact)',
   12652: 'Obligator Smash (Prep)',
   12653: 'Obligator Smash (Whoosh)',
+  12662: "Zorya's Tome Attack",
+  12661: "Zorya's Tome Spec (Zorya's Flow)",
   12648: 'Ascension Crossbows Attack',
   2566: 'Unarmed Punch (Crimson Kisten)',
   11874: 'Crimson Kisten Swing (frame 5)',
@@ -461,5 +463,5 @@ export const ALL_SOUND_IDS: readonly number[] = [
   10329, 10330, 10331, 10332, 10333, 10334, 10335, 10336, 10337, 10338, 10341, 10342, 10343, 10344, 10345, 10346, 10347,
   10348, 10349, 10350, 10351, 10352, 10353, 10354, 10355, 10356, 10358, 10359, 10360, 10362, 10363, 10364, 10365, 10366,
   10367, 10368, 10370, 10371, 10372, 10373, 10374, 10375, 10601, 11414, 11871, 11872, 11873, 11874, 11875, 11997, 12645,
-  12648, 12652, 12653, 12654, 12655, 12657,
+  12648, 12652, 12653, 12654, 12655, 12657, 12661, 12662,
 ];

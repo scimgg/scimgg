@@ -54,6 +54,8 @@ export const REPLAY_PLUGIN_POLICY = {
   tileMarkers: 'markers',
   visualTicks: 'viewer',
   xpDrops: 'viewer',
+  // As Arceuus Timers: the count is recorded, showing it is up to the viewer.
+  zoryasTomeStacks: 'viewer',
   // Coordinates are recorded with the layout (`showCoordinates`); the other debug overlays are not.
   debugOverlays: 'mixed',
 } as const satisfies Record<PluginKey, ReplayPluginPolicy>;

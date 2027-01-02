@@ -6,10 +6,9 @@ names are from RuneLite (BSD-2-Clause), `runelite-api/src/main/java/net/runelite
 commit `31bc6440d20f26b0df355491bf03e6b20d78d77e`. Values marked **observed** are observed in game
 (community encounter recordings; see
 [the evidence doc](./weapon-wiki-gameval-evidence.md#community-encounter-recordings)), with counts;
-sounds are counted only on the recording's own player. The Obligator and the ascension crossbows are
+sounds are counted only on the recording's own player. All three are
 accepted with limitations (`WEAPON_VERIFICATION_LIMITATIONS` in `src/data/equipmentVerification.ts`),
-and their cache stats are checked against the wiki by `src/types/__tests__/equipmentStats.test.ts`.
-Zorya's tome is not implemented (see its section). The uncharged Obligator and the uncharged tome
+and their cache stats are checked against the wiki by `src/types/__tests__/equipmentStats.test.ts`. The uncharged Obligator and the uncharged tome
 are left out of the catalog (`EXCLUDED_EQUIPMENT_IDS` in `scripts/sync-osrs-data.ts`).
 
 Each weapon has body type A and body type B (`_FEMALE`) clips and graphics. The player model renders
@@ -78,69 +77,42 @@ graphic and sound, because both styles are crush.
 
 ## Zorya's tome
 
-Not implemented yet; removed from the simulator pending a better implementation. The notes below
-describe the removed implementation and stay as research.
+From [/w/Zorya's_tome](https://oldschool.runescape.wiki/w/Zorya%27s_tome) (read 2027-01-02):
 
-From [/w/Zorya's_tome](https://oldschool.runescape.wiki/w/Zorya%27s_tome) (rev 15405627):
+- Two-handed, 85 Magic, +45 magic, +1/+5/+5/+10 stab/slash/crush/magic defence, +15% magic damage, +2 prayer, speed 3, range 7. The cache agrees.
+- `CombatStyles|Powered Book`: Accurate and Longrange (range 9), the `powered_book` category. Its style icons are not mirrored, so its buttons show only their labels.
+- Maximum hit `floor(Magic / 3) - 10` (`poweredStaffData.ts`).
+- Zorya's flow, the special: 50% energy, +150% accuracy and +60% damage. A successful hit gives the next three attacks the same increases, at 2 ticks each instead of 3. The runes it is charged with are not tracked. Cast while attacks are stored, its own increases are +300% and +120%. At most five are stored, for 30 seconds, through weapon switches, and each one used restarts the 30 seconds. Teleporting clears them, but being moved to Zuk does not (user-confirmed), so the simulator's scripted teleports keep them.
+- Since 1 December 2026 the special has Longrange's +2 range too.
+- [/w/Successful_hit](https://oldschool.runescape.wiki/w/Successful_hit) (rev 15341618): a successful hit is one whose accuracy roll lands, even if it deals 0.
 
-- Two-handed, +45 magic, +1/+5/+5/+10 stab/slash/crush/magic defence, +15% magic damage, +2 prayer,
-  speed 3, range 7. The charged tome's cache stats agree. The uncharged tome's cache prayer bonus is
-  0, not the wiki's +2. The uncharged tome cannot attack, so it stays uncategorized and unoffered, like
-  the other uncharged powered weapons.
-- `CombatStyles|Powered Book`: Accurate and Longrange, the new `powered_book` category (range 9 on
-  Longrange). Its style icons are not mirrored, so its buttons show only their labels.
-- Maximum hit `floor(Magic / 3) - 10`, 18 at the 85 Magic requirement (`poweredStaffData.ts`). Below
-  30 Magic the formula goes negative; the simulator stops it at 0, so a landed cast deals the magic
-  minimum of 1.
-- Zorya's flow, the special: 50% energy, +150% accuracy and +60% damage. A successful hit gives "the
-  next three attacks from the tome" the same increases, "attacking every 2 ticks instead of every 3".
-  A special cast while those attacks are stored adds up to three more, to at most five. That cast's
-  own increases stack, to +300% and +120%. The stored attacks last 30 seconds, through weapon
-  switches, and each one used restarts the 30 seconds. "Teleporting clears any stored buffed
-  attacks." The page names no exception, so the simulator clears them on every teleport, including
-  an encounter's scripted one (`SimulationEngine.teleportPlayer`, such as the Inferno's move to Zuk).
-- Bug note: "The initial hit of Zorya's Flow does not benefit from the +2 attack range of the
-  Longrange attack style." (`SpecialAttackDef.withoutLongrangeRange`).
-- [/w/Successful_hit](https://oldschool.runescape.wiki/w/Successful_hit) (rev 15341618): a successful
-  hit is one whose accuracy roll lands, even if it deals 0.
+In the simulator (`src/core/combat/player/zoryasFlow.ts`), the stored attacks are `PlayerActor.zoryasFlow`. `processPlayerAutoAttack` updates them after the attack's rolls, and `getPlayerEffectiveCombatParams` gives the 2 ticks while any are stored. The increases come last on the attack roll and the max hit (`zoryasTomeProfile`). An empowered cast carries the weapon motion `empowered`, which picks its impact graphic.
 
-In the simulator (`src/core/combat/player/zoryasFlow.ts`): the stored attacks are `PlayerActor.zoryasFlow`,
-kept like the Soulreaper axe's stacks. `processPlayerAutoAttack` updates them after the attack's rolls,
-so a special's buff never boosts that special. `SimulationEngine` expires them in the player timer band,
-before the tick's attack. While attacks are stored, the tome attacks every 2 ticks
-(`resolvePlayerAttackParams`). The increases are a last accuracy and max-hit stage
-(`zoryasTomeProfile` in `playerAttackProfileSelection.ts`).
+**Recorded**: 32 casts and 11 specials of one player (body type B) in 5 Scim recordings at the Whisperer, 15 to 23 December 2026, and 14 casts and 2 specials on Lesser demons (2x2) on 2 January 2027. The game sends the stored count as varp 5926, which the Plugin Hub's Zorya's Tome Stacks also reads, with a 50-tick timer restarted when the count changes (bop, BSD-2-Clause, [`ZoryasTomePlugin.java`](https://github.com/bopsec/bop-plugins/blob/bdf02ff83ba32215c3ff4d7dfe804869739fb97a/src/main/java/com/example/ZoryasTomePlugin.java)):
 
-Simulator readings of what the wiki leaves open:
+| From | Attack | To | Seen |
+|---|---|---|---|
+| 0 | special lands | 3 | 7 |
+| 0 | special misses | 0 | 2 |
+| 2 | special lands | 4 (sent as 5, then 4) | 3 |
+| 3 | special misses | 2 | 1 |
+| 1 to 4 | cast, hit or miss | one less | 26 |
 
-- A special does not spend a stored attack.
-- A special keeps the tome's 3 ticks even while buffed (`attackSpeedOverride: 3`). **Observed**: the
-  next cast comes 3 ticks after 21 of 27 specials, and never sooner. The rest are later.
-- A missed special leaves the stored attacks as they were.
-- A buffed ordinary cast that misses still uses one up.
-
-**Observed**: 85 casts and 27 specials in 5 recordings. In the 3 runs of five uninterrupted casts
-after a special, the first three casts are each followed by the next one 2 ticks later. The fourth
-cast is followed 3 or more ticks later.
+So a special spends a stored attack like any other cast. Two landed specials in a row therefore leave five (3 - 1 + 3), which is user-confirmed. At the Whisperer, the next cast came 2 ticks after all three specials cast while empowered, and 3 after all eight others. The earlier reading, that a special spends none and always takes 3 ticks, was wrong.
 
 | Value | Id | Evidence |
 |---|---|---|
-| Cast | `TFA_HUMAN_ZORYA_TOME_ATTACK` 15139 with `VFX_ZORYA_TOME_STANDARD_SPOTANIM` 4433, height 0 | 85 casts |
-| Projectile | `VFX_ZORYA_TOME_PROJ` 4427: leaves at 30, heights 140/124, slope 25, start offset 75 | 75/75 attributed |
-| Special | `TFA_HUMAN_ZORYA_TOME_SPECIAL_ATTACK` 15140 with `VFX_ZORYA_TOME_SPEC_SPOTANIM` 4432 | 27 specials, the recording player's one dropping 50% |
-| Special projectile | `VFX_ZORYA_TOME_SPECIAL_PROJ` 4428, the cast's launch | 26/26 |
-| Flight | lands at `35 + 5 × distance` to the target's footprint | 54 of the 70 attributed casts (distance 1–9); the rest land 5 or 10 cycles later, against moving targets |
-| Idle, walk/turns, walk back, run | `_READY` 15135, `_WALK_F` 15136, `_WALK_B` 15137, `_RUN` 15138 | 27 pose sets |
-| Block | `TFA_HUMAN_ZORYA_TOME_DEFEND` 15141 | 21 blocks |
+| Cast | `TFA_HUMAN_ZORYA_TOME_ATTACK` 15139 with `VFX_ZORYA_TOME_STANDARD_SPOTANIM` 4433, height 0 | **observed**, 85 casts |
+| Special | `TFA_HUMAN_ZORYA_TOME_SPECIAL_ATTACK` 15140 with `VFX_ZORYA_TOME_SPEC_SPOTANIM` 4432 | **observed**, 27 specials |
+| Projectiles | `VFX_ZORYA_TOME_PROJ` 4427 and `_SPECIAL_PROJ` 4428: leave at 30, heights 140/124, slope 25, start offset 75 | **observed** 101/101, recorded 59/59 |
+| Flight | lands at `35 + 5 × distance` to the target's nearest tile | recorded 59/59, distance 1–9 |
+| Impact, as the projectile lands | 4429 at height 124 on a plain cast, 4431 at 124 on an empowered one, 4430 at 60 on the special; the splash 85 on a miss | recorded 17, 23 and 10; 9 splashes |
+| Idle, walk/turns, walk back, run | `_READY` 15135, `_WALK_F` 15136, `_WALK_B` 15137, `_RUN` 15138 | **observed**, 27 pose sets |
+| Block | `TFA_HUMAN_ZORYA_TOME_DEFEND` 15141 | **observed**, 21 blocks |
 
-Every recording was made after the 18 November 2026 change that made the tome's projectiles "travel
-faster and ... less affected by distance" (/w/Zorya's_tome § Changes). The impact graphics
-(`VFX_ZORYA_TOME_IMPACT` 4429 and the special's 4430 and 4431) are not drawn, because no height for
-them is established.
+The impact heights are counted from the target's ground, as Tumeken's shadow's same constant 124 is. They are the same on a 3x3 and a 2x2 target; that they count from the ground is an inference.
 
-Sounds, **observed**: `tfa_zaryas_tome_book_standard_attack_projectile_01` 12662 at 0 on all 5 of the
-recording player's casts, and `_special_attack_projectile_01` 12661 at 0 on its one special. That
-special also carried 1460 at 60 cycles. One observation does not establish it, so it is not played.
+Sounds, recorded: `tfa_zaryas_tome_book_standard_attack_projectile_01` 12662 at 0 on 32/32 casts, with 1460 as an area sound on arrival on the 26 that land. `_special_attack_projectile_01` 12661 at 0 on 11/11 specials, with 1460 on arrival to the player alone, landing or not. Splashes add 227.
 
 ## Ascension crossbows and bolts
 
@@ -198,10 +170,4 @@ shots, on either side, in place of the crossbows' shared 2695.
 - **Obligator splats.** The recordings occasionally show a second small hitsplat on a Thrust target,
   and 2–3 targets hit. The simulator makes one hitsplat per target, as the wiki describes.
 - **Uncharged Obligator.** It is not observed, so it is not offered.
-- **Zorya's tome**, for a future implementation:
-  - **Zorya's flow edge cases.** These are the readings listed above: a special while buffed, a
-    missed special, and expiry.
-  - **The tome's max hit at very low Magic.** The page gives only the formula; 0 below 30 Magic was
-    the removed implementation's floor.
-  - **Scripted teleports.** Whether the game's forced moves (the Zuk intro's) clear the buff is not
-    established; the wiki's plain "Teleporting" was read to include them.
+- **Zorya's tome.** Not observed: the stored attacks running out after 30 seconds.

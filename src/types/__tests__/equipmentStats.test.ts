@@ -326,6 +326,21 @@ describe.skipIf(skipWithoutRealCache('pinned'))('wiki bonuses against the pinned
         attackRange: 1,
       },
     ],
+    // /w/Zorya's_tome.
+    [
+      34725,
+      {
+        attackMagic: 45,
+        defenceStab: 1,
+        defenceSlash: 5,
+        defenceCrush: 5,
+        defenceMagic: 10,
+        magicDamage: 15,
+        prayer: 2,
+        attackSpeed: 3,
+        attackRange: 7,
+      },
+    ],
     // /w/Ascension_crossbows (rev 15411492) and the bolts' pages: +53 for the plain bolts, +58 the rest.
     [
       34681,

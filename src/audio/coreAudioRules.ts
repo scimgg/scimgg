@@ -519,6 +519,15 @@ const OBLIGATOR_SMASH = [
   { id: 12653, delayCycles: 30 },
 ];
 const OBLIGATOR_WEAPONS = weaponFamily(34715);
+/**
+ * Zorya's tome: `tfa_zaryas_tome_book_standard_attack_projectile_01` at 0 on 32/32 recorded casts, with 1460 at
+ * the target as the projectile arrives on the 26 that land. The special's `_special_attack_projectile_01`
+ * at 0 on 11/11, with 1460 on arrival sent to the player alone, landing or not. A splash has its own sound.
+ */
+const ZORYAS_TOME_ATTACK = 12662;
+const ZORYAS_TOME_SPEC = 12661;
+const ZORYAS_TOME_IMPACT = 1460;
+const ZORYAS_TOME_WEAPONS = weaponFamily(34725);
 const ASCENSION_CROSSBOWS_ATTACK = 12648;
 const ASCENSION_CROSSBOWS_WEAPONS = weaponFamily(34681);
 /**
@@ -738,6 +747,16 @@ function condemnSounds(event: PlayerAttack): SoundRuleValue {
   ];
 }
 
+function zoryasTomeSounds(event: PlayerAttack, weaponId: number): SoundRuleValue {
+  const cast = event.spellCast;
+  const timing = getProjectileTiming(weaponId);
+  const sound = event.usingSpecialAttack === true ? ZORYAS_TOME_SPEC : ZORYAS_TOME_ATTACK;
+  if (!cast || !timing) return sound;
+  if (event.usingSpecialAttack !== true) return castWithTargetImpact(sound, ZORYAS_TOME_IMPACT, cast, timing);
+  const distance = chebyshevDistanceToRect(...cast.sourcePosition, ...cast.targetPosition, cast.targetSize);
+  return [sound, { id: ZORYAS_TOME_IMPACT, delayCycles: calculateProjectileEndTime(timing, distance) }];
+}
+
 /**
  * A cast sound, plus its impact as a `sound_area` on the target's tile when the cast lands, delayed to
  * the moment its projectile arrives. A cast without a snapshot, or one that splashes, plays the cast
@@ -801,6 +820,7 @@ function resolvePlayerAttackSound(event: GameEvent): SoundRuleValue | null {
         PROJ_ANIM_TIMINGS.tumekens_shadow,
       );
     }
+    if (ZORYAS_TOME_WEAPONS.has(weaponId)) return zoryasTomeSounds(event, weaponId);
     if (usingSpecialAttack) {
       if (TOXIC_BLOWPIPE_WEAPONS.has(weaponId)) return TOXIC_BLOWPIPE_SPEC;
       if (DRAGON_CLAWS_WEAPONS.has(weaponId)) return DRAGON_CLAWS_SPEC;
@@ -939,6 +959,9 @@ const PLAYER_ATTACK_PRELOAD_IDS: number[] = [
   BLUE_MOON_SPEAR_SPEC,
   ...OBLIGATOR_THRUST.map((sound) => sound.id),
   ...OBLIGATOR_SMASH.map((sound) => sound.id),
+  ZORYAS_TOME_ATTACK,
+  ZORYAS_TOME_SPEC,
+  ZORYAS_TOME_IMPACT,
   ASCENSION_CROSSBOWS_ATTACK,
   TRIDENT_IMPACT,
   ...[...Object.values(STYLE_ATTACK_SOUNDS), POLEARM_STYLE_SOUNDS].flatMap((byKind) =>

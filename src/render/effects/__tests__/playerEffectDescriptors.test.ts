@@ -75,6 +75,60 @@ describe('weapon effect timing', () => {
     expect(projectileEndCycle(projectile)).toBe(end);
   });
 
+  // Recorded on every landed cast and splash (weaponCombatVisuals.ts).
+  it.each([
+    {
+      what: 'a cast',
+      special: false,
+      motion: undefined,
+      accurate: true,
+      graphic: 4433,
+      projectile: 4427,
+      hit: [4429, 124],
+    },
+    {
+      what: 'an empowered cast',
+      special: false,
+      motion: 'empowered',
+      accurate: true,
+      graphic: 4433,
+      projectile: 4427,
+      hit: [4431, 124],
+    },
+    {
+      what: 'the special',
+      special: true,
+      motion: undefined,
+      accurate: true,
+      graphic: 4432,
+      projectile: 4428,
+      hit: [4430, 60],
+    },
+    {
+      what: 'a splash',
+      special: true,
+      motion: undefined,
+      accurate: false,
+      graphic: 4432,
+      projectile: 4428,
+      hit: [85, 124],
+    },
+  ] as const)("draws Zorya's tome's graphics on $what", ({ special, motion, accurate, graphic, projectile, hit }) => {
+    const frame = shot(34725, special);
+    const event = {
+      ...frame.events[0],
+      style: 'magic' as const,
+      ammoId: undefined,
+      weaponMotion: motion,
+      spellCast: { sourcePosition: [0, 0], targetPosition: [3, 0], targetSize: 1, accurate } as const,
+    };
+    const effects = describePlayerEffects({ ...frame, events: [event] });
+    expect(effects).toContainEqual(expect.objectContaining({ kind: 'graphic', spotAnimId: graphic }));
+    expect(effects.find((effect) => effect.kind === 'projectile')).toMatchObject({
+      visuals: { projectileId: projectile, hitSpotanim: hit[0], hitSpotanimHeight: hit[1] },
+    });
+  });
+
   // Gameval-named (weaponCombatVisuals.ts): the player graphic carries the throw's frame sounds.
   it.each([
     { weaponId: 28922, special: false, graphic: 2734, projectileId: 2729 },

@@ -12,6 +12,7 @@ import {
 } from '../../types/playerState';
 import type { SimulationState } from '../../types/simulation';
 import { SPELLBOOK_DISPLAY_NAMES } from '../../types/spellbook';
+import { DEFAULT_ZORYAS_TOME_STACKS_OPTIONS, type ZoryasTomeStacksOptions } from '../../types/zoryasTomeStacks';
 import {
   resolveTickColor,
   type TickColorOverrides,
@@ -31,6 +32,8 @@ export interface InfoBoxSettings {
   tickCounterNumber?: TickCounterNumber;
   /** The Arceuus Timers plugin's boxes: null while it is off, all of them when unset. */
   arceuusTimers?: ArceuusTimersOptions | null;
+  /** The Zorya's Tome Stacks plugin's box: null while it is off, its defaults when unset. */
+  zoryasTomeStacks?: ZoryasTomeStacksOptions | null;
   /** Visual: whether the outline is drawn on ALL infobox text (used when enabled). */
   infoboxTextOutlineEnabled?: boolean;
   /** Visual: outline color applied to ALL infobox text (not selection). */
@@ -269,6 +272,20 @@ export function selectInfoboxes(state: SimulationState, settings?: InfoBoxSettin
 
   const arceuusTimers = settings?.arceuusTimers === undefined ? DEFAULT_ARCEUUS_TIMERS_OPTIONS : settings.arceuusTimers;
   if (arceuusTimers) infoboxes.push(...arceuusInfoboxes(state, arceuusTimers));
+
+  const zoryasTomeStacks =
+    settings?.zoryasTomeStacks === undefined ? DEFAULT_ZORYAS_TOME_STACKS_OPTIONS : settings.zoryasTomeStacks;
+  if (zoryasTomeStacks?.showInfobox && state.zoryasFlow) {
+    const { attacks, ticksRemaining: flowTicks } = state.zoryasFlow;
+    infoboxes.push({
+      id: 'zoryas-tome-stacks',
+      itemId: INFOBOX_ITEM_IDS.zoryasTome,
+      // A count, as Death Charge's: `ticksRemaining` would replace it with the timer.
+      text: attacks.toString(),
+      tooltipTitle: "Zorya's tome stacks",
+      tooltipDetail: `${attacks} empowered ${attacks === 1 ? 'attack' : 'attacks'} stored (${formatTicksToClock(flowTicks)} remaining)`,
+    });
+  }
 
   // Two boxes that can show together, as RuneLite's timers plugin has them (`TimersAndBuffsPlugin`,
   // VENGEANCE_ACTIVE and VENGEANCE): an unspent cast outlives its cooldown. It draws the live cast with the

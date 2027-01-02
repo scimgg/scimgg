@@ -298,6 +298,11 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
     postHitEffects: [{ effect: 'drain_magic_defence' }],
   },
 
+  // ZORYAS_TOME — Zorya's flow: 50% energy (/w/Zorya's_tome § Special attack); what it does is in
+  // `zoryasFlow.ts`. TFA_HUMAN_ZORYA_TOME_SPECIAL_ATTACK (RuneLite gameval, commit 31bc6440). Its graphics
+  // are in `weaponCombatVisuals.ts`.
+  34725: { energyCost: 50, attackType: 'magic', profile: 'zoryasFlow', animationId: 15140 },
+
   // PURGING_STAFF
   29594: {
     energyCost: 25,

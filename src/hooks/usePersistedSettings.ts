@@ -78,6 +78,11 @@ import {
   parseWhispererAdditionsOptions,
   type WhispererAdditionsOptions,
 } from '../types/whispererAdditions';
+import {
+  DEFAULT_ZORYAS_TOME_STACKS_OPTIONS,
+  parseZoryasTomeStacksOptions,
+  type ZoryasTomeStacksOptions,
+} from '../types/zoryasTomeStacks';
 import type { GpuStatus } from '../util/gpuDetection';
 import { isAppleTouchDevice } from '../util/mobileDetection';
 import { isStorageNamespaced, loadSetting, saveSetting } from '../util/storage';
@@ -574,6 +579,9 @@ export interface PersistedSettings {
   /** Arceuus Timers plugin (the plugin-hub one), on by default: the switch, and which infoboxes it shows. Presentation only. */
   arceuusTimersEnabled: boolean;
   arceuusTimers: ArceuusTimersOptions;
+  /** Zorya's Tome Stacks plugin (the plugin-hub one), on by default: the switch, and its options. Presentation only. */
+  zoryasTomeStacksEnabled: boolean;
+  zoryasTomeStacks: ZoryasTomeStacksOptions;
   /** Entity Hider plugin (RuneLite's): the switch, and what it hides while on. Presentation only. */
   entityHiderEnabled: boolean;
   entityHider: EntityHiderOptions;
@@ -904,6 +912,8 @@ export const PERSISTED_SETTINGS_DEFAULTS: PersistedSettings = {
   animationSmoothingEnabled: false,
   arceuusTimersEnabled: true,
   arceuusTimers: DEFAULT_ARCEUUS_TIMERS_OPTIONS,
+  zoryasTomeStacksEnabled: true,
+  zoryasTomeStacks: DEFAULT_ZORYAS_TOME_STACKS_OPTIONS,
   entityHiderEnabled: false,
   entityHider: DEFAULT_ENTITY_HIDER_OPTIONS,
   tzhaarHpTrackerEnabled: false,
@@ -1450,6 +1460,8 @@ const PersistedSettingsShape = {
   animationSmoothingEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.animationSmoothingEnabled),
   arceuusTimersEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.arceuusTimersEnabled),
   arceuusTimers: z.unknown().transform(parseArceuusTimersOptions),
+  zoryasTomeStacksEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.zoryasTomeStacksEnabled),
+  zoryasTomeStacks: z.unknown().transform(parseZoryasTomeStacksOptions),
   entityHiderEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.entityHiderEnabled),
   entityHider: z.unknown().transform(parseEntityHiderOptions),
   tzhaarHpTrackerEnabled: z.boolean().catch(PERSISTED_SETTINGS_DEFAULTS.tzhaarHpTrackerEnabled),

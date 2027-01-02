@@ -7,18 +7,21 @@ import { getHitDelayModel, getProjectileTiming } from '../weaponCombatData';
 import { isAscensionCrossbows, nextAscensionCrossbowSide } from './ascensionCrossbows';
 import { obligatorMotion } from './obligator';
 import type { SpecialAttackDef } from './specialAttacks/types';
+import { isZoryasFlowAttack } from './zoryasFlow';
 
 /** The motion of the weapon's next attack, for the weapons that alternate or have more than one; not a manual cast's. */
 export function weaponAttackMotion(
-  player: Pick<PlayerActor, 'equipment' | 'selectedAttackStyleIndex' | 'ascensionCrossbowSide'>,
+  player: Pick<PlayerActor, 'equipment' | 'selectedAttackStyleIndex' | 'ascensionCrossbowSide' | 'zoryasFlow'>,
   formulaStyle: CombatFormulaStyle,
+  isSpecialAttack: boolean,
 ): WeaponMotion | undefined {
   if (isAscensionCrossbows(player.equipment.weapon) && formulaStyle === 'ranged') {
     return nextAscensionCrossbowSide(player.ascensionCrossbowSide);
   }
-  return formulaStyle.startsWith('melee_')
-    ? obligatorMotion(player.equipment.weapon, player.selectedAttackStyleIndex)
-    : undefined;
+  if (formulaStyle.startsWith('melee_')) {
+    return obligatorMotion(player.equipment.weapon, player.selectedAttackStyleIndex);
+  }
+  return !isSpecialAttack && isZoryasFlowAttack(player.equipment.weapon, player.zoryasFlow) ? 'empowered' : undefined;
 }
 
 export interface PlayerAttackImpact {

@@ -1,5 +1,6 @@
 import type React from 'react';
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { isZoryasTome } from '../../core/combat/player/zoryasFlow';
 import type { ReplayClickType } from '../../core/ReplayRecorder';
 import { isEquipInventoryAction } from '../../data/equipInventoryActions';
 import type { ItemActionOption } from '../../data/itemEffects';
@@ -13,6 +14,7 @@ import { getItemSpriteUrl } from '../../services/ItemSpriteService';
 import type { Inventory, InventoryItem } from '../../types/inventory';
 import { INVENTORY_SIZE, isStackableItem } from '../../types/inventory';
 import { type MenuEntrySwapControls, menuEntrySwapContext } from '../../types/menuEntrySwaps';
+import type { ZoryasTomeItemText } from '../../types/zoryasTomeStacks';
 import { unstretchedClientPoint } from '../../util/viewportBounds';
 import { buildInventoryContextMenu, resolveInventoryClick, useContextMenu } from '../ContextMenu';
 import type { InventoryMenuCallbacks, InventoryTagMenuContext } from '../ContextMenu/contextMenuBuilders';
@@ -34,6 +36,8 @@ interface InventoryContentProps {
   objTypeLoader?: ObjTypeLoader;
   inventoryTags?: Record<string, string>;
   showInventoryTags?: boolean;
+  /** What the Zorya's Tome Stacks plugin writes on a Zorya's tome, or null. */
+  zoryasTomeText?: ZoryasTomeItemText | null;
   antiDragEnabled?: boolean;
   dragOnShiftOnly?: boolean;
   antiDragDelay?: number;
@@ -70,6 +74,19 @@ const START_Y = PANEL_INSET + 8;
  */
 const GRID_X = START_X - (SLOT_WIDTH - ITEM_W) / 2;
 const GRID_Y = START_Y - (SLOT_HEIGHT - ITEM_H) / 2;
+
+/** Plugin text on an item, as RuneLite's `TextComponent` draws it: white small face, black shadow. */
+const ITEM_TEXT_STYLE: React.CSSProperties = {
+  position: 'absolute',
+  zIndex: 2,
+  fontFamily: '"RuneScape Small", sans-serif',
+  fontSize: 16,
+  lineHeight: '16px',
+  color: '#ffffff',
+  textShadow: '1px 1px 0 #000',
+  WebkitFontSmoothing: 'none',
+  pointerEvents: 'none',
+};
 
 const DRAG_TIME_THRESHOLD_MS = 100;
 const DRAG_PIXEL_THRESHOLD = 5;
@@ -125,6 +142,7 @@ export const InventoryContent: React.FC<InventoryContentProps> = ({
   objTypeLoader,
   inventoryTags,
   showInventoryTags,
+  zoryasTomeText,
   antiDragEnabled,
   dragOnShiftOnly,
   antiDragDelay,
@@ -410,8 +428,19 @@ export const InventoryContent: React.FC<InventoryContentProps> = ({
   // Stacks never deplete, so a stack shows ∞ in the corner where the game prints its
   // count (rows 0-8 of the item box). It is keyed on the item, not a quantity, because
   // loadout and unequipped stacks carry none.
-  const renderStackMark = (slot: InventoryItem) =>
-    isStackableItem(slot.id, slot.quantity, objTypeLoader) ? <UnlimitedMark top={0} left={0} /> : null;
+  const renderItemMark = (slot: InventoryItem) => {
+    if (zoryasTomeText && isZoryasTome(slot.id)) {
+      return (
+        <>
+          <span style={{ ...ITEM_TEXT_STYLE, top: 0, left: 2 }}>{zoryasTomeText.count}</span>
+          {zoryasTomeText.timer !== null && (
+            <span style={{ ...ITEM_TEXT_STYLE, bottom: 0, right: 2 }}>{zoryasTomeText.timer}</span>
+          )}
+        </>
+      );
+    }
+    return isStackableItem(slot.id, slot.quantity, objTypeLoader) ? <UnlimitedMark top={0} left={0} /> : null;
+  };
 
   // A slot's own sprite, for the two cases the shared layer cannot paint: a tagged item
   // (its outline is four CSS drop-shadows) and the drag ghost (it moves every frame).
@@ -455,7 +484,7 @@ export const InventoryContent: React.FC<InventoryContentProps> = ({
         // panel scale — not two.
         scale={tagColor ? 1 : undefined}
       />
-      {renderStackMark(slot)}
+      {renderItemMark(slot)}
     </>
   );
 
@@ -568,7 +597,7 @@ export const InventoryContent: React.FC<InventoryContentProps> = ({
             {slot &&
               (() => {
                 const tagColor = showInventoryTags ? inventoryTags?.[slot.id.toString()] : undefined;
-                return tagColor ? renderItemContent(slot, tagColor) : renderStackMark(slot);
+                return tagColor ? renderItemContent(slot, tagColor) : renderItemMark(slot);
               })()}
           </button>
         );

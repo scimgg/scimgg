@@ -487,6 +487,15 @@ describe('toSimulationState', () => {
     expect(toSimulationState(world, engineSnapshot).soulreaperStacks).toBe(3);
   });
 
+  it("reports Zorya's flow and its time left only while any is stored", () => {
+    const player = makePlayer();
+    world.actors.set('player', player);
+    expect(toSimulationState(world, engineSnapshot)).not.toHaveProperty('zoryasFlow');
+
+    player.zoryasFlow = { attacks: 5, expiresTick: world.tick + 50 };
+    expect(toSimulationState(world, engineSnapshot).zoryasFlow).toEqual({ attacks: 5, ticksRemaining: 50 });
+  });
+
   describe('NPC movement and facing facts', () => {
     // B:2208 sim tiles: a run (24,39) -> (23,40) -> (23,41).
     it('publishes a multi-step path and omits a one-step or empty one', () => {

@@ -34,6 +34,12 @@ import { isolatedScytheMaximumFractions, isScythe, type ScytheMaximumFractions }
 import { SOULREAPER_MAX_STACKS } from './soulreaper';
 import { getSpecialAttackDef } from './specialAttacks/registry';
 import { isTwinflameDoubleCast, TWINFLAME_SECOND_HIT } from './twinflame';
+import {
+  ZORYAS_FLOW_ACCURACY,
+  ZORYAS_FLOW_DAMAGE,
+  ZORYAS_FLOW_STACKED_ACCURACY,
+  ZORYAS_FLOW_STACKED_DAMAGE,
+} from './zoryasFlow';
 
 const DUAL_MACUAHUITL_IDS: ReadonlySet<number> = new Set([28997, 29850]);
 const SCORCHING_BOW_IDS: ReadonlySet<number> = new Set([29591]);
@@ -472,6 +478,8 @@ export type PlayerAttackProfileSelectionInput = {
   readonly weaponMotion?: WeaponMotion | undefined;
   /** The target's tiles in the Obligator Thrust's 3x1 range (`obligatorRangeTiles`); unknown is none. */
   readonly obligatorRangeTiles?: number | undefined;
+  /** Whether Zorya's flow empowers this attack (`zoryasFlow.ts`); unknown is false. */
+  readonly zoryasFlowActive?: boolean | undefined;
   /** This target's shares of a Scythe swing after secondary targets have been selected. */
   readonly scytheMaximumFractions?: ScytheMaximumFractions | undefined;
   /** Whether Shield Bash hits this target twice (`selectShieldBashTargets`). Unknown is false. */
@@ -612,6 +620,7 @@ function selectBasePlayerAttackProfile(input: PlayerAttackProfileSelectionInput)
   if (isObligator(input.weaponId) && input.weaponMotion === 'thrust' && input.formulaStyle === 'melee_crush') {
     return obligatorThrustProfile(input);
   }
+  if (input.zoryasFlowActive === true) return zoryasTomeProfile(input, ZORYAS_FLOW_ACCURACY, ZORYAS_FLOW_DAMAGE);
   if (input.weaponId === OSMUMTENS_FANG_ID) return fangOrdinaryProfile(input);
   if (input.weaponId === undefined) return ORDINARY_ATTACK_PROFILE;
   if (input.weaponId === TONALZTICS_ID) return tonalzticsProfile(input);
@@ -705,6 +714,10 @@ function selectSpecialAttackProfile(input: PlayerAttackProfileSelectionInput): P
       return SARADOMIN_GODSWORD_PROFILE;
     case 'toxicBlowpipe':
       return TOXIC_BLOWPIPE_PROFILE;
+    case 'zoryasFlow':
+      return input.zoryasFlowActive === true
+        ? zoryasTomeProfile(input, ZORYAS_FLOW_STACKED_ACCURACY, ZORYAS_FLOW_STACKED_DAMAGE)
+        : zoryasTomeProfile(input, ZORYAS_FLOW_ACCURACY, ZORYAS_FLOW_DAMAGE);
     case 'eyeOfAyak':
       return EYE_OF_AYAK_PROFILE;
     case 'eviscerate':
@@ -1084,6 +1097,23 @@ function twinflameDoubleCastProfile(input: PlayerAttackProfileSelectionInput): P
         grantsExperience: false,
       },
     ],
+  };
+}
+
+/** A Zorya's tome cast with Zorya's flow's increases last on the attack roll and the max hit, after every gear bonus. */
+function zoryasTomeProfile(
+  input: PlayerAttackProfileSelectionInput,
+  accuracy: FormulaRatio,
+  damage: FormulaRatio,
+): PlayerAttackProfile {
+  const stages = ordinaryModifierStages(toOrdinaryModifierInput(input));
+  return {
+    kind: 'singleHit',
+    maxHit: toMaxHitProfile([...stages.maxHitStages, damage]),
+    hit: {
+      accuracy: { kind: 'standard', attackRollStages: [...stages.attackRollStages, accuracy] },
+      damage: { kind: 'uniformToMaxHit' },
+    },
   };
 }
 

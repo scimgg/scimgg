@@ -1659,6 +1659,25 @@ const PLUGIN_ENTRIES: SearchEntry[] = [
     description: 'Sets the size of the XP drop text and skill icons.',
     keywords: ['text size', 'xp drop size', 'icon size', 'bigger', 'larger', 'smaller'],
   }),
+
+  plugin('zoryasTomeStacks', "Zorya's Tome Stacks", {
+    keywords: ['zorya', 'tome', 'book', 'stacks', 'stored attacks', "zorya's flow", 'empowered', 'infobox'],
+  }),
+  pluginOption('zoryasTomeStacks', "Zorya's Tome Stacks", 'Show infobox', {
+    resultTitle: "Show Zorya's tome infobox",
+    description: 'Shows the stored attacks in an infobox.',
+    keywords: ['info box', 'counter'],
+  }),
+  pluginOption('zoryasTomeStacks', "Zorya's Tome Stacks", 'Show inventory timer', {
+    resultTitle: "Show Zorya's tome inventory timer",
+    description: 'Counts down on the tome in your inventory until the stored attacks expire.',
+    keywords: ['countdown', 'expire', 'time left'],
+  }),
+  pluginOption('zoryasTomeStacks', "Zorya's Tome Stacks", 'Timer unit', {
+    resultTitle: "Zorya's tome timer unit",
+    description: 'Counts the time left in ticks or seconds.',
+    keywords: ['ticks', 'seconds'],
+  }),
 ];
 
 export const SETTINGS_SEARCH_ENTRIES: readonly SearchEntry[] = [...SETTINGS_ENTRIES, ...PLUGIN_ENTRIES];

@@ -53,6 +53,7 @@ export const PLUGIN_DESCRIPTIONS = {
   tileMarkers: "Marks and labels tiles, like RuneLite's Ground Markers.",
   visualTicks: 'Lights up one shape per game tick in a repeating cycle.',
   xpDrops: 'Shows XP drops as you fight.',
+  zoryasTomeStacks: "Shows the empowered attacks your Zorya's tome has stored.",
   // Development builds only.
   debugOverlays: 'Overlays for developing the simulator.',
 } as const satisfies Record<string, string>;

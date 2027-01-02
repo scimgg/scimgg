@@ -154,7 +154,9 @@ export interface PartnerBootstrap {
 // Version 45: the player's accuracy and damage rules were corrected throughout, mostly by the wiki's articles and DPS
 // calculator (docs/architecture/damage-model.md). NPCs take venom and recover every drained level, and the Elysian and
 // Justiciar reduce an NPC's hits. Version 44 plays back only.
-export const ENGINE_RUN_BOOTSTRAP_VERSION = 45;
+// Version 46: Zorya's tome (34725) attacks with Powered Book styles and has Zorya's flow; an imported setup could
+// already carry it, which attacked as if unarmed before. Version 45 plays back only.
+export const ENGINE_RUN_BOOTSTRAP_VERSION = 46;
 
 export interface EngineRunConfig {
   completionOwnership: EncounterCompletionOwnership;

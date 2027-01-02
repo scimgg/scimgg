@@ -30,4 +30,6 @@ export const INFOBOX_ITEM_IDS = {
   smellingSalts: 27343,
   silkDressing: 27323,
   blessedCrystalScarab: 27335,
+  /** Zorya's tome, as the Plugin Hub's Zorya's Tome Stacks paints its counter. */
+  zoryasTome: 34725,
 } as const;

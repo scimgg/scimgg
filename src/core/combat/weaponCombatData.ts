@@ -25,6 +25,7 @@ import type { CombatFormulaStyle, RangedDefenceType } from './formulaTypes';
 import type { HitDelayModel } from './hitDelay';
 import { PROJ_ANIM_TIMINGS, type ProjAnimTiming } from './hitDelay';
 import { TWINFLAME_STAFF } from './player/twinflame';
+import { isZoryasFlowAttack, ZORYAS_FLOW_ATTACK_SPEED, type ZoryasFlowState } from './player/zoryasFlow';
 
 export { getPoweredStaffBaseMaxHit } from './poweredStaffData';
 
@@ -34,6 +35,7 @@ const CATEGORY_HIT_DELAY: Record<string, HitDelayModel> = {
   thrown: 'thrown',
   chinchompa: 'thrown',
   powered_staff: 'magic',
+  powered_book: 'magic',
   extending_chain_mace: 'melee',
   staff: 'melee',
   bladed_staff: 'melee',
@@ -161,6 +163,7 @@ export function getPlayerEffectiveCombatParams(player: {
   equipment: { weapon?: number };
   selectedAttackStyleIndex: number;
   combatSupplies?: { readonly selectedSpell: string | null; readonly spellbook: SpellbookType };
+  zoryasFlow?: ZoryasFlowState;
 }): EffectiveCombatParams {
   const params = getEffectiveCombatParams(
     player.equipmentStats.attackSpeed,
@@ -181,6 +184,7 @@ export function getPlayerEffectiveCombatParams(player: {
     params.attackRange = spell.attackRange;
     params.attackSpeed = getSpellCastSpeed(player.equipment.weapon, spell.spellbook, 'autocast');
   }
+  if (isZoryasFlowAttack(player.equipment.weapon, player.zoryasFlow)) params.attackSpeed = ZORYAS_FLOW_ATTACK_SPEED;
 
   return params;
 }
@@ -263,6 +267,9 @@ const ITEM_PROJ_TIMING_OVERRIDE: Record<number, ProjAnimTiming> = {
   12926: { ...PROJ_ANIM_TIMINGS.thrown, progress: 105 },
   27275: PROJ_ANIM_TIMINGS.tumekens_shadow,
   31113: PROJ_ANIM_TIMINGS.eye_of_ayak,
+  // Zorya's tome, cast and special alike: `endtime = 35 + 5 * distance` to the target's nearest tile on
+  // 59/59 recorded casts (d 1-9).
+  34725: { delay: 30, lengthAdjustment: 5, stepMultiplier: 5, progress: 75 },
   30070: PROJ_ANIM_TIMINGS.magic_spell,
   27665: ACCURSED_SCEPTRE_TIMING,
   // Venator bow: `endtime = 46 + 2 * distance` to the target's nearest tile on 124/124 shots in the three

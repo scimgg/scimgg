@@ -142,6 +142,7 @@ export type SpecialAttackProfileKey =
   | 'zamorakGodsword'
   | 'toxicBlowpipe'
   | 'eyeOfAyak'
+  | 'zoryasFlow'
   | 'eviscerate'
   | 'flamesOfRalos'
   | 'brutalSwing'

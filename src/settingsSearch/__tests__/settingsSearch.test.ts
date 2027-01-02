@@ -130,6 +130,7 @@ describe('search over the sidebar index', () => {
     ['overhead timer', ['plugins.attackTimerMetronome', 'plugins.tickCounter']],
     ['attack cycle', ['plugins.attackTimerMetronome']],
     ['arceuus', ['plugins.arceuusTimers']],
+    ['zorya', ['plugins.zoryasTomeStacks']],
     ['thrall', ['plugins.arceuusTimers.show-thrall-timer', 'plugins.arceuusTimers.show-thrall-cooldown']],
     ['death charge', ['plugins.arceuusTimers', 'plugins.arceuusTimers.show-death-charge-cooldown']],
     ['mark of darkness', ['plugins.arceuusTimers.show-mark-of-darkness-cooldown']],

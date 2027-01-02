@@ -961,6 +961,20 @@ describe('SimulationEngine equipment effects', () => {
     expect(swapped?.elementalWeakness).toMatchObject({ element: 'fire', applied: true });
   });
 
+  it("rates Zorya's tome's empowered attacks at 2 ticks and with their bonuses", () => {
+    const engine = makeYamaEngine();
+    engine.setEquipment({ weapon: 34725 });
+    const plain = engine.getAdjustedTheoreticalDps();
+    const player = engine['worldState'].getPlayer();
+    if (!player) throw new Error('missing player');
+    player.zoryasFlow = { attacks: 3, expiresTick: 1000 };
+    const empowered = engine.getAdjustedTheoreticalDps();
+
+    expect(plain?.attackSpeedTicks).not.toBe(2);
+    expect(empowered?.attackSpeedTicks).toBe(2);
+    expect(empowered?.maximumRolledDamagePerAttack).toBeGreaterThan(plain?.maximumRolledDamagePerAttack ?? Infinity);
+  });
+
   it("reports the Sanguinesti staff's leech as its proc, per attack, with its +8 in the max hit", () => {
     const engine = makeYamaEngine();
     engine.setEquipment({ weapon: 22323 });
@@ -2769,6 +2783,25 @@ describe('SimulationEngine scripted player control', () => {
     engine.advanceTick(TARGET);
     expect(engine.didLastTickDiscardWalkTarget()).toBe(false);
     expect(player(engine).position).not.toEqual(LANDING);
+  });
+
+  // Being moved to Zuk keeps them (user-confirmed), unlike the player's own teleports (/w/Zorya's_tome).
+  it("keeps Zorya's flow through a scripted teleport, until its 30 seconds are up", () => {
+    const { engine, encounter } = makeScriptedEngine();
+    encounter.teleports.set(3, { position: LANDING, facing: 1024 });
+    player(engine).zoryasFlow = { attacks: 3, expiresTick: 1000 };
+    engine.advanceTick(TARGET);
+    engine.advanceTick(TARGET);
+    expect(player(engine).zoryasFlow).toBeDefined();
+    engine.advanceTick(TARGET);
+    expect(player(engine).position).toEqual(LANDING);
+    expect(player(engine).zoryasFlow).toEqual({ attacks: 3, expiresTick: 1000 });
+
+    player(engine).zoryasFlow = { attacks: 3, expiresTick: 5 };
+    engine.advanceTick(TARGET);
+    expect(player(engine).zoryasFlow).toBeDefined();
+    engine.advanceTick(TARGET);
+    expect(player(engine).zoryasFlow).toBeUndefined();
   });
 
   it('locks only the current tick with an unlock tick one past it, dropping that tick’s inputs', () => {

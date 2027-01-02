@@ -103,6 +103,11 @@ import {
   type WhispererAdditionsOptions,
 } from '../types/whispererAdditions';
 import {
+  DEFAULT_ZORYAS_TOME_STACKS_OPTIONS,
+  ZORYAS_TOME_TIMER_UNITS,
+  type ZoryasTomeStacksOptions,
+} from '../types/zoryasTomeStacks';
+import {
   TICK_CYCLE_MAX,
   TICK_CYCLE_MIN,
   TICK_FONT_SIZE_MAX,
@@ -355,6 +360,10 @@ interface PluginsPanelProps {
   onArceuusTimersToggle: () => void;
   arceuusTimers: ArceuusTimersOptions;
   onArceuusTimersChange: (options: ArceuusTimersOptions) => void;
+  zoryasTomeStacksEnabled: boolean;
+  onZoryasTomeStacksToggle: () => void;
+  zoryasTomeStacks: ZoryasTomeStacksOptions;
+  onZoryasTomeStacksChange: (options: ZoryasTomeStacksOptions) => void;
   attackTimerMetronomeEnabled: boolean;
   onAttackTimerMetronomeToggle: () => void;
   attackTimerMetronomeShowBar: boolean;
@@ -1395,6 +1404,10 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
   onArceuusTimersToggle,
   arceuusTimers,
   onArceuusTimersChange,
+  zoryasTomeStacksEnabled,
+  onZoryasTomeStacksToggle,
+  zoryasTomeStacks,
+  onZoryasTomeStacksChange,
   attackTimerMetronomeEnabled,
   onAttackTimerMetronomeToggle,
   attackTimerMetronomeShowBar,
@@ -3697,6 +3710,67 @@ const PluginsPanelContent: React.FC<PluginsPanelProps> = ({
                   </span>
                 </div>
               </SettingRow>
+            </PluginRow>
+
+            <PluginRow
+              label="Zorya's Tome Stacks"
+              pluginKey="zoryasTomeStacks"
+              isOn={zoryasTomeStacksEnabled}
+              onToggle={onZoryasTomeStacksToggle}
+              expanded={expandedPlugins.zoryasTomeStacks}
+              onToggleExpand={() => toggleExpand('zoryasTomeStacks')}
+            >
+              {(
+                [
+                  ['showInfobox', 'Show infobox'],
+                  ['showTimer', 'Show inventory timer'],
+                ] as const
+              ).map(([key, label]) => (
+                <SettingRow
+                  key={key}
+                  isModified={zoryasTomeStacks[key] !== DEFAULT_ZORYAS_TOME_STACKS_OPTIONS[key]}
+                  onReset={() =>
+                    onZoryasTomeStacksChange({ ...zoryasTomeStacks, [key]: DEFAULT_ZORYAS_TOME_STACKS_OPTIONS[key] })
+                  }
+                  searchId={pluginSearchId('zoryasTomeStacks', label)}
+                >
+                  <OsrsCheckbox
+                    label={label}
+                    checked={zoryasTomeStacks[key]}
+                    onChange={() => onZoryasTomeStacksChange({ ...zoryasTomeStacks, [key]: !zoryasTomeStacks[key] })}
+                  />
+                </SettingRow>
+              ))}
+              <div className="plugin-group" data-search-id={pluginSearchId('zoryasTomeStacks', 'Timer unit')}>
+                <div className="plugin-group-label">Timer unit</div>
+                <SettingRow
+                  // Anchored on its group, so a reveal marks the title with it.
+                  searchId={null}
+                  isModified={zoryasTomeStacks.timerUnit !== DEFAULT_ZORYAS_TOME_STACKS_OPTIONS.timerUnit}
+                  onReset={() =>
+                    onZoryasTomeStacksChange({
+                      ...zoryasTomeStacks,
+                      timerUnit: DEFAULT_ZORYAS_TOME_STACKS_OPTIONS.timerUnit,
+                    })
+                  }
+                >
+                  <select
+                    value={zoryasTomeStacks.timerUnit}
+                    onChange={(event) => {
+                      const unit = ZORYAS_TOME_TIMER_UNITS.find(({ value }) => value === event.target.value)?.value;
+                      if (unit) onZoryasTomeStacksChange({ ...zoryasTomeStacks, timerUnit: unit });
+                    }}
+                    className="select-input"
+                    aria-label="Timer unit"
+                  >
+                    {ZORYAS_TOME_TIMER_UNITS.map(({ value, label }) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </SettingRow>
+              </div>
             </PluginRow>
 
             <PluginRow

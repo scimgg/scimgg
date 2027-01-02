@@ -35,6 +35,10 @@ export function getPoweredStaffBaseMaxHit(weaponId: number | undefined, magicLev
       return 39;
     case 31113:
       return Math.max(1, Math.floor(magicLevel / 3) - 6);
+    // Zorya's tome: 18 at its 85 Magic requirement (/w/Zorya's_tome § Maximum hit). The formula goes
+    // negative below 30 Magic; stopping at 0 there is an assumption.
+    case 34725:
+      return Math.max(0, Math.floor(magicLevel / 3) - 10);
     default:
       return undefined;
   }

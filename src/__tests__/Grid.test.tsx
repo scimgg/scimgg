@@ -78,6 +78,7 @@ import {
 import type { Coordinate, MechanicsConfig, NpcState, SimulationState } from '../types/simulation';
 import type { TileMarker } from '../types/tileMarkers';
 import { DEFAULT_VISUAL_TICKS_OPTIONS } from '../types/visualTicks';
+import { DEFAULT_ZORYAS_TOME_STACKS_OPTIONS } from '../types/zoryasTomeStacks';
 
 const WATCH_GATE_ATTR = 'data-tutorial-watch-input-gated';
 
@@ -2204,6 +2205,33 @@ describe('Grid', () => {
     expect(shown()).toEqual(['mark-of-darkness-cooldown']);
     rerender(grid(null));
     expect(shown()).toEqual([]);
+  });
+
+  it("shows Zorya's tome stacks in the infobox and on the tome, and neither while the plugin is off", () => {
+    drawSidePanel();
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1280);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(720);
+    const grid = (zoryasTomeStacks: ComponentProps<typeof Grid>['zoryasTomeStacks']) => (
+      <Grid
+        {...gridProps}
+        simulationState={{ ...mockState, zoryasFlow: { attacks: 3, ticksRemaining: 50 } }}
+        inventory={Array.from({ length: 28 }, (_, index) => (index === 0 ? { id: 34725 } : null))}
+        zoryasTomeStacks={zoryasTomeStacks}
+        mechanicsConfig={defaultMechanicsConfig}
+        onMechanicsConfigChange={vi.fn()}
+        mechanicsToggles={[]}
+        debugActions={[]}
+        onExecuteEncounterCommand={vi.fn()}
+      />
+    );
+    const shown = () => [
+      document.querySelector('[data-infobox-id="zoryas-tome-stacks"]') !== null,
+      document.querySelector('[data-inventory-slot="0"]')?.textContent,
+    ];
+    const { rerender } = render(grid(DEFAULT_ZORYAS_TOME_STACKS_OPTIONS));
+    expect(shown()).toEqual([true, '350']);
+    rerender(grid(null));
+    expect(shown()).toEqual([false, '']);
   });
 
   describe('the tick reset key', () => {

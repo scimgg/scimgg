@@ -3171,3 +3171,36 @@ describe('Twinflame staff profiles', () => {
     expect(builtIn(11905)).toEqual(ORDINARY_ATTACK_PROFILE);
   });
 });
+
+describe("Zorya's tome", () => {
+  const select = (isSpecialAttack: boolean, zoryasFlowActive: boolean) =>
+    selectPlayerAttackProfile({
+      weaponId: 34725,
+      formulaStyle: 'magic',
+      targetSize: 1,
+      isSpecialAttack,
+      resources: { kind: 'none', source: 'none' },
+      zoryasFlowActive,
+    });
+
+  // /w/Zorya's_tome § Special attack: +150% accuracy and +60% damage, doubled for a special cast while empowered.
+  it.each([
+    { isSpecialAttack: false, empowered: true, accuracy: [5, 2], damage: [8, 5] },
+    { isSpecialAttack: true, empowered: false, accuracy: [5, 2], damage: [8, 5] },
+    { isSpecialAttack: true, empowered: true, accuracy: [4, 1], damage: [11, 5] },
+  ] as const)('raises accuracy and damage (special $isSpecialAttack, empowered $empowered)', (row) => {
+    const ratio = ([numerator, denominator]: readonly [number, number]) => ({ numerator, denominator });
+    expect(select(row.isSpecialAttack, row.empowered)).toEqual({
+      kind: 'singleHit',
+      maxHit: { kind: 'staged', stages: [ratio(row.damage)] },
+      hit: {
+        accuracy: { kind: 'standard', attackRollStages: [ratio(row.accuracy)] },
+        damage: { kind: 'uniformToMaxHit' },
+      },
+    });
+  });
+
+  it('casts as an ordinary powered staff otherwise', () => {
+    expect(select(false, false)).toMatchObject({ kind: 'singleHit', maxHit: { kind: 'base' } });
+  });
+});

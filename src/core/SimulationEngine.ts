@@ -156,6 +156,7 @@ import {
 } from './combat/player/specialAttacks/instantSpecial';
 import { hasSpecialAttack } from './combat/player/specialAttacks/registry';
 import type { OnKillEffect } from './combat/player/specialAttacks/types';
+import { tickZoryasFlowExpiry } from './combat/player/zoryasFlow';
 import { resolvedHitDamage } from './combat/playerHitApplication';
 import { readoutTarget } from './combat/readoutTarget';
 import { processNpcRetaliations } from './combat/retaliation';
@@ -2255,6 +2256,8 @@ export class SimulationEngine {
     this.movePlayer(who, player, tick, walkTarget, npc, loc);
     if (swap !== null) swap.walking = player.isMoving;
 
+    player.zoryasFlow = tickZoryasFlowExpiry(player.zoryasFlow, tick);
+
     // Post-move interaction. A forced move holds it for the tick, target kept, so an
     // attack due now fires next tick (Great Olm Crystal Burst recordings: 0 of 16 fired on the shove).
     // Its discarded walk target already held the step and the NPC interaction.
@@ -3914,7 +3917,7 @@ export class SimulationEngine {
       ? 'steady_state'
       : 'single_roll';
 
-    const weaponMotion = weaponAttackMotion(player, formulaStyle);
+    const weaponMotion = weaponAttackMotion(player, formulaStyle, false);
     // The Obligator's Thrust strip, for its large-target bonus.
     const thrustStrip = weaponMotion === 'thrust' ? obligatorStrip(player.position, target) : undefined;
     const targetDistance = chebyshevDistanceToRect(

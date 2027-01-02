@@ -110,6 +110,7 @@ const REVIEWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'engine=44,xarpus=2,partners=10': 'a82bb82a',
     // The Ranged's blowpipe rolls for venom, which moves every roll after it.
     'engine=45,xarpus=2,partners=10': '426f6ce1',
+    'engine=46,xarpus=2,partners=10': '426f6ce1',
   },
   'four, while he spits': {
     'engine=39,xarpus=2,partners=1': 'f77ab7f9',
@@ -130,6 +131,7 @@ const REVIEWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'engine=44,xarpus=2,partners=10': '64716f91',
     // The Ranged's blowpipe rolls for venom, which moves every roll after it.
     'engine=45,xarpus=2,partners=10': '97670bb3',
+    'engine=46,xarpus=2,partners=10': '97670bb3',
   },
   'one of each, while he stares': {
     'engine=39,xarpus=2,partners=1': '8ad1ba57',
@@ -150,6 +152,7 @@ const REVIEWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'engine=44,xarpus=2,partners=10': '2830dec7',
     // The Ranged's blowpipe rolls for venom, which moves every roll after it.
     'engine=45,xarpus=2,partners=10': '269168c7',
+    'engine=46,xarpus=2,partners=10': '269168c7',
   },
   'one who dies': {
     'engine=39,xarpus=2,partners=1': '3573605a',
@@ -169,6 +172,7 @@ const REVIEWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'engine=43,xarpus=2,partners=10': 'e838c63c',
     'engine=44,xarpus=2,partners=10': 'e838c63c',
     'engine=45,xarpus=2,partners=10': 'e838c63c',
+    'engine=46,xarpus=2,partners=10': 'e838c63c',
   },
 };
 

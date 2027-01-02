@@ -15,6 +15,7 @@ import type { Coordinate, PlayerForcedMove, PrayerState, PrayerType, TickNumber 
 import type { AscensionCrossbowSide } from '../combat/player/ascensionCrossbows';
 import type { PendingConflictionAttack } from '../combat/player/confliction';
 import type { SoulreaperState } from '../combat/player/soulreaper';
+import type { ZoryasFlowState } from '../combat/player/zoryasFlow';
 import type { XpSkill } from '../events/types';
 import type { PendingInputOp } from '../inputOps';
 import type { SwappedSpellbook } from '../spellbookSwap';
@@ -64,6 +65,8 @@ export interface PlayerActor extends ActorBase {
   bulwarkAttackLockedUntilTick?: TickNumber;
   /** Soulreaper axe soul stacks; absent while there are none. */
   soulreaper?: SoulreaperState;
+  /** Zorya's tome's empowered attacks; absent while none are stored. */
+  zoryasFlow?: ZoryasFlowState;
   /** The side the ascension crossbows last fired from; absent before their first shot. */
   ascensionCrossbowSide?: AscensionCrossbowSide;
   runEnergy: RunEnergyState;

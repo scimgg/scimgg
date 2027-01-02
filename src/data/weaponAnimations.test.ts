@@ -365,6 +365,7 @@ describe("the Fractured Archive's weapon animations", () => {
   // encounter recordings): the poses and block in `weaponAnimations.ts`.
   it.each([
     [34715, { idle: 15118, walk: 15119, run: 15121, walkBack: 15120, turn180: 15119, attack: 15123, block: 15133 }],
+    [34725, { idle: 15135, walk: 15136, run: 15138, walkBack: 15137, turn180: 15136, attack: 15139, block: 15141 }],
     [34681, { idle: 15110, walk: 15111, run: 15112, walkBack: 4227, turn180: 823, attack: 15116, block: 424 }],
   ])('poses %i on its own clips', (weaponId, expected) => {
     expect(getWeaponAnimationSetWithFallbacks(weaponId)[0]).toMatchObject(expected);

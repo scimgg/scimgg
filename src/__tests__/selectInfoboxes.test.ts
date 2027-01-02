@@ -17,6 +17,7 @@ import {
 } from '../types/playerState';
 import type { NpcState, SimulationState } from '../types/simulation';
 import { createDefaultPrayerState } from '../types/simulation';
+import { DEFAULT_ZORYAS_TOME_STACKS_OPTIONS, type ZoryasTomeStacksOptions } from '../types/zoryasTomeStacks';
 import { getTickColor } from '../util/tickColor';
 
 const NO_TICK_COUNTER = { showTickCounterInfobox: false } as const;
@@ -556,5 +557,29 @@ describe('selectInfoboxes', () => {
     const result = selectInfoboxes(state, NO_TICK_COUNTER);
 
     expect(result.find((r) => r.id === 'antipoison')).toBeUndefined();
+  });
+
+  describe("Zorya's Tome Stacks", () => {
+    const state = createMinimalState({ zoryasFlow: { attacks: 5, ticksRemaining: 50 } });
+    const box = (from: SimulationState, zoryasTomeStacks?: ZoryasTomeStacksOptions | null) =>
+      selectInfoboxes(from, { ...NO_TICK_COUNTER, zoryasTomeStacks }).filter(({ id }) => id === 'zoryas-tome-stacks');
+
+    it('counts the stored attacks, not their time', () => {
+      expect(box(state)).toEqual([
+        {
+          id: 'zoryas-tome-stacks',
+          itemId: 34725,
+          text: '5',
+          tooltipTitle: "Zorya's tome stacks",
+          tooltipDetail: '5 empowered attacks stored (0:30 remaining)',
+        },
+      ]);
+    });
+
+    it('is absent with nothing stored, the box switched off, or the plugin off', () => {
+      expect(box(createMinimalState())).toEqual([]);
+      expect(box(state, { ...DEFAULT_ZORYAS_TOME_STACKS_OPTIONS, showInfobox: false })).toEqual([]);
+      expect(box(state, null)).toEqual([]);
+    });
   });
 });

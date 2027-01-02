@@ -2336,7 +2336,7 @@ EQUIPMENT_PRESETS.vardorvis = {
   naked: NO_EQUIPMENT_FALLBACK,
 };
 
-// Awakened Whisperer, from https://oldschool.runescape.wiki/w/The_Whisperer/Strategies (read 2026-12-13). Worn: the Magic table's first choice for each slot, with the Ancestral hat over the Slayer helmet, whose bonus the Awakened fight ignores. Inventory, the maintainer's choice: at Soul Siphon only the four Sanitas souls are killed before leaving the Shadow Realm, so one Webweaver bow replaces the page's Venator bow. Ancient Magicks with Ice Barrage runes replace the thralls and their Book of the dead, and 5 Super restores leave the rest to food. Zorya's tome is left out, as the catalog has none.
+// Awakened Whisperer, from https://oldschool.runescape.wiki/w/The_Whisperer/Strategies (read 2026-12-13). Worn: the Magic table's first choice for each slot, with the Ancestral hat over the Slayer helmet, whose bonus the Awakened fight ignores. Inventory, the maintainer's choice: at Soul Siphon only the four Sanitas souls are killed before leaving the Shadow Realm, so one Webweaver bow replaces the page's Venator bow. Ancient Magicks with Ice Barrage runes replace the thralls and their Book of the dead, and 5 Super restores leave the rest to food. Zorya's tome is left out.
 EQUIPMENT_PRESETS.whisperer = {
   max_shadow: {
     name: 'Max (Shadow)',

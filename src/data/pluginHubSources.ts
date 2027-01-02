@@ -51,6 +51,7 @@ export const PLUGIN_HUB_SOURCES: { readonly [K in PluginKey]?: readonly PluginHu
   tickCounter: [{ name: 'Visual Metronome', author: 'Vincent0955', slug: 'visual-metronome' }],
   visualTicks: [{ name: 'Visual Ticks', author: 'Nerdpuff', slug: 'visual-ticks' }],
   xpDrops: [{ name: 'Customizable XP drops', author: 'L2-', slug: 'customizable-xp-drops' }],
+  zoryasTomeStacks: [{ name: "Zorya's Tome Stacks", author: 'bop', slug: 'zoryas-tome' }],
 };
 
 export function pluginHubUrl(slug: string): string {

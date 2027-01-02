@@ -21,6 +21,7 @@ import type {
 } from './playerState';
 import { VARDORVIS_AXE_TRUE_TILES_KEY } from './vardorvis';
 import { WHISPERER_COLUMN_OUTLINES_KEY } from './whisperer';
+import type { ZoryasFlowSnapshot } from './zoryasTomeStacks';
 
 export interface MechanicsConfig {
   infiniteHealth: boolean;
@@ -520,6 +521,8 @@ export interface SimulationState {
    * axe has no such field and recordings without it still compare equal.
    */
   soulreaperStacks?: number;
+  /** Empowered attacks Zorya's tome has stored and the ticks they have left; absent while there are none. */
+  zoryasFlow?: ZoryasFlowSnapshot;
   /** Remaining ticks on an active Overload (+) timer; absent when inactive. */
   overloadTicksRemaining?: number;
   /** Remaining ticks on an active Prayer enhance (+) timer; absent when inactive. */

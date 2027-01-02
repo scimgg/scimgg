@@ -299,6 +299,18 @@ const ITEM_ANIMATION_OVERRIDES: Record<number, WeaponAnimationSet> = {
   // docs/research/fractured-archive-weapons.md.
   // Obligator: OBLIGATOR_{READY,WALK_F,WALK_B,RUN_F} and _DEF.
   34715: OBLIGATOR_ANIMS,
+  // Zorya's tome: ZORYA_TOME_{READY,WALK_F,WALK_B,RUN} and _DEFEND.
+  34725: {
+    idle: 15135,
+    walk: 15136,
+    run: 15138,
+    walkBack: 15137,
+    turnLeft: 15136,
+    turnRight: 15136,
+    turn180: 15136,
+    attack: 15139,
+    block: 15141,
+  },
   // Ascension crossbows: ASCENSION_CROSSBOW_{READY,WALK_F,RUN}, walking back and turning on the default
   // clips; no block clip of their own, so they block with the unarmed 424.
   34681: {

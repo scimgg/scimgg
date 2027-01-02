@@ -281,6 +281,8 @@ const MALFORMED_SETTINGS = {
   animationSmoothingEnabled: 'true',
   arceuusTimersEnabled: 'false',
   arceuusTimers: { thrall: 'no', deathCharge: 0 },
+  zoryasTomeStacksEnabled: 'true',
+  zoryasTomeStacks: { showInfobox: 1, showTimer: 'no', timerUnit: 'minutes' },
   entityHiderEnabled: 'true',
   entityHider: 'everything',
   tzhaarHpTrackerEnabled: 1,
@@ -1067,6 +1069,17 @@ describe('usePersistedSettings RuneLite camera defaults', () => {
     const { result } = renderHook(() => usePersistedSettings());
     expect(result.current[0].arceuusTimersEnabled).toBe(false);
     expect(result.current[0].arceuusTimers).toEqual({ ...PERSISTED_SETTINGS_DEFAULTS.arceuusTimers, thrall: false });
+  });
+
+  it("ships Zorya's Tome Stacks on, and keeps stored options", () => {
+    const fresh = renderHook(() => usePersistedSettings());
+    expect(fresh.result.current[0].zoryasTomeStacksEnabled).toBe(true);
+    fresh.unmount();
+
+    writeSettings({ zoryasTomeStacksEnabled: false, zoryasTomeStacks: { timerUnit: 'seconds' } });
+    const { result } = renderHook(() => usePersistedSettings());
+    expect(result.current[0].zoryasTomeStacksEnabled).toBe(false);
+    expect(result.current[0].zoryasTomeStacks).toEqual({ showInfobox: true, showTimer: true, timerUnit: 'seconds' });
   });
 
   it('keeps stored plugin options key by key, defaulting any a stored blob lacks', () => {

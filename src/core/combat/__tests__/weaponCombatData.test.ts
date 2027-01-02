@@ -176,6 +176,9 @@ describe('capture-backed projectile timing', () => {
   it.each([
     // Eye of Ayak: 46 + 5d on 486/487 launches across the ToB captures.
     ['Eye of Ayak', 31113, false, [51, 56, 61, 86]],
+    // Zorya's tome: 35 + 5d on 59/59 recorded casts, the special's among them.
+    ["Zorya's tome", 34725, false, [40, 45, 50, 75]],
+    ["Zorya's flow", 34725, true, [40, 45, 50, 75]],
     // Scorching bow special: 50 + 4d on 10/10 specs across the Yama sensory captures.
     ['Scorching bow special', 29591, true, [54, 58, 62, 82]],
   ] as const)('lands the %s at its captured end cycle', (_what, weaponId, special, expected) => {
@@ -201,6 +204,7 @@ describe("the Fractured Archive's weapons", () => {
   // Module:CombatStyles (rev 15399017) with the cache's speed and range.
   it.each([
     { weaponId: 34715, speed: 5, range: 1, styles: [5, 5, 3], ranges: [1, 1, 1] },
+    { weaponId: 34725, speed: 3, range: 7, styles: [3, 3], ranges: [7, 9] },
     { weaponId: 34681, speed: 3, range: 6, styles: [3, 2, 3], ranges: [6, 6, 8] },
   ])("gives $weaponId its styles' speeds and ranges", ({ weaponId, speed, range, styles, ranges }) => {
     for (const [styleIndex, attackSpeed] of styles.entries()) {

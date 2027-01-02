@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TOUCH_SLOP_PX } from '../../../input/touchHold';
 import { TOUCH_LONG_PRESS_DEFAULT_MS } from '../../../input/touchPrefs';
@@ -126,6 +127,36 @@ describe('InventoryContent', () => {
       const slot = screen.getByRole('button', { name: `Item ${DRAGON_ARROW}` });
       expect(within(slot).getByRole('img', { name: 'Unlimited' })).toBeInTheDocument();
     });
+  });
+});
+
+describe("InventoryContent Zorya's tome text", () => {
+  const renderInventory = (zoryasTomeText: ComponentProps<typeof InventoryContent>['zoryasTomeText'], tagged = false) =>
+    render(
+      <TooltipProvider>
+        <ContextMenuProvider>
+          <InventoryContent
+            inventory={Array.from({ length: 28 }, (_, index) => [{ id: 34725 }, { id: 4151 }][index] ?? null)}
+            zoryasTomeText={zoryasTomeText}
+            showInventoryTags={tagged}
+            inventoryTags={{ 34725: '#ff0000' }}
+          />
+        </ContextMenuProvider>
+      </TooltipProvider>,
+    );
+
+  it.each([false, true])('writes the count and timer on the tome alone (tagged: %s)', (tagged) => {
+    renderInventory({ count: '3', timer: '50' }, tagged);
+    expect(screen.getByRole('button', { name: 'Item 34725' }).textContent).toBe('350');
+    expect(screen.getByLabelText('Item 4151').textContent).toBe('');
+  });
+
+  it('leaves the timer out without one, and everything while nothing is stored', () => {
+    const { unmount } = renderInventory({ count: '3', timer: null });
+    expect(screen.getByRole('button', { name: 'Item 34725' }).textContent).toBe('3');
+    unmount();
+    renderInventory(null);
+    expect(screen.getByRole('button', { name: 'Item 34725' }).textContent).toBe('');
   });
 });
 

@@ -268,6 +268,15 @@ export const WEAPON_CATEGORIES: Record<string, WeaponCategory> = {
       { name: 'Longrange', attackType: 'Magic', combatStyle: 'Longrange', icon: 'powered_staff_longrange.png' },
     ],
   },
+  // CombatStyles 'Powered Book' (/w/Zorya's_tome). Its style sprites are not mirrored, so its buttons show
+  // only the label.
+  powered_book: {
+    name: 'Powered Book',
+    styles: [
+      { name: 'Accurate', attackType: 'Magic', combatStyle: 'Accurate' },
+      { name: 'Longrange', attackType: 'Magic', combatStyle: 'Longrange' },
+    ],
+  },
   // Module:CombatStyles (rev 15399017): 'Extending Chain Mace' is Thrust (crush, Accurate), Thrust
   // (crush, Aggressive) and Smash (crush, Aggressive). Its style sprites are not mirrored, so its
   // buttons show only the label.
@@ -393,6 +402,8 @@ export const ITEM_WEAPON_CATEGORY: Record<number, string> = {
   33322: 'powered_staff',
   33323: 'powered_staff',
   33326: 'powered_staff',
+  // Zorya's tome, charged only (/w/Zorya's_tome): CombatStyles Powered Book, speed 3, range 7.
+  34725: 'powered_book',
   // Dawnbringer (/w/Dawnbringer, rev 15235020): CombatStyles Powered Staff, speed 4, range 7.
   22516: 'powered_staff',
 

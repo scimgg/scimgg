@@ -34,6 +34,7 @@ export const ITEM_WIELD_REQUIREMENTS: Record<number, PresetRequirements> = {
   22322: { attack: 70, defence: 70 }, // Avernic defender — /w/Avernic_defender
 
   27275: { magic: 85 }, // Tumeken's shadow — /w/Tumeken's_shadow
+  34725: { magic: 85 }, // Zorya's tome — /w/Zorya's_tome
   31113: { magic: 83 }, // Eye of ayak — /w/Eye_of_ayak
   22323: { magic: 82 }, // Sanguinesti staff — /w/Sanguinesti_staff?oldid=15394295 (raised from 75 in May 2022)
   29594: { attack: 50, magic: 77 }, // Purging staff — /w/Purging_staff (demonbane battlestaff)

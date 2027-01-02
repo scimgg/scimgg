@@ -157,6 +157,7 @@ import {
 } from '../types/tileMarkers';
 import { type TzhaarHpTrackerOptions, tzhaarMenuColor } from '../types/tzhaarHpTracker';
 import { DEFAULT_VISUAL_TICKS_OPTIONS, layoutVisualTicks, type VisualTicksOptions } from '../types/visualTicks';
+import type { ZoryasTomeStacksOptions } from '../types/zoryasTomeStacks';
 import { readActualZukSetCountdown } from '../types/zukSetTimer';
 import { matchesKeyboardKey } from '../util/hotkey';
 import { equipmentEqual } from '../util/loadoutUtils';
@@ -825,6 +826,8 @@ export interface GridProps {
   tickCounterMax?: number;
   /** The Arceuus Timers plugin's infoboxes, null while it is off. */
   arceuusTimers?: ArceuusTimersOptions | null;
+  /** The Zorya's Tome Stacks plugin's options, null while it is off. */
+  zoryasTomeStacks?: ZoryasTomeStacksOptions | null;
   infoboxTextOutlineColor?: string;
   infoboxTextOutlineEnabled?: boolean;
   tickCounterFontSize?: number;
@@ -1675,6 +1678,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
     showTickCounterInfobox,
     tickCounterMax,
     arceuusTimers,
+    zoryasTomeStacks,
     infoboxTextOutlineColor,
     infoboxTextOutlineEnabled,
     tickCounterFontSize,
@@ -2038,6 +2042,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
         showTickCounterInfobox: (showTickCounter ?? true) && (showTickCounterInfobox ?? true),
         tickCounterMax,
         arceuusTimers,
+        zoryasTomeStacks,
       }).length
     : 0;
   const mobileSide = useMemo(
@@ -4064,6 +4069,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                         onSwapInventorySlots={onSwapInventorySlots}
                         inventoryTags={inventoryTags}
                         showInventoryTags={showInventoryTags}
+                        zoryasTomeStacks={zoryasTomeStacks}
                         antiDragEnabled={antiDragEnabled}
                         dragOnShiftOnly={dragOnShiftOnly}
                         antiDragDelay={antiDragDelay}
@@ -4147,6 +4153,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                             tickCounterColors,
                             tickCounterNumber,
                             arceuusTimers,
+                            zoryasTomeStacks,
                             infoboxTextOutlineColor,
                             infoboxTextOutlineEnabled,
                           }}
@@ -4202,6 +4209,7 @@ export const Grid: React.FC<Partial<GridProps>> = (props) => {
                           tickCounterColors,
                           tickCounterNumber,
                           arceuusTimers,
+                          zoryasTomeStacks,
                           infoboxTextOutlineColor,
                           infoboxTextOutlineEnabled,
                         }}

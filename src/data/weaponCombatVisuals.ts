@@ -439,6 +439,42 @@ const SPECIAL_ATTACK_VISUALS: Readonly<Record<number, WeaponCombatVisuals>> = {
   27655: { ...WEBWEAVER_BOW_VISUALS, attackAnimation: 9964, castSpotanim: -1, castSpotanimHeight: 0, projectileId: -1 },
 };
 
+/**
+ * Zorya's tome, by RuneLite gameval name (commit 31bc6440), all at heights 140/124 and slope 25: a cast is
+ * TFA_HUMAN_ZORYA_TOME_ATTACK (15139) with VFX_ZORYA_TOME_STANDARD_SPOTANIM (4433) and _PROJ (4427),
+ * the special _SPECIAL_ATTACK (15140) with _SPEC_SPOTANIM (4432) and _SPECIAL_PROJ (4428). Recorded
+ * impacts on the target, as the projectile lands: 4429 at height 124 on an ordinary cast (17/17), 4431 at
+ * 124 on an empowered one (23/23) and 4430 at 60 on the special (10/10), a splash replacing each.
+ * They count from the target's ground (`actor`), as Tumeken's shadow's same constant 124 does: inferred.
+ * Body type A's clips and graphics; B's (15146, 15147, 4434, 4435) are not drawn.
+ * docs/research/fractured-archive-weapons.md.
+ */
+function zoryasTomeVisuals(
+  attackAnimation: number,
+  castSpotanim: number,
+  projectileId: number,
+  hitSpotanim: number,
+  hitSpotanimHeight: number,
+): ResolvedWeaponCombatVisuals {
+  return {
+    attackAnimation,
+    castSpotanim,
+    castSpotanimHeight: 0,
+    projectileId,
+    projectileStartHeight: 140,
+    projectileEndHeight: 124,
+    projectileSlope: 25,
+    projectileStartDelay: 30,
+    hitSpotanim,
+    hitSpotanimHeight,
+    hitSpotanimHeightMode: 'actor',
+  };
+}
+const ZORYAS_TOME_ID = 34725;
+const ZORYAS_TOME_VISUALS = zoryasTomeVisuals(15139, 4433, 4427, 4429, 124);
+const ZORYAS_TOME_EMPOWERED_VISUALS = zoryasTomeVisuals(15139, 4433, 4427, 4431, 124);
+const ZORYAS_FLOW_VISUALS = zoryasTomeVisuals(15140, 4432, 4428, 4430, 60);
+
 function meleeMotionVisuals(attackAnimation: number, castSpotanim: number): WeaponCombatVisuals {
   return {
     attackAnimation,
@@ -542,6 +578,9 @@ const BROAD_ARROW_VISUALS: WeaponCombatVisuals = {
 
 export const HANDWRITTEN_WEAPON_COMBAT_VISUALS: readonly Partial<WeaponCombatVisuals>[] = [
   BROAD_ARROW_VISUALS,
+  ZORYAS_TOME_VISUALS,
+  ZORYAS_TOME_EMPOWERED_VISUALS,
+  ZORYAS_FLOW_VISUALS,
   ...Object.values(OBLIGATOR_MOTION_VISUALS).flatMap((byMotion) => Object.values(byMotion)),
   ...[...new Set(ASCENSION_BOLT_PROJECTILES.values())].flatMap((projectileId) => [
     { ...ascensionCrossbowVisuals(undefined, 'right'), projectileId },
@@ -582,6 +621,10 @@ export function getWeaponCombatVisuals(
   const obligatorMotions = OBLIGATOR_MOTION_VISUALS[weaponId];
   if (obligatorMotions) return obligatorMotions[weaponMotion === 'smash' ? 'smash' : 'thrust'];
   if (canonicalWeaponId === ASCENSION_CROSSBOWS_ID) return ascensionCrossbowVisuals(ammoId, weaponMotion);
+  if (canonicalWeaponId === ZORYAS_TOME_ID) {
+    if (usingSpecialAttack) return ZORYAS_FLOW_VISUALS;
+    return weaponMotion === 'empowered' ? ZORYAS_TOME_EMPOWERED_VISUALS : ZORYAS_TOME_VISUALS;
+  }
   if (usingSpecialAttack) {
     const special = SPECIAL_ATTACK_VISUALS[weaponId] ?? SPECIAL_ATTACK_VISUALS[canonicalWeaponId];
     if (special) return special;
