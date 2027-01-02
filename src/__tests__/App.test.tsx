@@ -3583,14 +3583,13 @@ describe('App plugin options', () => {
     localStorage.removeItem('osrs-yama-settings');
     render(<App />);
     const handed = () => arenaProps.current?.grid?.menuEntrySwaps;
-    expect(handed()).toBeUndefined();
-    fireEvent.click(screen.getByTitle('Open Plugins'));
-    fireEvent.click(screen.getByRole('switch', { name: 'Menu Entry Swapper' }));
+    expect(handed()?.swaps).toEqual({ left: {}, shift: {} });
     act(() => handed()?.onSwap('left', { kind: 'npc', id: 2042 }, 'Walk here'));
     act(() => handed()?.onSwap('shift', { kind: 'npc', id: 2042 }, 'Attack'));
     const swaps = { left: { 'npc:2042': 'Walk here' }, shift: { 'npc:2042': 'Attack' } };
     expect(handed()?.swaps).toEqual(swaps);
 
+    fireEvent.click(screen.getByTitle('Open Plugins'));
     fireEvent.click(screen.getByRole('switch', { name: 'Menu Entry Swapper' }));
     expect(handed()).toBeUndefined();
     const stored = JSON.parse(localStorage.getItem('osrs-yama-settings') ?? '{}');

@@ -880,7 +880,7 @@ export const PERSISTED_SETTINGS_DEFAULTS: PersistedSettings = {
   npcAttackTimerMetronomeEnabled: false,
   customMenuSwapsEnabled: false,
   customMenuSwaps: '',
-  menuEntrySwapperEnabled: false,
+  menuEntrySwapperEnabled: true,
   menuEntrySwaps: NO_MENU_ENTRY_SWAPS,
   instantInventoryEnabled: false,
   instantPrayerEnabled: true,

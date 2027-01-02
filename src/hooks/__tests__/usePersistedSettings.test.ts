@@ -257,7 +257,7 @@ const MALFORMED_SETTINGS = {
   npcAttackTimerMetronomeEnabled: 'false',
   customMenuSwapsEnabled: 'false',
   customMenuSwaps: null,
-  menuEntrySwapperEnabled: 'true',
+  menuEntrySwapperEnabled: 'false',
   menuEntrySwaps: { left: ['Attack'], shift: 'Drop' },
   instantInventoryEnabled: 'false',
   instantPrayerEnabled: 'false',
@@ -423,9 +423,9 @@ describe('usePersistedSettings exhaustive untrusted boundary', () => {
     });
   });
 
-  it('ships Menu Entry Swapper off, and keeps each stored swap that is text', () => {
+  it('ships Menu Entry Swapper on with no swaps, and keeps each stored swap that is text', () => {
     expect(PERSISTED_SETTINGS_DEFAULTS).toMatchObject({
-      menuEntrySwapperEnabled: false,
+      menuEntrySwapperEnabled: true,
       menuEntrySwaps: { left: {}, shift: {} },
     });
     expect(
