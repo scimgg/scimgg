@@ -1,4 +1,4 @@
-import { BONE_DAGGER_IDS, DRAGON_DAGGER_IDS, forEachId } from '../../../../data/daggers';
+import { ABYSSAL_DAGGER_IDS, BONE_DAGGER_IDS, DRAGON_DAGGER_IDS, forEachId } from '../../../../data/daggers';
 import { getEquipmentCombatBaseId } from '../../../../data/equipmentCombatFamilies';
 import { SpotAnimID } from '../../../../rs/config/spotanimtype/SpotAnimID';
 import type { SpecialAttackDef, SpecialAttackEffect, SpecialAttackRegistry } from './types';
@@ -10,7 +10,7 @@ import type { SpecialAttackDef, SpecialAttackEffect, SpecialAttackRegistry } fro
 const ELDER_MAUL_SPECIAL_ATTACK = {
   energyCost: 50,
   defenceStyle: 'melee_crush',
-  profile: 'elderMaul',
+  profile: 'quarterAccuracy',
   animationId: 11124,
   graphicId: 2804,
   hitDelayTicks: 2,
@@ -41,17 +41,28 @@ const CONDEMN = {
   postHitEffects: [{ effect: 'condemn' }],
 } satisfies SpecialAttackDef;
 
-// /w/Abyssal_tentacle#Special_attack: freeze and approximate 50% poison even on a miss.
+// Binding Tentacle: "Attack roll modifier 25%" (/w/Special_attacks, rev 15445561). "Regardless of whether the
+// hit is successful, the target will be frozen for 4.8 seconds (8 ticks), and there will be approximately a
+// 50% chance of applying poison, starting at 4 damage" (/w/Abyssal_tentacle, rev 15427676), in place of the
+// ordinary hit's 25% (`weaponPoison.ts`): "This chance is increased to 50% for its special attack"
+// (/w/Poison, rev 15445661, whose table gives the severity, 20).
 const BINDING_TENTACLE = {
   energyCost: 50,
-  profile: 'ordinary',
+  profile: 'quarterAccuracy',
   animationId: 1658,
   targetGraphic: { spotAnimId: 341, delayCycles: 0, height: 96 },
   onFireEffects: [
     { effect: 'freeze', durationTicks: 8 },
-    { effect: 'poison', severity: 4, chancePercent: 50 },
+    { effect: 'poison', severity: 20, chancePercent: 50 },
   ],
 } satisfies SpecialAttackDef;
+
+/**
+ * Warstrike "drains the opponent's combat levels equal to the damage dealt in the following order: Defence,
+ * Strength, Prayer, Attack, Magic, Ranged", and "the current stat that is being drained must hit 0" before
+ * the next is (/w/Bandos_godsword, rev 15445036).
+ */
+const WARSTRIKE_DRAIN = { effect: 'drain_defence', flat: true, overflows: true } as const satisfies SpecialAttackEffect;
 
 const DIVISION_DRAIN = {
   effect: 'drain_defence_by_magic',
@@ -72,6 +83,13 @@ const PUNCTURE = {
   animationId: 1062,
   graphicId: 252,
   graphicHeight: 96,
+} satisfies SpecialAttackDef;
+
+const ABYSSAL_PUNCTURE = {
+  energyCost: 25,
+  defenceStyle: 'melee_slash',
+  profile: 'abyssalDagger',
+  animationId: 3300,
 } satisfies SpecialAttackDef;
 
 const BACKSTAB = {
@@ -212,7 +230,7 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
     profile: 'bandosGodsword',
     animationId: 7642,
     graphicId: 1212,
-    postHitEffects: [{ effect: 'drain_defence', flat: true }],
+    postHitEffects: [WARSTRIKE_DRAIN],
   },
   20370: {
     defenceStyle: 'melee_slash',
@@ -220,7 +238,7 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
     profile: 'bandosGodsword',
     animationId: 7643,
     graphicId: 1212,
-    postHitEffects: [{ effect: 'drain_defence', flat: true }],
+    postHitEffects: [WARSTRIKE_DRAIN],
   },
 
   // ARMADYL_GODSWORD
@@ -277,7 +295,7 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
     animationId: 12394,
     graphicId: 3364,
     attackSpeedOverride: 5,
-    postHitEffects: [{ effect: 'drain_magic', base: 0, percentOfDamage: 100 }],
+    postHitEffects: [{ effect: 'drain_magic_defence' }],
   },
 
   // PURGING_STAFF
@@ -336,8 +354,9 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
     energyCost: 25,
     attackType: 'range',
     targetAttribute: 'demon',
-    // No damage modifier of its own: the bind and the burn below are the whole special.
-    profile: 'ordinary',
+    // No modifier of its own, but it keeps the bow's demonbane bonus: a recorded 30 is above the 28 it could hit
+    // without (`docs/encounters/sensory-clouding-open-questions.md` entry 6c).
+    profile: 'ordinaryWithModifiers',
     animationId: 11133,
     graphicId: 2806,
     targetGraphic: { spotAnimId: 2808, delayCycles: 'projectile_arrival', height: 0 },
@@ -354,10 +373,8 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
 
   // capture burning-claws-special-attack-packet-data.txt:48,56-58: 35% energy,
   // animation 11140, spotanim 2814.
-  // One burn chance is rolled per hitsplat. Its first pulse stays one full period after impact.
-  // All three splats land a tick after the swing. Unlike Slice and Dice's later pair, that is not
-  // settled: the capture's first two splats land at swing+1 (:58,78-79) and kill the target, so no
-  // third shows.
+  // One burn chance is rolled per hitsplat. The first two splats land a tick after the swing and the
+  // third a tick later (`BURNING_BARRAGE_IMPACT_DELAY_OFFSETS`).
   29577: {
     energyCost: 35,
     // Burning barrage uses the weapon's ordinary max hit and accuracy, including demonbane.
@@ -365,9 +382,17 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
     animationId: 11140,
     graphicId: 2814,
     postHitEffects: [
-      // Each stack deals 10 damage over 40 ticks (/w/Burning_claws); `pulses` is per stack.
-      // The wiki's 19/29 multi-stack totals remain unresolved; reducing pulses breaks single-stack damage.
-      { effect: 'burn', pulses: 10, severity: 'normal', chancePercentByBranch: [15, 30, 45] },
+      // "One spec can inflict 0, 10, 19, 20, or 29 burn damage, taking 40-44 ticks" (/w/Burning_claws, rev
+      // 15272854). Observed in game (community encounter recordings): a burn pulses on its splat's own tick
+      // and lasts 39 more, on one shared clock. docs/research/melee-special-hit-delays.md.
+      {
+        effect: 'burn',
+        firstPulseDelayTicks: 0,
+        pulses: 10,
+        lifetimeTicks: 39,
+        severity: 'normal',
+        chancePercentByBranch: [15, 30, 45],
+      },
     ],
   },
 
@@ -379,7 +404,8 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   // A strong burn on a hit that deals damage (/w/Arkan_blade). Ten pulses one period apart
   // (/w/Burn rev 15410099) is not what plays: each fresh burn seen splats on the special's own impact
   // tick and then every four ticks, eleven splats in all (seven specials on a target that outlived the
-  // burn, each exactly 11). The recordings win, as the Scorching bow's six-splat burn above does.
+  // burn, each exactly 11), and ten when it joins a burn already running between two of its pulses. The
+  // recordings win, as the Scorching bow's six-splat burn above does.
   // docs/research/arkan-blade.md.
   30955: {
     energyCost: 30,
@@ -387,7 +413,7 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
     profile: 'flamesOfRalos',
     animationId: 12297,
     graphicId: 3336,
-    postHitEffects: [{ effect: 'burn', firstPulseDelayTicks: 0, pulses: 11, severity: 'strong' }],
+    postHitEffects: [{ effect: 'burn', firstPulseDelayTicks: 0, pulses: 11, lifetimeTicks: 40, severity: 'strong' }],
   },
 
   // Armadyl crossbow: the ordinary reload clip on the special too (weapon sweep capture, tick 1024).
@@ -462,11 +488,8 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   // in `playerAttackProfileSelection.ts`. docs/research/crimson-kisten.md.
   33631: { energyCost: 50, defenceStyle: 'melee_crush', profile: 'brutalSwing', animationId: 14255, graphicId: 3908 },
 
-  // ABYSSAL_DAGGER
-  13265: { defenceStyle: 'melee_slash', profile: 'abyssalDagger', animationId: 3300 },
-  13267: { defenceStyle: 'melee_slash', profile: 'abyssalDagger', animationId: 3300 },
-  13269: { defenceStyle: 'melee_slash', profile: 'abyssalDagger', animationId: 3300 },
-  13271: { defenceStyle: 'melee_slash', profile: 'abyssalDagger', animationId: 3300 },
+  // ABYSSAL_DAGGER — Abyssal Puncture, "consuming 25%" (/w/Abyssal_dagger § Special attack, rev 15432455).
+  ...forEachId(ABYSSAL_DAGGER_IDS, ABYSSAL_PUNCTURE),
 
   // DRAGON_LONGSWORD
   1305: { defenceStyle: 'melee_slash', animationId: 1058 },
@@ -559,12 +582,9 @@ export const SPECIAL_ATTACK_REGISTRY: SpecialAttackRegistry = {
   // The blazing ornament's own glow, LEAGUE_4_DINHS_BULWARK_GLOW_IDLE: all 3 of its recorded specials.
   28682: { ...SHIELD_BASH, graphicId: 2623 },
 
-  // DARK_BOW
-  11235: { attackType: 'range', animationId: 426 },
-  12765: { attackType: 'range', animationId: 426 },
-  12766: { attackType: 'range', animationId: 426 },
-  12767: { attackType: 'range', animationId: 426 },
-  12768: { attackType: 'range', animationId: 426 },
+  // DARK_BOW, and its paints through their combat family. CALCULATOR ONLY: its four readings of the special's own damage
+  // per second all match 55% energy, at 30 seconds for each 10%. Its hits: `descentProfile`.
+  11235: { attackType: 'range', energyCost: 55, profile: 'descent', animationId: 426 },
 
   // MAGIC_SHORTBOW and MAGIC_SHORTBOW_I: Snapshot, 55% energy, 50% imbued.
   861: { ...SNAPSHOT, energyCost: 55 },

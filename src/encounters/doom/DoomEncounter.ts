@@ -6,6 +6,7 @@ import type { ArenaConfig } from '../../core/arena/ArenaConfig';
 import { type AttackPlan, resolveAttackRequest } from '../../core/combat/npcAttackRequest';
 import { applyNpcHealing } from '../../core/combat/npcHealing';
 import { damageableHitpoints, isHealthHeld } from '../../core/combat/npcHealthHold';
+import { isDemonbaneWeapon } from '../../core/combat/player/ordinaryAttackModifiers';
 import { getArenaAllowUnboundedFallback, setArenaConfig } from '../../core/constants';
 import { ACTIVE_ENCOUNTER_OUTCOME, type EncounterOutcome } from '../../core/encounters/outcome';
 import type { EncounterSnapshot, EncounterSnapshotContext } from '../../core/encounters/snapshot';
@@ -250,8 +251,6 @@ const SHIELD_LARVA_SIDE_REACH = 9;
 /** What his orbs and the shield phase's larvae are drawn from, evenly (`drawStyle`). */
 const STYLES: readonly DoomAttackStyle[] = ['range', 'magic', 'melee'];
 
-/** Demonbane melee and ranged weapons by base id (/w/Demonbane_weapons), as `ordinaryAttackModifiers.ts` lists them. */
-const DEMONBANE_WEAPON_IDS: ReadonlySet<number> = new Set([2402, 6745, 6746, 19675, 29577, 29589, 29591]);
 /** The charged Eye of Ayak (BL-B: weapon 31113 on every larva attack of that run). */
 const EYE_OF_AYAK_ID = 31113;
 /** Holy water (item 732): one-shots ranged larvae and cannot harm the shield (J-2025-08-06, W-S). */
@@ -794,15 +793,21 @@ export class DoomEncounter implements Encounter {
         // the player's, so it leaves theirs alone.
         if (hit.via === 'thrall')
           return { kind: 'damage', damage: target.id === this.bossId && this.isShielded() ? 0 : hit.damage };
+        const { projectedLaunch } = hit;
         // A recoil ring's hit, the one typeless hit that comes here, has no launch, though one may share its tick.
-        const launch = hit.style === 'typeless' ? undefined : this.launches.get(hit.launchTick);
+        const launch = projectedLaunch
+          ? this.launchInfo(hit.style, projectedLaunch.spellId, hit.launchTick, ctx.player)
+          : hit.style === 'typeless'
+            ? undefined
+            : this.launches.get(hit.launchTick);
         // The resolved-attack hook only knows the tick a hit lands on; this is how it finds the launch.
-        this.landing = {
-          targetId: target.id,
-          launch,
-          launchTick: hit.launchTick,
-          splashed: !hit.accurate && hit.attackKind.startsWith('magic'),
-        };
+        if (!projectedLaunch)
+          this.landing = {
+            targetId: target.id,
+            launch,
+            launchTick: hit.launchTick,
+            splashed: !hit.accurate && hit.attackKind.startsWith('magic'),
+          };
         if (target.id === this.bossId) {
           return {
             kind: 'damage',
@@ -903,7 +908,8 @@ export class DoomEncounter implements Encounter {
     // W-S: he prays against ranged and magic while he charges, and a melee hit also deals a fifth of the visible
     // Strength bonus, once per hitsplat: those that land after the charge has ended too, whether the punish's first
     // ended it or his beam did.
-    const charging = this.isMeleeCharging(tick);
+    // The projection asks at launch of the tick a shot lands on. By its fire tick the charge is over.
+    const charging = this.isMeleeCharging(tick) && tick < (this.charge?.fireTick ?? tick);
     if (style !== 'melee') return charging ? 0 : damage;
     return launch && (charging || launch.punishes) ? damage + launch.punishBonus : damage;
   }
@@ -973,20 +979,29 @@ export class DoomEncounter implements Encounter {
     return state.style === style;
   }
 
-  onPlayerAttackStarted(info: EncounterPlayerAttackStartedInfo, ctx: EncounterPlayerAttackStartedContext): void {
-    if (info.via === 'thrall') return;
-    const player = ctx.world.getPlayer();
+  /** What an attack of `style` launched on `tick` is to him, by the gear worn and the spell cast. */
+  private launchInfo(
+    style: DamageType,
+    spellId: string | undefined,
+    tick: number,
+    player: Readonly<PlayerActor> | null,
+  ): LaunchInfo {
     const weapon = player?.equipment.weapon ?? -1;
     // A spell, from an autocast or by hand, is what it is whatever weapon is held; the weapon counts for its own hits.
-    const spell = info.spellId?.toLowerCase();
-    const launch: LaunchInfo = {
-      style: info.attackType,
-      demonbane: spell === undefined ? DEMONBANE_WEAPON_IDS.has(weapon) : spell.includes('demonbane'),
+    const spell = spellId?.toLowerCase();
+    return {
+      style,
+      demonbane: spell === undefined ? isDemonbaneWeapon(weapon) : spell.includes('demonbane'),
       eye: spell === undefined && weapon === EYE_OF_AYAK_ID,
       holyWater: spell === undefined && weapon === HOLY_WATER_ID,
       punishBonus: Math.floor(Math.max(0, player?.equipmentStats.meleeStrength ?? 0) / 5),
-      punishes: info.attackType === 'melee' && this.isMeleeCharging(info.tick),
+      punishes: style === 'melee' && this.isMeleeCharging(tick),
     };
+  }
+
+  onPlayerAttackStarted(info: EncounterPlayerAttackStartedInfo, ctx: EncounterPlayerAttackStartedContext): void {
+    if (info.via === 'thrall') return;
+    const launch = this.launchInfo(info.attackType, info.spellId, info.tick, ctx.world.getPlayer());
     this.launches.set(info.tick, launch);
     for (const tick of this.launches.keys()) if (tick < info.tick - 20) this.launches.delete(tick);
     if (this.charge && launch.punishes && info.targetId === this.bossId) this.charge.punishLaunched = true;

@@ -24,6 +24,7 @@ import type { AttackKind, DamageType, MeleeReach, WeaponMotion } from './attackT
 import type { CombatFormulaStyle, RangedDefenceType } from './formulaTypes';
 import type { HitDelayModel } from './hitDelay';
 import { PROJ_ANIM_TIMINGS, type ProjAnimTiming } from './hitDelay';
+import { TWINFLAME_STAFF } from './player/twinflame';
 
 export { getPoweredStaffBaseMaxHit } from './poweredStaffData';
 
@@ -46,6 +47,7 @@ const CATEGORY_HIT_DELAY: Record<string, HitDelayModel> = {
   partisan: 'melee',
   pickaxe: 'melee',
   polearm: 'melee',
+  polestaff: 'melee',
   scythe: 'melee',
   slash_sword: 'melee',
   spear: 'melee',
@@ -184,7 +186,6 @@ export function getPlayerEffectiveCombatParams(player: {
 }
 
 const HARMONISED_NIGHTMARE_STAFF = 24423;
-const TWINFLAME_STAFF = 30634;
 
 /**
  * Ticks a spell cast takes with this weapon: {@link SPELL_CAST_SPEED} unless the weapon says

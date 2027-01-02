@@ -89,7 +89,6 @@ export function createEmptyStats(): EquipmentStats {
 }
 
 const EQUIPMENT_STAT_OVERRIDES: Readonly<Record<number, Partial<EquipmentStats>>> = {
-  27679: { attackSpeed: 5 },
   28951: { attackRanged: 18, rangedStrength: 3 },
   29031: {
     attackMagic: -15,
@@ -175,12 +174,22 @@ const EQUIPMENT_STAT_OVERRIDES: Readonly<Record<number, Partial<EquipmentStats>>
   },
   27624: { magicDamage: 10 },
   33639: { attackRanged: 20, rangedStrength: 8, prayer: 3 },
+  // Attack speeds the item data gets wrong or leaves out. It gives the two autocast sceptres 4, and the rest none, which
+  // would read as 4. The Accursed sceptre's 5 is its article's (/w/Accursed_sceptre_(a)); the others are the wiki's DPS
+  // calculator's alone (compared as a black box, 1 January 2027).
+  27679: { attackSpeed: 5 }, // Accursed sceptre (a)
+  27788: { attackSpeed: 5 }, // Thammaron's sceptre (a)
+  25110: { attackSpeed: 5 }, // Echo axe
+  25112: { attackSpeed: 5 }, // Echo pickaxe
+  25114: { attackSpeed: 5 }, // Echo harpoon
+  23907: { attackSpeed: 3 }, // Imbued tephra
 };
 
 export function applyEquipmentStatOverrides(itemId: number, stats: EquipmentStats): EquipmentStats {
   const seekingArrow = SEEKING_ARROWS[itemId];
   if (seekingArrow !== undefined) return { ...stats, attackRanged: 20, rangedStrength: seekingArrow.rangedStrength };
-  const baseOverrides = EQUIPMENT_STAT_OVERRIDES[getEquipmentCombatBaseId(itemId)];
+  const baseId = getEquipmentCombatBaseId(itemId);
+  const baseOverrides = EQUIPMENT_STAT_OVERRIDES[baseId];
   const itemOverrides = EQUIPMENT_STAT_OVERRIDES[itemId];
   return baseOverrides === undefined && itemOverrides === undefined
     ? stats

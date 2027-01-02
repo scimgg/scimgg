@@ -330,6 +330,14 @@ describe('daggers, the crimson kisten and the sulphur blades, observed in game (
     expect(getPlayerBlockAnimations(29084, undefined)[0]).toBe(388);
   });
 
+  // Neither's melee swing nor block has been seen; they keep the staff's, not the Blue Moon spear's.
+  it.each([11791, 22296])('stands, swings and blocks with %i as with a staff', (id) => {
+    const sets = getWeaponAnimationSetWithFallbacks(id);
+    expect(sets[0]).toMatchObject({ idle: 813, walk: 1205, run: 1210 });
+    expect(sets.find(({ attack }) => attack !== undefined)?.attack).toBe(419);
+    expect(getPlayerBlockAnimations(id, undefined)[0]).toBe(424);
+  });
+
   it.each([
     28988, 29849,
   ])('poses %i, the Blue Moon spear, on the Zamorakian spear set and swings Fend on its captured clip', (id) => {

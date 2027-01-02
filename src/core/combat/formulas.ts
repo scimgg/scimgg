@@ -4,6 +4,7 @@ export {
   calculatePlayerNpcRollDetails,
   doubleRollHitChance,
   hitChance,
+  magicBonusHitChance,
   steadyStateHitChance,
 } from './accuracy';
 export { lookupPrayerMultipliers, lookupPrayerMultipliersFromState } from './formulaInputs';

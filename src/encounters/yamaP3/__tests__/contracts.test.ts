@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PrayerReduction } from '../../../core/combat/CombatSystem';
 import { calculatePrayerDamage } from '../../../core/combat/damageCalculation';
 import { enchantedBoltEffect } from '../../../core/combat/player/enchantedBolts';
+import { planFirstPartyPlayerAttack } from '../../../core/combat/player/firstPartyPlayerAttack';
 import { isYamaSnapshot } from '../../../core/encounters/snapshot';
 import type { EncounterEngineContext } from '../../../core/encounters/types';
 import { isCoreEvent } from '../../../core/events/types';
@@ -11,6 +12,8 @@ import { getMonsterFormulaStats } from '../../../data/monsterData';
 import { wretchedDamageBonusPercent, wretchedMinimumHit } from '../../../npcs/yama/wretchedStrength';
 import { enqueueEnginePendingHit } from '../../../test/helpers/pendingHits';
 import { withYamaOpening } from '../../../test/helpers/yamaOpening';
+import { createEmptyStats } from '../../../types/equipmentStats';
+import { createDefaultTimers } from '../../../types/playerState';
 import { type Coordinate, type DamageHistoryEntry, PrayerType } from '../../../types/simulation';
 import { YAMA_SPAWN_FIREBALL_COMMAND, YAMA_SPAWN_VOID_FLARE_COMMAND } from '../commands';
 import { getYamaBeatInfo, VOID_FLARE_NPC_ID, YAMA_NPC_ID, YAMA_VICTORY_QUOTES } from '../constants';
@@ -38,6 +41,8 @@ import type { YamaPlayer } from '../players';
 import type { VoidFlareEncounterState } from '../state';
 import { YamaVoidFlareCoordinator } from '../voidFlareCoordinator';
 import { YamaEncounter } from '../YamaEncounter';
+import { GLYPHIC_MACE_HITS } from './fixtures/glyphicMaceHits';
+import { YAMA_FLARE_MELEE_HITS } from './fixtures/yamaP3Captures';
 
 const PLAYER_POS: Coordinate = [31, 37];
 
@@ -100,10 +105,11 @@ function createBloodiedEngine(): SimulationEngine {
   return engine;
 }
 
-function createGlyphicEngine(): SimulationEngine {
+function createGlyphicEngine(rolls: { combatSeed: number } | { combatRandom: () => number }): SimulationEngine {
   const engine = new SimulationEngine({
     encounter: new YamaEncounter(GLYPHIC_ATTENUATION_CONFIG),
     startPos: [31, 33],
+    ...rolls,
   });
 
   engine.setMechanicsConfig({
@@ -113,6 +119,7 @@ function createGlyphicEngine(): SimulationEngine {
     fireballs: false,
     voidFlares: false,
     infiniteHealth: true,
+    infiniteBossHealth: true,
   });
 
   return engine;
@@ -961,6 +968,56 @@ describe('Bloodied Blows Contract', () => {
     }
   });
 
+  // The wiki's DPS calculator gives melee the maximum too; the captures outrank it.
+  it('rolls melee hits on a void flare, as recorded, and forces a spell to its maximum', () => {
+    const flare = spawnDebugFlare(BASE_YAMA_CONFIG);
+    const level = { current: 99, max: 99 };
+    const damageOf = (style: 'melee' | 'magic') => {
+      const plan = planFirstPartyPlayerAttack({
+        player: {
+          stats: {
+            attack: level,
+            strength: level,
+            defence: level,
+            ranged: level,
+            magic: level,
+            prayer: level,
+            hitpoints: level,
+            agility: level,
+          },
+          equipment: {},
+          equipmentStats: { ...createEmptyStats(), meleeStrength: 300 },
+          activePrayer: null,
+          boostPrayers: [],
+          selectedAttackStyleIndex: 0,
+          combatTimers: createDefaultTimers(),
+        },
+        target: flare,
+        formulaStyle: style === 'melee' ? 'melee_slash' : 'magic',
+        resources:
+          style === 'melee'
+            ? { kind: 'none', source: 'none' }
+            : { kind: 'spell', source: 'none', spellId: 'Ice Barrage' },
+        attackSpeedTicks: 5,
+        delivery: { style, attackKind: style === 'melee' ? 'melee_slash' : 'magic_fire', impactDelayTicks: 1 },
+        application: { outgoingDamageMultiplier: 1, specialAttackDamageMultiplier: 1 },
+        manualCast: false,
+        isSpecialAttack: false,
+        standardAccuracyMode: 'single_roll',
+      });
+      if (plan?.kind !== 'ready') throw new Error('Expected a ready plan');
+      return plan.hits[0].damage;
+    };
+    const melee = damageOf('melee');
+    if (melee.kind !== 'uniform') throw new Error('Expected a melee damage roll');
+    for (const { recorded, fromMaximum } of YAMA_FLARE_MELEE_HITS) {
+      expect(recorded).toBeGreaterThanOrEqual(melee.minimumInclusive);
+      if (fromMaximum !== null) expect(recorded).toBeLessThan(fromMaximum);
+    }
+    expect(melee.minimumInclusive).toBe(0);
+    expect(damageOf('magic')).toEqual({ kind: 'fixed', damage: 30 });
+  });
+
   it('keeps void flares unsplashable in every contract, guarantee or not', () => {
     for (const config of [
       BLOODIED_BLOWS_CONFIG,
@@ -1015,8 +1072,7 @@ describe('Glyphic Attenuation Contract', () => {
   it('leaves a non-crush attack against Yama missing on an unlucky roll', () => {
     // Not a forced miss: +666 defence in every style but crush is what makes magic
     // non-viable, so a 0.99 accuracy roll misses on the stats alone.
-    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.99);
-    const engine = createGlyphicEngine();
+    const engine = createGlyphicEngine({ combatRandom: () => 0.99 });
     engine.setEquipment({ weapon: 27275 });
     engine.setAttackTarget('yama');
 
@@ -1025,8 +1081,6 @@ describe('Glyphic Attenuation Contract', () => {
     }
 
     const playerHit = engine.getDamageHistory().find((hit) => hit.source === 'PlayerAttack' && hit.targetId === 'yama');
-
-    randomSpy.mockRestore();
 
     expect(playerHit).toBeDefined();
     expect(playerHit!.effectiveDamage).toBe(0);
@@ -1043,8 +1097,8 @@ describe('Glyphic Attenuation Contract', () => {
     for (const style of ['stab', 'slash', 'magic', 'light', 'standard', 'heavy'] as const) {
       expect(override?.defensive?.[style], style).toBe(666);
     }
-    // Defence LEVEL is left alone: no contract states one, and the wiki gives Yama 225
-    // everywhere. The captures cannot discriminate it, so the sourced number stands.
+    // The rules leave his Defence level alone: the monster row has his normal form's 225, and a
+    // contract's 247 is set on the actor (`CONTRACT_COMBAT_LEVELS`).
     expect(override?.skills).toBeUndefined();
     expect(getMonsterFormulaStats(YAMA_NPC_ID)?.levels.defence).toBe(225);
     expect(rules?.validateAttack).toBeUndefined();
@@ -1100,6 +1154,65 @@ describe('Glyphic Attenuation Contract', () => {
     if (typeof multiplier !== 'function') throw new Error('expected a prayer-bonus-scaled multiplier');
 
     expect(Math.floor(base * multiplier({ tick: 1, player, world }))).toBe(captured);
+  });
+
+  /**
+   * The wiki's DPS calculator scales the maximum and rolls up to it, which would give every damage up to the maximum. Each
+   * recorded hit is instead one that a whole roll gives once scaled, and the damages between those never show.
+   */
+  const scaledRolls = (percent: number) =>
+    // 49 is the highest unscaled mace hit of any loadout here.
+    Array.from({ length: 50 }, (_, roll) => Math.floor((roll * (100 + percent)) / 100));
+
+  it.each(GLYPHIC_MACE_HITS)('recorded only scaled whole rolls from the mace in $capture', ({ percent, hits }) => {
+    expect(hits.filter(([, damage]) => !scaledRolls(percent).includes(damage))).toEqual([]);
+  });
+
+  it.each([
+    { prayerBonus: 46, percent: 71 },
+    { prayerBonus: 57, percent: 95 },
+  ])('deals only scaled whole rolls with the mace at +$prayerBonus', ({ prayerBonus, percent }) => {
+    const engine = createGlyphicEngine({ combatSeed: 1 });
+    engine.setEquipment({ weapon: 24417 });
+    Object.assign(engine.equipmentStats, {
+      attackCrush: 2_000,
+      meleeStrength: 200,
+      prayer: prayerBonus,
+      attackSpeed: 4,
+      attackRange: 1,
+    });
+    engine.setAttackTarget('yama');
+    for (let tick = 0; tick < 900; tick++) engine.advanceTick(getWorldState(engine).getPlayer()!.position);
+    const dealt = engine
+      .getDamageHistory()
+      .filter(({ source, targetId }) => source === 'PlayerAttack' && targetId === 'yama')
+      .map(({ effectiveDamage }) => effectiveDamage);
+    expect(new Set(dealt).size).toBeGreaterThan(30);
+    expect(dealt.filter((damage) => !scaledRolls(percent).includes(damage))).toEqual([]);
+  });
+
+  // The wiki's DPS calculator, which every capture above agrees with.
+  it.each([
+    [9, 7],
+    [19, 16],
+    [20, 24],
+    [29, 31],
+    [30, 42],
+    [39, 50],
+    [40, 66],
+    [44, 69],
+    [46, 71],
+    [49, 73],
+    [50, 89],
+    [57, 95],
+  ])('steps up at +20, +30, +40 and +50: a +%i prayer bonus adds %i%%', (prayer, percent) => {
+    const world = getWorldState(createDivineEngine());
+    const player = world.getPlayer();
+    if (!player) throw new Error('Player actor missing');
+    Object.assign(player.equipmentStats, { prayer });
+    const multiplier = new YamaEncounter(GLYPHIC_ATTENUATION_CONFIG).getEngineRules()?.outgoingDamageMultiplier;
+    if (typeof multiplier !== 'function') throw new Error('expected a prayer-bonus-scaled multiplier');
+    expect(multiplier({ tick: 1, player, world })).toBeCloseTo(1 + percent / 100, 10);
   });
 
   it('leaves a player with no prayer bonus dealing ordinary damage', () => {
@@ -1315,10 +1428,18 @@ describe('Yama phase 3 prayer penetration', () => {
   });
 
   it('leaves divine severance blocking outright', () => {
-    const { rangedMagicPrayerReduction } = resolveEncounterConfig(DIVINE_SEVERANCE_CONFIG.encounter).autoAttacks;
+    const { rangedMagicPrayerReduction, meleePrayerReduction } = resolveEncounterConfig(
+      DIVINE_SEVERANCE_CONFIG.encounter,
+    ).autoAttacks;
 
-    expect(rangedMagicPrayerReduction).toEqual({ type: 'block' });
     expect(calculatePrayerDamage(53, 'magic', PrayerType.ProtectMagic, rangedMagicPrayerReduction)).toBe(0);
+    expect(calculatePrayerDamage(53, 'range', PrayerType.ProtectRange, rangedMagicPrayerReduction)).toBe(0);
+    expect(calculatePrayerDamage(53, 'melee', PrayerType.ProtectMelee, meleePrayerReduction)).toBe(0);
+  });
+
+  it("keeps the other sigil contracts' melee partly through prayer", () => {
+    const { meleePrayerReduction } = resolveEncounterConfig(FORFEIT_BREATH_CONFIG.encounter).autoAttacks;
+    expect(calculatePrayerDamage(53, 'melee', PrayerType.ProtectMelee, meleePrayerReduction)).toBe(25);
   });
 
   // "The melee attack can now hit up to 22 through prayer" (wiki, Yama/Strategies, Phase 3), and

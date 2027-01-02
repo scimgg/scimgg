@@ -1,15 +1,12 @@
-import { resolveBlowpipeDartId } from '../../data/blowpipeDarts';
-import { getEquipmentCombatBaseId } from '../../data/equipmentCombatFamilies';
+import { isBlowpipe, resolveBlowpipeDartId } from '../../data/blowpipeDarts';
+import { isDizanasQuiver } from '../../data/dizanasQuiver';
 import type { PlayerEquipment } from '../../rs/model/PlayerModelLoader';
 import type { CombatSupplies, SupplyItem } from '../../types/encounterLoadout';
 import type { Inventory } from '../../types/inventory';
-import { isAmmoCompatible, weaponRequiresExternalAmmo } from './ammoCompatibility';
+import { isAmmoCompatible, isQuiverStorableAmmo, weaponRequiresExternalAmmo } from './ammoCompatibility';
 import type { CombatFormulaStyle } from './formulas';
 import { checkSpellCast } from './runeAvailability';
-
-const ECLIPSE_ATLATL_ID = 29000;
-const ATLATL_DART_ID = 28991;
-const TOXIC_BLOWPIPE_ID = 12926;
+import { weaponAttackGap } from './weaponAttackGap';
 
 export type AttackResourceSource = 'equipped' | 'quiver' | 'blowpipe' | 'none';
 
@@ -68,27 +65,27 @@ export function resolveAttackResources(context: AttackResourceContext): Resolved
       : { kind: 'unavailable', source: 'none' };
   }
 
-  const baseWeaponId = context.weaponId === undefined ? undefined : getEquipmentCombatBaseId(context.weaponId);
-  switch (baseWeaponId) {
-    case ECLIPSE_ATLATL_ID:
-    case 29851:
-      // Atlatl darts must be equipped; generic resolution would incorrectly allow quiver darts.
-      return context.supplies.equippedAmmo?.id === ATLATL_DART_ID
-        ? { kind: 'ammo', source: 'equipped', ammoId: ATLATL_DART_ID }
-        : { kind: 'unavailable', source: 'none' };
-    case TOXIC_BLOWPIPE_ID:
-      // The blowpipe (and its blazing variant) is modeled as permanently charged and loaded with
-      // infinite darts of the loadout's chosen type; a missing or unloadable dart means dragon darts.
-      return { kind: 'ammo', source: 'blowpipe', ammoId: resolveBlowpipeDartId(context.supplies.blowpipe?.id) };
-    default: {
-      const weaponId = context.weaponId;
-      if (weaponId !== undefined && isCompatible(weaponId, context.supplies.equippedAmmo)) {
-        return { kind: 'ammo', source: 'equipped', ammoId: context.supplies.equippedAmmo.id };
-      }
-      if (weaponId !== undefined && isCompatible(weaponId, context.supplies.quiverAmmo)) {
-        return { kind: 'ammo', source: 'quiver', ammoId: context.supplies.quiverAmmo.id };
-      }
-      return weaponRequiresExternalAmmo(weaponId) ? { kind: 'unavailable', source: 'none' } : NO_ATTACK_RESOURCES;
-    }
+  const { weaponId } = context;
+  // The blowpipe (and its blazing variant) is modeled as permanently charged and loaded with
+  // infinite darts of the loadout's chosen type; a missing or unloadable dart means dragon darts.
+  if (isBlowpipe(weaponId)) {
+    return { kind: 'ammo', source: 'blowpipe', ammoId: resolveBlowpipeDartId(context.supplies.blowpipe?.id) };
   }
+  if (weaponId !== undefined && isCompatible(weaponId, context.supplies.equippedAmmo)) {
+    return { kind: 'ammo', source: 'equipped', ammoId: context.supplies.equippedAmmo.id };
+  }
+  // The quiver "provides an additional ammunition slot" (/w/Dizana's_quiver, rev 15440855), so what it holds is out of
+  // reach while another cape is worn. It holds arrows and bolts: atlatl darts, javelins and bolt racks must be equipped.
+  const { quiverAmmo } = context.supplies;
+  if (
+    weaponId !== undefined &&
+    isDizanasQuiver(context.equipment.cape) &&
+    isCompatible(weaponId, quiverAmmo) &&
+    isQuiverStorableAmmo(quiverAmmo.id)
+  ) {
+    return { kind: 'ammo', source: 'quiver', ammoId: quiverAmmo.id };
+  }
+  return weaponRequiresExternalAmmo(weaponId) || weaponAttackGap(weaponId) !== undefined
+    ? { kind: 'unavailable', source: 'none' }
+    : NO_ATTACK_RESOURCES;
 }

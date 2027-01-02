@@ -715,6 +715,7 @@ export class PhaseTwoCombat {
             attackType: 'melee',
             baseDamage: hit.damage,
             prayerReduction: { type: 'bypass' },
+            defenceKind: 'melee_crush',
             dealtById: VERZIK_ACTOR_ID,
           });
           break;

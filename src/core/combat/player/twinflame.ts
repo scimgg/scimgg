@@ -1,24 +1,22 @@
 /**
  * The Twinflame staff's passives (/w/Twinflame_staff, rev 15389683; research and observations:
  * docs/research/twinflame-staff.md). Its cast speed is `getSpellCastSpeed`'s and its infinite fire and
- * water runes are `spellRunes.ts`'s.
+ * water runes are `spellRunes.ts`'s; its 10% accuracy and damage on standard spells is `spellBonuses.ts`'s.
  */
 import { getEquipmentCombatBaseId } from '../../../data/equipmentCombatFamilies';
-import { getAutocastableSpells, type SpellElement } from '../../../data/spellCatalog';
-import type { FormulaRatio } from '../playerAttackProfiles';
+import {
+  type ElementalTier,
+  getAutocastableSpells,
+  getElementalTier,
+  type SpellElement,
+} from '../../../data/spellCatalog';
 
 export const TWINFLAME_STAFF = 30634;
 
 const STANDARD_ELEMENTAL_SPELLS = getAutocastableSpells('standard').filter((spell) => spell.element !== null);
 
-/** The tier word of an elemental spell's name: "Fire Wave" is a Wave. */
-function elementalTier(spellId: string): string | undefined {
-  const spell = STANDARD_ELEMENTAL_SPELLS.find((candidate) => candidate.name === spellId);
-  return spell?.name.split(' ').at(-1);
-}
-
 /** "casting elemental spells (excluding Strike and Surge spells), the staff will fire off two spells at once". */
-const DOUBLE_CAST_TIERS: ReadonlySet<string> = new Set(['Bolt', 'Blast', 'Wave']);
+const DOUBLE_CAST_TIERS: ReadonlySet<ElementalTier> = new Set(['Bolt', 'Blast', 'Wave']);
 
 export function isTwinflameStaff(weaponId: number | undefined): boolean {
   return weaponId !== undefined && getEquipmentCombatBaseId(weaponId) === TWINFLAME_STAFF;
@@ -27,8 +25,8 @@ export function isTwinflameStaff(weaponId: number | undefined): boolean {
 /** Whether a cast of this spell with this weapon fires the second spell. */
 export function isTwinflameDoubleCast(weaponId: number | undefined, spellId: string | undefined): boolean {
   if (!isTwinflameStaff(weaponId) || spellId === undefined) return false;
-  const tier = elementalTier(spellId);
-  return tier !== undefined && DOUBLE_CAST_TIERS.has(tier);
+  const tier = getElementalTier(spellId);
+  return tier !== null && DOUBLE_CAST_TIERS.has(tier);
 }
 
 /**
@@ -41,14 +39,6 @@ export const TWINFLAME_SECOND_HIT = {
   fraction: { numerator: 2, denominator: 5 },
   impactDelayOffsetTicks: 1,
 } as const;
-
-/**
- * "a 10% increase in accuracy and damage when casting spells from the standard spellbook". The
- * damage is /w/Maximum_magic_hit's `UniqueStaffBonus` (rev 15414371), which adds to the magic damage
- * bonus rather than multiplying the hit; the accuracy is a 10% attack roll multiplier.
- */
-export const TWINFLAME_ACCURACY: FormulaRatio = { numerator: 11, denominator: 10 };
-export const TWINFLAME_MAGIC_DAMAGE_PERCENT = 10;
 
 /**
  * The second projectile: observed in game (community encounter recordings), both spells' projectiles
@@ -73,9 +63,9 @@ export function twinflameWeaknessSpell(
   if (!isTwinflameStaff(weaponId) || spellId === undefined || weakness === undefined) return null;
   const spell = STANDARD_ELEMENTAL_SPELLS.find((candidate) => candidate.name === spellId);
   if (spell === undefined || spell.element === weakness) return null;
-  const tier = elementalTier(spellId);
+  const tier = getElementalTier(spellId);
   const replacement = STANDARD_ELEMENTAL_SPELLS.find(
-    (candidate) => candidate.element === weakness && candidate.name.split(' ').at(-1) === tier,
+    (candidate) => candidate.element === weakness && getElementalTier(candidate.name) === tier,
   );
   return replacement?.name ?? null;
 }

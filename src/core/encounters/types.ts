@@ -3,7 +3,14 @@ import type { Inventory } from '../../types/inventory';
 import type { MonsterStatOverrides } from '../../types/monsterStatOverride';
 import type { RestorableStat } from '../../types/playerState';
 import type { Raid } from '../../types/raid';
-import type { Coordinate, FailCondition, MechanicsConfig, PrayerType, SimulationEvent } from '../../types/simulation';
+import type {
+  AttackCycle,
+  Coordinate,
+  FailCondition,
+  MechanicsConfig,
+  PrayerType,
+  SimulationEvent,
+} from '../../types/simulation';
 import type { NpcActor } from '../actors/NpcActor';
 import type { PlayerActor } from '../actors/PlayerActor';
 import type { ActorId, DamageType, EquipmentSlot } from '../actors/types';
@@ -177,6 +184,11 @@ export interface EncounterEngineRules {
    * (`resolveTargetHitDamage`) still wins over it.
    */
   playerAttackAlwaysAccurate?(attack: EncounterPlayerAttackRef, ctx: EncounterEngineContext): boolean;
+  /**
+   * `false` makes the player's attack of `attackKind` on `targetId` miss whatever it rolled, and keeps the target out of
+   * a multi-target attack or a ricochet. Read when an attack is launched, for a thrall's, and by the DPS projection, so
+   * it must be side-effect free.
+   */
   validateAttack?(attackKind: AttackKind, targetId: ActorId, ctx: EncounterEngineContext): boolean | null;
   /**
    * Whether the player's attack on `attack.targetId` may start while their attack delay is still running: one that
@@ -205,6 +217,10 @@ export interface EncounterEngineRules {
    *   Defence on this hit (`lowersDefence`); silent when absent.
    * - `heal`: the hit is absorbed. The target heals `amount` (a block splat if that heals nothing)
    *   and the hit does nothing else: no on-hit effects, equipment procs or bolt self-damage.
+   *
+   * It is also asked what an attack launched now would deal (`TargetHitParams.projectedLaunch`), once per damage the
+   * attack can roll: by the DPS projection, by a hit's expected damage and by Division's second roll. It must then
+   * change no state.
    */
   resolveTargetHitDamage?(hit: TargetHitParams, ctx: EncounterEngineContext): TargetHitResolution;
   /**
@@ -712,7 +728,7 @@ export interface EncounterPlayerAttackStartedInfo {
   readonly spellId?: string;
   /**
    * The primary hit's launch rolls gave it a poison effect (a Smoke spell's chance, a poisoned
-   * weapon's, an emerald bolt's effect), which it applies on landing if it deals damage and the
+   * weapon's, the blowpipe's venom, an emerald bolt's effect), which it applies on landing if it deals damage and the
    * target can be poisoned.
    */
   readonly carriesPoison?: true;
@@ -763,10 +779,14 @@ export interface NpcAttackRequest {
   readonly creditedToId?: ActorId;
   /** The mean damage of a credited hit, for the HUD's expected rate (`DamageHistoryEntry.expectedHit`). */
   readonly expectedHit?: number;
+  /** The credited attack's own timing, for that rate (`DamageHistoryEntry.attackCycle`). */
+  readonly attackCycle?: AttackCycle;
   /** See {@link AttackResolution.splashesOnMiss}. */
   readonly splashesOnMiss?: true;
   /** See {@link AttackResolution.notReturnable}. */
   readonly notReturnable?: true;
+  /** See {@link AttackResolution.defenceKind}. */
+  readonly defenceKind?: AttackKind;
 }
 
 export type ImmediateNpcImpact = Omit<NpcAttackRequest, 'impactDelayTicks'> & Pick<AttackResolution, 'hitsplatType'>;
@@ -811,6 +831,12 @@ export interface EnvironmentalDamage {
    * An NPC immune to recoil says so itself (`NpcActor.immuneToRecoil`).
    */
   dealtById?: ActorId;
+  /**
+   * The defence bonus the hit meets, for an NPC's own melee attack that its encounter lands itself. The Elysian and
+   * the full Justiciar set then reduce it as they do an `NpcAttackRequest` (`wornDamageReduction.ts`). Leave it out
+   * for a hazard, and for an attack whose stab, slash or crush nothing states.
+   */
+  defenceKind?: AttackKind;
   /**
    * The player's HP when this hit was calculated, for a hit committed on an earlier tick than it lands:
    * the damage, after protection-prayer mitigation, is capped to it, so healing in between can survive

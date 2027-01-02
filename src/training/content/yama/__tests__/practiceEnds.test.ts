@@ -14,7 +14,7 @@ import magePrayers from '../mage-prayers.tech';
 /**
  * Open-ended practice ends when Yama dies (`endsWhen`): the loop he dies in is interrupted, neither
  * passed nor counted, while a miss it already had is kept. On the game's item stats the learner's
- * casts kill him at the 2,500 HP of his whole pool, about 1,700 ticks in.
+ * casts kill him at the 2,500 HP of his whole pool, about 1,300 ticks in.
  */
 
 let restoreArena: () => void = () => {};
@@ -75,42 +75,47 @@ describe.skipIf(!itemStatsAvailable())('practice on the learner path ends when Y
   const world = variationsOf(magePrayers)[SHADOW];
 
   it('interrupts the loop he dies in: no pass, no clean count, the ending shown', async () => {
-    const script = await exampleByTick(world, 1800);
-    // The reviewer's: the attack canceled before 1693 (a click on the learner's own tile), Yama
-    // clicked again before 1699. A loop opens on 1698 and he dies on 1701, before any cast of his lands in it.
-    script.set(1693, [...(script.get(1693) ?? []), walkTo(HOME)]);
-    script.set(1699, [phase3.attackYama]);
+    const script = await exampleByTick(world, 1420);
+    // The example ends with him, on 1292: one more loop of its switches, 70 ticks on from the last.
+    for (let tick = 1223; tick <= 1292; tick += 1) {
+      const inputs = script.get(tick);
+      if (inputs !== undefined) script.set(tick + 70, inputs);
+    }
+    // The reviewer's: the attack canceled before 1290 (a click on the learner's own tile), Yama clicked again
+    // before 1302. A loop opens on 1348 and he dies on 1349, before any cast of his lands in it.
+    script.set(1290, [...(script.get(1290) ?? []), walkTo(HOME)]);
+    script.set(1302, [...(script.get(1302) ?? []), phase3.attackYama]);
     const { host, view, died } = await practice(world, script);
     host.tickUntil(() => died() !== null, 2000);
-    expect(died()).toBe(1701);
+    expect(died()).toBe(1349);
     const counted = lastUnit(view());
     expect(counted).toMatchObject({ passed: true });
     host.tickUntil(() => view().phase === 'verdict', 200);
     expect(view().ending).toBe(ENDING);
-    // The loop opened on 1698 is not counted.
+    // The loop opened on 1348 is not counted.
     expect(lastUnit(view())).toEqual(counted);
-    expect(view().tick).toBeLessThan(1768);
+    expect(view().tick).toBeLessThan(1418);
   }, 300_000);
 
   it('keeps a miss the loop already had when he dies in it', async () => {
-    const script = await exampleByTick(world, 1800);
-    // No switch to Protect from Magic for the fire attack landing on 1695: the loop opened on 1628 misses
-    // there, and Yama dies on 1697, in that loop.
-    expect(script.get(1693)).toEqual([
+    const script = await exampleByTick(world, 1420);
+    // No switch to Protect from Magic for the fire attack landing on 1289: the loop opened on 1278 misses
+    // there, and Yama dies on 1292, in that loop.
+    expect(script.get(1287)).toEqual([
       { kind: 'action', action: { type: 'protectionPrayer', prayer: 'ProtectMagic' } },
     ]);
-    script.delete(1693);
+    script.delete(1287);
     const { host, view, died } = await practice(world, script);
-    host.tickUntil(() => view().tick === 1694, 2000);
+    host.tickUntil(() => view().tick === 1288, 2000);
     const before = lastUnit(view())!;
-    host.tickUntil(() => view().tick === 1695, 2);
-    expect(view().lastVerdict).toMatchObject({ passed: false, tick: 1695, sectionId: 'loop', cycle: 23 });
+    host.tickUntil(() => view().tick === 1289, 2);
+    expect(view().lastVerdict).toMatchObject({ passed: false, tick: 1289, sectionId: 'loop', cycle: 18 });
     host.tickUntil(() => died() !== null, 20);
-    expect(died()).toBe(1697);
+    expect(died()).toBe(1292);
     host.tickUntil(() => view().phase === 'verdict', 200);
     expect(view().ending).toBe(ENDING);
     // Counted once, as the miss it was.
     expect(lastUnit(view())).toEqual({ id: before.id + 1, passed: false });
-    expect(view().reports?.at(-1)).toMatchObject({ sectionId: 'loop', cycle: 23, passed: false });
+    expect(view().reports?.at(-1)).toMatchObject({ sectionId: 'loop', cycle: 18, passed: false });
   }, 300_000);
 });

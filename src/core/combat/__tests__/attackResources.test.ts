@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { type AmmunitionFacts, readAmmunitionFacts } from '../../../../scripts/ammunitionParams';
 import { BLOWPIPE_DART_IDS } from '../../../data/blowpipeDarts';
+import { getEquipmentCatalog } from '../../../data/equipmentCatalog';
 import { EQUIPMENT_COMBAT_FAMILIES } from '../../../data/equipmentCombatFamilies';
 import { importInventorySetup } from '../../../data/inventorySetupIO';
+import equipmentRows from '../../../data/osrs/equipment.json';
 import { RUNE } from '../../../data/spellRunes';
+import { loadCacheLoaders, REAL_CACHE_TEST_TIMEOUT_MS, skipWithoutRealCache } from '../../../test/helpers/real-cache';
 import type { CombatSupplies } from '../../../types/encounterLoadout';
 import { createEmptyCombatSupplies } from '../../../types/encounterLoadout';
 import { createEmptyInventory } from '../../../types/inventory';
@@ -14,10 +18,18 @@ function supplies(overrides: Partial<CombatSupplies>): CombatSupplies {
   return { ...createEmptyCombatSupplies(), ...overrides };
 }
 
-function resolve(weaponId: number | undefined, combatSupplies: CombatSupplies, formulaStyle: CombatFormulaStyle) {
+const DIZANAS_QUIVER = 28951;
+
+/** What an attack draws on, with a Dizana's quiver on the back unless `cape` says otherwise. */
+function resolve(
+  weaponId: number | undefined,
+  combatSupplies: CombatSupplies,
+  formulaStyle: CombatFormulaStyle,
+  cape: number | undefined = DIZANAS_QUIVER,
+) {
   return resolveAttackResources({
     weaponId,
-    equipment: { weapon: weaponId },
+    equipment: { weapon: weaponId, cape },
     inventory: createEmptyInventory(),
     formulaStyle,
     supplies: combatSupplies,
@@ -31,6 +43,124 @@ function inventoryWithRunes(runeIds: readonly number[]) {
   });
   return inventory;
 }
+
+/** One of each tier, weakest first, and its type. */
+const AMMUNITION = {
+  steelArrow: 886,
+  mithrilArrow: 888,
+  runeArrow: 892,
+  amethystArrow: 21326,
+  dragonArrow: 11212,
+  ironBolts: 9140,
+  adamantBolts: 9143,
+  runiteBolts: 9144,
+  rubyBoltsE: 9242,
+  dragonBolts: 21905,
+  rubyDragonBoltsE: 21944,
+  dragonJavelin: 19484,
+  poisonedRuneJavelin: 836,
+  boltRack: 4740,
+  kebbitBolts: 10158,
+  ogreArrow: 2866,
+} as const;
+
+describe('what the catalog says a bow or crossbow fires', () => {
+  it.each([
+    { weaponId: 843, name: 'Oak shortbow', fires: ['steelArrow'] },
+    { weaponId: 847, name: 'Willow longbow', fires: ['steelArrow', 'mithrilArrow'] },
+    { weaponId: 10282, name: 'Yew comp bow', fires: ['steelArrow', 'mithrilArrow', 'runeArrow'] },
+    { weaponId: 859, name: 'Magic longbow', fires: ['steelArrow', 'mithrilArrow', 'runeArrow', 'amethystArrow'] },
+    {
+      weaponId: 12424,
+      name: '3rd Age bow',
+      fires: ['steelArrow', 'mithrilArrow', 'runeArrow', 'amethystArrow', 'dragonArrow'],
+    },
+    { weaponId: 9177, name: 'Iron crossbow', fires: ['ironBolts'] },
+    { weaponId: 9183, name: 'Adamant crossbow', fires: ['ironBolts', 'adamantBolts', 'rubyBoltsE'] },
+    {
+      weaponId: 21902,
+      name: 'Dragon crossbow',
+      fires: ['ironBolts', 'adamantBolts', 'runiteBolts', 'rubyBoltsE', 'dragonBolts', 'rubyDragonBoltsE'],
+    },
+    {
+      weaponId: 27186,
+      name: 'Zaryte crossbow (Last Man Standing)',
+      fires: ['ironBolts', 'adamantBolts', 'runiteBolts', 'rubyBoltsE', 'dragonBolts', 'rubyDragonBoltsE'],
+    },
+    { weaponId: 19481, name: 'Heavy ballista', fires: ['dragonJavelin', 'poisonedRuneJavelin'] },
+    { weaponId: 4734, name: "Karil's crossbow", fires: ['boltRack'] },
+    { weaponId: 4936, name: "Karil's crossbow 50", fires: ['boltRack'] },
+  ])('fires $fires from $name', ({ weaponId, fires }) => {
+    const fired = Object.entries(AMMUNITION).filter(([, ammoId]) => isAmmoCompatible(weaponId, ammoId));
+    expect(fired.map(([name]) => name)).toEqual(fires);
+    const [, ammoId] = fired[0] ?? [];
+    expect(resolve(weaponId, supplies({ equippedAmmo: { id: ammoId ?? -1 } }), 'ranged')).toEqual({
+      kind: 'ammo',
+      source: 'equipped',
+      ammoId,
+    });
+    expect(resolve(weaponId, createEmptyCombatSupplies(), 'ranged')).toEqual({ kind: 'unavailable', source: 'none' });
+  });
+
+  it.each([
+    [22550, "Craw's bow"],
+    [23903, 'Crystal bow (perfected)'],
+    [27187, 'Bow of Faerdhinen (c) (Last Man Standing)'],
+  ])('fires %i (%s) without ammunition', (weaponId) => {
+    expect(resolve(weaponId, createEmptyCombatSupplies(), 'ranged')).toEqual({ kind: 'none', source: 'none' });
+  });
+
+  it.each([
+    [2883, 'Ogre bow'],
+    [10156, "Hunters' crossbow"],
+    [22547, "Craw's bow (u)"],
+    [23985, 'Crystal bow (inactive)'],
+    [27612, 'Venator bow (uncharged)'],
+    [31583, 'Rosewood blowpipe'],
+    [10148, 'Black salamander'],
+    [22335, 'Starter staff'],
+    [27277, "Tumeken's shadow (uncharged)"],
+  ])('attacks with nothing from %i (%s), whatever is worn, but still casts by hand', (weaponId) => {
+    for (const ammoId of Object.values(AMMUNITION)) {
+      const combatSupplies = supplies({ equippedAmmo: { id: ammoId }, quiverAmmo: { id: ammoId } });
+      for (const formulaStyle of ['ranged', 'magic', 'melee_crush'] as const) {
+        expect(resolve(weaponId, combatSupplies, formulaStyle)).toEqual({ kind: 'unavailable', source: 'none' });
+      }
+    }
+    expect(
+      resolveAttackResources({
+        weaponId,
+        equipment: { weapon: weaponId },
+        inventory: inventoryWithRunes([RUNE.air, RUNE.mind]),
+        formulaStyle: 'magic',
+        supplies: createEmptyCombatSupplies(),
+        manualCastSpell: 'Wind Strike',
+      }),
+    ).toMatchObject({ kind: 'spell' });
+  });
+
+  it('draws no javelin from the quiver, which holds arrows and bolts', () => {
+    const quiverAmmo = { id: AMMUNITION.dragonJavelin };
+    expect(resolve(19481, supplies({ quiverAmmo }), 'ranged')).toEqual({ kind: 'unavailable', source: 'none' });
+  });
+
+  // `npx tsx scripts/sync-osrs-data.ts --cache-only` rewrites them.
+  it.skipIf(skipWithoutRealCache('pinned'))(
+    "keeps the pinned cache's ammunition facts in equipment.json",
+    async () => {
+      const { objTypeLoader } = await loadCacheLoaders('pinned');
+      const stale = equipmentRows.filter((row) => {
+        const { ammoType, rangedLevel, firesOwnAmmo } = row as AmmunitionFacts;
+        const cached = readAmmunitionFacts(row, objTypeLoader.load(row.ids[0] ?? -1).params);
+        return (
+          cached.ammoType !== ammoType || cached.rangedLevel !== rangedLevel || cached.firesOwnAmmo !== firesOwnAmmo
+        );
+      });
+      expect(stale.map(({ name }) => name)).toEqual([]);
+    },
+    REAL_CACHE_TEST_TIMEOUT_MS,
+  );
+});
 
 describe('resolveAttackResources', () => {
   it.each(EQUIPMENT_COMBAT_FAMILIES)('preserves ammunition routing for family $baseId', ({ baseId, variantIds }) => {
@@ -132,6 +262,19 @@ describe('resolveAttackResources', () => {
     expect(result).toEqual({ kind: 'ammo', source: 'quiver', ammoId: 9242 });
   });
 
+  // /w/Dizana's_quiver (rev 15440855): the quiver "provides an additional ammunition slot". Without it on the back
+  // what it holds is out of reach, as when it is carried for a ranged switch.
+  it('draws on the quiver only while one is worn', () => {
+    const INFERNAL_CAPE = 21295;
+    const combatSupplies = supplies({ equippedAmmo: { id: 22947 }, quiverAmmo: { id: 11212 } });
+    expect(resolve(20997, combatSupplies, 'ranged', INFERNAL_CAPE)).toEqual({ kind: 'unavailable', source: 'none' });
+    for (const cape of [28947, 28955, 28902, 28906]) {
+      expect(resolve(20997, combatSupplies, 'ranged', cape)).toEqual({ kind: 'ammo', source: 'quiver', ammoId: 11212 });
+    }
+    const worn = supplies({ equippedAmmo: { id: 11212 }, quiverAmmo: { id: 11212 } });
+    expect(resolve(20997, worn, 'ranged', INFERNAL_CAPE)).toMatchObject({ source: 'equipped' });
+  });
+
   it('requires compatible ammo for a profiled crossbow (Armadyl crossbow)', () => {
     const result = resolve(11785, createEmptyCombatSupplies(), 'ranged');
 
@@ -173,6 +316,25 @@ describe('resolveAttackResources', () => {
     });
   });
 
+  // A copy with no type takes the typed row of its name (`ammoCompatibility.ts`), so there must be only one answer.
+  it('has one ammunition type and level for each name in the catalog', () => {
+    const facts = new Map<string, Set<string>>();
+    for (const { name, ammoType, rangedLevel } of getEquipmentCatalog()) {
+      if (ammoType === undefined) continue;
+      facts.set(name, (facts.get(name) ?? new Set()).add(`${ammoType}, level ${rangedLevel}`));
+    }
+    expect(facts.size).toBeGreaterThan(50);
+    expect([...facts].filter(([, known]) => known.size > 1)).toEqual([]);
+  });
+
+  it('gives Last Man Standing copies the ammunition of the items they copy', () => {
+    const DARK_BOW_LMS = 20408;
+    const DRAGON_ARROW_LMS = 20389;
+    expect(isAmmoCompatible(DARK_BOW_LMS, 11212)).toBe(true);
+    expect(isAmmoCompatible(11235, DRAGON_ARROW_LMS)).toBe(true);
+    expect(isAmmoCompatible(861, DRAGON_ARROW_LMS)).toBe(false);
+  });
+
   it('fires nothing from the ascension crossbows without ascension bolts', () => {
     expect(weaponRequiresExternalAmmo(34681)).toBe(true);
     expect([9243, 21946, 21905].some((ammoId) => isAmmoCompatible(34681, ammoId))).toBe(false);
@@ -198,6 +360,17 @@ describe('resolveAttackResources', () => {
     }
     const combatSupplies = supplies({ equippedAmmo: { id: 11212 }, quiverAmmo: { id: 21326 } });
     expect(resolve(weaponId, combatSupplies, 'ranged')).toEqual({ kind: 'ammo', source: 'quiver', ammoId: 21326 });
+  });
+
+  it.each([
+    ['arrows', 30694, 20997],
+    ['bolts', 30696, 26374],
+  ])('fires no Castle wars %s, worn or in the quiver', (_name, ammoId, weaponId) => {
+    expect(isAmmoCompatible(weaponId, ammoId)).toBe(false);
+    expect(isQuiverStorableAmmo(ammoId)).toBe(false);
+    for (const worn of [{ equippedAmmo: { id: ammoId } }, { quiverAmmo: { id: ammoId } }]) {
+      expect(resolve(weaponId, supplies(worn), 'ranged')).toEqual({ kind: 'unavailable', source: 'none' });
+    }
   });
 
   // "Yew or stronger" (/w/Arrows, rev 15402238; /w/Ice_arrows, rev 15397285).

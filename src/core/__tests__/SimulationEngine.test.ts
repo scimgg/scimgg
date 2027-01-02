@@ -2984,7 +2984,7 @@ describe('SimulationEngine scripted player control', () => {
   });
 });
 
-/** Yama with a stub `resolveTargetHitDamage` that records each hit it is asked about and passes it through. */
+/** Yama with a stub `resolveTargetHitDamage` that records each landing hit it is asked about and passes it through. */
 class TargetHitEncounter extends YamaEncounter {
   readonly calls: { targetId: string; tick: number }[] = [];
 
@@ -2992,7 +2992,7 @@ class TargetHitEncounter extends YamaEncounter {
     return {
       ...super.getEngineRules(),
       resolveTargetHitDamage: (hit, ctx) => {
-        this.calls.push({ targetId: hit.target.id, tick: ctx.tick });
+        if (!hit.projectedLaunch) this.calls.push({ targetId: hit.target.id, tick: ctx.tick });
         return { kind: 'damage', damage: hit.damage };
       },
     };

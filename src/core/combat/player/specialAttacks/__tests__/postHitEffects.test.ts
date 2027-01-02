@@ -80,8 +80,9 @@ describe.each([
     const projections = [project()];
     // https://oldschool.runescape.wiki/w/Emberlight?oldid=15320249: floor(225 * 15 / 100) + 1.
     // https://oldschool.runescape.wiki/w/Yama/Strategies?oldid=15354936: three specs reach 145.
-    // Contracts keep their 247-based 38-point drain, with the absolute 145 floor as simulator policy.
-    const drains = contract.contractId === null ? [34, 68, 80, 80] : [38, 76, 102, 102];
+    // Contracts take the same drains: those sized from his maximum stats "only consider his normal form"
+    // (/w/Yama § Contract variants). Their absolute 145 floor is simulator policy.
+    const drains = contract.contractId === null ? [34, 68, 80, 80] : [34, 68, 102, 102];
     for (const drain of drains) {
       applySpecialAttackEffects(player, target, 0, [{ effect: 'weaken' }], 0);
       expect(target.debuffs?.defenceDrain).toBe(drain);
@@ -95,9 +96,29 @@ describe.each([
     }
     expect(projections[4]).toEqual(projections[3]);
     expect(projections[3].dps).toBeGreaterThan(0);
-    // The scoped floor does not impose a universal Attack/Strength floor.
-    expect(target.debuffs?.attackDrain).toBe(4 * (Math.floor((target.formulaStats!.levels.attack * 15) / 100) + 1));
-    expect(target.debuffs?.strengthDrain).toBe(4 * (Math.floor((target.formulaStats!.levels.strength * 15) / 100) + 1));
+    applySpecialAttackEffects(player, target, 0, [{ effect: 'weaken' }], 0);
+    // "his Attack and Strength stats can be drained 120/150 levels respectively to a cap of 200" (/w/Yama).
+    expect(npcFormulaActor(target)?.levels).toMatchObject({ attack: 200, strength: 200 });
+  });
+
+  it('drains Attack and Strength from his normal form, 49 and 53 levels at a time', () => {
+    const { player, target } = createCombatActors(contract);
+    applySpecialAttackEffects(player, target, 0, [{ effect: 'weaken' }], 0);
+    expect(target.debuffs).toMatchObject({ attackDrain: 49, strengthDrain: 53 });
+  });
+
+  // /w/Yama/Strategies: 34 off Defence (225 to 191) and 38 off Magic (250 to 212). On a contract "the
+  // accursed sceptre special attack can drain stats twice" (/w/Yama); the level between is inferred.
+  it('takes Condemn to the floored 85% of his normal levels, in two drains on a contract', () => {
+    const { player, target } = createCombatActors(contract);
+    const levels = [1, 2, 3].map((tick) => {
+      applySpecialAttackEffects(player, target, 0, [{ effect: 'condemn' }], tick);
+      const after = npcFormulaActor(target)?.levels;
+      return [after?.defence, after?.magic];
+    });
+    expect(levels[0]).toEqual(contract.contractId === null ? [191, 212] : [213, 237]);
+    expect(levels[1]).toEqual([191, 212]);
+    expect(levels[2]).toEqual([191, 212]);
   });
 
   it.each([
@@ -111,9 +132,9 @@ describe.each([
   }[])('caps repeated and mixed $name drains without Condemn restoring Defence', ({ effect }) => {
     const { player, target } = createCombatActors(contract);
     applySpecialAttackEffects(player, target, 0, [{ effect: 'condemn' }], 0);
-    expect(target.debuffs?.defenceDrain).toBe(contract.contractId === null ? 33 : 37);
+    expect(target.debuffs?.defenceDrain).toBe(34);
     applySpecialAttackEffects(player, target, 0, [{ effect: 'weaken' }], 0);
-    expect(target.debuffs?.defenceDrain).toBe(contract.contractId === null ? 67 : 75);
+    expect(target.debuffs?.defenceDrain).toBe(68);
     for (let i = 0; i < 4; i++) {
       applySpecialAttackEffects(player, target, 100, [effect, { effect: 'condemn' }], i);
       expect(target.debuffs?.defenceDrain).toBe(maxDrain);
@@ -146,7 +167,8 @@ describe('applySpecialAttackEffects', () => {
       expect(npcFormulaActor(target)?.levels.defence).toBe(225 - drain);
     }
     applySpecialAttackEffects(player, target, 500, [{ effect: 'drain_defence', flat: true }], 0);
-    expect(target.debuffs?.defenceDrain).toBe(636);
+    // Only the 89 levels left are taken, so the rest never delays his recovery.
+    expect(target.debuffs?.defenceDrain).toBe(225);
     expect(npcFormulaActor(target)?.levels.defence).toBe(0);
   });
 
@@ -228,13 +250,52 @@ describe('applySpecialAttackEffects', () => {
     expect(target.debuffs?.defenceDrain).toBe(15);
   });
 
-  it('adds base and damage-scaled magic drain to an existing drain', () => {
+  // /w/Eye_of_ayak: "Although Magic Defence cannot be reduced below 0, the full reduction persists if the
+  // target's Magic Defence subsequently changes", and it is not "the target's Magic level".
+  it("lowers the Magic Defence bonus by Soul Rend's damage, through a change of form", () => {
+    const soulRend = getSpecialAttackDef(31113)?.postHitEffects ?? [];
     const { player, target } = createCombatActors();
-    target.debuffs = { magicDrain: 3 };
+    const magic = target.formulaStats?.levels.magic;
+    const bonusAt = (bonus: number) => {
+      if (!target.formulaStats) throw new Error('Expected NPC formula stats');
+      target.formulaStats = {
+        ...target.formulaStats,
+        defensive: { ...target.formulaStats.defensive, magic: bonus },
+      };
+      return npcFormulaActor(target)?.defensive.magic;
+    };
 
-    applySpecialAttackEffects(player, target, 25, [{ effect: 'drain_magic', base: 2, percentOfDamage: 20 }], 0);
+    applySpecialAttackEffects(player, target, 30, soulRend, 0);
+    expect(bonusAt(298)).toBe(268);
+    applySpecialAttackEffects(player, target, 30, soulRend, 1);
+    expect([bonusAt(298), bonusAt(20), bonusAt(-45), bonusAt(300)]).toEqual([238, 0, -45, 240]);
+    expect(npcFormulaActor(target)?.levels.magic).toBe(magic);
+  });
 
-    expect(target.debuffs.magicDrain).toBe(10);
+  // /w/Bandos_godsword: "Defence, Strength, Prayer, Attack, Magic, Ranged", and "the current stat that is
+  // being drained must hit 0" first.
+  it.each([
+    { damage: 15, floor: undefined, drained: { defenceDrain: 15 } },
+    { damage: 50, floor: undefined, drained: { defenceDrain: 20, strengthDrain: 30 } },
+    {
+      damage: 99,
+      floor: undefined,
+      drained: { defenceDrain: 20, strengthDrain: 40, attackDrain: 10, magicDrain: 5, rangedDrain: 24 },
+    },
+    // A Defence that cannot reach 0 lets nothing through.
+    { damage: 50, floor: 5, drained: { defenceDrain: 15 } },
+  ])('carries $damage Warstrike damage past Defence once it is at 0 (floor $floor)', ({ damage, floor, drained }) => {
+    const { player, target } = createCombatActors();
+    if (!target.formulaStats) throw new Error('Expected NPC formula stats');
+    target.defenceDrainFloor = floor;
+    target.attackStrengthDrainFloor = undefined;
+    target.formulaStats = {
+      ...target.formulaStats,
+      levels: { attack: 10, strength: 40, defence: 20, ranged: 60, magic: 5 },
+    };
+    applySpecialAttackEffects(player, target, damage, getSpecialAttackDef(11804)?.postHitEffects ?? [], 0);
+    expect(target.debuffs).toEqual(drained);
+    expect(npcFormulaActor(target)?.levels.ranged).toBe(60 - (target.debuffs?.rangedDrain ?? 0));
   });
 
   // An encounter restat has to reach the ACTOR, not only the DPS projection: a percentage
@@ -440,11 +501,27 @@ describe('applySpecialAttackEffects', () => {
   it('drains a percentage of current Attack for Shadow spells', () => {
     const { player, target } = createCombatActors();
     if (!target.formulaStats) throw new Error('Expected NPC formula stats');
+    target.attackStrengthDrainFloor = undefined; // The fixture is Yama, whose Attack stops at 200.
     target.formulaStats.levels.attack = 100;
 
     applySpecialAttackEffects(player, target, 1, [{ effect: 'drain_attack', percent: 15 }], 0);
 
     expect(target.debuffs?.attackDrain).toBe(15);
+  });
+
+  it('lowers Strength and Defence with the shadow ancient sceptre, each only while undrained', () => {
+    const { player, target } = createCombatActors();
+    if (!target.formulaStats) throw new Error('Expected NPC formula stats');
+    target.defenceDrainFloor = undefined;
+    target.attackStrengthDrainFloor = undefined;
+    target.formulaStats.levels = { attack: 100, strength: 100, defence: 200, ranged: 1, magic: 1 };
+    target.debuffs = { strengthDrain: 4 };
+    const shadow = { effect: 'drain_attack', percent: 16.5, alsoStrengthAndDefence: true } as const;
+
+    applySpecialAttackEffects(player, target, 1, [shadow], 0);
+    applySpecialAttackEffects(player, target, 1, [shadow], 5);
+
+    expect(target.debuffs).toEqual({ attackDrain: 16, strengthDrain: 4, defenceDrain: 33 });
   });
 
   // /w/Shadow_spells refuses the drain once ATTACK is down, and only Attack: reading any drain
@@ -453,6 +530,7 @@ describe('applySpecialAttackEffects', () => {
     const drainOnto = (debuffs: NpcDebuffs): number | undefined => {
       const { player, target } = createCombatActors();
       if (!target.formulaStats) throw new Error('Expected NPC formula stats');
+      target.attackStrengthDrainFloor = undefined;
       target.formulaStats.levels.attack = 100;
       target.debuffs = debuffs;
       applySpecialAttackEffects(player, target, 1, [{ effect: 'drain_attack', percent: 10 }], 0);

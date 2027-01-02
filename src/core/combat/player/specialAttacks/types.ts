@@ -1,8 +1,9 @@
 import type { CombatStyle } from '../../../../types/attackStyles';
 import type { Raid } from '../../../../types/raid';
-import type { DamageType, EquipmentSlot } from '../../../actors/types';
+import type { DamageType } from '../../../actors/types';
 import type { AttackKind } from '../../../events/types';
 import type { BurnSeverity, LayBurnStackInput } from '../../burnStacks';
+import type { RequiredPieces } from '../wornPieces';
 
 type SharedSpecialAttackEffect =
   | { readonly effect: 'weaken' }
@@ -12,25 +13,33 @@ type SharedSpecialAttackEffect =
       percent?: number; // e.g., 30 for DWH (30% of current defence)
       flat?: boolean; // true for BGS (drain by damage dealt — handled at resolution time)
       /**
+       * What a flat drain could not take off Defence carries into the next stats, each reached only once
+       * the last is at 0 (Warstrike).
+       */
+      readonly overflows?: true;
+      /**
        * Refused while the target's Defence is already drained: Backstab "will only try to reduce it
        * if it's on (or above) its base level" (Mod Ash, cited on /w/Bone_dagger, rev 15320268).
        */
       readonly onlyFromBaseLevel?: true;
     }
   | {
-      effect: 'drain_magic';
-      base: number;
-      percentOfDamage: number;
+      /**
+       * Soul Rend: lowers the target's Magic Defence BONUS by the damage dealt, each hit on top of the
+       * last. Not its Magic level: "This differs from the accursed sceptre, which drains the target's
+       * Magic level" (/w/Eye_of_ayak, rev 15414522).
+       */
+      readonly effect: 'drain_magic_defence';
     }
   | {
       /**
-       * Percent of the target's CURRENT Attack (/w/Shadow_spells). Deliberately not folded in with
-       * `drain_magic`: that one adds `base + % of the DAMAGE` and stacks on every hit, where this
-       * reads the stat and is refused once the stat is already down. One shared variant would have
-       * to carry both formulas and both stacking rules to say less than these two do apart.
+       * Percent of the target's CURRENT Attack (/w/Shadow_spells), refused once Attack is already down.
+       * The shadow ancient sceptre lowers Strength and Defence by the same percent, each judged on its
+       * own: "if those levels have not already been drained" (/w/Shadow_ancient_sceptre, rev 15357837).
        */
       effect: 'drain_attack';
       percent: number;
+      readonly alsoStrengthAndDefence?: true;
     }
   | {
       /**
@@ -42,7 +51,7 @@ type SharedSpecialAttackEffect =
       percent: number;
     }
   | {
-      /** Ordinary poison at this severity (/w/Smoke_spells); the 1/8 roll happens before launch. */
+      /** Poison at this severity, or venom from `VENOM_THRESHOLD` (`core/poison.ts`); its chance is rolled at launch. */
       effect: 'poison';
       severity: number;
       readonly chancePercent?: number;
@@ -52,6 +61,8 @@ type SharedSpecialAttackEffect =
       /** Only honored when this stack starts a fresh cadence — see {@link LayBurnStackInput}. */
       firstPulseDelayTicks?: number;
       pulses: number;
+      /** See {@link LayBurnStackInput}. */
+      lifetimeTicks?: number;
       /** Decides which monsters resist it; NOT implied by the damage, which is `pulses` (/w/Burn). */
       severity: BurnSeverity;
       /**
@@ -114,12 +125,10 @@ export interface LaunchHeal {
 }
 
 /**
- * A special's hit profile in `playerAttackProfileSelection.ts`. `ordinary` is the weapon's plain
- * attack without its gear modifiers, `ordinaryWithModifiers` with them; the rest are named for the
- * special (or the weapon, where several share one).
+ * A special's hit profile in `playerAttackProfileSelection.ts`. `ordinaryWithModifiers` is the weapon's plain
+ * attack; the rest are named for the special (or the weapon), or for what several share.
  */
 export type SpecialAttackProfileKey =
-  | 'ordinary'
   | 'ordinaryWithModifiers'
   | 'condemn'
   | 'voidwaker'
@@ -132,7 +141,6 @@ export type SpecialAttackProfileKey =
   | 'saradominGodsword'
   | 'zamorakGodsword'
   | 'toxicBlowpipe'
-  | 'elderMaul'
   | 'eyeOfAyak'
   | 'eviscerate'
   | 'flamesOfRalos'
@@ -147,6 +155,7 @@ export type SpecialAttackProfileKey =
   | 'backstab'
   | 'swarm'
   | 'snapshot'
+  | 'descent'
   | 'sweep'
   | 'pulsate'
   | 'breakShackles'
@@ -182,7 +191,7 @@ export interface SpecialAttackDef {
    * {@link targetAttribute}: no energy spent and an ordinary attack. Break Shackles needs the full
    * Blue Moon set (/w/Blue_Moon_spear § Special attack).
    */
-  readonly requiredEquipment?: Readonly<Partial<Record<EquipmentSlot, readonly number[]>>>;
+  readonly requiredEquipment?: RequiredPieces;
 
   /**
    * The stance whose combat experience the special grants, replacing the selected style's. Break

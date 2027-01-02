@@ -162,7 +162,7 @@ const ZAMORAKIAN_SPEAR_POSES: WeaponAnimationSet = {
 };
 
 /**
- * The Blue Moon spear, the only bladed staff on that category (docs/research/blue-moon-spear.md):
+ * The Blue Moon spear (docs/research/blue-moon-spear.md), and any bladed staff without a set of its own:
  * the Zamorakian spear's poses, observed in game (community encounter recordings) on 51 pose sets,
  * and the block `human_staff_block` (415), 9 there. Its swings: {@link BLUE_MOON_SPEAR_STYLE_ANIMATIONS}.
  */
@@ -218,6 +218,10 @@ const OBLIGATOR_ANIMS: WeaponAnimationSet = {
 
 const ITEM_ANIMATION_OVERRIDES: Record<number, WeaponAnimationSet> = {
   29000: { ...STAFF_ANIMS, attack: 11057 },
+  // Staves of the dead and of light: their generated poses are the staff's. Neither's melee swing nor block was ever
+  // seen; they are assumed the staff's too, not the Blue Moon spear's their category gives.
+  11791: STAFF_ANIMS,
+  22296: STAFF_ANIMS,
   // Blowpipes stand, walk and run on the staff set: observed in game (community encounter recordings),
   // 445 pose sets of the Blazing blowpipe in 65 recordings and 43 of the Toxic in 6. The Blazing one
   // shares this row through its combat family; its swing is its own (`weaponCombatVisuals.ts`).

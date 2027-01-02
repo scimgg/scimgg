@@ -1,78 +1,126 @@
-import { findEquipmentCatalogItem } from '../../data/equipmentCatalog';
+import {
+  type AmmoType,
+  type EquipmentCatalogItem,
+  findEquipmentCatalogItem,
+  getEquipmentCatalog,
+} from '../../data/equipmentCatalog';
 import { getEquipmentCombatBaseId } from '../../data/equipmentCombatFamilies';
 import { SEEKING_ARROWS } from '../../data/seekingArrows';
+import { ASCENSION_CROSSBOWS_ID } from './player/ascensionCrossbows';
 
-const ECLIPSE_ATLATL_IDS: ReadonlySet<number> = new Set([29000, 29851]);
-const ATLATL_DART_ID = 28991;
+/** The catalog's types, and the ascension bolts, which the cache counts as bolts. */
+type FiredType = AmmoType | 'ascension bolt';
 
-// /w/Venator_bow: "It can fire any type of arrow, including dragon arrows".
-const ARROW_WEAPON_IDS: ReadonlySet<number> = new Set([11235, 20997, 27610, 29591]);
-// Magic shortbow and (i): "can fire arrows up to amethyst" (/w/Magic_shortbow, rev 15183117). Dragon
-// arrows need one of the bows above (/w/Arrows, rev 15402238), their seeking ones too.
-const UP_TO_AMETHYST_ARROW_WEAPON_IDS: ReadonlySet<number> = new Set([861, 12788]);
-const STANDARD_BOLT_WEAPON_IDS: ReadonlySet<number> = new Set([9185]);
-// /w/Dragon_hunter_crossbow: "It can fire up to and including dragon bolts".
-const DRAGON_BOLT_WEAPON_IDS: ReadonlySet<number> = new Set([11785, 21012, 26374]);
+/** Ammunition, or the most a weapon takes: its type, and the Ranged level it needs. */
+interface Ammunition {
+  readonly type: FiredType;
+  readonly rangedLevel: number;
+}
+
 // /w/Ascension_crossbows (rev 15411492): "The crossbows can only fire ascension bolts and their
 // gem-tipped variants", and the enchanted ones "can only be used with the ascension crossbows"
 // (/w/Diamond_ascension_bolts_(e), rev 15417605). Dizana's quiver holds any bolts.
-const ASCENSION_BOLT_WEAPON_IDS: ReadonlySet<number> = new Set([34681]);
-
-// Ice arrows need "Yew or stronger" (https://oldschool.runescape.wiki/w/Arrows?oldid=15402238;
-// https://oldschool.runescape.wiki/w/Ice_arrows?oldid=15397285), which every arrow bow above is.
-const STANDARD_ARROW_NAME = /^(?:bronze|iron|steel|mithril|adamant|rune|broad|amethyst|ice)(?: fire)? arrows?/i;
-const DRAGON_ARROW_NAME = /^dragon(?: fire)? arrow/i;
-const STANDARD_BOLT_NAME =
-  /^(?:bronze|blurite|iron|steel|mithril|adamant|runite|silver|broad|amethyst broad|opal|jade|pearl|topaz|sapphire|emerald|ruby|diamond|dragonstone|onyx) bolts?/i;
 const ASCENSION_BOLT_NAME = /^(?:diamond |onyx )?ascension bolts/i;
-const DRAGON_BOLT_NAME =
-  /^(?:dragon|opal dragon|jade dragon|pearl dragon|topaz dragon|sapphire dragon|emerald dragon|ruby dragon|diamond dragon|dragonstone dragon|onyx dragon) bolts?/i;
+// One of the five bows that fire dragon arrows (/w/Arrows, rev 15402238), and the only one of them the cache gives no type.
+const SCORCHING_BOW_ID = 29591;
 
-type AmmoKind =
-  | 'arrow'
-  | 'dragon_arrow'
-  | 'standard_bolt'
-  | 'dragon_bolt'
-  | 'ascension_bolt'
-  | 'atlatl_dart'
-  | 'unsupported';
+/** Ammunition the cache gives no type, its poisoned copies among them. Quest, ogre and kebbit ammunition stays out. */
+const AMMO_TYPE_BY_NAME: readonly (readonly [RegExp, AmmoType])[] = [
+  [/^(?:bronze|iron|steel|mithril|adamant|rune|broad|amethyst|dragon|ice)(?: fire)? arrows?/i, 'arrow'],
+  [/^(?:bronze|blurite|iron|steel|mithril|adamant|runite|silver|broad|amethyst broad|dragon) bolts?/i, 'bolt'],
+  [/^(?:opal|jade|pearl|topaz|sapphire|emerald|ruby|diamond|dragonstone|onyx)(?: dragon)? bolts?/i, 'bolt'],
+  [/^(?:bronze|iron|steel|mithril|adamant|rune|amethyst|dragon) javelin/i, 'javelin'],
+];
+/**
+ * Castle wars arrows and bolts, which the cache types like any other. Nothing here fires them, by the wiki's DPS
+ * calculator alone (compared as a black box, 1 January 2027).
+ */
+const MINIGAME_AMMO_IDS: ReadonlySet<number> = new Set([30694, 30696]);
+/** Plain wooden bows and metal crossbows, by tier: the cache types the maple and magic shortbows and the rune and dragon crossbows alone. */
+const WEAPON_AMMO_TYPE_BY_NAME: readonly (readonly [RegExp, AmmoType])[] = [
+  [/^(?:(?:oak|willow|maple|yew|magic) )?(?:shortbow|longbow|comp bow)$/i, 'arrow'],
+  [/^(?:bronze|blurite|iron|steel|mithril|adamant) crossbow$/i, 'bolt'],
+];
 
-function classifyAmmo(ammoId: number): AmmoKind {
-  if (ammoId === ATLATL_DART_ID) return 'atlatl_dart';
-  const item = findEquipmentCatalogItem(SEEKING_ARROWS[ammoId]?.baseArrowId ?? ammoId);
-  if (item?.slot !== 'ammo') return 'unsupported';
-  if (ASCENSION_BOLT_NAME.test(item.name)) return 'ascension_bolt';
-  if (DRAGON_BOLT_NAME.test(item.name)) return 'dragon_bolt';
-  if (STANDARD_BOLT_NAME.test(item.name)) return 'standard_bolt';
-  if (DRAGON_ARROW_NAME.test(item.name)) return 'dragon_arrow';
-  return STANDARD_ARROW_NAME.test(item.name) ? 'arrow' : 'unsupported';
+/** A row of each name whose cache entry has a type. All such rows of a name agree, which a test checks. */
+const TYPED_ITEM_BY_NAME: ReadonlyMap<string, EquipmentCatalogItem> = new Map(
+  getEquipmentCatalog()
+    .filter((item) => item.ammoType !== undefined)
+    .map((item) => [item.name, item]),
+);
+
+/**
+ * The item, or the typed row of its name for a mode or worn-down copy that has no type of its own ("Karil's crossbow 75").
+ * The level comes with the type: a Last Man Standing copy's own is that mode's 1.
+ */
+function typedItem(itemId: number): EquipmentCatalogItem | undefined {
+  const item = findEquipmentCatalogItem(getEquipmentCombatBaseId(itemId));
+  if (item === undefined || item.ammoType !== undefined) return item;
+  return TYPED_ITEM_BY_NAME.get(item.name.replace(/ \d+$/, '')) ?? item;
+}
+
+function typeByName(names: readonly (readonly [RegExp, AmmoType])[], name: string): AmmoType | undefined {
+  return names.find(([pattern]) => pattern.test(name))?.[1];
+}
+
+function classifyAmmo(ammoId: number): Ammunition | undefined {
+  if (MINIGAME_AMMO_IDS.has(ammoId)) return undefined;
+  const item = typedItem(SEEKING_ARROWS[ammoId]?.baseArrowId ?? ammoId);
+  if (item?.slot !== 'ammo') return undefined;
+  const type = ASCENSION_BOLT_NAME.test(item.name)
+    ? 'ascension bolt'
+    : (item.ammoType ?? typeByName(AMMO_TYPE_BY_NAME, item.name));
+  return type === undefined ? undefined : { type, rangedLevel: item.rangedLevel ?? 0 };
+}
+
+/** What a bow or crossbow fires: its own shots, ammunition, or something we do not know. Undefined for any other weapon. */
+function classifyLauncher(weaponId: number): Ammunition | 'own' | 'unknown' | undefined {
+  const baseId = getEquipmentCombatBaseId(weaponId);
+  const item = findEquipmentCatalogItem(baseId);
+  if (!/^(?:bow|crossbow)$/i.test(item?.category ?? '')) return undefined;
+  if (item?.version === 'Uncharged') return 'unknown';
+  if (item?.firesOwnAmmo) return 'own';
+  const typed = typedItem(baseId);
+  const type =
+    baseId === ASCENSION_CROSSBOWS_ID
+      ? 'ascension bolt'
+      : baseId === SCORCHING_BOW_ID
+        ? 'arrow'
+        : (typed?.ammoType ?? typeByName(WEAPON_AMMO_TYPE_BY_NAME, typed?.name ?? ''));
+  return type === undefined ? 'unknown' : { type, rangedLevel: typed?.rangedLevel ?? 0 };
 }
 
 export function isQuiverStorableAmmo(ammoId: number): boolean {
-  const kind = classifyAmmo(ammoId);
-  return kind !== 'atlatl_dart' && kind !== 'unsupported';
+  const type = classifyAmmo(ammoId)?.type;
+  return type === 'arrow' || type === 'bolt' || type === 'ascension bolt';
 }
 
+/** Dragon arrows, poisoned ones included. Dragon fire and seeking dragon arrows are items of their own. */
+export function isDragonArrow(ammoId: number): boolean {
+  const item = typedItem(ammoId);
+  return item?.slot === 'ammo' && /^dragon arrow/i.test(item.name);
+}
+
+/** Whether the weapon fires nothing without ammunition, known or not. */
 export function weaponRequiresExternalAmmo(weaponId: number | undefined): boolean {
-  const baseWeaponId = weaponId === undefined ? undefined : getEquipmentCombatBaseId(weaponId);
-  return (
-    baseWeaponId !== undefined &&
-    (ECLIPSE_ATLATL_IDS.has(baseWeaponId) ||
-      ARROW_WEAPON_IDS.has(baseWeaponId) ||
-      UP_TO_AMETHYST_ARROW_WEAPON_IDS.has(baseWeaponId) ||
-      STANDARD_BOLT_WEAPON_IDS.has(baseWeaponId) ||
-      DRAGON_BOLT_WEAPON_IDS.has(baseWeaponId) ||
-      ASCENSION_BOLT_WEAPON_IDS.has(baseWeaponId))
-  );
+  const fires = weaponId === undefined ? undefined : classifyLauncher(weaponId);
+  return fires !== undefined && fires !== 'own';
 }
 
+/** A bow or crossbow whose ammunition has no source, or that is out of charges. */
+export function hasUnknownAmmunition(weaponId: number): boolean {
+  return classifyLauncher(weaponId) === 'unknown';
+}
+
+/**
+ * Whether the weapon fires this: its own type of ammunition, needing no more Ranged than the weapon does. Every limit we
+ * have a quote for is that rule: "up to amethyst" from the magic shortbow (/w/Magic_shortbow, rev 15183117), dragon
+ * arrows from the dark bow and better (/w/Arrows, rev 15402238), ice arrows from "Yew or stronger" (/w/Ice_arrows, rev
+ * 15397285), dragon bolts from the Dragon hunter crossbow and not the rune one. For the rest it is assumed.
+ */
 export function isAmmoCompatible(weaponId: number, ammoId: number): boolean {
-  const baseWeaponId = getEquipmentCombatBaseId(weaponId);
-  const kind = classifyAmmo(ammoId);
-  if (ECLIPSE_ATLATL_IDS.has(baseWeaponId)) return kind === 'atlatl_dart';
-  if (ARROW_WEAPON_IDS.has(baseWeaponId)) return kind === 'arrow' || kind === 'dragon_arrow';
-  if (UP_TO_AMETHYST_ARROW_WEAPON_IDS.has(baseWeaponId)) return kind === 'arrow';
-  if (STANDARD_BOLT_WEAPON_IDS.has(baseWeaponId)) return kind === 'standard_bolt';
-  if (ASCENSION_BOLT_WEAPON_IDS.has(baseWeaponId)) return kind === 'ascension_bolt';
-  return DRAGON_BOLT_WEAPON_IDS.has(baseWeaponId) && (kind === 'standard_bolt' || kind === 'dragon_bolt');
+  const fires = classifyLauncher(weaponId);
+  if (fires === undefined || typeof fires === 'string') return false;
+  const ammo = classifyAmmo(ammoId);
+  return ammo !== undefined && ammo.type === fires.type && ammo.rangedLevel <= fires.rangedLevel;
 }

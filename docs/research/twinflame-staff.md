@@ -15,8 +15,7 @@ From [/w/Twinflame_staff](https://oldschool.runescape.wiki/w/Twinflame_staff) (r
   casts and autocasts alike). It is an infinite source of fire and water runes (`src/data/spellRunes.ts`,
   which already had it).
 - **Standard spells.** "a 10% increase in accuracy and damage when casting spells from the standard
-  spellbook". The accuracy is a 10% attack roll multiplier (`twinflameSpellProfile` in
-  `src/core/combat/player/playerAttackProfileSelection.ts`). The damage is
+  spellbook". The accuracy is a 10% attack roll multiplier. The damage is
   [/w/Maximum_magic_hit](https://oldschool.runescape.wiki/w/Maximum_magic_hit)'s `UniqueStaffBonus`
   (rev 15414371), 0.10 for the Twinflame staff on a standard combat spell, added beside the magic
   damage bonus; it is added to that bonus here (`applyWeaponStatEffects` in

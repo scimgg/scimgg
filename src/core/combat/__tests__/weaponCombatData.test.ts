@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { findEquipmentCatalogItem } from '../../../data/equipmentCatalog';
-import { EQUIPMENT_COMBAT_FAMILIES } from '../../../data/equipmentCombatFamilies';
+import { findEquipmentCatalogItem, getEquipmentCatalog } from '../../../data/equipmentCatalog';
+import { EQUIPMENT_COMBAT_FAMILIES, getEquipmentCombatBaseId } from '../../../data/equipmentCombatFamilies';
 import { passesWeaponCapabilityChecks } from '../../../data/equipmentSupport';
 import {
   DEFAULT_ANIMATION_SET,
@@ -13,9 +13,13 @@ import {
   getDefaultAttackStyleIndex,
   getWeaponCategory,
   getWeaponCategoryKey,
+  ITEM_WEAPON_CATEGORY,
+  resolveActiveSpell,
+  WEAPON_CATEGORIES,
 } from '../../../types/attackStyles';
 import { calculateProjectileEndTime, hitDelayFromEndTime } from '../hitDelay';
 import { SPECIAL_ATTACK_REGISTRY } from '../player/specialAttacks/registry';
+import { weaponAttackGap } from '../weaponAttackGap';
 import {
   formulaStyleToAttackKind,
   getEffectiveCombatParams,
@@ -46,6 +50,103 @@ describe.each(EQUIPMENT_COMBAT_FAMILIES)('combat family $baseId', ({ baseId, var
     expect(getProjectileTiming(variantId)).toEqual(getProjectileTiming(baseId));
     expect(getProjectileTiming(variantId, true)).toEqual(getProjectileTiming(baseId, true));
     expect(getPoweredStaffBaseMaxHit(variantId, 99)).toBe(getPoweredStaffBaseMaxHit(baseId, 99));
+  });
+});
+
+describe('weapons that take their category from the equipment catalog', () => {
+  const MELEE_STYLES = { stab: 'melee_stab', slash: 'melee_slash', crush: 'melee_crush' } as const;
+
+  it.each([
+    [11998, 'Smoke battlestaff'],
+    [12000, 'Mystic smoke staff'],
+  ])('fights with %i (%s) as a staff that autocasts', (weaponId) => {
+    expect(getWeaponCategoryKey(weaponId)).toBe('staff');
+    const styles = getWeaponCategory(weaponId).styles;
+    expect(styles.map(({ name }) => name)).toEqual(['Bash', 'Pound', 'Focus', 'Spell', 'Spell']);
+    const casting = styles.findIndex(({ combatStyle }) => combatStyle === 'Casting');
+    expect(getFormulaStyle(weaponId, casting)).toBe('magic');
+    expect(
+      resolveActiveSpell({
+        weaponId,
+        selectedStyleIndex: casting,
+        selectedSpell: 'Fire Surge',
+        spellbook: 'standard',
+      }),
+    ).toMatchObject({ name: 'Fire Surge' });
+  });
+
+  it.each([
+    [13265, 'Abyssal dagger', 'stab_sword', MELEE_STYLES.stab],
+    [1333, 'Rune scimitar', 'slash_sword', MELEE_STYLES.slash],
+    [19675, 'Arclight', 'slash_sword', MELEE_STYLES.slash],
+    [1319, 'Rune 2h sword', '2h_sword', MELEE_STYLES.slash],
+    [4153, 'Granite maul', 'blunt', MELEE_STYLES.crush],
+    [4755, "Verac's flail", 'spiked', MELEE_STYLES.crush],
+    [4726, "Guthan's warspear", 'spear', MELEE_STYLES.stab],
+    [25979, 'Keris partisan', 'partisan', MELEE_STYLES.stab],
+    [11791, 'Staff of the dead', 'bladed_staff', MELEE_STYLES.stab],
+    [22296, 'Staff of light', 'bladed_staff', MELEE_STYLES.stab],
+    [12904, 'Toxic staff of the dead', 'bladed_staff', MELEE_STYLES.stab],
+    [20406, 'Dragon scimitar (Last Man Standing), a lower-case row', 'slash_sword', MELEE_STYLES.slash],
+    [22804, 'Dragon knife', 'thrown', 'ranged'],
+    [843, 'Oak shortbow', 'bow', 'ranged'],
+    [21902, 'Dragon crossbow', 'crossbow', 'ranged'],
+    [19481, 'Heavy ballista', 'crossbow', 'ranged'],
+    [22335, 'Starter staff', 'powered_staff', 'magic'],
+    [6762, 'Saradomin mjolnir', 'polestaff', MELEE_STYLES.crush],
+  ] as const)('fights with %i (%s) as %s', (weaponId, _name, category, formulaStyle) => {
+    expect(getWeaponCategoryKey(weaponId)).toBe(category);
+    expect(getFormulaStyle(weaponId, 0)).toBe(formulaStyle);
+  });
+
+  it.each([
+    [10149, 'Swamp lizard: no Salamander styles'],
+    [33243, 'Infernal tecpatl: no Multi-Melee styles'],
+    [3689, 'Lyre: cataloged as Unarmed'],
+  ])('leaves %i unarmed (%s)', (weaponId) => {
+    expect(findWeaponCategoryKey(weaponId)).toBeUndefined();
+  });
+
+  // The cache's combat styles for category 13 (enum 3908).
+  it('gives a polestaff three crush styles and no spell', () => {
+    expect(getWeaponCategory(26948).styles.map(({ attackType, combatStyle }) => [attackType, combatStyle])).toEqual([
+      ['Crush', 'Accurate'],
+      ['Crush', 'Aggressive'],
+      ['Crush', 'Defensive'],
+    ]);
+    expect(getHitDelayModel(26948)).toBe('melee');
+  });
+
+  it('attacks with no cataloged blowpipe without a dart rule', () => {
+    const firing = getEquipmentCatalog().filter(
+      ({ id, name }) => /blowpipe/i.test(name) && weaponAttackGap(id) === undefined,
+    );
+    expect(new Set(firing.map(({ id }) => getEquipmentCombatBaseId(id)))).toEqual(new Set([12926]));
+  });
+
+  it('refuses every weapon it cannot place, and fights as unarmed only with what the catalog calls Unarmed', () => {
+    const asUnarmed = getEquipmentCatalog().filter(
+      ({ id, slot }) =>
+        slot === 'weapon' && getWeaponCategoryKey(id) === 'unarmed' && weaponAttackGap(id) === undefined,
+    );
+    expect(new Set(asUnarmed.map(({ category }) => category))).toEqual(new Set(['Unarmed']));
+    const withoutMaxHit = getEquipmentCatalog().filter(
+      ({ id }) =>
+        getWeaponCategoryKey(id) === 'powered_staff' &&
+        getPoweredStaffBaseMaxHit(id, 99) === undefined &&
+        weaponAttackGap(id) === undefined,
+    );
+    expect(withoutMaxHit).toEqual([]);
+  });
+
+  it('agrees with the catalog wherever a weapon has its own row', () => {
+    const disagreements = Object.entries(ITEM_WEAPON_CATEGORY).flatMap(([id, key]) => {
+      const catalog = findEquipmentCatalogItem(Number(id))?.category?.toLowerCase();
+      return catalog === undefined || catalog === WEAPON_CATEGORIES[key]?.name.toLowerCase()
+        ? []
+        : [`${id} ${catalog}: ${key}`];
+    });
+    expect(disagreements).toEqual([]);
   });
 });
 
@@ -255,7 +356,7 @@ describe('getPoweredStaffBaseMaxHit', () => {
     { itemId: 22323, expected: 33 },
     { itemId: 25731, expected: 33 },
     { itemId: 27275, expected: 34 },
-    { itemId: 28585, expected: 47 },
+    { itemId: 28585, expected: 24 },
     { itemId: 22555, expected: 25 },
     { itemId: 27665, expected: 27 },
     { itemId: 28796, expected: 38 },
@@ -266,8 +367,22 @@ describe('getPoweredStaffBaseMaxHit', () => {
     expect(getPoweredStaffBaseMaxHit(itemId, 99)).toBe(expected);
   });
 
+  // /w/Warped_sceptre § Maximum hit: "starting at 16 with level 62, up to a maximum of 24 at level 99".
+  it('gives the Warped sceptre 16 at the 62 Magic it needs', () => {
+    expect(getPoweredStaffBaseMaxHit(28585, 62)).toBe(16);
+  });
+
   it('applies the Sanguinesti minimum at low visible Magic', () => {
     expect(getPoweredStaffBaseMaxHit(22323, 1)).toBe(6);
+  });
+
+  it.each([
+    { itemId: 22555, magic: 24 },
+    { itemId: 27665, magic: 20 },
+  ])('gives item $itemId at least 1, as at $magic Magic', ({ itemId, magic }) => {
+    expect(getPoweredStaffBaseMaxHit(itemId, 1)).toBe(1);
+    expect(getPoweredStaffBaseMaxHit(itemId, magic)).toBe(1);
+    expect(getPoweredStaffBaseMaxHit(itemId, magic + 10)).toBeGreaterThan(1);
   });
 
   it('returns undefined for a non-powered weapon', () => {

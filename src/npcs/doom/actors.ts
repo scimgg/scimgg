@@ -100,7 +100,10 @@ function baseCombat(): NpcActor['combat'] {
 
 /** The infobox has a version of each form for every delve, and they differ in none of these stats. The fight is delve 8. */
 function doomFormulaStats(npcTypeId: number): NpcFormulaStats {
-  return requireMonsterFormulaStats(npcTypeId, 'Delve 8');
+  // His shielded form's immunity to thralls is judged as the hit lands, since he may change form while it flies
+  // (`DoomEncounter`'s `resolveTargetHitDamage`).
+  const { immuneToThralls: _, ...stats } = requireMonsterFormulaStats(npcTypeId, 'Delve 8');
+  return stats;
 }
 
 /**

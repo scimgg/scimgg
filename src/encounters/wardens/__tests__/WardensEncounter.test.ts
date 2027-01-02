@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { NpcActor } from '../../../core/actors/NpcActor';
+import { calculatePlayerNpcRollDetails, npcAttackRoll } from '../../../core/combat/accuracy';
+import type { PlayerFormulaActor } from '../../../core/combat/formulaTypes';
+import { npcFormulaActor } from '../../../core/combat/npcAttackRequest';
 import {
   getArenaAllowUnboundedFallback,
   getArenaConfig,
@@ -13,12 +16,14 @@ import { createThrallActor } from '../../../core/thralls/thrall';
 import { THRALL_VARIANTS } from '../../../core/thralls/thrallData';
 import {
   TUMEKENS_WARDEN_NPC_ID,
+  WARDEN_BASE_STATS,
   WARDEN_REMAINS_NPC_ID,
   WARDENS_PHANTOM_SPOTANIMS,
 } from '../../../npcs/wardens/constants';
 import type { ZebakPhantomState } from '../../../npcs/wardens/phantoms';
-import { scaleRaidDamage, wardenFormulaStats, wardenMaxHp } from '../../../npcs/wardens/raidScaling';
+import { scaleRaidDamage, wardenFormulaStats, wardenMaxHp, zebakFormulaStats } from '../../../npcs/wardens/raidScaling';
 import { diffResumableState } from '../../../replay/resumableState';
+import { createEmptyStats } from '../../../types/equipmentStats';
 import { createEmptyInventory } from '../../../types/inventory';
 import { type Coordinate, type MechanicsConfig, PrayerType } from '../../../types/simulation';
 import { WARDENS_AUDIO_EVENT } from '../../../types/wardens';
@@ -1035,6 +1040,12 @@ describe('determinism', () => {
   });
 });
 
+const ATTACKER: PlayerFormulaActor = {
+  kind: 'player',
+  levels: { attack: 99, strength: 99, defence: 99, ranged: 99, magic: 99 },
+  stance: 'Accurate',
+};
+
 describe('raid level', () => {
   it('scales his Hitpoints to the recorded heals', () => {
     expect([0, 340, 350, 355, 440].map(wardenMaxHp)).toEqual([880, 2080, 2110, 2130, 2430]);
@@ -1045,15 +1056,53 @@ describe('raid level', () => {
     expect(scaleRaidDamage(10, 300)).toBe(22);
     expect(scaleRaidDamage(10, 375)).toBe(25);
     expect(scaleRaidDamage(10, 600)).toBe(25);
-    const { levels, defensive } = wardenFormulaStats(500);
-    expect(levels.defence).toBe(180);
-    expect(defensive.crush + 64).toBeCloseTo((20 + 64) * 3);
+    expect(wardenFormulaStats(500).levels.defence).toBe(180);
   });
 
-  it('keeps his freeze immunity and his zero offensive bonuses, which differ from the infobox', () => {
-    const { freezeResistance, offensive } = wardenFormulaStats(0);
-    expect(freezeResistance).toBe(100);
-    expect(Object.values(offensive).every((bonus) => bonus === 0)).toBe(true);
+  it('scales his defence roll in whole numbers at every raid level, Defence and bonus', () => {
+    const wrong: string[] = [];
+    for (let raidLevel = 0; raidLevel <= 600; raidLevel += 5) {
+      const stats = wardenFormulaStats(raidLevel);
+      const { stab, slash, crush } = WARDEN_BASE_STATS.defensive;
+      for (const [style, bonus] of [
+        ['melee_stab', stab],
+        ['melee_slash', slash],
+        ['melee_crush', crush],
+      ] as const) {
+        for (let defence = 0; defence <= 180; defence++) {
+          const target = { kind: 'npc' as const, ...stats, levels: { ...stats.levels, defence } };
+          const { defenceRoll } = calculatePlayerNpcRollDetails(ATTACKER, target, style, createEmptyStats());
+          const exact = (BigInt(defence + 9) * BigInt(bonus + 64) * BigInt(250 + raidLevel)) / 250n;
+          if (BigInt(defenceRoll) !== exact)
+            wrong.push(`${raidLevel} ${style} ${defence}: ${defenceRoll}, not ${exact}`);
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it("scales Zebak's attack roll in whole numbers at every raid level", () => {
+    for (let raidLevel = 0; raidLevel <= 600; raidLevel += 5) {
+      const roll = npcAttackRoll({ kind: 'npc', ...zebakFormulaStats(raidLevel) }, 'magic');
+      expect(roll, String(raidLevel)).toBe(Number((159n * 214n * BigInt(250 + raidLevel)) / 250n));
+    }
+  });
+
+  // Soul Rend takes off the infobox's bonus of 20; what is left still grows with the raid level.
+  it('keeps the raid level on a defence roll whose Magic Defence is drained', () => {
+    const warden = { npcTypeId: 1, formulaStats: wardenFormulaStats(500), debuffs: { magicDefenceDrain: 99 } };
+    const actor = npcFormulaActor(warden);
+    if (actor === null) throw new Error('Expected formula stats');
+    expect(calculatePlayerNpcRollDetails(ATTACKER, actor, 'magic', createEmptyStats()).defenceRoll).toBe(159 * 64 * 3);
+  });
+
+  it('keeps his freeze immunity, which differs from the infobox', () => {
+    expect(wardenFormulaStats(0).freezeResistance).toBe(100);
+  });
+
+  // A Twisted bow reads the higher of his Magic level, 150, and his magic attack bonus.
+  it.each([0, 300, 600])("has the infobox's magic attack bonus at raid level %i", (raidLevel) => {
+    expect(wardenFormulaStats(raidLevel).offensive.magic).toBe(230);
   });
 });
 

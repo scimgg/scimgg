@@ -1,6 +1,13 @@
 import { highestOfUniformRolls } from './damageSpec';
-import { projectPlayerAttack } from './playerAttackProjection';
-import type { DamageSpec, FloorRatio, HitProcSpec, PlannedHit, ReadyPlayerAttackPlan } from './playerAttackTypes';
+import { projectPlayerAttackRolls } from './playerAttackProjection';
+import type {
+  DamageSpec,
+  FloorRatio,
+  HitProcSpec,
+  PlannedHit,
+  ProjectedHit,
+  ReadyPlayerAttackPlan,
+} from './playerAttackTypes';
 
 export type PlayerAttackPlanTransformOptions = {
   readonly guaranteedAccuracy: boolean;
@@ -46,7 +53,7 @@ export function transformPlayerAttackPlan(
     // A bolt effect or a hit bonus is a damage roll of its own: the hit's roll and the
     // effect's each take their own maximum, and the effect still activates as it would (Evoke's on
     // every accurate hit).
-    const maxima = projectPlayerAttack(withoutHitEffects(transformed)).hits;
+    const maxima = uncappedRolls(transformed);
     transformed = mapHits(transformed, (hit, index) => ({
       ...hit,
       damage: { kind: 'fixed', damage: maxima[index]?.maximumRolledDamage ?? 0 },
@@ -60,7 +67,7 @@ export function transformPlayerAttackPlan(
     // own. Taken from the maximum with the effects in, the plain roll would be lifted past its max
     // hit. A hit with a hit bonus is floored after the bonus is decided, from the
     // unfloored roll, so the bonus carries both minimums.
-    const maxima = projectPlayerAttack(withoutHitEffects(transformed)).hits;
+    const maxima = uncappedRolls(transformed);
     transformed = mapHits(transformed, (hit, index) =>
       floorHit(hit, maxima[index]?.maximumRolledDamage ?? 0, minimumDamageFor),
     );
@@ -69,7 +76,7 @@ export function transformPlayerAttackPlan(
   const damageRoll = options.damageRoll;
   if (damageRoll !== undefined) {
     const minimumFor = (maximum: number) => Math.floor((maximum * damageRoll.minimumPercent) / 100);
-    const maxima = projectPlayerAttack(withoutHitEffects(transformed)).hits;
+    const maxima = uncappedRolls(transformed);
     transformed = mapHits(transformed, (hit, index) => {
       const maximum = maxima[index]?.maximumRolledDamage ?? 0;
       const rolled =
@@ -81,6 +88,11 @@ export function transformPlayerAttackPlan(
     });
   }
   return transformed;
+}
+
+/** Each hit's own damage roll as projected without its cap, which is applied after every transform. */
+function uncappedRolls(plan: ReadyPlayerAttackPlan): readonly ProjectedHit[] {
+  return projectPlayerAttackRolls(mapHits(withoutHitEffects(plan), ({ damageCap: _damageCap, ...hit }) => hit)).hits;
 }
 
 function floorHit(
@@ -158,10 +170,13 @@ function mapHits(
 
 /**
  * The plan with every hit's bolt effect and hit bonus dropped: each hit's own damage roll alone.
- * The one place that says what a hit's own roll excludes, for every projection of it.
+ * The one place that says what a hit's own roll excludes, for every projection of it. A plan with none is
+ * returned as it is.
  */
 export function withoutHitEffects(plan: ReadyPlayerAttackPlan): ReadyPlayerAttackPlan {
-  return mapHits(plan, withoutProc);
+  return plan.hits.some((hit) => hit.proc !== undefined || hit.hitBonus !== undefined)
+    ? mapHits(plan, withoutProc)
+    : plan;
 }
 
 function withoutProc(hit: PlannedHit): PlannedHit {

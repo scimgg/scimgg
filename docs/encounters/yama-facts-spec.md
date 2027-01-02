@@ -64,6 +64,7 @@ the same session (ticks 911–927). The facts are in
 | Void flare pair cadence | Two flares at capture control+61, +131, … in every capture | `voidFlareBeats: [8]` |
 | Void flare corners | Strict round-robin `(26,25) → (23,33) → (35,25) → (38,33)`, one shared pointer per flare; all 50 P3 spawns across the eight captures fit, pairs and drumbeat singles alike. Only the start corner varies (all four occur). No capture has a contested corner; the blocked-corner rule is policy (§3) | |
 | Ranged-style alternation | Fire/shadow parity advances once per **cast**; specials and melee swings leave it alone. The opener is either: eight of the eleven fixtures open on shadow, `baseLong`, `baseKnownGear` and `sensory2` on fire. In the captures that record phase 2 it matches the color of phase 2's northern glyphs (Shadow → ranged, Fire → magic). Wiki statement, not a capture fact ([Yama/Strategies](https://oldschool.runescape.wiki/w/Yama/Strategies)): in phase 3 he "will start with the style of the more abundant glyph in the previous phase; e.g if the glyphs closest to the throne were shadow, he will open with a ranged (shadow) attack". The captures show only the match with the northern glyphs: they do not count the glyphs, and no capture fact here says which side the throne is on | `firstRangeMageType` rolled 50/50 per fight, standing in for P2 |
+| Void flare, melee hits | Rolled, not always the maximum. The wiki's DPS calculator gives melee the maximum too, but on flares that lived through the hit, `yama-bluemoonspear-full-session-packet-data.txt` shows 81 (a max-hit splat, tick 683) then 27 (687) from one Blue moon spear on flare 63851, the Forfeit Breath flare capture a Saradomin godsword special for 31 (2423), and the Glyphic flare capture an Inquisitor's mace hit for 5 (6540) | `alwaysMaximumPlayerHit` covers magic and arrows only |
 | Void flare explosion | §5 | `explosionDamage: { atZeroHp: [8, 17], perRemainingHp: 7/16 }` |
 
 ### Bind and release
@@ -114,7 +115,7 @@ Voidflares continuously. Voidflare explosions are lethal."
 | Mechanic | Config | Evidence |
 |---|---|---|
 | Prayer auto-deactivation | `prayerRestrictions.protection: { expiresAfterTicks: 2 }` | Wiki: "after it has been active for two ticks". Packet-verified both ways: a click one tick before a landing still blocks it (13 landings, zero leaked); the varbit `1->0` always arrives at click+1, so the prayer cannot be up at click+2. **Measure by damage, not varbit spans**: the `1->0` lands on a tick that still protects (clean instance: tick 911 click / 912 `1->0` **and** blocked `hit id=12, value=0` / 913), so spans read 1 |
-| No penetration | `rangedMagicPrayerReduction: { type: 'block' }`; melee keeps the sigil `reduce` 48% | Recorded prayed ranged/magic P3 hits were zero (24 in `divine1`, 13 in `divine2`); the sim blocks those styles and keeps its melee policy. No prayed melee landing is recorded |
+| No penetration | `meleePrayerReduction` and `rangedMagicPrayerReduction`: `{ type: 'block' }` | Wiki: "All of Yama's standard attacks are fully blocked with protection prayers" ([contract page, rev 15387163](https://oldschool.runescape.wiki/w/Contract_of_Divine_Severance?oldid=15387163)). Recorded prayed ranged/magic P3 hits were zero (24 in `divine1`, 13 in `divine2`). No prayed melee landing is recorded, so melee rests on the Wiki |
 | Continuous flares | `voidFlares.continuous`, `continuousIntervalTicks: 20` | Observed: ONE extra flare every 20 ticks from fight start through both transitions, **on top of** the beat pair. Base and forfeit captures have no drumbeat. The fight-long phase is not reproducible in a P3-only sim, so the simulator anchors it to P3 sim ticks with `tick % 20 === 0` and spawns it only while fewer than `maxActive` (4) flares are alive (`voidFlareCoordinator.ts`); both are simulator policy |
 | Lethal explosions | `voidFlares.explosionDamage: 'lethal'` | Lethal explosions heal Yama nothing |
 | Wave prayer lockout | `waves.prayerLockoutTicks: 5` | Refused at hit+4 and accepted at hit+5, one observation each ([§5](#shadow-waves-and-protection-prayers)) |
@@ -143,7 +144,7 @@ increases the damage they deal."
 | HP 2875 | `boss.hp: 1437`, `maxHp: 2875` | `hpbar_hud_basehp` reads 2875 in both captures; P3 opens at 1431 / 1415 |
 | Crush-only | `monsterStatOverrides` | A restat, not a forced miss (below) |
 | Inverted prayer drain | `prayerDrain.modifyDrainResistance` = `max(40, 60 - 2*prayerBonus)` | No published formula. One point: at +46 both captures drain 0.903 points/tick on piety + overhead = resistance **40** (ordinary Yama: 152). The bare sign-flip is falsified (negative at +46); the curve between +10 and +46 is unconstrained |
-| Prayer bonus → damage | `outgoingDamageMultiplier` = `1 + 0.0155 × prayerBonus` | Measured from max-hit splats (below) |
+| Prayer bonus → damage | `glyphicDamagePercent`: `floor(0.85 × prayerBonus)`%, plus 7, 17, 32 or 47 from +20, +30, +40 or +50 | The wiki's DPS calculator, which the max-hit splats confirm at +44 and +46 (below) |
 | Ruby and diamond bolt effects off | `disabledBoltEffects` | "No longer trigger during this contract" ([wiki](https://oldschool.runescape.wiki/w/Contract_of_Glyphic_Attenuation) § Changes, 11 June 2025, rev 15387161). No other gem is named, so the rest still work. Diamond ascension bolts (e) are newer than that wording and assumed off. No capture fires a crossbow here |
 | Penetration | Inherits sigil ranged/magic 12% | Glyphic's leak of 6 is the lower bound that sets 12% (§5) |
 | Void flares | Defaults | Pairs at control+61+70k, 71 HP, 25-tick fuse, no drumbeat |
@@ -154,20 +155,30 @@ increases the damage they deal."
 so each such splat is the client stating the max hit. Dividing by the no-contract max for the same
 loadout:
 
-| capture splat | no-contract max | captured max | prayer bonus | implied rate |
-|---|---:|---:|---:|---|
-| crush vs Yama, strength 118 | 49 | 83 | +46 | [1.508%, 1.553%) |
-| crush vs Yama, strength 117 | 48 | 82 | +46 | [1.540%, 1.585%) |
-| crush vs Yama, strength 116 | 48 | 82 | +46 | [1.540%, 1.585%) |
-| Dark Demonbane vs void flare | 65 | 109 | +44 | [1.538%, 1.573%) |
-| Dark Demonbane vs Judge of Yama | 49 | 82 | +44 | [1.531%, 1.577%) |
+| capture splat | no-contract max | captured max | prayer bonus | percent that fits | ours |
+|---|---:|---:|---:|---|---:|
+| crush vs Yama, strength 118 | 49 | 83 | +46 | 70 or 71 | 71 |
+| crush vs Yama, strength 117 | 48 | 82 | +46 | 71 or 72 | 71 |
+| crush vs Yama, strength 116 | 48 | 82 | +46 | 71 or 72 | 71 |
+| Dark Demonbane vs void flare | 65 | 109 | +44 | 68 or 69 | 69 |
+| Dark Demonbane vs Judge of Yama | 49 | 82 | +44 | 68 or 69 | 69 |
 
-Intersection **[1.540%, 1.553%)** per point (×1.71 at +46). Two weapons, three targets, three
-strength levels and two prayer bonuses agree, and the magic switch scaling identically shows the
-bonus is **not** melee-only. Caveats: Jagex say the bonus is "larger at the higher thresholds", so
-the curve may not be a line through 1.0; the window shifts ~0.03%/point per point of error in the
-assumed prayer bonus (read from the equipment screen, not the capture); the magic rows assume the
-switch keeps the melee armour, which their agreement with the melee rows checks.
+Two weapons, three targets and three strength levels agree, and the magic switch scaling as melee does shows the bonus is
+**not** melee-only. The splats fix the percent at 71 for +46 and at 68 or 69 for +44. A straight line of 1.55% a point fits
+them too, but Jagex say the bonus is "larger at the higher thresholds". The curve is the wiki's DPS calculator's, compared
+as a black box on 1 January 2027 from +3 to +57; away from +44 and +46 it rests on that alone. Caveats: the prayer bonus is
+read from the equipment screen, not the capture, and the magic rows assume the switch keeps the melee armor, which their
+agreement with the melee rows checks.
+
+**Each roll is scaled, not the maximum.** All 74 mace hits on Yama in the three Glyphic captures
+([`glyphicMaceHits.ts`](../../src/encounters/yamaP3/__tests__/fixtures/glyphicMaceHits.ts)) are
+`floor(roll × (100 + percent) / 100)` of a whole roll: 47 of 47 at 71% in the first two, 27 of 27 at 95% in the third. No
+other percent above 16% fits any of the captures whole. Rolling up to a scaled maximum would give the damages between those
+too. On the curve above only +57 gives 95%; the third capture's prayer bonus is not otherwise known.
+
+The magic rows also fix where Mark of Darkness floors. 49 on the Judge (ordinary vulnerability, +50% with the Purging
+staff) needs a pre-Mark max of 33, and 33 on a 200%-vulnerable flare gives 33 + 2 × 16 = 65 when the 50% floors first.
+Doubling the max hit to 66 would splat 110 or 111 at 68% or 69%, not 109.
 
 **Defence.** The bonuses are the contract's own: "Yama's defence bonuses are now +80 crush defence
 and +666 for all others". Phase 3 multiplies every defence bonus by 1.35 as in the base fight
@@ -186,6 +197,45 @@ roll (~33,360) that reproduces the standard hit-chance formula at the base fight
 | 1-2 | +80 | 30/75 = 40.0% | [29.7%, 51.3%] | 45.2% |
 | 3 | +108 | 6/20 = 30.0% | [14.5%, 51.9%] | 37.9% |
 | 3, base Yama's +449 for contrast | +449 | — | — | 12.7% |
+
+**Defence drains work on him.** Three fights open with two elder maul specials each: two in `glyphic2` and
+one in `yama-contract-of-glyphic-attenuation-packet-data-p3-void-flare-explosions.txt`. Every mace swing on
+Yama, judged by his splat on the next tick, a lone 1 to 3 read as a miss beside a thrall's hit:
+
+| phase | `glyphic1`, two fights, no special | after a landed special | expected if immune | expected if drained |
+|---|---|---|---:|---:|
+| 1-2 and 3 | 49/135 = 36.3% | 101/189 = 53.4% | 77.3 hits | 111.9 hits |
+
+One special landed in two of the fights (Defence 161) and both in the third, of 6 swings. The two rates differ
+with p = 0.0016 (Fisher, one-sided). With the attack roll above, taken swing by swing at the recorded
+Attack level, the drained model is 5.0 log-likelihood units better, and 5.6 with the roll left free to fit
+all five fights. Reading those lone small hits as the mace's own gives 53/135 against 109/189, p = 0.0008,
+and 10.8 and 6.0 units. The comparison assumes the same gear in all three captures, which they do not
+show. It contradicts the Wiki's list of monsters immune to drains (`/w/Temporary_skill_drain`, rev
+15443586: "contracted Yama fights"), and the captures win. They show Glyphic Attenuation only.
+
+**The 145 Defence floor on contracts is inferred.** Normal Yama's drains stop there, 80 below his 225. On a contract
+"stat draining effects which reference Yama's maximum stats only consider his normal form" (`/w/Yama`, rev 15437789),
+which fits the same absolute 145. The wiki's DPS calculator (compared as a black box, 1 January 2027) stops normal Yama
+at 145 and contracted Yama nowhere, which may only be a rule it lacks. Two landed elder maul specials would take 247 to
+105. Only the third fight above has them, and its 6 swings cannot tell:
+
+| | Defence | expected to hit | captured |
+|---|---:|---:|---|
+| with the floor | 145 | 66.8% | 4/6 |
+| without it | 105 | 75.4% | 4/6 |
+
+The likelihood ratio is 0.89 for no floor, and between 0.7 and 1.6 for any attack roll from 20,000 to 50,000. About 170
+swings would be needed to expect a ratio of 20. We keep the floor.
+
+**Drains sized from his maximum stats read his normal form.** "Uniquely, stat draining effects which reference
+Yama's maximum stats only consider his normal form. For example, the accursed sceptre special attack can drain
+stats twice" (`/w/Yama`, rev 15437789). Normal Yama goes from 225 Defence to 191 and from 250 Magic to 212
+(`/w/Yama/Strategies`, rev 15442689). On every contract the sim takes the same 34 and 38 levels a cast down to
+the same 191 and 212: 247, 213, 191 and 275, 237, 212. The levels between, and that a contract ends where normal Yama does,
+are inferred. An Emberlight special takes normal Yama's 49 Attack, 53 Strength and 34 Defence on contracts too.
+"His Attack and Strength stats can be drained 120/150 levels respectively to a cap of 200" (`/w/Yama`); the same
+200 on contracts is simulator policy, like the 145.
 
 Anything within roughly ±25 Defence fits at these sample sizes; what the captures rule out is base
 Yama's +449. A thrall shares the target, so a tick with both a miss and a thrall hitsplat must read
@@ -223,7 +273,9 @@ bind does not). Across both captures, the eight casts whose hitsplat is unambigu
 all splat on cast+3, and the seven catching Yama mid-chase stop him on cast+2, at footprint
 distances 1–4; the hit delay is a registry constant because the bow's projectile timing gives 2 at
 distances 1–2. Yama is released on cast+23 after 21 stationary ticks. The burn, scheduled from the
-shot, pulses `hit id=74, value=1` on cast+3, +7, +11, +15, +19, +23.
+shot, pulses `hit id=74, value=1` on cast+3, +7, +11, +15, +19, +23. The direct
+hit keeps the bow's demonbane bonus: a recorded 30 is above the 28 possible without it
+([open questions](./sensory-clouding-open-questions.md#6c-scorching-shackles-the-demonbane-bonus)).
 
 ### 2.5 Bloodied Blows
 
@@ -290,7 +342,7 @@ controlled unprayed hits at several HP levels could bound it (§3).
 
 ## 3. Open questions
 
-- Glyphic prayer-drain curve (one prayer bonus) and damage rate (two nearby bonuses).
+- Glyphic prayer-drain curve (one prayer bonus), and its damage curve away from +44 and +46 (the calculator's alone).
 - Sensory Clouding's true ranged/magic max (56 is a floor; needs a `DAMAGE_MAX_ME` splat) and hence
   its rate; its melee is unobserved
   ([Sensory open questions](./sensory-clouding-open-questions.md)).
@@ -403,7 +455,8 @@ ceiling. Yama checks a melee prayer at launch and a ranged/magic prayer at impac
 | sensory clouding | ranged/magic | ≥ 56 | 38 (24 + 14) | 9 | 17, if 56 and 9 are the ceilings | **17%** |
 | divine severance | ranged/magic | 53 | 37 (24 + 13) | 0 | block | **block** |
 | base Yama | melee | 46 | 9 (`baseLong`) | 22 | 48–49, if 22 is the ceiling (Wiki "up to 22") | **48%** |
-| every contract | melee | 53 | none | — | unmeasured | **48%** (policy) |
+| divine severance | melee | 53 | none | — | unmeasured | **block** (Wiki) |
+| every other contract | melee | 53 | none | — | unmeasured | **48%** (policy) |
 
 These are not Jagex's published percentages (bloodied blows' published 5% cannot reach its observed
 6); the published figures look like rounded descriptions, so the captures win. Glyphic's 6 needs
@@ -411,7 +464,7 @@ These are not Jagex's published percentages (bloodied blows' published 5% cannot
 a ~15% chance at 12%. Base's 8% gives the Wiki's "up to 3" for magic and ranged
 (`floor(46 × 0.08) = 3`). Melee's 48% gives `floor(46 × 0.48) = 22`, matching "the melee attack can
 now hit up to 22 through prayer" (Yama/Strategies § Phase 3) and the largest melee leak; 50% would
-allow 23. Under a contract the same 48% caps melee at `floor(53 × 0.48) = 25`, unobserved.
+allow 23. Under a contract other than Divine Severance, whose prayer blocks melee whole, the same 48% caps melee at `floor(53 × 0.48) = 25`, unobserved.
 
 Classify a landing as prayed by the overhead matching the cast's style **on the landing tick**;
 reading either end pulls base's lone 10 and sensory's 19 into the prayed set. Reducing the ROLL

@@ -29,9 +29,11 @@ From /w/Dawnbringer:
 - It "ignores accuracy rolls, meaning the player will always deal successful hits"
   (`dawnbringerOrdinaryProfile` in `src/core/combat/player/playerAttackProfileSelection.ts`).
 - Max hit `floor((floor(Magic / 3) - 2) / 2)`, the Trident of the swamp's halved, "at least 2, even
-  when reduced to 0 magic" (`src/core/combat/poweredStaffData.ts`). Magic damage bonuses and visible
-  boosts apply through the ordinary powered-staff path; invisible style boosts do not. At 99 Magic it
-  is 15.
+  when reduced to 0 magic" (`poweredStaffData.ts` and `dawnbringerOrdinaryProfile`). At 99 Magic it is 15. Visible boosts
+  apply; invisible style boosts do not.
+- The magic damage bonus goes on the trident's hit before the halving, by the wiki's DPS calculator alone
+  (compared as a black box, 1 January 2027): 31 at 99 Magic is 16 with +4%, where 15 with +4% is 15. The least 2
+  comes after both: it is still 2 with the Cursed amulet of magic's -80%.
 
 ## Pulsate
 

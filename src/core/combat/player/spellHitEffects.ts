@@ -10,6 +10,8 @@ import type { LaunchHeal, SpecialAttackEffect } from './specialAttacks/types';
  */
 export const SMOKE_POISON_CHANCE = 1 / 8;
 
+const SHADOW_ANCIENT_SCEPTRE_ID = 28266;
+
 /**
  * Canonical ids of the Ancient sceptre and its four quartz upgrades.
  *
@@ -23,7 +25,7 @@ const ANCIENT_SCEPTRE_CANONICAL_IDS: ReadonlySet<number> = new Set([
   28260, // Blood ancient sceptre
   28264, // Smoke ancient sceptre
   28262, // Ice ancient sceptre
-  28266, // Shadow ancient sceptre
+  SHADOW_ANCIENT_SCEPTRE_ID,
 ]);
 
 /**
@@ -49,6 +51,12 @@ function swampbarkBindTicks(equipment: Readonly<PlayerEquipment>): number {
 function hasAncientSceptre(equipment: Readonly<PlayerEquipment>): boolean {
   const weapon = equipment.weapon;
   return weapon !== undefined && ANCIENT_SCEPTRE_CANONICAL_IDS.has(getCanonicalEquipmentItemId(weapon));
+}
+
+/** Its Shadow spells lower Strength and Defence too, by the same percent as Attack (`drain_attack`). */
+function hasShadowAncientSceptre(equipment: Readonly<PlayerEquipment>): boolean {
+  const weapon = equipment.weapon;
+  return weapon !== undefined && getCanonicalEquipmentItemId(weapon) === SHADOW_ANCIENT_SCEPTRE_ID;
 }
 
 /**
@@ -83,8 +91,14 @@ export function resolveSpellHitEffects(
     }
     case 'drain_attack':
       // Left unfloored: the sceptre takes Blitz/Barrage's 15% to 16.5%, and the integer stat loss
-      // is floored once, at the end, by `drainOfCurrentLevel`.
-      return [{ effect: 'drain_attack', percent: sceptre ? boosted(effect.percent) : effect.percent }];
+      // is floored once, at the end, by `percentOfCurrentLevel`.
+      return [
+        {
+          effect: 'drain_attack',
+          percent: sceptre ? boosted(effect.percent) : effect.percent,
+          ...(hasShadowAncientSceptre(equipment) ? { alsoStrengthAndDefence: true as const } : {}),
+        },
+      ];
     case 'freeze': {
       // Entangle (/w/Entangle) holds as an Ice spell does, but swampbark extends it and the sceptre does not.
       const durationTicks =

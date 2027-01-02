@@ -2,6 +2,7 @@ import type { BoltEffectKind } from '../../data/enchantedBolts';
 import type { IncomingHitCap } from '../actors/NpcActor';
 import type { DamageType } from '../actors/types';
 import type { AttackKind } from '../events/types';
+import type { TargetHitParams, TargetHitResolution } from './CombatSystem';
 import type { CalcGap } from './combatGaps';
 
 export type NonEmptyReadonlyArray<T> = readonly [T, ...T[]];
@@ -28,13 +29,11 @@ export type AccuracySpec =
       /**
        * One roll whose chance depends on how many of `priorHitIndices` drained the target first:
        * `chances[k]` applies when `k` of them did, so `chances` has one more entry than
-       * `priorHitIndices`. A hit drains when it is accurate and still deals damage once the swing's
-       * multipliers apply (`appliedPlayerHitDamage`), which is when `CombatSystem` lands a damaging
-       * post-hit drain. The roll happens at launch, so an encounter's impact-time hit rule
-       * (`resolveTargetHitDamage`, whose `blockStatDrains` also stops a drain) cannot be foreseen:
-       * a target that blocks Defence drains also needs a `defenceDrainFloor` at its Defence, as
-       * Awakened Duke has. For a swing whose earlier hits lower the target's Defence before this one
-       * rolls, which the Tonalztics of Ralos' Division does against an NPC.
+       * `priorHitIndices`. A hit drains when it still deals damage once the swing's multipliers and the
+       * target's own rule apply, and that rule lets it drain (`landedPlayerHit`), which is when
+       * `CombatSystem` lands a damaging post-hit drain. The roll happens at launch, so the target's rule
+       * is read as it stands then. For a swing whose earlier hits lower the target's Defence before this
+       * one rolls, which the Tonalztics of Ralos' Division does against an NPC.
        */
       readonly kind: 'rollByDrainingPriorCount';
       readonly priorHitIndices: NonEmptyReadonlyArray<number>;
@@ -112,10 +111,15 @@ export type WeightedDamageOutcome = {
   readonly weight: number;
 };
 
-/** This hitsplat's share of the swing's total roll: `floor(total * n / d) + offset`, floored at 0. */
+/** This hitsplat's share of the swing's total roll: `floor(total * n / d) + offset`. */
 export type BranchSplitSpec = {
   readonly fraction: FloorRatio;
   readonly offset: number;
+  /**
+   * The least total the offset applies from; absent, every total. Where an offset moves damage between splats, every
+   * splat of the branch has the same one, so a total too small to move from moves nothing.
+   */
+  readonly offsetFromTotal?: number;
 };
 
 export type AttackBranchSpec = {
@@ -209,6 +213,13 @@ export type PlannedHit = {
   readonly gate: HitGate;
   readonly accuracy: AccuracySpec;
   readonly damage: DamageSpec;
+  /**
+   * The most `damage` can deal, whatever it rolls (the dark bow's special). Applied after an encounter's own roll, minimum
+   * or guaranteed maximum, which read the uncapped one; that order is assumed.
+   */
+  readonly damageCap?: number;
+  /** See `HitRollProfile.missDamage`. */
+  readonly missDamage?: number;
   readonly proc?: HitProcSpec;
   readonly hitBonus?: HitBonusSpec;
   /** The enchanted bolt behind `proc` or `hitBonus`, for what its activation does beyond the damage. */
@@ -263,6 +274,17 @@ export type PlayerDamageApplication = {
    * cap itself at impact, from the target.
    */
   readonly targetHitCap?: IncomingHitCap;
+  /**
+   * What the target's encounter makes of a hit of this attack once the multipliers above apply
+   * (`EncounterEngineRules.resolveTargetHitDamage`, as it stands at launch). The projection reads it, and
+   * so does a roll that turns on an earlier hit's drain; `CombatSystem` asks the encounter itself at impact.
+   */
+  readonly resolveTargetHit?: (hit: PlannedTargetHit) => TargetHitResolution;
+};
+
+/** A hit as {@link PlayerDamageApplication.resolveTargetHit} sees it. */
+export type PlannedTargetHit = Pick<TargetHitParams, 'style' | 'attackKind' | 'damage' | 'accurate'> & {
+  readonly impactDelayTicks: number;
 };
 
 export type PlayerAttackCalculationDiagnostics = {
@@ -281,6 +303,11 @@ export type PlayerAttackPlan =
       readonly application: PlayerDamageApplication;
       readonly hits: NonEmptyReadonlyArray<PlannedHit>;
       readonly branchSelection?: BranchSelectionSpec;
+      /**
+       * The encounter makes every hit miss (`EncounterEngineRules.validateAttack`). The attack still rolls as planned,
+       * and its rolls are discarded: a projection counts nothing (`projectPlayerAttack`).
+       */
+      readonly forcedMiss?: true;
       readonly diagnostics?: PlayerAttackCalculationDiagnostics;
     }
   | {

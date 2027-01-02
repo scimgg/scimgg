@@ -72,6 +72,10 @@ function fixture(role: WarbanderRole, position: Coordinate = [20, 21], relentles
   return { world, player, warbander, context };
 }
 
+it.each(['archer', 'seer'] as const)('lets binding spells ignore the magic defence of the %s', (role) => {
+  expect(fixture(role).warbander.formulaStats?.bindingSpellsIgnoreDefence).toBe(true);
+});
+
 describe('Fremennik warbander death through the engine', () => {
   // Its melee lands only if it swung alive. B:3356: the berserker swings on its killing tick at 0 HP,
   // the melee never lands (no splat at 3357), and its death sequence starts at 3357. Issue #77: a

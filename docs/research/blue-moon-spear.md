@@ -38,7 +38,7 @@ Spell styles. With no default autocast, Swipe would be the default style. The wi
 `CombatStyles (bladed staff, *)` icons are pixel-identical to the staff ones.
 
 [/w/Bladed_staff](https://oldschool.runescape.wiki/w/Bladed_staff) (rev 15355048) also lists the
-Staff of the dead family as bladed staves; the simulator keeps those on the `staff` category.
+Staff of the dead family as bladed staves, and so do we.
 
 ## Animations and sounds
 

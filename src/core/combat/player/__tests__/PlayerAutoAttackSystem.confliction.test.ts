@@ -24,7 +24,7 @@ vi.mock('../../weaponCombatData', () => ({
   getPlayerEffectiveCombatParams: () => ({ attackSpeed: 4, attackRange: 10 }),
   getSpellCastSpeed: () => 5,
   getHitDelayModel: () => 'magic_spell',
-  getProjectileTiming: () => null,
+  getProjectileTiming: () => undefined,
   getFormulaStyle: () => 'magic',
   formulaStyleToDamageType: () => 'magic',
   formulaStyleToAttackKind: () => 'magic',
@@ -190,5 +190,20 @@ describe('processPlayerAutoAttack Confliction state', () => {
     cast(player, world, 'Fire Strike', () => 0.5);
 
     expect(player.pendingConflictionAttack).toBeNull();
+  });
+
+  // /w/Confliction_gauntlets: "will only roll accuracy twice against the primary target of the spell".
+  it("rolls accuracy once against a Barrage's other targets on the cast that rolls twice", () => {
+    const secondary: NpcActor = { ...makeNpc(), id: 'secondary', position: [32, 26], previousPosition: [32, 26] };
+    world.actors.set(secondary.id, secondary);
+    const hitpoints = () => ['target', 'secondary'].map((id) => world.getNpc(id)?.vitals.hp ?? 0);
+
+    cast(player, world, 'Ice Barrage', () => 0.5);
+    expect(hitpoints()).toEqual([1_000, 1_000]);
+    cast(player, world, 'Ice Barrage', () => 0.5);
+
+    const [primaryHp, secondaryHp] = hitpoints();
+    expect(primaryHp).toBeLessThan(1_000);
+    expect(secondaryHp).toBe(1_000);
   });
 });

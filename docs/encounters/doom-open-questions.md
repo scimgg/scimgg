@@ -179,7 +179,7 @@ beside him. **Choice (policy 3):** the lick comes first, so a player beside him 
 
 ## 19. What is not modelled
 
-Holy water as a thrown item; the Eye of Ayak's charges; what delves 1 to 7 leave behind (policy 1); the music (no
+The Eye of Ayak's charges; what delves 1 to 7 leave behind (policy 1); the music (no
 music in the simulator); the entry prompt (policy 2); the shield resisting a burn (35); the player's attack
 dropping as his shield comes up (34); what larvae add to a broken shield's cost (29); a cap on a larva's leak (37).
 

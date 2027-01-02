@@ -35,6 +35,16 @@ export function steadyStateHitChance(singleRoll: number, doubleRoll: number): nu
   return (1 - pendingProbability) * singleRoll + pendingProbability * doubleRoll;
 }
 
+/**
+ * The chance of a binding spell on a target that ignores its own defence against them
+ * (`NpcFormulaStats.bindingSpellsIgnoreDefence`): in effect the magic attack bonus out of 140, which the prayers and
+ * boosts in the attack roll raise. Fitted to the wiki's DPS calculator alone (docs/research/dps-calculator-comparison.md).
+ */
+export function magicBonusHitChance(attackRoll: number, baseMagicLevel: number): number {
+  const magicAttackBonus = attackRoll / (baseMagicLevel + 9) - 64;
+  return Math.min(1, Math.max(0, (100 * magicAttackBonus + 1) / 14_000));
+}
+
 export type PlayerNpcRollDetails = {
   readonly attackRoll: number;
   readonly defenceRoll: number;
@@ -100,16 +110,22 @@ function playerAttackRoll(
   }
 }
 
+/** Divides last, so that a scaled roll is never floored a whole one short. */
+function npcRoll({ rollScale }: NpcFormulaActor, level: number, bonus: number): number {
+  const roll = (level + 9) * (bonus + 64);
+  return Math.floor(rollScale === undefined ? roll : (roll * rollScale.numerator) / rollScale.denominator);
+}
+
 export function npcAttackRoll(attacker: NpcFormulaActor, style: CombatFormulaStyle): number {
   switch (style) {
     case 'melee_stab':
     case 'melee_slash':
     case 'melee_crush':
-      return Math.floor((attacker.levels.attack + 9) * (attacker.offensive.atk + 64));
+      return npcRoll(attacker, attacker.levels.attack, attacker.offensive.atk);
     case 'ranged':
-      return Math.floor((attacker.levels.ranged + 9) * (attacker.offensive.ranged + 64));
+      return npcRoll(attacker, attacker.levels.ranged, attacker.offensive.ranged);
     case 'magic':
-      return Math.floor((attacker.levels.magic + 9) * (attacker.offensive.magic + 64));
+      return npcRoll(attacker, attacker.levels.magic, attacker.offensive.magic);
     default:
       return style;
   }
@@ -157,7 +173,7 @@ function npcDefenceRoll(
     default:
       return style;
   }
-  return Math.floor((level + 9) * (npcDefenceBonus(style, rangedDefenceType, target.defensive) + 64));
+  return npcRoll(target, level, npcDefenceBonus(style, rangedDefenceType, target.defensive));
 }
 
 function playerDefenceBonus(style: CombatFormulaStyle, equipmentStats: EquipmentStats): number {

@@ -1968,6 +1968,10 @@ describe('WhispererEncounter', () => {
       expect(bossOf(engine)?.chargeBar, label).toBeUndefined();
       expect(fragment(engine), label).toBe(BLACKSTONE_FRAGMENT_ITEM_ID);
       expect(shareAt(encounter, began), label).toBe(special ? 30 : 100);
+      const projection = engine.getAdjustedTheoreticalDps();
+      const rolled = projection?.maximumRolledDamagePerAttack ?? 0;
+      expect(rolled, label).toBeGreaterThan(3);
+      expect(projection?.maxHit, label).toBe(special ? Math.floor(rolled * 0.3) : rolled);
       const casts = () => shots(cues).filter(({ spotAnimId }) => spotAnimId === SPECIAL_SPOTANIMS.bind);
       if (special) {
         expect(teleports(cues), label).toEqual([began]);

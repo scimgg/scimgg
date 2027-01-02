@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { measureDamage } from '../../components/measuredDps';
 import { ScriptedEncounter, type ScriptedTick, scriptedNpc } from '../../test/helpers/scriptedEncounter';
 import { createEmptyInventory } from '../../types/inventory';
 import type { Coordinate } from '../../types/simulation';
@@ -67,6 +68,29 @@ describe("Dinh's bulwark in the engine", () => {
     to(20);
     expect(attackTicks).toEqual([]);
     expect(engine.getAdjustedTheoreticalDps()).toBeNull();
+  });
+
+  it('is rated by its crush attack on Pummel', () => {
+    const { engine, to } = fight({});
+    to(1);
+    const readout = engine.getAdjustedTheoreticalDps();
+    expect(readout?.style).toBe('melee_crush');
+    expect(readout?.dps).toBeGreaterThan(0);
+  });
+
+  it('counts the time spent on Block and in the lock after it in the measured DPS', () => {
+    const { engine, attackTicks, to } = fight({
+      1: [attackBoss],
+      3: [style(BLOCK)],
+      5: [style(PUMMEL)],
+      13: [attackBoss],
+    });
+    to(14);
+    expect(attackTicks).toEqual([1, 13]);
+    const { damageHistory, playerAttackSpeed } = engine.getState();
+    expect(measureDamage(damageHistory, 'boss', playerAttackSpeed)?.clocks).toEqual([
+      { settled: 12, running: { landed: 14, interval: playerAttackSpeed } },
+    ]);
   });
 
   // docs/research/dinhs-bulwark.md: refused 6 ticks after the change, and made on the 8th.

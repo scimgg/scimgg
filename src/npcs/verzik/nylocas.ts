@@ -12,7 +12,7 @@ import { findNpcMeleeRoute, findNpcTileRoute } from '../../core/npcRouteFinding'
 import { createNpcDefinition, type DefinedNpcActor } from '../../core/npcs';
 import { requireMonsterFormulaStats } from '../../data/monsterData';
 import type { Coordinate } from '../../types/simulation';
-import { beginAddExit, createVerzikNpc, footprintDistance, stepToTile, VERZIK_ADD_STATS } from './actors';
+import { beginAddExit, createVerzikNpc, footprintDistance, stepToTile } from './actors';
 import { verzikNylocasBlast, verzikNylocasHp } from './scaling';
 
 /**
@@ -94,12 +94,9 @@ export function createVerzikNylocas(input: {
       }),
       archetypeId: input.variant.name,
       role: 'minion',
-      formulaStats: {
-        ...requireMonsterFormulaStats(input.variant.npcTypeId),
-        // Their infoboxes give 0 for every level (https://oldschool.runescape.wiki/w/Nylocas_Ischyros?oldid=15359977,
-        // /w/Nylocas_Toxobolos?oldid=15359978, /w/Nylocas_Hagios?oldid=15372974). Kept at the webs' 1.
-        levels: { ...VERZIK_ADD_STATS.levels },
-      },
+      // Their infoboxes give 0 for every level (https://oldschool.runescape.wiki/w/Nylocas_Ischyros?oldid=15359977,
+      // /w/Nylocas_Toxobolos?oldid=15359978, /w/Nylocas_Hagios?oldid=15372974).
+      formulaStats: requireMonsterFormulaStats(input.variant.npcTypeId),
       blocksNpcMovement: false,
     },
     { explodesAt: null, dismissAt: null },

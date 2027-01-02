@@ -243,7 +243,8 @@ and the [Olm Overhead Calculator](https://docs.google.com/spreadsheets/d/1smliXA
 
 - **HP**: `300 * k` a hand and `400 * k` the head, `k = s - 3 * (s / 8) + 1`. *Confirmed* at every scale recorded. At RSProx
   `sub-820`'s (54) it gives 11,100 a hand where 10,200 was recorded. Phases before the Head Phase fit `3 + s / 8`, there too.
-- **Magic and Ranged**: `level * (100 + 7 * isqrt(s - 1) + (s - 1)) / 100`. *Confirmed* through the maximum hits below.
+- **The head's Magic and every part's Ranged**: `level * (100 + 7 * isqrt(s - 1) + (s - 1)) / 100`. *Confirmed* for the head
+  through the maximum hits below.
 - **Maximum hit** of a basic attack: `base = (scaled 250 + 14) / 10`, then `base * (P + min(6, s / 8)) / 100`, with `P` 100 in
   P1 and P2, 105 there while the Melee Hand is clenched, 108 in P3 and 112 in the Head Phase:
 
@@ -272,9 +273,11 @@ and the [Olm Overhead Calculator](https://docs.google.com/spreadsheets/d/1smliXA
     the formula's 54, 58 and 60 into 46, 50 and 51. Its highest unprayed hit before P3 is 46, and its highest prayed ones 11,
     then 12 from P3 on: a quarter of each.
   - *Not shown*: a clench in P3, where none was recorded, and whether `min(6, s / 8)` stops at 6 (`s / 8` is 6 at scale 54).
-- **Defence**: `level * (100 + isqrt(s - 1) + (s - 1) * 7 / 10) / 100`. *Not confirmed*, and neither is that the hands' own
-  Magic grows as above: from scale 1 to 4 they would lower a hit chance by 2 points at most, less than the players' hit
-  rates differ. They rest on the sheets alone.
+- **Defence**: `level * (100 + isqrt(s - 1) + (s - 1) * 7 / 10) / 100`. *Not confirmed*: it rests on the sheets alone.
+- **The claws' Magic**, which they only defend with, grows as Defence does: 175, 176, 178, 180, 182, 183 and 185 for the left
+  claw at scales 1 to 7, and half of that for the right, 87 to 92. *The wiki's DPS calculator alone*, compared as a black
+  box on 1 January 2027; the sheets give Magic the one curve above. No recording settles it: from scale 1 to 4 the two curves
+  differ by less than the players' own hit rates do.
 
 ### Inferred
 

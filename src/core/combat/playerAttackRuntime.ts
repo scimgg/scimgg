@@ -1,11 +1,11 @@
 import { getEquipmentCombatBaseId } from '../../data/equipmentCombatFamilies';
 import spells from '../../data/osrs/spells.json';
 import { SEEKING_ARROWS } from '../../data/seekingArrows';
-import { getSpellCastInfo } from '../../data/spellCatalog';
+import { isBindingSpell } from '../../data/spellCatalog';
 import type { PlayerEquipment } from '../../rs/model/PlayerModelLoader';
 import type { EquipmentStats } from '../../types/equipmentStats';
 import type { Raid } from '../../types/raid';
-import type { NpcActor } from '../actors/NpcActor';
+import { type NpcActor, npcDefensiveBonuses, npcStatLevel } from '../actors/NpcActor';
 import type { PlayerActor } from '../actors/PlayerActor';
 import { isAmmoCompatible, isQuiverStorableAmmo } from './ammoCompatibility';
 import type { ResolvedAttackResources } from './attackResources';
@@ -17,10 +17,10 @@ import {
   type PlayerVoidSet,
 } from './formulas';
 import { bulwarkStrengthBonus, isBulwarkBlocking, isDinhsBulwark } from './player/dinhsBulwark';
-import { isTwinflameStaff, TWINFLAME_MAGIC_DAMAGE_PERCENT } from './player/twinflame';
+import { elementalTomeBonus, spellBaseMaxHit, spellMagicDamagePercent } from './player/spellBonuses';
 import { type PlayerAttackDelivery, type PlayerAttackProfile, planPlayerAttack } from './playerAttackPlanning';
 import { transformPlayerAttackPlan } from './playerAttackPlanTransforms';
-import type { StandardAccuracyMode } from './playerAttackProfiles';
+import type { DefenceRollRule, ElementalTomeBonus, StandardAccuracyMode } from './playerAttackProfiles';
 import type { PlayerAttackPlan, PlayerDamageApplication } from './playerAttackTypes';
 import { selectedCombatStance } from './playerStance';
 import { getPoweredStaffBaseMaxHit, getRangedDefenceType } from './weaponCombatData';
@@ -38,7 +38,26 @@ const VOID_MAGE_HELM_IDS: ReadonlySet<number> = new Set([11663, 20477, 24183, 33
 const VOID_RANGER_HELM_IDS: ReadonlySet<number> = new Set([11664, 20479, 24184, 33472, 33474, 26475, 27006]);
 const VOID_MELEE_HELM_IDS: ReadonlySet<number> = new Set([11665, 20481, 24185, 33464, 33466, 26477, 27007]);
 const TUMEKENS_SHADOW_ID = 27275;
-const ECLIPSE_ATLATL_IDS: ReadonlySet<number> = new Set([29000, 29851]);
+/**
+ * Ranged weapons whose max hit takes the Strength level and the melee strength bonus in place of the ranged ones, still
+ * with the ranged prayer. The Hunter's spear's is the wiki's DPS calculator's alone (compared as a black box, 1 January
+ * 2027).
+ */
+const STRENGTH_RANGED_WEAPON_IDS: ReadonlySet<number> = new Set([
+  29000, // Eclipse atlatl
+  29851, // Eclipse atlatl (Last Man Standing)
+  29305, // Hunter's spear
+]);
+const BRIMSTONE_RING_ID = 22975;
+/**
+ * The Brimstone ring: a magic attack, a special's included, has a 25% chance to roll against 90% of the target's defence
+ * roll, floored. By the wiki's DPS calculator alone (compared as a black box, 1 January 2027).
+ */
+const BRIMSTONE_RING_RULE: DefenceRollRule = {
+  kind: 'sometimesReduced',
+  chance: 1 / 4,
+  ratio: { numerator: 9, denominator: 10 },
+};
 // Charged quiver, blessed quiver and Dizana's max cape, each with its (l) copy.
 const CHARGED_DIZANA_QUIVER_IDS: ReadonlySet<number> = new Set([28951, 28953, 28955, 28957, 28902, 28906]);
 
@@ -53,7 +72,7 @@ export type PlayerAttackRuntimeInput = {
     Readonly<Partial<Pick<NpcActor, 'defenceDrainFloor'>>>;
   readonly formulaStyle: CombatFormulaStyle;
   readonly magicBaseMaxHitOverride?: number;
-  /** Whole percent added to the prayer Strength multiplier; see `PlayerFormulaActor`. */
+  /** See `PlayerFormulaActor.meleeStrengthBonusPercent`. */
   readonly meleeStrengthBonusPercent?: number;
   readonly resources: ResolvedAttackResources;
   readonly attackSpeedTicks: number;
@@ -98,13 +117,14 @@ export function planPlayerAttackFromRuntime(input: PlayerAttackRuntimeInput): Pl
     },
     stance: input.manualCast ? 'Manual Cast' : selectedCombatStance(input.player),
     voidSet: resolveVoidSet(input.player.equipment),
-    ...(isEclipseAtlatl(input.player.equipment.weapon)
+    ...(takesStrengthForRanged(input.player.equipment.weapon)
       ? { rangedStrengthLevel: input.player.stats.strength.current }
       : {}),
     ...(magicBaseMaxHit === undefined ? {} : { magicBaseMaxHit }),
     ...(input.meleeStrengthBonusPercent ? { meleeStrengthBonusPercent: input.meleeStrengthBonusPercent } : {}),
   };
 
+  const defenceRule = defenceRollRule(input);
   const plan = planPlayerAttack({
     attacker,
     target,
@@ -118,8 +138,10 @@ export function planPlayerAttackFromRuntime(input: PlayerAttackRuntimeInput): Pl
     profile: input.profile,
     ...(input.standardAccuracyMode === undefined ? {} : { standardAccuracyMode: input.standardAccuracyMode }),
     ...(input.defenceStyle === undefined ? {} : { defenceStyle: input.defenceStyle }),
+    ...(defenceRule === undefined ? {} : { defenceRollRule: defenceRule }),
     rangedDefenceType: getRangedDefenceType(input.player.equipment.weapon),
     ...(elementalWeaknessPercent === 0 ? {} : { elementalWeaknessPercent }),
+    ...(magicBase?.tome ? { elementalTome: magicBase.tome } : {}),
   });
   if (
     plan.kind === 'ready' &&
@@ -139,6 +161,23 @@ export function planPlayerAttackFromRuntime(input: PlayerAttackRuntimeInput): Pl
   return plan;
 }
 
+function defenceRollRule({
+  player,
+  target,
+  formulaStyle,
+  resources,
+}: PlayerAttackRuntimeInput): DefenceRollRule | undefined {
+  if (formulaStyle !== 'magic') return undefined;
+  if (
+    target.formulaStats?.bindingSpellsIgnoreDefence === true &&
+    resources.kind === 'spell' &&
+    isBindingSpell(resources.spellId)
+  ) {
+    return { kind: 'ignored', baseMagicLevel: player.stats.magic.max };
+  }
+  return player.equipment.ring === BRIMSTONE_RING_ID ? BRIMSTONE_RING_RULE : undefined;
+}
+
 function resolveTarget(target: PlayerAttackRuntimeInput['target']): NpcFormulaActor | null {
   const stats = target.formulaStats;
   if (stats === undefined) return null;
@@ -148,12 +187,13 @@ function resolveTarget(target: PlayerAttackRuntimeInput['target']): NpcFormulaAc
     id: target.npcTypeId,
     levels: {
       ...stats.levels,
-      defence: Math.max(0, stats.levels.defence - (target.debuffs?.defenceDrain ?? 0)),
-      magic: Math.max(0, stats.levels.magic - (target.debuffs?.magicDrain ?? 0)),
+      defence: npcStatLevel(target, 'defence'),
+      magic: npcStatLevel(target, 'magic'),
     },
     offensive: { ...stats.offensive },
-    defensive: { ...stats.defensive },
+    defensive: npcDefensiveBonuses(stats, target.debuffs),
     ...(stats.magicDefenceUsesDefenceLevel ? { magicDefenceUsesDefenceLevel: true } : {}),
+    ...(stats.rollScale === undefined ? {} : { rollScale: stats.rollScale }),
     ...(stats.maxHit === undefined ? {} : { maxHit: stats.maxHit }),
     ...(target.defenceDrainFloor === undefined ? {} : { defenceDrainFloor: target.defenceDrainFloor }),
   };
@@ -180,6 +220,10 @@ function applyWeaponStatEffects(
   input: PlayerAttackRuntimeInput,
   stats: Readonly<EquipmentStats>,
 ): Readonly<EquipmentStats> {
+  if (input.resources.kind === 'spell') {
+    const percent = spellMagicDamagePercent(input.resources.spellId, input.player.equipment);
+    return percent === 0 ? stats : { ...stats, magicDamage: stats.magicDamage + percent };
+  }
   const weaponId = input.player.equipment.weapon;
   // /w/Dizana's_quiver, rev 15376019: when charged, "arrows and bolts that are shot from either
   // ammunition slot" gain +1 Ranged Strength and +10 Ranged accuracy, but "As the ammunition must be
@@ -194,17 +238,10 @@ function applyWeaponStatEffects(
   if (isDinhsBulwark(weaponId) && !isBulwarkBlocking(input.player)) {
     return { ...quiverStats, meleeStrength: quiverStats.meleeStrength + bulwarkStrengthBonus(quiverStats) };
   }
-  if (isEclipseAtlatl(weaponId)) return { ...quiverStats, rangedStrength: quiverStats.meleeStrength };
-  if (
-    isTwinflameStaff(weaponId) &&
-    input.resources.kind === 'spell' &&
-    getSpellCastInfo(input.resources.spellId)?.spellbook === 'standard'
-  ) {
-    return { ...quiverStats, magicDamage: quiverStats.magicDamage + TWINFLAME_MAGIC_DAMAGE_PERCENT };
-  }
+  if (takesStrengthForRanged(weaponId)) return { ...quiverStats, rangedStrength: quiverStats.meleeStrength };
   // /w/Tumeken's_shadow § Passive effect, rev 15411592: "exclusive to its built-in spell", so a spell cast
-  // with it in hand uses the worn bonuses as they are.
-  if (weaponId !== TUMEKENS_SHADOW_ID || input.resources.kind === 'spell') return quiverStats;
+  // with it in hand, returned above, uses the worn bonuses as they are.
+  if (weaponId !== TUMEKENS_SHADOW_ID) return quiverStats;
   // The same section: worn magic attack bonus and magic damage "are multiplied by three ... (four within
   // the Tombs of Amascut), capped at a total of 100% magic damage", "tripling or quadrupling negative"
   // bonuses too.
@@ -216,8 +253,8 @@ function applyWeaponStatEffects(
   };
 }
 
-function isEclipseAtlatl(weaponId: number | undefined): boolean {
-  return weaponId !== undefined && ECLIPSE_ATLATL_IDS.has(weaponId);
+function takesStrengthForRanged(weaponId: number | undefined): boolean {
+  return weaponId !== undefined && STRENGTH_RANGED_WEAPON_IDS.has(weaponId);
 }
 
 function addAmmoStats(base: Readonly<EquipmentStats>, ammo: Readonly<EquipmentStats>): EquipmentStats {
@@ -241,8 +278,12 @@ function addAmmoStats(base: Readonly<EquipmentStats>, ammo: Readonly<EquipmentSt
   };
 }
 
-/** A magic attack's base damage, and the element of the spell that deals it (none for a powered staff). */
-type MagicBase = { readonly maxHit: number; readonly element: string | null };
+/** A magic attack's base damage, and the spell's element and worn tome (neither for a powered staff). */
+type MagicBase = {
+  readonly maxHit: number;
+  readonly element: string | null;
+  readonly tome: ElementalTomeBonus | null;
+};
 
 function resolveMagicBase(input: PlayerAttackRuntimeInput): MagicBase | null | undefined {
   if (input.formulaStyle !== 'magic') return undefined;
@@ -252,11 +293,15 @@ function resolveMagicBase(input: PlayerAttackRuntimeInput): MagicBase | null | u
       const spellId = input.resources.spellId;
       const spell = spells.find((candidate) => candidate.name === spellId);
       if (spell === undefined) return null;
-      return { maxHit: spell.maxHit, element: spell.element };
+      return {
+        maxHit: spellBaseMaxHit(spell, input.player.stats.magic.max, input.player.equipment),
+        element: spell.element,
+        tome: elementalTomeBonus(spell, input.player.equipment.shield),
+      };
     }
     case 'none': {
       const maxHit = getPoweredStaffBaseMaxHit(input.player.equipment.weapon, input.player.stats.magic.current);
-      return maxHit === undefined ? null : { maxHit, element: null };
+      return maxHit === undefined ? null : { maxHit, element: null, tome: null };
     }
     case 'ammo':
     case 'unavailable':

@@ -13,6 +13,7 @@ import {
   getWeaponCategoryKey,
   ITEM_WEAPON_CATEGORY,
 } from '../../../types/attackStyles';
+import { isAmmoCompatible } from '../ammoCompatibility';
 import { calculateProjectileEndTime, hitDelayFromEndTime, PROJ_ANIM_TIMINGS } from '../hitDelay';
 import { getSpecialAttackDef } from '../player/specialAttacks/registry';
 import { getEffectiveCombatParams, getFormulaStyle, getHitDelayModel, getProjectileTiming } from '../weaponCombatData';
@@ -266,17 +267,19 @@ describe('Zuk preset generated weapon visuals', () => {
       .filter((piece) => piece.slot === 'weapon' && passesWeaponCapabilityChecks(piece.id))
       .filter((piece) => projectileCategories.has(getWeaponCategoryKey(piece.id)))
       .map((piece) => piece.id);
-    const supportedBaseIds = [...new Set(supportedIds.map(getEquipmentCombatBaseId))].sort(
-      (left, right) => left - right,
-    );
+    // The thrown weapons that take their category from the catalog are checked below, not listed.
+    const supportedBaseIds = [...new Set(supportedIds.map(getEquipmentCombatBaseId))]
+      .filter((id) => ITEM_WEAPON_CATEGORY[id] !== undefined)
+      .sort((left, right) => left - right);
 
     expect(supportedBaseIds).toEqual([
       861, 9185, 11235, 11785, 11905, 11907, 12788, 12899, 12926, 20997, 21012, 22288, 22292, 22323, 22516, 23983,
       24123, 25865, 25867, 26374, 27275, 27610, 27655, 27665, 28922, 29000, 29591, 31113, 34681,
     ]);
     for (const weaponId of supportedIds) {
-      // Rune arrows: every bow that takes arrows fires them.
-      expect(getWeaponCombatVisuals(weaponId, 892)?.projectileId, String(weaponId)).toBeGreaterThanOrEqual(0);
+      // Rune arrows, or the strongest arrow, bolt, javelin or bolt rack it takes.
+      const ammoId = [892, 890, 888, 886, 9144, 9140, 877, 830, 4740].find((id) => isAmmoCompatible(weaponId, id));
+      expect(getWeaponCombatVisuals(weaponId, ammoId)?.projectileId, String(weaponId)).toBeGreaterThanOrEqual(0);
       expect(getProjectileTiming(weaponId), String(weaponId)).toBeDefined();
     }
   });

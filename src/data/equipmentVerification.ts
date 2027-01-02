@@ -437,6 +437,8 @@ const BULWARK_LIMITATIONS: Gaps = [
   "Shield Bash's reach to enemies larger than 2x2 assumed.",
   'Shield Bash assumed to hit the clicked enemy once when 9 others take its area hits.',
 ];
+const ETHER_NOT_TRACKED = 'Revenant ether not tracked; always charged.';
+const WILDERNESS_PASSIVE_NOT_MODELED = 'Wilderness passive not modeled.';
 const SPECIAL_UNAVAILABLE: Gaps = ['Special attack unavailable.'];
 const VENATOR_BOW_GAPS: Gaps = [
   CHARGES_NOT_TRACKED,
@@ -464,8 +466,8 @@ export const WEAPON_VERIFICATION_LIMITATIONS: Readonly<Record<number, Gaps>> = {
   // its wiki sounds, docs/research/weapon-wiki-gameval-evidence.md#echo-venator-bow. The plain bow's rules.
   30434: VENATOR_BOW_GAPS,
   // Bandos godsword: swings, Warstrike and sounds in docs/research/weapon-wiki-gameval-evidence.md#bandos-godsword.
-  // Warstrike drains Defence by the damage; the wiki's overflow into the other stats is not modeled.
-  11804: ['Warstrike drains only Defence.'],
+  // Warstrike's drain runs on past Defence in the wiki's order; NPCs have no Prayer level here to drain.
+  11804: ["Warstrike skips the target's Prayer."],
   // Every style in SOULREAPER_FANG_TRIDENTS_CAPTURE (ticks 596-607). Its special refused there,
   // "You can only use this special attack whilst you are poisoned.", and player poison is not
   // simulated, so it is left out of the special attack registry.
@@ -490,7 +492,7 @@ export const WEAPON_VERIFICATION_LIMITATIONS: Readonly<Record<number, Gaps>> = {
   // halberd's Sweep, and the red sweep graphic of the gameval names.
   3204: [ATTACKS_NOT_CAPTURED, HALBERD_SWEEP_AREA_ASSUMED, HALBERD_RED_SWEEP_ASSUMED],
   28049: [ATTACKS_NOT_CAPTURED, HALBERD_SWEEP_AREA_ASSUMED, HALBERD_RED_SWEEP_ASSUMED],
-  // Every style in SOULREAPER_FANG_TRIDENTS_CAPTURE (ticks 624-632); NPCs cannot be envenomed here.
+  // Every style in SOULREAPER_FANG_TRIDENTS_CAPTURE (ticks 624-632). Only the blowpipe's venom is modeled (`weaponPoison.ts`).
   12899: ['Venom not simulated.'],
   // The (e) version differs only in charge capacity (OSRS Wiki, Trident of the swamp (e)).
   22292: ['Venom not simulated.'],
@@ -566,8 +568,8 @@ export const WEAPON_VERIFICATION_LIMITATIONS: Readonly<Record<number, Gaps>> = {
   // Webweaver bow (docs/research/webweaver-bow.md): Swarm observed in game (community encounter
   // recordings), 7 specs; its ordinary shot never was. Its arrow is the cache's, by gameval name.
   27655: [
-    'Revenant ether not tracked; always charged.',
-    'Wilderness passive not modeled.',
+    ETHER_NOT_TRACKED,
+    WILDERNESS_PASSIVE_NOT_MODELED,
     'Ordinary shot not observed; arrow and launch graphic assumed from cache names (WILD_CAVE_BOW_ARROW_*02).',
     'Ordinary shot animation and sound assumed.',
   ],
@@ -652,8 +654,8 @@ export const AMMO_VERIFICATION_LIMITATIONS: Readonly<Record<number, Gaps>> = {
 
 const SPECIAL_NOT_IMPLEMENTED = 'Special attack not implemented.';
 const SPECIAL_GRAPHICS_MISSING = 'Special attack graphics missing.';
-const DRAGON_BONUS_NOT_IMPLEMENTED = 'Dragon damage bonus not implemented.';
 const SWING_SOUND_UNVERIFIED = 'Swing sound unverified.';
+const DARK_BOW_ARROWS_ASSUMED = 'Two arrows a shot assumed from the dark bow.';
 const ARROW_GRAPHICS_UNVERIFIED = 'Arrow graphics unverified.';
 
 /**
@@ -688,11 +690,25 @@ export const WEAPON_VERIFICATION_GAPS: Readonly<Record<number, Gaps>> = {
   11808: ['Special attack freeze graphic missing.'],
   // Sever is simulated from the wiki; its animation and sounds were never captured.
   4587: ['Special attack unverified.'],
-  // Dragon hunter wand spell dragonbane passive is not modeled yet.
-  30070: [DRAGON_BONUS_NOT_IMPLEMENTED],
   // Its dragonbane bonus is in `ordinaryAttackModifiers.ts`. Its clip and bolt are observed in game
   // (community encounter recordings), but only on other players, and no other player's crossbow shot
   // carries a sound of its own there (0 of 82 Dragon hunter, 242 Armadyl and 771 Zaryte crossbow
   // shots), so the shot sound is heard only from the recorder's own shots. The wiki page has no sound table.
   21012: ['Shot sound unverified.'],
+  // Bows and crossbows that take their category and ammunition from the catalog (`ammoCompatibility.ts`), with what is
+  // known to be missing. Any other has not been checked.
+  // Descent of Darkness and of Dragons are the calculator's (`descentProfile`).
+  11235: ['Special attack from the DPS calculator.'],
+  20408: [DARK_BOW_ARROWS_ASSUMED, SPECIAL_NOT_IMPLEMENTED],
+  27853: [DARK_BOW_ARROWS_ASSUMED, SPECIAL_NOT_IMPLEMENTED],
+  29599: [DARK_BOW_ARROWS_ASSUMED, SPECIAL_NOT_IMPLEMENTED],
+  19478: [SPECIAL_NOT_IMPLEMENTED],
+  19481: [SPECIAL_NOT_IMPLEMENTED],
+  21902: [SPECIAL_NOT_IMPLEMENTED],
+  4734: ['Set effect not modeled.'],
+  22550: [ETHER_NOT_TRACKED, WILDERNESS_PASSIVE_NOT_MODELED],
+  // Shares a cache param with the Twisted bow that no other item has (2682).
+  28540: ['Accuracy and damage by target Magic not modeled.'],
+  // Its own description in the cache (param 2059).
+  33245: ['Healing on a hit not modeled.'],
 };

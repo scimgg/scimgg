@@ -319,7 +319,13 @@ export function createWarbander(input: {
     facesStepsWhileMoving: true,
     vitals: { hp, maxHp: hp },
     history: new Map(),
-    formulaStats: { ...structuredClone(formulaStats), alwaysMaximumPlayerHitStyles: [profile.weakness] },
+    formulaStats: {
+      ...structuredClone(formulaStats),
+      alwaysMaximumPlayerHitStyles: [profile.weakness],
+      // By the wiki's DPS calculator alone (compared as a black box, 1 January 2027), which shows it on the archer and
+      // the seer. It changes nothing on the berserker, whom every magic hit lands on.
+      bindingSpellsIgnoreDefence: true,
+    },
     combat: {
       attackSpeed: WARBAND_ATTACK_PERIOD_TICKS,
       attackRange: 1,

@@ -2,7 +2,7 @@ import { getEquipmentCombatBaseId } from '../../../data/equipmentCombatFamilies'
 import type { SpellElement } from '../../../data/spellCatalog';
 import { type CombatStyle, getWeaponCategory } from '../../../types/attackStyles';
 import type { EquipmentStats } from '../../../types/equipmentStats';
-import { type NpcActor, remainingNpcBindingTicks } from '../../actors/NpcActor';
+import { type NpcActor, npcStatLevel, remainingNpcBindingTicks } from '../../actors/NpcActor';
 import type { PlayerActor } from '../../actors/PlayerActor';
 import type { EncounterEngineContext, EncounterEngineRules } from '../../encounters/types';
 import type { ResolvedAttackResources } from '../attackResources';
@@ -11,7 +11,7 @@ import { isImmuneToPoison } from '../npcPoison';
 import type { PlayerAttackDelivery } from '../playerAttackPlanning';
 import { scalePlayerAttackMaximum, transformPlayerAttackPlan, withoutHitEffects } from '../playerAttackPlanTransforms';
 import type { StandardAccuracyMode } from '../playerAttackProfiles';
-import { projectPlayerAttack } from '../playerAttackProjection';
+import { projectPlayerAttack, projectPlayerAttackRolls } from '../playerAttackProjection';
 import { resolvePlayerAttack } from '../playerAttackResolution';
 import { planPlayerAttackFromRuntime } from '../playerAttackRuntime';
 import type {
@@ -22,6 +22,7 @@ import type {
   ReadyPlayerAttackPlan,
 } from '../playerAttackTypes';
 import { getPoweredStaffBaseMaxHit } from '../poweredStaffData';
+import { bloodMoonSpeedupChance, hasBloodMoonSet } from './bloodMoonSet';
 import { obligatorMotion } from './obligator';
 import { selectPlayerAttackProfile } from './playerAttackProfileSelection';
 import type { ScytheMaximumFractions } from './scythe';
@@ -91,12 +92,15 @@ export type FirstPartyPlayerAttackResult = {
     readonly appliedDamage?: true;
   }[];
   readonly expectedHit: number;
+  /** The plan's {@link ReadyPlayerAttackPlan.forcedMiss}: `hits` hold what was rolled, and none of it lands. */
+  readonly forcedMiss: boolean;
   readonly selectedBranchIndex: number | null;
 };
 
 export interface FirstPartyPlayerAttackOptions {
   readonly consumeGuaranteedMaximum?: boolean;
-  readonly guaranteedMaximum?: boolean;
+  /** Whether the whole cast is guaranteed its maximum, asked only once the attack on this target is known to go ahead. */
+  readonly guaranteedMaximum?: () => boolean;
   /** Lowers the max hit before any guaranteed-maximum or minimum-hit rule applies to it. */
   readonly maximumHitScale?: FloorRatio;
   readonly scytheMaximumFractions?: ScytheMaximumFractions;
@@ -108,6 +112,7 @@ export type FirstPartyPlayerAttackProjectionSummary = {
   readonly maxHit: number;
   readonly accuracy: number;
   readonly style: CombatFormulaStyle;
+  /** Ticks between attacks on average: a fraction where a proc can shorten the next one (Blood Moon). */
   readonly attackSpeedTicks: number;
   readonly attackIntervalSeconds: number;
   readonly expectedRolledDamagePerAttack: number;
@@ -152,14 +157,17 @@ export function projectFirstPartyPlayerAttack(
   const plan = planFirstPartyPlayerAttack(input, { consumeGuaranteedMaximum: false });
   if (plan === null || plan.kind === 'unsupported') return null;
   const projection = projectPlayerAttack(plan);
+  const speedup =
+    !input.manualCast && hasBloodMoonSet(input.player.equipment) ? bloodMoonSpeedupChance(projection.hits) : 0;
+  const attackSpeedTicks = plan.attackSpeedTicks - speedup;
   const weakness = input.target.formulaStats?.elementalWeakness;
   return {
-    dps: projection.appliedDamagePerSecond,
+    dps: projection.appliedDamagePerSecond * (plan.attackSpeedTicks / attackSpeedTicks),
     maxHit: projection.maximumAppliedDamagePerAttack,
     accuracy: projection.hits[0].accuracyProbability,
     style: input.formulaStyle,
-    attackSpeedTicks: plan.attackSpeedTicks,
-    attackIntervalSeconds: plan.attackSpeedTicks * 0.6,
+    attackSpeedTicks,
+    attackIntervalSeconds: attackSpeedTicks * 0.6,
     expectedRolledDamagePerAttack: projection.expectedRolledDamagePerAttack,
     expectedAppliedDamagePerAttack: projection.expectedAppliedDamagePerAttack,
     maximumRolledDamagePerAttack: projection.maximumRolledDamagePerAttack,
@@ -196,7 +204,7 @@ export function planFirstPartyPlayerAttack(
   input: FirstPartyPlayerAttackInput,
   {
     consumeGuaranteedMaximum = true,
-    guaranteedMaximum: guaranteedMaximumForCast = false,
+    guaranteedMaximum: guaranteedMaximumForCast,
     maximumHitScale,
     scytheMaximumFractions,
     shieldBashDoubled,
@@ -222,14 +230,19 @@ export function planFirstPartyPlayerAttack(
     headId: input.player.equipment.head,
     bodyId: input.player.equipment.body,
     legsId: input.player.equipment.legs,
+    amuletId: input.player.equipment.amulet,
     formulaStyle: input.formulaStyle,
     targetSize: input.target.size,
     isSpecialAttack: input.isSpecialAttack,
     resources: input.resources,
     targetAttributes: input.target.formulaStats?.attributes,
-    targetMagicLevel: input.target.formulaStats?.levels.magic,
+    // The level a drain leaves, for the Twisted bow. The wiki says only "the target's Magic level" (/w/Twisted_bow, rev
+    // 15385385) and no capture has a shot after a drain; the wiki's DPS calculator reads the drained level
+    // (compared as a black box, 1 January 2027).
+    targetMagicLevel: npcStatLevel(input.target, 'magic'),
     targetMagicAttackBonus: input.target.formulaStats?.offensive.magic,
-    targetRangedLevel: input.target.formulaStats?.levels.ranged,
+    // Policy: the level a drain leaves for sapphire bolts too, as we have no source on a drained target.
+    targetRangedLevel: npcStatLevel(input.target, 'ranged'),
     targetImmuneToPoison: isImmuneToPoison(input.target),
     targetCurrentHp: input.target.vitals?.hp,
     targetMaxHp: input.target.vitals?.maxHp,
@@ -241,7 +254,7 @@ export function planFirstPartyPlayerAttack(
     playerMissingPrayerPoints: input.player.stats.prayer.max - input.player.stats.prayer.current,
     markOfDarknessActive: input.player.combatTimers.markOfDarknessActiveTicks > 0,
     demonbaneVulnerability: input.target.formulaStats?.demonbaneVulnerability,
-    targetIneligibleForSlayerTaskBonus: input.target.formulaStats?.ineligibleForSlayerTaskBonus,
+    targetSlayerTaskEligible: input.target.formulaStats?.slayerTaskEligible,
     soulreaperStacks: soulreaperStackCount(input.player.soulreaper),
     combatStyle: selectedCombatStyle(input.player),
     targetDistance: input.targetDistance,
@@ -263,6 +276,10 @@ export function planFirstPartyPlayerAttack(
     input.player.soulreaper,
     input.isSpecialAttack,
   );
+  const special =
+    input.isSpecialAttack && input.player.equipment.weapon !== undefined
+      ? getSpecialAttackDef(input.player.equipment.weapon)
+      : undefined;
   const runtimePlan = planPlayerAttackFromRuntime({
     player: input.player,
     ...(meleeStrengthBonusPercent === 0 ? {} : { meleeStrengthBonusPercent }),
@@ -271,21 +288,20 @@ export function planFirstPartyPlayerAttack(
     resources: input.resources,
     attackSpeedTicks: input.attackSpeedTicks,
     delivery: input.delivery,
-    // The projection's expected and maximum applied damage follow the target's hit cap.
-    application:
-      input.target.incomingHitCap === undefined
-        ? input.application
-        : { ...input.application, targetHitCap: input.target.incomingHitCap },
+    application: applicationOnTarget(input),
     profile,
     manualCast: input.manualCast,
     raid: input.encounterRules?.raid,
     standardAccuracyMode: input.standardAccuracyMode,
-    ...specialDefenceStyle(input),
-    ...(input.isSpecialAttack &&
-    input.player.equipment.weapon !== undefined &&
-    getSpecialAttackDef(input.player.equipment.weapon)?.poweredSpellWeaponId !== undefined
-      ? { magicBaseMaxHitOverride: getPoweredStaffBaseMaxHit(27665, input.player.stats.magic.current) }
-      : {}),
+    ...(special?.defenceStyle === undefined ? {} : { defenceStyle: special.defenceStyle }),
+    ...(special?.poweredSpellWeaponId === undefined
+      ? {}
+      : {
+          magicBaseMaxHitOverride: getPoweredStaffBaseMaxHit(
+            special.poweredSpellWeaponId,
+            input.player.stats.magic.current,
+          ),
+        }),
     ...(input.lookupItemStats === undefined ? {} : { lookupItemStats: input.lookupItemStats }),
   });
   if (runtimePlan === null || runtimePlan.kind === 'unsupported') return runtimePlan;
@@ -294,17 +310,21 @@ export function planFirstPartyPlayerAttack(
   const minimumDamageRule = input.encounterRules?.playerMinimumHit;
   const targetStats = input.target.formulaStats;
   const deliveryStyle = input.delivery.style;
+  // A melee special's magic damage (the Voidwaker's) still meets a weakness to melee, and none to magic: the wiki's DPS
+  // calculator's alone (compared as a black box, 1 January 2027).
+  const attackStyle = input.formulaStyle.startsWith('melee_') ? 'melee' : deliveryStyle;
   const weaponId = input.player.equipment.weapon;
   const targetForcesMaximum =
     (targetStats?.alwaysMaximumPlayerHit === true &&
       (deliveryStyle === 'magic' || input.delivery.attackKind === 'range_arrow')) ||
-    (deliveryStyle !== 'typeless' && targetStats?.alwaysMaximumPlayerHitStyles?.includes(deliveryStyle) === true) ||
+    (attackStyle !== 'typeless' && targetStats?.alwaysMaximumPlayerHitStyles?.includes(attackStyle) === true) ||
     (input.isSpecialAttack &&
       weaponId !== undefined &&
       targetStats?.alwaysMaximumPlayerSpecialAttackWeapons?.includes(getEquipmentCombatBaseId(weaponId)) === true);
+  const castGuaranteesMaximum = guaranteedMaximumForCast?.() ?? false;
   const guaranteedMaximum =
     targetForcesMaximum ||
-    guaranteedMaximumForCast ||
+    castGuaranteesMaximum ||
     (consumeGuaranteedMaximum &&
       encounterContext !== undefined &&
       (input.encounterRules?.consumePlayerGuaranteedMaxHit?.(encounterContext) ?? false));
@@ -312,7 +332,7 @@ export function planFirstPartyPlayerAttack(
     attack !== undefined &&
     encounterContext !== undefined &&
     (input.encounterRules?.playerAttackAlwaysAccurate?.(attack, encounterContext) ?? false);
-  return transformPlayerAttackPlan(plan, {
+  const transformed = transformPlayerAttackPlan(plan, {
     guaranteedAccuracy: targetStats?.alwaysAccuratePlayerHit === true || encounterGuaranteesAccuracy,
     guaranteedMaximum,
     ...(minimumDamageRule === undefined || encounterContext === undefined
@@ -320,6 +340,44 @@ export function planFirstPartyPlayerAttack(
       : { minimumDamage: (maximumRolledDamage: number) => minimumDamageRule(maximumRolledDamage, encounterContext) }),
     ...(damageRoll === null ? {} : { damageRoll }),
   });
+  const forcedMiss =
+    attack !== undefined &&
+    encounterContext !== undefined &&
+    input.encounterRules?.validateAttack?.(input.delivery.attackKind, attack.targetId, encounterContext) === false;
+  return forcedMiss ? { ...transformed, forcedMiss } : transformed;
+}
+
+/**
+ * The swing's multipliers with what this target does to its hits: its hit cap, and the encounter's rule for a
+ * player hit on it, read as it stands now. The projection's expected and maximum applied damage follow both.
+ */
+function applicationOnTarget(input: FirstPartyPlayerAttackInput): PlayerDamageApplication {
+  const { target, encounterContext, encounterRules } = input;
+  const application: PlayerDamageApplication = {
+    ...input.application,
+    ...(target.incomingHitCap === undefined ? {} : { targetHitCap: target.incomingHitCap }),
+  };
+  const rule = encounterRules?.resolveTargetHitDamage;
+  if (rule === undefined || encounterContext === undefined || target.id === undefined) return application;
+  const npc = encounterContext.world.getNpc(target.id);
+  return npc === null
+    ? application
+    : { ...application, resolveTargetHit: targetHitRule(npc, rule, encounterContext, input) };
+}
+
+function targetHitRule(
+  target: NpcActor,
+  resolve: NonNullable<EncounterEngineRules['resolveTargetHitDamage']>,
+  ctx: EncounterEngineContext,
+  { resources }: FirstPartyPlayerAttackInput,
+): NonNullable<PlayerDamageApplication['resolveTargetHit']> {
+  const projectedLaunch = resources.kind === 'spell' ? { spellId: resources.spellId } : {};
+  return ({ impactDelayTicks, ...hit }) =>
+    resolve(
+      { ...hit, target, launchTick: ctx.tick, projectedLaunch },
+      // The tick it would land on, as the encounter is asked at impact.
+      { ...ctx, tick: ctx.tick + impactDelayTicks },
+    );
 }
 
 /**
@@ -328,7 +386,10 @@ export function planFirstPartyPlayerAttack(
  */
 export type SharedAccuracy = { readonly accurate: boolean; readonly chance: number };
 
-/** The primary target's roll, to share with the secondaries. A primary with no plan never lands. */
+/**
+ * The primary target's roll, to share with the secondaries: as rolled, though the encounter makes the primary's own hit
+ * miss. A primary with no plan never lands.
+ */
 export function sharedAccuracyOf(
   primaryPlan: ReadyPlayerAttackPlan | null,
   primaryResult: FirstPartyPlayerAttackResult,
@@ -336,7 +397,7 @@ export function sharedAccuracyOf(
   const [firstHit] = primaryResult.hits;
   return {
     accurate: firstHit?.accurate ?? false,
-    chance: primaryPlan === null ? 0 : (projectPlayerAttack(primaryPlan).hits[0]?.accuracyProbability ?? 0),
+    chance: primaryPlan === null ? 0 : (projectPlayerAttackRolls(primaryPlan).hits[0]?.accuracyProbability ?? 0),
   };
 }
 
@@ -351,9 +412,11 @@ export function resolveFirstPartyPlayerAttack(
   sharedAccuracy?: SharedAccuracy,
 ): FirstPartyPlayerAttackResult {
   if (sharedAccuracy !== undefined) return resolveWithSharedAccuracy(plan, random, sharedAccuracy);
+  const forcedMiss = plan.forcedMiss === true;
   const resolved = resolvePlayerAttack(plan, random);
   const projection = projectPlayerAttack(plan);
-  const maxima = projectPlayerAttack(withoutHitEffects(plan)).hits;
+  const ownRolls = withoutHitEffects(plan);
+  const maxima = (ownRolls === plan && !forcedMiss ? projection : projectPlayerAttackRolls(ownRolls)).hits;
   return {
     hits: resolved.hits.map((hit, index) => ({
       damage: hit.rolledDamage,
@@ -372,6 +435,7 @@ export function resolveFirstPartyPlayerAttack(
       ...(hit.appliedDamage === true ? { appliedDamage: true as const } : {}),
     })),
     expectedHit: projection.expectedAppliedDamagePerAttack,
+    forcedMiss,
     selectedBranchIndex: resolved.selectedBranch?.kind === 'landed' ? resolved.selectedBranch.index : null,
   };
 }
@@ -395,6 +459,7 @@ function resolveWithSharedAccuracy(
         impactDelayTicks: hit.impactDelayTicks,
       })),
     expectedHit: sharedAccuracy.chance * projection.expectedAppliedDamagePerAttack,
+    forcedMiss: plan.forcedMiss === true,
     selectedBranchIndex: landed?.selectedBranchIndex ?? null,
   };
 }
@@ -403,12 +468,4 @@ function resolveWithSharedAccuracy(
 function selectedCombatStyle(player: FirstPartyPlayerAttackInput['player']): CombatStyle | undefined {
   const styles = getWeaponCategory(player.equipment.weapon).styles;
   return (styles[player.selectedAttackStyleIndex] ?? styles[0])?.combatStyle;
-}
-
-/** A special that always rolls against one melee defence, whatever style is selected. */
-function specialDefenceStyle(input: FirstPartyPlayerAttackInput): { defenceStyle?: CombatFormulaStyle } {
-  const weapon = input.player.equipment.weapon;
-  if (!input.isSpecialAttack || weapon === undefined) return {};
-  const defenceStyle = getSpecialAttackDef(weapon)?.defenceStyle;
-  return defenceStyle === undefined ? {} : { defenceStyle };
 }

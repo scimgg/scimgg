@@ -147,4 +147,9 @@ when the thrall moves; and attack a large target with a ghost from 4 to 6 tiles 
   before it moves or attacks, so it cannot kill Sol Heredit's beam crystals and solarflares (1 HP,
   not untargetable) when an attack input names one, and a zombie thrall does not melee Zuk. The
   article does not say how thralls treat targets the player cannot attack.
+- A thrall still attacks a target immune to thralls (`NpcFormulaStats.immuneToThralls`, from the
+  infobox's `immunethrall`) and deals 0. Of the shipped bosses that is Sol Heredit
+  ([rev 15444281](https://oldschool.runescape.wiki/w/Sol_Heredit?oldid=15444281)) and the Doom of
+  Mokhaiotl's shielded form, which judges its own as the hit lands. No capture has a thrall out
+  during Sol's fight, so whether it attacks him at all is not recorded.
 - Whether Mark of Darkness and Death Charge also move into the input band (question 1).

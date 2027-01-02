@@ -10,15 +10,17 @@ import type { DamageType } from '../../actors/types';
 import type { EncounterEngineRules, EncounterPlayerAttackStartedInfo } from '../../encounters/types';
 import { resolveDynamic } from '../../encounters/types';
 import type { TickEvents } from '../../events/TickEvents';
-import type { AttackKind, RicochetFlight, WeaponMotion } from '../../events/types';
+import type { AttackKind, RicochetFlight } from '../../events/types';
 import { canReceiveKillTickSpell, canReceiveNewAttack } from '../../npcDeath';
+import { sendGameMessage } from '../../players/gameMessage';
 import { useSpecialAttack as spendSpecialAttackEnergy } from '../../timers';
 import type { WorldState } from '../../WorldState';
 import { NO_ATTACK_RESOURCES, resolveAttackResources } from '../attackResources';
 import type { CombatBridge, CombatSystem, DamageAppliedInfo } from '../CombatSystem';
+import { CALC_GAPS } from '../combatGaps';
 import { chebyshevDistanceToRect, isInAttackRange, isUnderNpc } from '../distance';
 import type { CombatFormulaStyle } from '../formulas';
-import { calculateHitDelay, calculateProjectileEndTime, hitDelayFromEndTime, PROJ_ANIM_TIMINGS } from '../hitDelay';
+import { hitDelayFromEndTime } from '../hitDelay';
 import { damageableHitpoints } from '../npcHealthHold';
 import type { ReadyPlayerAttackPlan } from '../playerAttackTypes';
 import { appliedPlayerHitDamage } from '../playerHitApplication';
@@ -28,12 +30,9 @@ import {
   formulaStyleToAttackKind,
   formulaStyleToDamageType,
   getFormulaStyle,
-  getHitDelayModel,
   getPlayerEffectiveCombatParams,
-  getProjectileTiming,
   getSpellCastSpeed,
 } from '../weaponCombatData';
-import { isAscensionCrossbows, nextAscensionCrossbowSide } from './ascensionCrossbows';
 import { getChinchompaArea } from './chinchompa';
 import { getConflictionAccuracyMode, resolveConflictionAttackIdentity } from './confliction';
 import { selectShieldBashTargets } from './dinhsBulwark';
@@ -45,9 +44,11 @@ import {
   sharedAccuracyOf,
 } from './firstPartyPlayerAttack';
 import { halberdSweepArea, selectHalberdSweepTargets } from './halberdSweep';
-import { obligatorMotion, obligatorRangeTiles, obligatorStrip, selectObligatorPierceTargets } from './obligator';
+import { obligatorRangeTiles, obligatorStrip, selectObligatorPierceTargets } from './obligator';
+import { playerAttackImpact, weaponAttackMotion } from './playerAttackDelivery';
 import { cancelBlockedPlayerAttack, canPlayerStartAttackOn, clearPlayerAttackIntent } from './playerAttackIntent';
 import { launchPlayerAttack, type ResolvedSupplementalPlayerTarget } from './playerAttackLaunch';
+import { WEAPON_TARGET_LIMITS } from './playerAttackProfileSelection';
 import { facePlayerTowardNpc } from './playerFacing';
 import {
   hasRicochet,
@@ -64,6 +65,7 @@ import { getSpecialAttackDef } from './specialAttacks/registry';
 import type { SpecialAttackDef } from './specialAttacks/types';
 import { selectSecondarySpellTargets } from './spellAreaTargets';
 import { twinflameWeaknessSpell } from './twinflame';
+import { wearsRequiredPieces } from './wornPieces';
 
 export interface PlayerAutoAttackDeps {
   world: WorldState;
@@ -191,7 +193,9 @@ function decideSpecialAttack(
     return ORDINARY_ATTACK;
   }
   // Likewise without the gear it needs (`SpecialAttackDef.requiredEquipment`).
-  if (!wearsRequiredEquipment(player, def)) return ORDINARY_ATTACK;
+  if (def.requiredEquipment !== undefined && !wearsRequiredPieces(player.equipment, def.requiredEquipment)) {
+    return ORDINARY_ATTACK;
+  }
   // Only the manual spell itself reaches an NPC on its kill tick; a weapon special does not.
   if (!canReceiveNewAttack(npc)) return ORDINARY_ATTACK;
   const multiplier = resolveDynamic(deps.encounterRules?.specialAttacks?.energyCostMultiplier, {
@@ -217,15 +221,6 @@ function resolveAttackStyles(
       ? 'magic'
       : getFormulaStyle(player.equipment.weapon, player.selectedAttackStyleIndex);
   return { formulaStyle, deliveredStyle: def?.styleOverride ?? formulaStyleToDamageType(formulaStyle) };
-}
-
-function wearsRequiredEquipment(player: PlayerActor, def: SpecialAttackDef): boolean {
-  const required = def.requiredEquipment;
-  if (required === undefined) return true;
-  return Object.entries(required).every(([slot, ids]) => {
-    const worn = player.equipment[slot as keyof typeof required];
-    return ids === undefined || (worn !== undefined && ids.includes(worn));
-  });
 }
 
 /**
@@ -351,28 +346,19 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
     attackResources.spellId === 'Entangle' &&
     isNpcFreezeImmune(npc, deps.world.tick)
   ) {
-    deps.tickEvents.emit({
-      type: 'game_message',
-      kind: 'game',
-      segments: [{ text: 'Your target is currently immune to that spell.' }],
-    });
+    sendGameMessage(deps.tickEvents, player, [{ text: 'Your target is currently immune to that spell.' }]);
     clearPlayerAttackIntent(player);
     return;
   }
   const attackKind = formulaStyleToAttackKind(formulaStyle);
-  const weaponMotion: WeaponMotion | undefined = manualCastSpell
-    ? undefined
-    : isAscensionCrossbows(player.equipment.weapon) && formulaStyle === 'ranged'
-      ? nextAscensionCrossbowSide(player.ascensionCrossbowSide)
-      : formulaStyle.startsWith('melee_')
-        ? obligatorMotion(player.equipment.weapon, styleIndex)
-        : undefined;
+  const weaponMotion = manualCastSpell ? undefined : weaponAttackMotion(player, formulaStyle);
 
   const spellId = attackResources.kind === 'spell' ? attackResources.spellId : activeSpell?.name;
   const conflictionAttack = resolveConflictionAttackIdentity({
     equipment: player.equipment,
     formulaStyle,
     attackResources,
+    castsBuiltInSpell: poweredSpecial,
     targetId: npc.id,
   });
   const conflictionAccuracyMode = getConflictionAccuracyMode(player.pendingConflictionAttack, conflictionAttack);
@@ -386,29 +372,20 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
     npc.position[1],
     npc.size,
   );
-  let impactDelayTicks: number;
-  let projectileEndCycles: number | undefined;
   // A manual cast uses the spell's own timing, not the weapon's.
   const timingSpell = poweredSpecial
     ? null
     : manualCastSpell
       ? (getSpellCastInfo(manualCastSpell) ?? activeSpell)
       : activeSpell;
-  if (timingSpell?.fixedHitDelay != null) {
-    impactDelayTicks = timingSpell.fixedHitDelay;
-  } else if (timingSpell) {
-    const projTiming = PROJ_ANIM_TIMINGS.magic_spell;
-    impactDelayTicks = hitDelayFromEndTime(calculateProjectileEndTime(projTiming, distance));
-  } else if (isSpecAttack && specDef?.hitDelayTicks !== undefined) {
-    impactDelayTicks = specDef.hitDelayTicks;
-  } else {
-    const projTiming = getProjectileTiming(player.equipment.weapon, isSpecAttack, weaponMotion);
-    projectileEndCycles = projTiming ? calculateProjectileEndTime(projTiming, distance) : undefined;
-    impactDelayTicks =
-      projectileEndCycles !== undefined
-        ? hitDelayFromEndTime(projectileEndCycles)
-        : calculateHitDelay(getHitDelayModel(player.equipment.weapon, formulaStyle), distance);
-  }
+  const { impactDelayTicks, projectileEndCycles } = playerAttackImpact({
+    weaponId: player.equipment.weapon,
+    formulaStyle,
+    distance,
+    timingSpell,
+    weaponMotion,
+    special: specDef,
+  });
 
   const encounterCtx = { tick: deps.world.tick, player, world: deps.world };
   const outgoingDamageMultiplier = resolveDynamic(deps.encounterRules?.outgoingDamageMultiplier, encounterCtx) ?? 1;
@@ -441,7 +418,9 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
         application: { outgoingDamageMultiplier, specialAttackDamageMultiplier },
         manualCast: manualCastSpell !== null,
         isSpecialAttack: isSpecAttack,
-        standardAccuracyMode: conflictionAccuracyMode,
+        // The gauntlets double the roll on the target the last cast splashed on, not on a Burst or Barrage's
+        // other squares (/w/Confliction_gauntlets).
+        standardAccuracyMode: target.id === npc.id ? conflictionAccuracyMode : 'single_roll',
         ...(deps.encounterRules === undefined ? {} : { encounterRules: deps.encounterRules }),
         encounterContext: encounterCtx,
         ...(deps.lookupItemStats === undefined ? {} : { lookupItemStats: deps.lookupItemStats }),
@@ -463,6 +442,9 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
     if (firstPartyPlan?.kind === 'unsupported' || (firstPartyPlan === null && isSpecAttack)) {
       if (isPrimary) {
         if (special.kind !== 'held') player.isSpecialAttackActive = false;
+        if (firstPartyPlan?.kind === 'unsupported' && firstPartyPlan.gaps.includes(CALC_GAPS.REFUSED_BY_TARGET)) {
+          refuseAttack(player, deps);
+        }
         return;
       }
       continue;
@@ -480,6 +462,7 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
               },
             ],
             expectedHit: 0,
+            forcedMiss: false,
             selectedBranchIndex: null,
           }
         : resolveFirstPartyPlayerAttack(
@@ -491,7 +474,12 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
       primarySelectedBranchIndex = result.selectedBranchIndex;
       if (sharesPrimaryAccuracy) sharedAccuracy = sharedAccuracyOf(firstPartyPlan, result);
     }
-    resolvedTargets.push({ target, hits: result.hits, expectedHit: result.expectedHit });
+    resolvedTargets.push({
+      target,
+      hits: result.hits,
+      expectedHit: result.expectedHit,
+      forcedMiss: result.forcedMiss,
+    });
   }
 
   const ricochet =
@@ -516,7 +504,6 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
           primaryKilled: isLethalAtLaunch(npc, resolvedTargets[0], {
             outgoingDamageMultiplier,
             specialAttackDamageMultiplier,
-            forcedMiss: deps.encounterRules?.validateAttack?.(finalKind, npc.id, encounterCtx) === false,
           }),
           random,
           planTarget,
@@ -528,7 +515,7 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
       if (existing) {
         // The second hop may return to the primary target: its hit joins that target's own hits.
         resolvedTargets[resolvedTargets.indexOf(existing)] = {
-          target: existing.target,
+          ...existing,
           hits: [...existing.hits, ...hop.hits],
           expectedHit: existing.expectedHit + hop.expectedHit,
         };
@@ -554,6 +541,7 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
     deps,
     hits: primaryResult.hits,
     expectedHit: primaryResult.expectedHit,
+    forcedMiss: primaryResult.forcedMiss,
     supplementalTargets,
     formulaStyle,
     styleIndex,
@@ -573,6 +561,17 @@ export function processPlayerAutoAttack(player: PlayerActor, deps: PlayerAutoAtt
     ...(ricochet === undefined || ricochet.flights.length === 0 ? {} : { ricochets: ricochet.flights }),
     ...(weaponMotion === undefined ? {} : { weaponMotion }),
   });
+}
+
+/**
+ * The game refuses this attack on this target: the attack ends instead of being tried again every tick.
+ * The game's message is sent where one is known: none is for Holy water or a Demonbane spell.
+ */
+function refuseAttack(player: PlayerActor, deps: PlayerAutoAttackDeps): void {
+  const { weapon } = player.equipment;
+  const message = weapon === undefined ? undefined : WEAPON_TARGET_LIMITS.get(weapon)?.refusalMessage;
+  if (message !== undefined) sendGameMessage(deps.tickEvents, player, [{ text: message }]);
+  clearPlayerAttackIntent(player);
 }
 
 /** Every NPC an attack hits, the primary first, and how the others roll. */
@@ -621,10 +620,13 @@ function selectAttackTargets(input: {
       : getSpellCastInfo(input.spellId)?.multiTarget;
   if (multiTarget !== undefined) {
     // Every square of a Burst or Barrage, manual or autocast, takes the cast's one guaranteed
-    // maximum, and a neighbor on its kill tick too.
+    // maximum, and a neighbor on its kill tick too. It is asked for only as the first square is planned, so a cast
+    // the target refuses does not spend it.
+    let castGuaranteesMaximum: boolean | undefined;
     const options = {
       consumeGuaranteedMaximum: false,
-      guaranteedMaximum: deps.encounterRules?.consumePlayerGuaranteedMaxHit?.(encounterCtx) ?? false,
+      guaranteedMaximum: () =>
+        (castGuaranteesMaximum ??= deps.encounterRules?.consumePlayerGuaranteedMaxHit?.(encounterCtx) ?? false),
     };
     return {
       targets: [npc, ...selectSecondarySpellTargets(npc, attackable(), multiTarget, canReceiveKillTickSpell)].map(
@@ -639,7 +641,7 @@ function selectAttackTargets(input: {
     canReceiveNewAttack(candidate) &&
     deps.encounterRules?.validateAttack?.(input.attackKind, candidate.id, encounterCtx) !== false;
   // Like a ricochet hop, secondary targets leave the one-shot guaranteed maximum to the primary.
-  const secondaryOptions = { consumeGuaranteedMaximum: false, guaranteedMaximum: false };
+  const secondaryOptions = { consumeGuaranteedMaximum: false };
   if (
     input.special === undefined &&
     !input.manualCast &&
@@ -733,12 +735,11 @@ function resolveRicochet(
     source = target;
     const plan = input.planTarget(target, hitDelayFromEndTime(startCycles), {
       consumeGuaranteedMaximum: false,
-      guaranteedMaximum: false,
       maximumHitScale: RICOCHET_MAX_HIT_SCALE,
     });
     if (plan === null || plan.kind === 'unsupported') continue;
     const result = resolveFirstPartyPlayerAttack(plan, input.random);
-    hops.push({ target, hits: result.hits, expectedHit: result.expectedHit });
+    hops.push({ target, hits: result.hits, expectedHit: result.expectedHit, forcedMiss: result.forcedMiss });
   }
   return { hops, flights };
 }
@@ -756,10 +757,9 @@ function isLethalAtLaunch(
   application: {
     readonly outgoingDamageMultiplier: number;
     readonly specialAttackDamageMultiplier: number;
-    readonly forcedMiss: boolean;
   },
 ): boolean {
-  if (resolved?.target.id !== target.id || application.forcedMiss) return false;
+  if (resolved?.target.id !== target.id || resolved.forcedMiss) return false;
   const cap = target.incomingHitCap;
   const damage = resolved.hits.reduce((total, hit) => {
     const applied = appliedPlayerHitDamage(hit, hit.accurate, hit.damage, application);

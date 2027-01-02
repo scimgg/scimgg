@@ -8,6 +8,20 @@ registration starts the clock on the next tick, so the first opportunity is add 
 default interval. Sol's captures support that offset and Inferno's hit budgets fit it.
 A full-HP opportunity expires, and an NPC can override the interval or opt out.
 
+## Drained stats
+
+"Stats are restored at a rate of 1 per 60 seconds", and "Some monsters restore stats at a faster rate than normal, and can
+restore/raise them during phase transitions" (`/w/Temporary_skill_drain`, rev 15443586). Which monsters
+those are is open, so every NPC restores one level of each drained stat per interval, on the same ticks as its HP. Sharing the HP
+clock's ticks is simulator policy. Infinite Boss Health holds hitpoints only, so stats still recover under it.
+
+NPC levels are never sent to the client, so no capture shows a recovery directly, and one level moves the hit chance too
+little to find in the recorded fights. NPCs that opt out of the HP clock below therefore keep their drains, as before, until a
+source says otherwise. Of those that can be drained, that affects the Doom of Mokhaiotl and the minotaurs; Awakened
+Leviathan and Awakened Whisperer cannot be drained at all.
+
+## Hitpoints by encounter
+
 | Encounter | Remaining evidence gap |
 | --- | --- |
 | Awakened Duke | Duke and his adds use the default until an exact HP trace establishes their cadence. |

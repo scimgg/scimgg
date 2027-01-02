@@ -990,6 +990,33 @@ describe('DetailedDpsOverlay', () => {
       expect(view.container.querySelector('.detailed-dps__value')?.textContent).toBe(recorded.dps.toFixed(3));
     });
 
+    it('names the remembered target its number is for, once a manual cast has ended the interaction', () => {
+      const state = targetedEngine().getState();
+      const boss = state.npcs.find(({ role }) => role === 'boss');
+      if (!boss) throw new TypeError('Expected a boss');
+      const simulationState = {
+        ...state,
+        npcs: [...state.npcs, { ...boss, id: 'cast-at', role: 'minion' as const, archetypeId: 'judge' }],
+        attackTarget: null,
+        lastAttackTarget: 'cast-at',
+      };
+      const caption = (overrides: Partial<typeof state>) =>
+        render(
+          <DetailedDpsOverlay
+            engine={null}
+            simulationState={{ ...simulationState, ...overrides }}
+            dpsProjection={null}
+            visible
+          />,
+        ).container.querySelector('.detailed-dps__target')?.textContent;
+
+      expect(caption({})).toBe('Judge');
+      expect(caption({ lastAttackTarget: null })).toBe('Yama');
+      // A boss that has not risen yet is no target.
+      const unspawned = [{ ...boss, spawnTick: state.currentTick + 1 }];
+      expect(caption({ npcs: unspawned, lastAttackTarget: null })).toBe('');
+    });
+
     it('does not substitute live DPS when a recording has no projection', () => {
       const engine = targetedEngine();
 

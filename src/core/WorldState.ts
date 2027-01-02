@@ -2,6 +2,7 @@ import { cloneCombatSupplies } from '../types/encounterLoadout';
 import type { GroundItem } from '../types/groundItems';
 import { RAID_SUPPLY_EFFECT_TYPES } from '../types/playerState';
 import type {
+  AttackCycle,
   Coordinate,
   DamageHistoryEntry,
   FailCondition,
@@ -91,6 +92,7 @@ export interface PendingHit {
   onKillEffect?: OnKillEffect;
   postHitEffects?: readonly SpecialAttackEffect[];
   expectedHit?: number;
+  attackCycle?: AttackCycle;
   sourceSelfDamageRatio?: {
     readonly numerator: number;
     readonly denominator: number;
@@ -108,6 +110,8 @@ export interface PendingHit {
   readonly splashesOnMiss?: true;
   /** See `AttackResolution.notReturnable`; copied from the request at enqueue. */
   readonly notReturnable?: true;
+  /** See `AttackResolution.defenceKind`; copied from the request at enqueue. */
+  readonly defenceKind?: AttackKind;
   /**
    * A recoil ring's, Echo boots' or Vengeance's reflection of a hit the player took, queued by
    * `CombatSystem.queueRecoil`, not an attack: it lands on a living attacker only, never as a 0 on a

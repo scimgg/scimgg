@@ -234,7 +234,10 @@ describe('Great Olm with partners', () => {
       expect(levels(0, OLM_HEAD_ACTOR_ID)).toEqual([250, 250, 250, 150]);
       expect(levels(1, OLM_HEAD_ACTOR_ID)).toEqual([270, 270, 270, 151]);
       expect(levels(3, OLM_HEAD_ACTOR_ID)).toEqual([275, 275, 275, 154]);
-      expect(levels(3, OLM_RIGHT_CLAW_ACTOR_ID)).toEqual([275, 275, 95, 180]);
+      // The claws' Magic only defends, so it follows Defence, the right one's at half the left's.
+      expect([0, 1, 2, 3].map((partners) => levels(partners, OLM_LEFT_CLAW_ACTOR_ID)[2])).toEqual([175, 176, 178, 180]);
+      expect([0, 1, 2, 3].map((partners) => levels(partners, OLM_RIGHT_CLAW_ACTOR_ID)[2])).toEqual([87, 88, 89, 90]);
+      expect(levels(3, OLM_RIGHT_CLAW_ACTOR_ID)).toEqual([275, 275, 90, 180]);
       const maxHits = (partners: number) => {
         const { encounter } = team([1, 2, 3].slice(0, partners).map((slot) => partner(slot, [33, 44])));
         return ([1, 'clenched', 3, 'head'] as const).map((stage) => {

@@ -11,7 +11,7 @@ import type {
   ResolvedHit,
   SelectedBranch,
 } from './playerAttackTypes';
-import { appliedPlayerHitDamage, hitBonusDamage } from './playerHitApplication';
+import { appliedPlayerHitDamage, hitBonusDamage, landedPlayerHit } from './playerHitApplication';
 
 type HitResolutionContext = {
   readonly plannedHit: PlannedHit;
@@ -111,9 +111,7 @@ function resolvePlannedHit(context: HitResolutionContext): ResolvedHit {
   };
 
   if (context.plannedHit.accuracy.kind === 'whenDamagePositive') {
-    const rolledDamage = gatePassed
-      ? sampleDamageSpec(context.plannedHit.damage, priorDamage, context.random, context.selectedBranch)
-      : 0;
+    const rolledDamage = gatePassed ? sampleOwnDamage(context, priorDamage) : 0;
     return { ...delivery, gatePassed, accuracySucceeded: rolledDamage > 0, rolledDamage };
   }
 
@@ -127,14 +125,14 @@ function resolvePlannedHit(context: HitResolutionContext): ResolvedHit {
   const rolledDamage = accuracySucceeded
     ? procActivated
       ? sampleProcDamage(proc, context.random)
-      : sampleDamageSpec(context.plannedHit.damage, priorDamage, context.random, context.selectedBranch)
+      : sampleOwnDamage(context, priorDamage)
     : 0;
   const bonusActivated =
     bonusRolled ||
     (accuracySucceeded &&
       !procActivated &&
       activatesOnAccurateHit(hitBonus, hitBonus?.rolledBeforeAccuracy !== true, context));
-  const missDamage = bonusRolled ? (hitBonus?.damage ?? 0) : 0;
+  const missDamage = gatePassed ? (bonusRolled ? (hitBonus?.damage ?? 0) : (context.plannedHit.missDamage ?? 0)) : 0;
 
   return {
     ...delivery,
@@ -153,6 +151,15 @@ function resolvePlannedHit(context: HitResolutionContext): ResolvedHit {
       ? { procSelfDamageRatio: proc.selfDamageRatio }
       : {}),
   };
+}
+
+/** The hit's own damage roll, held to its cap. */
+function sampleOwnDamage(
+  { plannedHit, random, selectedBranch }: HitResolutionContext,
+  priorDamage: readonly number[],
+): number {
+  const rolled = sampleDamageSpec(plannedHit.damage, priorDamage, random, selectedBranch);
+  return plannedHit.damageCap === undefined ? rolled : Math.min(plannedHit.damageCap, rolled);
 }
 
 /**
@@ -209,7 +216,7 @@ function resolveAccuracy({ plannedHit: { accuracy }, priorHits, application, ran
     case 'rollByDrainingPriorCount': {
       const drained = accuracy.priorHitIndices.filter((index) => {
         const prior = getPriorHit(priorHits, index);
-        return appliedPlayerHitDamage(prior, prior.accuracySucceeded, prior.rolledDamage, application) > 0;
+        return landedPlayerHit(prior, prior.accuracySucceeded, prior.rolledDamage, application).drains;
       }).length;
       const chance = accuracy.chances[drained];
       if (chance === undefined) throw new RangeError(`Missing hit chance after ${drained} draining hits`);

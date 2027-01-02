@@ -4,6 +4,7 @@
  * window (MobileToolWindow.tsx) render the same readouts and the same practice controls from these.
  */
 import { useCallback, useMemo, useState } from 'react';
+import { readoutTarget } from '../core/combat/readoutTarget';
 import type { BossHpPreset, MechanicsToggleInfo } from '../core/encounters/types';
 import type { SimulationEngine } from '../core/SimulationEngine';
 import { npcDisplayName } from '../data/npcDisplayName';
@@ -11,20 +12,10 @@ import { encounterControlsForKind, raidScaleForKind } from '../encounters/module
 import { THEME } from '../theme';
 import type { NpcSnapshot, SimulationState } from '../types/simulation';
 import { loadSetting, saveSetting } from '../util/storage';
-
-const SECONDS_PER_TICK = 0.6;
+import { measureDamage, measuredDps } from './measuredDps';
 
 function hpFillColor(pct: number): string {
   return pct < 33 ? THEME.colors.danger : pct < 66 ? THEME.colors.warning : THEME.colors.success;
-}
-
-/**
- * Whether the boss readouts show `npc` yet: from its spawn tick. An encounter may add a boss before
- * it (TzKal-Zuk rises at C-8 of wave 69's intro, but his spawn tick is control C, as the game opens
- * his HP bar then).
- */
-export function isBossPresented(npc: Pick<NpcSnapshot, 'spawnTick'>, currentTick: number): boolean {
-  return npc.spawnTick === undefined || npc.spawnTick <= currentTick;
 }
 
 export interface HudReadouts {
@@ -56,44 +47,28 @@ export function useHudReadouts({
   readonly engine?: SimulationEngine;
   readonly dpsProjection?: ReturnType<SimulationEngine['getAdjustedTheoreticalDps']>;
 }): HudReadouts {
-  const { currentTick, playerHP, maxHP, damageHistory } = simulationState;
+  const { currentTick, playerHP, maxHP, damageHistory, playerAttackSpeed } = simulationState;
 
-  const targetNpc = useMemo<NpcSnapshot | undefined>(() => {
-    const boss = () => simulationState.npcs.find((n) => n.role === 'boss' && isBossPresented(n, currentTick));
-    // A manual cast ends the interaction, so the remembered target keeps the readouts on what was cast at.
-    const targetId = simulationState.attackTarget ?? simulationState.lastAttackTarget;
-    if (targetId) {
-      return simulationState.npcs.find((n) => n.id === targetId) ?? boss();
-    }
-    return boss();
-  }, [simulationState.attackTarget, simulationState.lastAttackTarget, simulationState.npcs, currentTick]);
+  const { attackTarget, lastAttackTarget, npcs } = simulationState;
+  const targetNpc = useMemo(
+    () => readoutTarget(npcs, { attackTarget, lastAttackTarget }, currentTick),
+    [attackTarget, lastAttackTarget, npcs, currentTick],
+  );
 
   const dpsResult = dpsProjection === undefined ? (engine?.getAdjustedTheoreticalDps() ?? null) : dpsProjection;
 
-  // Split into two memos: heavy work (filter/reduce) only when data changes,
-  // light work (division) runs each tick but is O(1).
+  // Split into two memos: the walk over the history only when a hit lands, the division each tick.
   const targetId = targetNpc?.id;
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: damageHistory is append-only, so its length is a sufficient and much cheaper change signal than the array identity, which is replaced every tick. Depending on the array itself would re-run this filter+reduce on every tick of every fight.
-  const attackStats = useMemo(() => {
-    if (!targetId) return null;
-    const hits = damageHistory.filter((e) => e.source === 'PlayerAttack' && e.targetId === targetId);
-    if (hits.length === 0) return null;
-    const totalDamage = hits.reduce((sum, e) => sum + e.effectiveDamage, 0);
-    // Sum per-hit expected values (locked in at time of each attack)
-    const totalExpected = hits.reduce((sum, e) => sum + (e.expectedHit ?? 0), 0);
-    const firstTick = hits[0].tick;
-    return { totalDamage, totalExpected, firstTick };
-  }, [damageHistory.length, targetId]);
-
-  const perTargetDps = useMemo(() => {
-    if (!attackStats) return null;
-    const elapsedTicks = currentTick - attackStats.firstTick;
-    const elapsedSeconds = elapsedTicks * SECONDS_PER_TICK;
-    const actual = elapsedSeconds > 0 ? attackStats.totalDamage / elapsedSeconds : 0;
-    const expected = elapsedSeconds > 0 ? attackStats.totalExpected / elapsedSeconds : 0;
-    return { actual, expected };
-  }, [attackStats, currentTick]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the history only grows within a run and its array is replaced every tick, so its length and last entry stand for it. The length alone would keep another run's numbers when a replay or restart swaps in a history as long.
+  const measured = useMemo(
+    () => (targetId ? measureDamage(damageHistory, targetId, playerAttackSpeed) : null),
+    [damageHistory.length, damageHistory.at(-1), targetId, playerAttackSpeed],
+  );
+  const perTargetDps = useMemo(
+    () => (measured === null ? null : measuredDps(measured, currentTick)),
+    [measured, currentTick],
+  );
 
   const targetName = useMemo(() => (targetNpc ? npcDisplayName(targetNpc) : 'Target'), [targetNpc]);
 

@@ -11,7 +11,7 @@ Two origins, kept apart:
 
 | Origin | Covers | Terms |
 |---|---|---|
-| The OSRS game cache | Player-equipment bonuses, weapon attack speed and attack range, item names, models, animations, map data | Jagex's. Not in the repository: `npm run setup` downloads it, and its terms bind whoever downloads it. |
+| The OSRS game cache | Player-equipment bonuses, weapon attack speed and attack range, what bows and crossbows fire, item names, models, animations, map data | Jagex's. Not in the repository: `npm run setup` downloads it, and its terms bind whoever downloads it. |
 | The Old School RuneScape Wiki | Weapon categories, item slot and id groupings, monster combat stats, combat spell stats | CC BY-NC-SA 3.0 |
 
 *Equipment* bonuses come from the cache, not the Wiki. Monster stats are the other way round:
@@ -23,11 +23,13 @@ Two origins, kept apart:
 
 `npm run setup` downloads the pinned cache (`scripts/pinnedCache.ts`) from
 `https://archive.openrs2.org/caches/` with `scripts/fetch-cache.ts`, and reduces it with
-`scripts/trim-cache.ts`. None of it is committed.
+`scripts/trim-cache.ts`. No cache file is committed. `equipment.json` holds three facts read from it, for what bows and
+crossbows fire: `ammoType`, `rangedLevel` and `firesOwnAmmo` (`scripts/ammunitionParams.ts`); `npx tsx scripts/sync-osrs-data.ts --cache-only` rereads them without the Wiki.
 
 Equipment bonuses are read from the object-type parameter map (opcode 249) in
 `src/types/equipmentStats.ts`. This is Jagex's own data and the source of every worn-equipment
-combat bonus, attack speed and attack range in the simulator. It does not cover monsters; those
+combat bonus, attack speed and attack range in the simulator, except the corrections in that file's
+`EQUIPMENT_STAT_OVERRIDES`, each with its source. It does not cover monsters; those
 come from the Wiki dataset below. `npx tsx scripts/verify-equipment-params.ts` checks the param ids
 against the Wiki's published bonuses for a set of witness items.
 
@@ -40,25 +42,33 @@ Retrieved from the OSRS Wiki's public Bucket API by
 
 **Endpoint:** `https://oldschool.runescape.wiki/api.php?action=bucket`
 
-**Retrieved:** `monsters.json` on 2026-12-31, every row through the sync script. `equipment.json` and
-`itemAliases.json` on 2026-09-16: they were not re-synced with it.
+**Retrieved:** `monsters.json` on 2026-12-31, every row through the sync script, except `slayerTask`, added to those rows
+from the same bucket's `assigned_by` field as read on 2027-01-01, and `immunities.venom` of `"Poison"`, set by hand that day
+on these rows:
+
+| Rows | Source |
+|---|---|
+| Duke Sucellus (Awakened) | his infobox's `venomresistance`, as noted in the [facts spec](../encounters/duke-facts-spec.md#2-combat-stats-and-mechanics) |
+| The Leviathan (Awakened) | community encounter recordings, whose pulses under a blowpipe are poison's (`src/core/combat/npcPoison.ts`) |
+| Doom of Mokhaiotl, own and burrowed forms | `/w/Doom_of_Mokhaiotl/Strategies`, rev 15444930 |
+
+`equipment.json` and `itemAliases.json` were retrieved on 2026-09-16 and not re-synced with it.
 
 Some infoboxes give several versions under the same NPC ids, and their rows come in no particular order: the Doom of
 Mokhaiotl's forms (ids 14707 to 14709) have one for each delve, and Tumeken's Warden (11762) has "Enraged" and
 "Damaged". The code names the version it reads. The Doom's larvae, volatile earth and earthen shield have no monster
 infobox on the Wiki and no entry.
 
-Where the simulator keeps a value that differs from the synced row, the code says so beside it, as for the combat
-Nylocas's levels (`src/npcs/verzik/nylocas.ts`) and the Warden's freeze resistance and offensive bonuses
-(`src/npcs/wardens/constants.ts`).
+Where the simulator keeps a value that differs from the synced row, the code says so beside it, as for the Warden's
+freeze resistance (`src/npcs/wardens/constants.ts`).
 
 The table lists the fields each file keeps after the transformations below, not every field the
 bucket offers. A field the sync script reads and then discards is not redistributed.
 
 | File | Bucket | Fields retained |
 |---|---|---|
-| `src/data/osrs/equipment.json` | `infobox_bonuses` ⋈ `infobox_item` | `ids`, `name`, `slot`, `category` (weapon category), and `version` from the version anchor or, failing that, the page title's qualifier. No bonuses: those come from the cache. |
-| `src/data/osrs/monsters.json` | `infobox_monster` | `ids`, `name`, `size`, `levels`, `offensive`, `defensive`, `attackSpeed`, `attributes`, `elementalWeakness`, `immunities`, and `version` on the rows that have a version anchor. |
+| `src/data/osrs/equipment.json` | `infobox_bonuses` ⋈ `infobox_item` | `ids`, `name`, `slot`, `category` (weapon category), and `version` from the version anchor or, failing that, the page title's qualifier. No bonuses: those come from the cache. On bows, crossbows and ammunition, three facts from the cache and not the Wiki: `ammoType`, `rangedLevel` and `firesOwnAmmo`. |
+| `src/data/osrs/monsters.json` | `infobox_monster` | `ids`, `name`, `size`, `levels`, `offensive`, `defensive`, `attackSpeed`, `slayerTask` (on the rows a Slayer master assigns), `attributes`, `elementalWeakness`, `immunities`, and `version` on the rows that have a version anchor. |
 | `src/data/osrs/itemAliases.json` | Derived from the above | Variant item id → canonical id |
 
 Two more files sit in the same directory and are distributed under the same license:
@@ -93,7 +103,7 @@ because these shapes are ours rather than the Wiki's.
 - **Unequippable ids dropped.** Ids the local game cache cannot put in an equipment slot (broken
   and mangled copies, inactive Bounty Hunter gear and similar) are removed from `equipment.json`
   and never become aliases: an id needs both a wear position and an equip op (Wear, Wield, Equip,
-  Hold or Ride). The cache is read only for this check; ids it does not contain yet are kept.
+  Hold or Ride). Ids the cache does not contain yet are kept.
 - **Excluded ids.** A short list in `sync-osrs-data.ts` (`EXCLUDED_EQUIPMENT_IDS`) keeps wearable
   ids the simulator does not model out of `equipment.json` and the aliases: the degraded and broken
   Dharok's helm, greataxe, platebody and platelegs, since Barrows degradation is not modeled, and
@@ -134,8 +144,8 @@ One simulator simplification is applied to the Wiki's `damage` value:
 
 - **Standard elemental spells take their tier's top value.** The Wiki gives a range (Wind Strike
   "2, 4, 6, or 8") because a spell's base maximum rises with the highest spell of its tier the
-  player can cast. The simulator stores the top value, which is reached once the tier's fire spell
-  is available, and does not model the lower values.
+  player can cast. The file stores the top value, which is reached once the tier's fire spell is
+  available; the lower values are in `src/core/combat/player/spellBonuses.ts`.
 
 The script also compares each infobox's `level`, rune types and cast `speed` with
 `src/data/spellRunes.ts` and `SPELL_CAST_SPEED`, and writes none of them. All 43 agreed.

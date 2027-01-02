@@ -12,8 +12,8 @@ const TOXIC_BLOWPIPE = 12926;
 /** Mapped to the `bow` category, so the picker offers it by default. */
 const WEAPONS = getGearCatalog('weapon');
 /**
- * No entry in ITEM_WEAPON_CATEGORY, so the simulator would swing it as unarmed. A novelty weapon in
- * three colors, so it stays unverified and a search for it hides more than one match.
+ * A novelty weapon in three colors that nobody has checked, so it stays unverified and a search for it
+ * hides more than one match.
  */
 const DECORATIVE_SWORD = 'Decorative sword';
 

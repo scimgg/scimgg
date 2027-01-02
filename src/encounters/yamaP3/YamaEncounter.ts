@@ -182,9 +182,14 @@ export class YamaEncounter implements Encounter {
       levelOverrides: this.contract.contractId === null ? undefined : CONTRACT_COMBAT_LEVELS,
       // Normal Yama: 225 Defence, at most 80 levels drained. Phase 3 raises bonuses, not levels.
       // https://oldschool.runescape.wiki/w/Yama?oldid=15337263#Fight_overview
-      // Simulator policy: the same absolute 145 floor for every contract. This is not a verified
-      // wiki contract rule; their base levels and drain formulas stay unchanged.
+      // The same absolute 145 on contracts is inferred from "stat draining effects which reference Yama's maximum stats
+      // only consider his normal form" (/w/Yama, rev 15437789). The wiki's DPS calculator has no floor there, and the
+      // recordings cannot tell. Contracted Yama can be drained, against the wiki's list of immune monsters: recorded.
+      // docs/encounters/yama-facts-spec.md §2.3.
       defenceDrainFloor: 145,
+      // "His Attack and Strength stats can be drained 120/150 levels respectively to a cap of 200"
+      // (/w/Yama, rev 15437789): normal Yama's 320 and 350. The same 200 on contracts is simulator policy.
+      attackStrengthDrainFloor: 200,
     });
     // Phase-3 Yama is "internally considered bound to prevent moving" (/w/Blue_Moon_spear § Changes,
     // 29 October 2025), so Break Shackles can release him into the pursuit below. Sensory clouding

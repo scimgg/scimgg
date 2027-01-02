@@ -20,7 +20,7 @@ describe('Awakened Whisperer loadout', () => {
       if (id !== null) expect(findInventoryItem(id) ?? findEquipmentCatalogItem(id), `${id}`).toBeDefined();
     }
     for (const id of [27275, WEBWEAVER_BOW]) {
-      expect(describeWeaponVerificationGaps(id)).not.toContain('Attacks as if unarmed.');
+      expect(describeWeaponVerificationGaps(id).join()).not.toMatch(/Attacks as if unarmed|Cannot attack/);
     }
   });
 

@@ -54,7 +54,7 @@ export function createWhisperer(position: Coordinate, attackSpeed: number, first
       vitals: { hp: WHISPERER_MAX_HP, maxHp: WHISPERER_MAX_HP },
       // Awakened: "The black mask and Slayer helmet do not apply their usual on-task damage and accuracy bonuses"
       // (/w/The_Whisperer/Strategies § Awakened mode, rev 15441663, citing Jagex's news post of 3 August 2023).
-      formulaStats: { ...formulaStats, ineligibleForSlayerTaskBonus: true },
+      formulaStats: { ...formulaStats, slayerTaskEligible: false },
       // Awakened: "immune to stat drains" (Strategies, Awakened mode); the other stats are kept by `blockStatDrains`.
       defenceDrainFloor: formulaStats.levels.defence,
       combat: {

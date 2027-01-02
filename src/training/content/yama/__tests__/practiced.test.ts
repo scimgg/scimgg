@@ -198,7 +198,7 @@ describe.skipIf(!itemStatsAvailable())("void flares, on the game's item stats", 
         expect(
           deaths(samples, (id) => id === 'yama'),
           world.id,
-        ).toEqual([242]);
+        ).toEqual([246]);
         expect(attempt.cycles.map((cycle) => cycle.sectionId)).toEqual(['opening', 'loop', 'loop', 'loop']);
         expect(flareCasts(samples).map(([tick]) => tick)).toEqual([66, 71, 136, 141, 206, 211]);
         expect(samples.some((sample) => sample.events.some((event) => event.type === 'voidflare_exploded'))).toBe(

@@ -8,18 +8,23 @@ export function getPoweredStaffBaseMaxHit(weaponId: number | undefined, magicLev
       return Math.max(1, Math.floor(magicLevel / 3) - 5);
     case 12899:
     case 22292:
+    // The Dawnbringer's is the Trident of the swamp's, which its attack profile halves last.
+    case 22516:
       return Math.max(1, Math.floor(magicLevel / 3) - 2);
     case 22323:
       return Math.max(6, Math.floor(magicLevel / 3));
     case 27275:
     case 28547:
       return Math.max(1, Math.floor(magicLevel / 3) + 1);
+    // Warped sceptre: 16 at 62 Magic, 24 at 99 (/w/Maximum_magic_hit, rev 15414371; /w/Warped_sceptre
+    // § Maximum hit, rev 15400310).
     case 28585:
-      return Math.floor((8 * magicLevel + 963) / 37);
+      return Math.floor((8 * magicLevel + 96) / 37);
+    // The least 1 of the two sceptres is the wiki's DPS calculator's, compared as a black box on 1 January 2027.
     case 22555:
-      return Math.floor(magicLevel / 3) - 8;
+      return Math.max(1, Math.floor(magicLevel / 3) - 8);
     case 27665:
-      return Math.floor(magicLevel / 3) - 6;
+      return Math.max(1, Math.floor(magicLevel / 3) - 6);
     case 28796:
       return Math.floor(magicLevel / 3) + 5;
     case 23898:
@@ -30,10 +35,6 @@ export function getPoweredStaffBaseMaxHit(weaponId: number | undefined, magicLev
       return 39;
     case 31113:
       return Math.max(1, Math.floor(magicLevel / 3) - 6);
-    // Dawnbringer: the Trident of the swamp's formula halved and floored, "at least 2, even when
-    // reduced to 0 magic" (/w/Dawnbringer § Maximum hit, rev 15235020).
-    case 22516:
-      return Math.max(2, Math.floor((Math.floor(magicLevel / 3) - 2) / 2));
     default:
       return undefined;
   }

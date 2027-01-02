@@ -22,10 +22,10 @@ describe('player animations survive the production cache trim', () => {
       }
     }
 
-    // 21015 and 4084 carry a WEAPON_BLOCK_ANIMATIONS row but no generated set, so dropping them
-    // from this list stops the test seeing 7512/1466 at all. 11283 has no row in either offhand
+    // 4084 carries a WEAPON_BLOCK_ANIMATIONS row but no set of its own, so dropping it
+    // from this list stops the test seeing 1466 at all. 11283 has no row in either offhand
     // table, so it takes the GENERIC_SHIELD_BLOCK branch.
-    const weapons = [undefined, 21015, 4084, ...Object.keys(WEAPON_ANIMATION_SETS).map(Number)];
+    const weapons = [undefined, 4084, ...Object.keys(WEAPON_ANIMATION_SETS).map(Number)];
     const offhands = [undefined, 22322, 12954, 3839, 11283];
     const missing = new Set<number>();
 

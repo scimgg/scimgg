@@ -582,6 +582,12 @@ export interface FireballState {
   ticksIntoPhase: number;
 }
 
+/** When an attack launched, and the delay before its attacker's next one (Blood Moon's tick off included). */
+export interface AttackCycle {
+  readonly launchTick: TickNumber;
+  readonly intervalTicks: number;
+}
+
 export interface DamageHistoryEntry {
   tick: TickNumber;
   source: FailCondition;
@@ -599,6 +605,11 @@ export interface DamageHistoryEntry {
   playerPosition?: Coordinate;
   /** Expected damage for this attack cycle. Player-credited hits only (`source: 'PlayerAttack'`). */
   expectedHit?: number;
+  /**
+   * The attack's timing, on the entry that carries its `expectedHit`: its opening hit on each target. Absent from
+   * recordings made before it existed.
+   */
+  readonly attackCycle?: AttackCycle;
   /** The actor this hit counts as dealt by when its source is not the player: `'player'` for their thrall's hits. */
   readonly creditedToId?: string;
   /** How a credited hit reached the target: `'thrall'` for the player's thrall. Absent on the player's own hits. */

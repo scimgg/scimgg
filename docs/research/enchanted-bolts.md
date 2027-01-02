@@ -23,7 +23,7 @@ Zaryte column is the Zaryte crossbow's passive
 | [Pearl](https://oldschool.runescape.wiki/w/Pearl_bolts_(e)) (15364368) | 6% | before accuracy | adds Ranged / 20, or / 15 against a fiery target | / 18, / 13 |
 | [Ruby](https://oldschool.runescape.wiki/w/Ruby_bolts_(e)) (15438030) | 6% | before accuracy | 20% of the target's hitpoints, up to 100 | 22%, up to 110 |
 | [Diamond](https://oldschool.runescape.wiki/w/Diamond_bolts_(e)) (15421991) | 10% | before accuracy | rolls up to 115% of the max hit | 126% |
-| [Dragonstone](https://oldschool.runescape.wiki/w/Dragonstone_bolts_(e)) (15327824) | 6% | on an accurate shot | adds 20% of Ranged | 22% |
+| [Dragonstone](https://oldschool.runescape.wiki/w/Dragonstone_bolts_(e)) (15327824) | 6% | on an accurate shot | adds 20% of Ranged; not on dragons or fiery targets | 22% |
 | [Onyx](https://oldschool.runescape.wiki/w/Onyx_bolts_(e)) (15372871) | 11% | on an accurate shot | rolls up to 120% of the max hit, heals 25% of the damage; not on the undead | 132% |
 | [Emerald](https://oldschool.runescape.wiki/w/Emerald_bolts_(e)) (15322913) | 55% | on an accurate shot | poison from 5 damage (severity 25, 75 in all) | from 6 (severity 27, 87 in all) |
 | [Sapphire](https://oldschool.runescape.wiki/w/Sapphire_bolts_(e)) (15413880) | 25% | on an accurate shot | restores (target's Ranged / 10) / 8 prayer, floored at each step | none applied |
@@ -39,17 +39,19 @@ Zaryte column is the Zaryte crossbow's passive
   before anything the target does to it: its hit cap, its remaining hitpoints, or an immunity as the shot
   lands. So it can be more than a quarter of the hitsplat, as with the other launch heals. "110% x 120%, avoiding
   rounding down at this step" (Mod Ash) is the Zaryte crossbow's 132%.
-- **Dragonstone.** Dragons that breathe fire are immune. The game's own list is not known, so the
-  exclusion is **approximated** from the wiki's
-  [Monster attribute](https://oldschool.runescape.wiki/w/Monster_attribute) page, where the draconic
-  attribute is "Immune to dragonfire if also Fiery": a target that is both.
+- **Dragonstone.** Does nothing to a target with the draconic or the fiery attribute. This is the wiki's DPS calculator's
+  rule alone ([comparison](dps-calculator-comparison.md#rules-taken-from-it)): it has no effect on the
+  Great Olm, the Hydra, a Wyrm and a Baby black dragon (draconic only), a Fire giant and a Pyrefiend (fiery only), or a
+  Black dragon and Vorkath (both). It **contradicts** the wiki's
+  [Monster attribute](https://oldschool.runescape.wiki/w/Monster_attribute) page, where the draconic attribute is
+  "Immune to dragonfire if also Fiery", so only a target that is both would be immune. The game's own list is not known.
 - **Fiery** targets are those of
   [/w/Fiery_(attribute)](https://oldschool.runescape.wiki/w/Fiery_(attribute)) (rev 15275310), which
   leaves out the TzHaar, the Great Olm, Zulrah and the Tormented Demons. No monster in
   `src/data/osrs/monsters.json` is fiery or undead yet.
 - **Sapphire.** The Zaryte crossbow's page contradicts itself on a bonus, so its prose is followed and
   none is applied. The target's own prayer is not simulated. A target below 80 Ranged restores nothing;
-  the effect still activates.
+  the effect still activates. The level is the one a drain leaves (policy: we have no source on a drained target).
 
 Specials: *Armadyl Eye* doubles the chance. *Evoke* guarantees the effect on an accurate roll; where the
 chance rolls before accuracy it still rolls first, so a missed Evoke can activate as an ordinary shot

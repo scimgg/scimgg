@@ -7,8 +7,8 @@ import { WARDEN_BASE_HP, WARDEN_BASE_STATS, ZEBAK_ACCURACY_BONUS, ZEBAK_ACCURACY
  * Defence, accuracy and damage grow by 2% of their base per 5 raid levels, and the damage increase
  * stops at +150%. Path levels only raise the phantoms' damage (`scaleRaidDamage`).
  */
-function raidLevelMultiplier(raidLevel: number): number {
-  return 1 + raidLevel / 250;
+function raidLevelScale(raidLevel: number): { readonly numerator: number; readonly denominator: number } {
+  return { numerator: 250 + raidLevel, denominator: 250 };
 }
 
 const MAX_DAMAGE_INCREASE = 1.5;
@@ -46,45 +46,32 @@ export function rollRaidDamage(
  * with a known raid level: 426 at 355 and 486 at 440, a fifth of 2130 and 2430.
  */
 export function wardenMaxHp(raidLevel: number): number {
-  return Math.round((WARDEN_BASE_HP * raidLevelMultiplier(raidLevel)) / 10) * 10;
-}
-
-/** The bonus that scales a whole attack or defence roll, `(level + 9) x (bonus + 64)`, by raid level. */
-function scaleRollBonus(bonus: number, raidLevel: number): number {
-  return (bonus + 64) * raidLevelMultiplier(raidLevel) - 64;
+  const { numerator, denominator } = raidLevelScale(raidLevel);
+  return Math.round((WARDEN_BASE_HP * numerator) / (denominator * 10)) * 10;
 }
 
 /** Zebak's phantom's stats at `raidLevel`: only his accuracy is ever read. */
 export function zebakFormulaStats(raidLevel: number): NpcFormulaStats {
-  const bonus = scaleRollBonus(ZEBAK_ACCURACY_BONUS, raidLevel);
+  const bonus = ZEBAK_ACCURACY_BONUS;
   const level = ZEBAK_ACCURACY_LEVEL;
   return {
     levels: { attack: 1, strength: 1, defence: 1, ranged: level, magic: level },
     offensive: { atk: 0, str: 0, ranged: bonus, rangedStr: 0, magic: bonus, magicStr: 0 },
     defensive: { stab: 0, slash: 0, crush: 0, rangedLight: 0, rangedStandard: 0, rangedHeavy: 0, magic: 0 },
+    rollScale: raidLevelScale(raidLevel),
   };
 }
 
 /**
  * The Warden's stats at `raidLevel`. Simulator policy: the Wiki says Defence scales but not how. Here the
- * whole defence roll does, through the `bonus + 64` factor, so his Defence level stays the one a drain
- * is measured against. The roll itself is floored where it is made.
+ * whole defence roll does, so his Defence level and bonuses stay the ones a drain is measured against.
  */
 export function wardenFormulaStats(raidLevel: number): NpcFormulaStats {
-  const scale = (bonus: number): number => scaleRollBonus(bonus, raidLevel);
-  const { defensive } = WARDEN_BASE_STATS;
   return {
     ...WARDEN_BASE_STATS,
     levels: { ...WARDEN_BASE_STATS.levels },
     offensive: { ...WARDEN_BASE_STATS.offensive },
-    defensive: {
-      stab: scale(defensive.stab),
-      slash: scale(defensive.slash),
-      crush: scale(defensive.crush),
-      rangedLight: scale(defensive.rangedLight),
-      rangedStandard: scale(defensive.rangedStandard),
-      rangedHeavy: scale(defensive.rangedHeavy),
-      magic: scale(defensive.magic),
-    },
+    defensive: { ...WARDEN_BASE_STATS.defensive },
+    rollScale: raidLevelScale(raidLevel),
   };
 }

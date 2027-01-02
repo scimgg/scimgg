@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { NpcActor } from '../../actors/NpcActor';
 import type { NpcFormulaStats } from '../../actors/types';
+import { VENOM_THRESHOLD } from '../../poison';
 import { advanceNpcPoison, applyNpcPoison, POISON_PERIOD_TICKS } from '../npcPoison';
 
 const FORMULA_STATS: NpcFormulaStats = {
@@ -87,6 +88,25 @@ describe('NPC poison', () => {
     expect(target.poison?.severity).toBe(20);
   });
 
+  it.each([
+    ['a stronger poison', 'second', 20],
+    ['venom', 'second', VENOM_THRESHOLD],
+    ['the same poison', 'first', 10],
+    ['a weaker poison', 'first', 4],
+  ])('credits the severity in force: %s from another player leaves the pulses with the %s', (_what, owner, severity) => {
+    const target = makeNpc();
+    applyNpcPoison({ target, sourceId: 'first', severity: 10, tick: 0 });
+    applyNpcPoison({ target, sourceId: 'second', severity, tick: 10 });
+    expect(advanceNpcPoison(target, 30)?.sourceId).toBe(owner);
+  });
+
+  it("does not hand one player's venom to another's weak poison", () => {
+    const target = makeNpc();
+    applyNpcPoison({ target, sourceId: 'first', severity: VENOM_THRESHOLD, tick: 0 });
+    applyNpcPoison({ target, sourceId: 'second', severity: 10, tick: 10 });
+    expect(advanceNpcPoison(target, 30)).toEqual({ sourceId: 'first', kind: 'venom', damage: 6 });
+  });
+
   it('refuses a fully poison-resistant target', () => {
     const target = makeNpc({ ...FORMULA_STATS, poisonResistance: 100 });
 
@@ -101,5 +121,40 @@ describe('NPC poison', () => {
 
     expect(advanceNpcPoison(target, 30)).toBeNull();
     expect(target.poison).toBeUndefined();
+  });
+
+  // /w/Venom: "one hit of 6 per 18 seconds and increases by 2 each time it hits, capping at 20".
+  it('hits 6 and 2 more each pulse up to 20 with venom, which more venom does not restart', () => {
+    const target = makeNpc();
+    applyNpcPoison({ target, sourceId: 'player', severity: 20, tick: 0 });
+    applyNpcPoison({ target, sourceId: 'player', severity: VENOM_THRESHOLD, tick: 10 });
+    const pulses = [];
+    for (let tick = 11; tick <= 300; tick++) {
+      const pulse = advanceNpcPoison(target, tick);
+      if (pulse !== null) pulses.push([tick, pulse.kind, pulse.damage]);
+      applyNpcPoison({ target, sourceId: 'player', severity: tick % 2 === 0 ? VENOM_THRESHOLD : 30, tick });
+    }
+    expect(pulses).toEqual(
+      [6, 8, 10, 12, 14, 16, 18, 20, 20, 20].map((damage, index) => [30 * (index + 1), 'venom', damage]),
+    );
+  });
+
+  it('refuses venom on an immune target that can still be poisoned', () => {
+    const target = makeNpc({ ...FORMULA_STATS, venomResistance: 100 });
+    expect(applyNpcPoison({ target, sourceId: 'player', severity: VENOM_THRESHOLD, tick: 0 })).toBe(false);
+    expect(applyNpcPoison({ target, sourceId: 'player', severity: 20, tick: 0 })).toBe(true);
+  });
+
+  it('turns venom into poison where the target data says so: 6 once, then 5', () => {
+    const target = makeNpc({ ...FORMULA_STATS, venomResistance: 'Poison' });
+    applyNpcPoison({ target, sourceId: 'player', severity: VENOM_THRESHOLD, tick: 0 });
+    const pulses = [30, 60, 90].map((tick) => advanceNpcPoison(target, tick));
+    expect(pulses.map((pulse) => [pulse?.kind, pulse?.damage])).toEqual([
+      ['poison', 6],
+      ['poison', 5],
+      ['poison', 5],
+    ]);
+    const immune = makeNpc({ ...FORMULA_STATS, venomResistance: 'Poison', poisonResistance: 100 });
+    expect(applyNpcPoison({ target: immune, sourceId: 'player', severity: VENOM_THRESHOLD, tick: 0 })).toBe(false);
   });
 });

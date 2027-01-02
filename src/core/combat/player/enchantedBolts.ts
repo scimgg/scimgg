@@ -47,8 +47,8 @@ const ONYX_HEAL_PERCENT = 25;
  *   the wiki says of pearl and is assumed of opal.
  *
  * Rolled only once the shot is accurate:
- * - Dragonstone 6%: adds 20% / 22% of the Ranged level; nothing against a fiery dragon, the wiki's
- *   "Immune to dragonfire if also Fiery".
+ * - Dragonstone 6%: adds 20% / 22% of the Ranged level; nothing against a dragon or a fiery target. This is the
+ *   wiki's DPS calculator's alone and contradicts /w/Monster_attribute, whose dragons are "Immune to dragonfire if also Fiery".
  * - Onyx 11%: rolls up to 120% / 132% of the max hit ("110% x 120%, avoiding rounding down at this
  *   step", Mod Ash) and heals a quarter of the damage; nothing against the undead.
  * - Emerald 55%: poisons, unless the target cannot be poisoned (assumed not to activate then).
@@ -118,7 +118,7 @@ export function enchantedBoltEffect(
       };
     }
     case 'dragonstone':
-      if (input.playerRangedLevel === undefined || (targetHas('dragon') && targetHas('fiery'))) return {};
+      if (input.playerRangedLevel === undefined || targetHas('dragon') || targetHas('fiery')) return {};
       return {
         boltEffect: { kind: 'dragonstone' },
         hitBonus: {

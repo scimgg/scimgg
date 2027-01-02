@@ -1,12 +1,12 @@
 import type React from 'react';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { isBossPresented } from '../core/combat/readoutTarget';
 import { npcDisplayName } from '../data/npcDisplayName';
 import type { UIPosition } from '../hooks/usePersistedSettings';
 import { BOSS_BAR_COMPACT_HEIGHT, bossBarDefault, type Rect } from '../layout/topChromeLayout';
 import type { NpcSnapshot, SimulationState } from '../types/simulation';
 import type { ExclusionRect } from './DraggablePanel';
 import { DraggablePanel } from './DraggablePanel';
-import { isBossPresented } from './hudModel';
 import { BetaBadge } from './ui/StatusBadge';
 import './BossHealthBarOverlay.css';
 

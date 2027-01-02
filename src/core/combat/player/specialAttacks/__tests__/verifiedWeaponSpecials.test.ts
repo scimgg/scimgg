@@ -33,6 +33,7 @@ function fixture(weaponId: number, normalYama = false) {
   if (!normalYama) {
     // These synthetic 80-level targets exercise generic effects, not normal Yama's floor.
     target.defenceDrainFloor = undefined;
+    target.attackStrengthDrainFloor = undefined;
     target.formulaStats = {
       ...target.formulaStats,
       freezeResistance: 0,
@@ -169,7 +170,9 @@ describe('verified weapon special attacks', () => {
     deps.random = vi.fn<() => number>().mockReturnValueOnce(0.999999).mockReturnValue(roll);
     processPlayerAutoAttack(player, deps);
     expect(target.debuffs).toMatchObject({ boundFromTick: 1, boundUntilTick: 9 });
-    expect(target.poison !== undefined).toBe(roll < 0.5);
+    // Severity 20 starts at 4 damage, and the special's 50% takes the place of the ordinary hit's 25%.
+    expect(target.poison?.severity).toBe(roll < 0.5 ? 20 : undefined);
+    expect(deps.random).toHaveBeenCalledTimes(2);
   });
 
   it('guarantees Voidwaker accuracy with a half-to-three-halves melee damage range', () => {

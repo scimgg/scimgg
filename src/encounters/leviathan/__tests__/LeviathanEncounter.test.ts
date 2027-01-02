@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NpcActor } from '../../../core/actors/NpcActor';
 import type { PlayerActor } from '../../../core/actors/PlayerActor';
 import { hasLineOfSightToNpc } from '../../../core/combat/distance';
-import { ELYSIAN_SPIRIT_SHIELD_ID } from '../../../core/combat/elysian';
 import { projectFirstPartyPlayerAttack } from '../../../core/combat/player/firstPartyPlayerAttack';
+import { ELYSIAN_SPIRIT_SHIELD_ID } from '../../../core/combat/wornDamageReduction';
 import { getArenaAllowUnboundedFallback, getArenaConfig, setArenaConfig } from '../../../core/constants';
 import type { EncounterEngineContext, EncounterPlayerAttackContext } from '../../../core/encounters/types';
 import { ENCOUNTER_VISUAL_EVENT, type EncounterVisualEvent } from '../../../core/events/encounterVisual';
@@ -1190,6 +1190,58 @@ describe('Awakened Leviathan', () => {
     expect(
       rules.resolveTargetHitDamage?.({ ...hit, launchTick: 20 }, { tick: 22 } as EncounterEngineContext),
     ).toMatchObject({ damage: LEVIATHAN_STUNNED_HIT_CAP });
+  });
+
+  it('tells the projection what an attack launched now would deal, and is changed by none of it', () => {
+    const encounter = new LeviathanEncounter(1);
+    const [boss] = encounter.createNpcs();
+    const rules = encounter.getEngineRules();
+    const world = { getNpc: () => undefined, getPlayer: () => undefined };
+    const ask = (style: 'magic' | 'range', from: Coordinate, tick: number, spellId?: string) => {
+      const resolution = rules.resolveTargetHitDamage?.(
+        {
+          target: boss,
+          style,
+          attackKind: style === 'range' ? 'range_arrow' : 'magic_shadow',
+          damage: 60,
+          accurate: true,
+          launchTick: tick,
+          projectedLaunch: spellId === undefined ? {} : { spellId },
+        },
+        { tick, player: { position: from }, world } as unknown as EncounterEngineContext,
+      );
+      return resolution?.kind === 'damage' ? resolution.damage : undefined;
+    };
+    const stunAt = 20 + LEVIATHAN_STUN_DELAY_TICKS;
+    // A shadow spell that would stun deals nothing; any other attack lands whole.
+    expect(ask('magic', STUN_TILE, 20, 'Shadow Barrage')).toBe(0);
+    expect(ask('magic', STUN_TILE, 20, 'Ice Barrage')).toBe(60);
+
+    encounter.onPlayerAttackStarted(
+      {
+        tick: 20,
+        sourceId: 'player',
+        targetId: LEVIATHAN_ID,
+        attackType: 'magic',
+        attackKind: 'magic_shadow',
+        accurate: true,
+        rolledDamage: 30,
+        spellId: 'Shadow Barrage',
+      },
+      {
+        world: { getNpc: () => boss, getPlayer: () => ({ position: STUN_TILE }) },
+        tickEvents: { emit: () => {} },
+        resetPlayerAttackDelay: () => {},
+      } as unknown as EncounterPlayerAttackContext,
+    );
+    expect(ask('magic', STUN_TILE, 21, 'Shadow Barrage')).toBe(60);
+    // Stunned: capped from the front, doubled magic and whole Ranged on the wound behind. Asking breaks no stun.
+    for (let again = 0; again < 2; again++) {
+      expect(ask('range', STUN_TILE, stunAt)).toBe(LEVIATHAN_STUNNED_HIT_CAP);
+      expect(ask('range', WOUND_TILE, stunAt)).toBe(60);
+      expect(ask('magic', WOUND_TILE, stunAt, 'Ice Barrage')).toBe(120);
+    }
+    expect(Reflect.get(encounter, 'damageSinceReset')).toBe(0);
   });
 
   it('fits the recorded shots started the tick before a stun took hold: they landed during it uncapped', () => {
@@ -3216,6 +3268,22 @@ describe('Awakened Leviathan enrage pathfinder', () => {
   const INSIDE: Coordinate = [30, 45];
   const OUTSIDE: Coordinate = [31, 42];
 
+  // "Your melee attacks can't reach the lure!" (/w/The_Leviathan, Fight overview).
+  it('projects and expects nothing for melee on her, which always misses', () => {
+    const run = stunnableRun(7, new DummyTypeLoader(TEST_CACHE_INFO, ObjType));
+    runTo(run.engine, 20, WOUND_TILE);
+    run.engine.setEquipment({ weapon: 4151 });
+    const player = (run.engine as unknown as { worldState: { getPlayer(): PlayerActor } }).worldState.getPlayer();
+    // Reach enough to swing from there: only the miss is under test.
+    player.equipmentStats = { ...player.equipmentStats, attackRange: 10, attackSpeed: 4, attackSlash: 200 };
+    run.engine.setAttackTarget(LEVIATHAN_ID);
+    expect(run.engine.getAdjustedTheoreticalDps()).toMatchObject({ dps: 0, maxHit: 0, accuracy: 0 });
+    runTo(run.engine, 26, () => run.engine.playerPosition);
+    const swings = run.engine.getDamageHistory().filter(({ targetId }) => targetId === LEVIATHAN_ID);
+    expect(swings.length).toBeGreaterThan(0);
+    for (const swing of swings) expect(swing).toMatchObject({ effectiveDamage: 0, expectedHit: 0 });
+  });
+
   it('gives ranged started inside its area perfect accuracy and two rolls from 20% of the max, and nothing outside it', () => {
     const rules = new LeviathanEncounter(7).getEngineRules();
     const ctx = (from: Coordinate, present = true) =>
@@ -3336,7 +3404,7 @@ describe('Awakened Leviathan enrage pathfinder', () => {
         encounterContext: {
           tick: 20,
           player: { position: from },
-          world: { getNpc: (id: string) => (id === PATHFINDER_ID ? upPathfinder : undefined) },
+          world: { getNpc: (id: string) => (id === PATHFINDER_ID ? upPathfinder : boss) },
         } as unknown as EncounterEngineContext,
       } as Parameters<typeof projectFirstPartyPlayerAttack>[0];
       const projection = projectFirstPartyPlayerAttack(input);

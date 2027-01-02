@@ -99,11 +99,11 @@ describe('enchantedBoltEffect', () => {
     expect(effect(ARMADYL_CROSSBOW, DRAGONSTONE, {}, 'armadylEye').hitBonus).toEqual({ chance: 0.12, damage: 22 });
   });
 
-  it('spares only a dragon that is also fiery from dragonstone', () => {
-    expect(effect(RUNE_CROSSBOW, DRAGONSTONE, { targetAttributes: ['dragon', 'fiery'] })).toEqual({});
-    for (const targetAttributes of [['dragon'], ['fiery']]) {
-      expect(effect(RUNE_CROSSBOW, DRAGONSTONE, { targetAttributes })).not.toEqual({});
+  it('spares a dragon or a fiery target from dragonstone, and nothing else', () => {
+    for (const targetAttributes of [['dragon'], ['fiery'], ['dragon', 'fiery']]) {
+      expect(effect(RUNE_CROSSBOW, DRAGONSTONE, { targetAttributes }), String(targetAttributes)).toEqual({});
     }
+    expect(effect(RUNE_CROSSBOW, DRAGONSTONE, { targetAttributes: ['demon'] })).not.toEqual({});
   });
 
   it('rolls onyx to 120% of the max hit, 132% with the Zaryte crossbow, and not on the undead', () => {
@@ -388,6 +388,21 @@ describe('enchanted bolt shots', () => {
     if (points < 99) expect(atLaunch.prayer).toBe(after);
     // The landing does not restore again.
     expect(player.prayerState.points).toBe(after);
+  });
+
+  it('restores sapphire prayer by the Ranged level a drain leaves', () => {
+    const formulaStats = baselineNpc('ranger', [0, 0]).formulaStats;
+    if (formulaStats === undefined) return expect.fail('expected formula stats');
+    const points = (rangedDrain: number) =>
+      shoot(SAPPHIRE, [0, 0.5, 0], {
+        player: { prayerState: { ...createDefaultPrayerState(), points: 50, maxPoints: 99 } },
+        npc: {
+          formulaStats: { ...formulaStats, levels: { ...formulaStats.levels, ranged: 335 } },
+          debuffs: { rangedDrain },
+        },
+      }).atLaunch.points;
+    // floor(floor(335 / 10) / 8) = 4; at 235, 2.
+    expect([points(0), points(100)]).toEqual([54, 52]);
   });
 
   it("forces the effect on an accurate Evoke, and leaves a missed one to the bolt's own chance", () => {

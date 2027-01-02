@@ -59,14 +59,13 @@ export const WARDEN_DEFENCE_FLOOR = 120;
 /**
  * The Warden's infobox stats at raid level 0 (https://oldschool.runescape.wiki/w/Tumeken%27s_Warden), for the whole
  * fight: its "Enraged" version, whose Defence of 180 the enrage restores. The "Damaged" one differs in its Defence, 150.
+ * He makes no attack that rolls his own bonuses, but a Twisted bow reads his magic attack bonus, 230, over his Magic
+ * level, 150: "whichever is higher" (https://oldschool.runescape.wiki/w/Twisted_bow?oldid=15385385).
  */
 export const WARDEN_BASE_STATS: NpcFormulaStats = {
   ...requireMonsterFormulaStats(TUMEKENS_WARDEN_NPC_ID, 'Enraged'),
   // The infobox leaves this empty, which syncs as 0.
   freezeResistance: 100,
-  // Not the infobox's (magic 230, ranged 300, and 40 for each strength). He makes no attack that rolls them, but his
-  // magic bonus would raise a Twisted bow's accuracy and damage on him.
-  offensive: { atk: 0, str: 0, ranged: 0, rangedStr: 0, magic: 0, magicStr: 0 },
 };
 
 /**

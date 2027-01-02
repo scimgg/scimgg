@@ -71,8 +71,8 @@ bonus check. The Colosseum's `Max (Shadow)` is one.
   room for the worn style goes into the inventory.
 - **Every item must work in the simulator.** It must resolve in the item catalog, and a weapon
   must pass weapon verification (`describeWeaponVerificationGaps` in
-  [`equipmentSupport.ts`](../../src/data/equipmentSupport.ts)); an unsupported weapon attacks as if
-  unarmed. If an item is not supported, use the wiki's next listed alternative for that slot and
+  [`equipmentSupport.ts`](../../src/data/equipmentSupport.ts)); an unverified weapon may have the
+  wrong animation or lack its passive, and one whose styles, ammunition or max hit we do not know cannot attack at all. If an item is not supported, use the wiki's next listed alternative for that slot and
   say so in a comment. An item with no working alternative (a teleport tablet, the Awakener's orb)
   is replaced by one more of the set's main food or restore, not left as an empty slot.
 - **Supplies must match the weapons.** Set `supplies` to match what is carried: equipped and

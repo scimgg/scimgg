@@ -26,7 +26,8 @@
       78
     ],
     "name": "Ice arrows",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 40
   },
   {
     "ids": [
@@ -215,7 +216,8 @@
     ],
     "name": "Bronze fire arrow",
     "version": "Unlit",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -418,7 +420,8 @@
     ],
     "name": "Phoenix crossbow",
     "slot": "weapon",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -632,7 +635,8 @@
     ],
     "name": "Bronze javelin",
     "version": "Unpoisoned",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -640,7 +644,8 @@
     ],
     "name": "Iron javelin",
     "version": "Unpoisoned",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -648,7 +653,8 @@
     ],
     "name": "Steel javelin",
     "version": "Unpoisoned",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 5
   },
   {
     "ids": [
@@ -656,7 +662,8 @@
     ],
     "name": "Mithril javelin",
     "version": "Unpoisoned",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 20
   },
   {
     "ids": [
@@ -664,7 +671,9 @@
     ],
     "name": "Adamant javelin",
     "version": "Unpoisoned",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "javelin",
+    "rangedLevel": 30
   },
   {
     "ids": [
@@ -672,7 +681,9 @@
     ],
     "name": "Rune javelin",
     "version": "Unpoisoned",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "javelin",
+    "rangedLevel": 40
   },
   {
     "ids": [
@@ -680,7 +691,8 @@
     ],
     "name": "Bronze javelin(p)",
     "version": "Poison",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -688,7 +700,8 @@
     ],
     "name": "Iron javelin(p)",
     "version": "Poison",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -696,7 +709,8 @@
     ],
     "name": "Steel javelin(p)",
     "version": "Poison",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 5
   },
   {
     "ids": [
@@ -704,7 +718,8 @@
     ],
     "name": "Mithril javelin(p)",
     "version": "Poison",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 20
   },
   {
     "ids": [
@@ -712,7 +727,8 @@
     ],
     "name": "Adamant javelin(p)",
     "version": "Poison",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 30
   },
   {
     "ids": [
@@ -720,7 +736,8 @@
     ],
     "name": "Rune javelin(p)",
     "version": "Poison",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 40
   },
   {
     "ids": [
@@ -728,7 +745,8 @@
     ],
     "name": "Crossbow",
     "slot": "weapon",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -736,7 +754,8 @@
     ],
     "name": "Longbow",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -744,7 +763,8 @@
     ],
     "name": "Shortbow",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -752,7 +772,8 @@
     ],
     "name": "Oak shortbow",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 5
   },
   {
     "ids": [
@@ -760,7 +781,8 @@
     ],
     "name": "Oak longbow",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 5
   },
   {
     "ids": [
@@ -768,7 +790,8 @@
     ],
     "name": "Willow longbow",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 20
   },
   {
     "ids": [
@@ -776,7 +799,8 @@
     ],
     "name": "Willow shortbow",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 20
   },
   {
     "ids": [
@@ -784,7 +808,8 @@
     ],
     "name": "Maple longbow",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 30
   },
   {
     "ids": [
@@ -792,7 +817,9 @@
     ],
     "name": "Maple shortbow",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "ammoType": "arrow",
+    "rangedLevel": 30
   },
   {
     "ids": [
@@ -800,7 +827,8 @@
     ],
     "name": "Yew longbow",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 40
   },
   {
     "ids": [
@@ -808,7 +836,8 @@
     ],
     "name": "Yew shortbow",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 40
   },
   {
     "ids": [
@@ -816,7 +845,8 @@
     ],
     "name": "Magic longbow",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 50
   },
   {
     "ids": [
@@ -824,7 +854,9 @@
     ],
     "name": "Magic shortbow",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "ammoType": "arrow",
+    "rangedLevel": 50
   },
   {
     "ids": [
@@ -958,7 +990,8 @@
     ],
     "name": "Bronze bolts",
     "version": "Unpoisoned",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -966,28 +999,32 @@
     ],
     "name": "Bronze bolts (p)",
     "version": "Poison",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 1
   },
   {
     "ids": [
       879
     ],
     "name": "Opal bolts",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 1
   },
   {
     "ids": [
       880
     ],
     "name": "Pearl bolts",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 26
   },
   {
     "ids": [
       881
     ],
     "name": "Barbed bolts",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -995,7 +1032,8 @@
     ],
     "name": "Bronze arrow",
     "version": "Unpoisoned",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -1003,7 +1041,8 @@
     ],
     "name": "Bronze arrow(p)",
     "version": "Poison",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -1011,7 +1050,8 @@
     ],
     "name": "Iron arrow",
     "version": "Unpoisoned",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -1019,7 +1059,8 @@
     ],
     "name": "Iron arrow(p)",
     "version": "Poison",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -1027,7 +1068,8 @@
     ],
     "name": "Steel arrow",
     "version": "Unpoisoned",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 5
   },
   {
     "ids": [
@@ -1035,7 +1077,8 @@
     ],
     "name": "Steel arrow(p)",
     "version": "Poison",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 5
   },
   {
     "ids": [
@@ -1043,7 +1086,8 @@
     ],
     "name": "Mithril arrow",
     "version": "Unpoisoned",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 20
   },
   {
     "ids": [
@@ -1051,7 +1095,8 @@
     ],
     "name": "Mithril arrow(p)",
     "version": "Poison",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 20
   },
   {
     "ids": [
@@ -1059,7 +1104,9 @@
     ],
     "name": "Adamant arrow",
     "version": "Unpoisoned",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "arrow",
+    "rangedLevel": 30
   },
   {
     "ids": [
@@ -1067,7 +1114,8 @@
     ],
     "name": "Adamant arrow(p)",
     "version": "Poison",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 30
   },
   {
     "ids": [
@@ -1075,7 +1123,9 @@
     ],
     "name": "Rune arrow",
     "version": "Unpoisoned",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "arrow",
+    "rangedLevel": 40
   },
   {
     "ids": [
@@ -1083,7 +1133,8 @@
     ],
     "name": "Rune arrow(p)",
     "version": "Poison",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 40
   },
   {
     "ids": [
@@ -1091,7 +1142,8 @@
     ],
     "name": "Bronze fire arrow (lit)",
     "version": "Lit",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -3274,7 +3326,8 @@
     ],
     "name": "Iron fire arrow",
     "version": "Unlit",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -3282,7 +3335,8 @@
     ],
     "name": "Iron fire arrow (lit)",
     "version": "Lit",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -3290,7 +3344,8 @@
     ],
     "name": "Steel fire arrow",
     "version": "Unlit",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 5
   },
   {
     "ids": [
@@ -3298,7 +3353,8 @@
     ],
     "name": "Steel fire arrow (lit)",
     "version": "Lit",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 5
   },
   {
     "ids": [
@@ -3306,7 +3362,8 @@
     ],
     "name": "Mithril fire arrow",
     "version": "Unlit",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 20
   },
   {
     "ids": [
@@ -3314,7 +3371,8 @@
     ],
     "name": "Mithril fire arrow (lit)",
     "version": "Lit",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 20
   },
   {
     "ids": [
@@ -3322,7 +3380,8 @@
     ],
     "name": "Adamant fire arrow",
     "version": "Unlit",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 30
   },
   {
     "ids": [
@@ -3330,7 +3389,8 @@
     ],
     "name": "Adamant fire arrow (lit)",
     "version": "Lit",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 30
   },
   {
     "ids": [
@@ -3338,7 +3398,8 @@
     ],
     "name": "Rune fire arrow",
     "version": "Unlit",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 40
   },
   {
     "ids": [
@@ -3346,7 +3407,8 @@
     ],
     "name": "Rune fire arrow (lit)",
     "version": "Lit",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 40
   },
   {
     "ids": [
@@ -3796,7 +3858,8 @@
       2866
     ],
     "name": "Ogre arrow",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 30
   },
   {
     "ids": [
@@ -3804,7 +3867,8 @@
     ],
     "name": "Ogre bow",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 30
   },
   {
     "ids": [
@@ -5372,7 +5436,8 @@
       4160
     ],
     "name": "Broad arrows",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 50
   },
   {
     "ids": [
@@ -5418,7 +5483,8 @@
     "name": "New crystal bow",
     "version": "New",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -5427,7 +5493,8 @@
     "name": "Crystal bow full",
     "version": "Full",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -5436,7 +5503,8 @@
     "name": "Crystal bow 9/10",
     "version": "9/10",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -5445,7 +5513,8 @@
     "name": "Crystal bow 8/10",
     "version": "8/10",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -5454,7 +5523,8 @@
     "name": "Crystal bow 7/10",
     "version": "7/10",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -5463,7 +5533,8 @@
     "name": "Crystal bow 6/10",
     "version": "6/10",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -5472,7 +5543,8 @@
     "name": "Crystal bow 5/10",
     "version": "5/10",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -5481,7 +5553,8 @@
     "name": "Crystal bow 4/10",
     "version": "4/10",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -5490,7 +5563,8 @@
     "name": "Crystal bow 3/10",
     "version": "3/10",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -5499,7 +5573,8 @@
     "name": "Crystal bow 2/10",
     "version": "2/10",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -5508,7 +5583,8 @@
     "name": "Crystal bow 1/10",
     "version": "1/10",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -5604,7 +5680,8 @@
     ],
     "name": "Signed oak bow",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 5
   },
   {
     "ids": [
@@ -6381,7 +6458,9 @@
     "name": "Karil's crossbow",
     "version": "Undamaged",
     "slot": "2h",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "ammoType": "bolt rack",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -6404,7 +6483,9 @@
       4740
     ],
     "name": "Bolt rack",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "bolt rack",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -6477,49 +6558,56 @@
       4773
     ],
     "name": "Bronze brutal",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 5
   },
   {
     "ids": [
       4778
     ],
     "name": "Iron brutal",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 10
   },
   {
     "ids": [
       4783
     ],
     "name": "Steel brutal",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 15
   },
   {
     "ids": [
       4788
     ],
     "name": "Black brutal",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 20
   },
   {
     "ids": [
       4793
     ],
     "name": "Mithril brutal",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 23
   },
   {
     "ids": [
       4798
     ],
     "name": "Adamant brutal",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 33
   },
   {
     "ids": [
       4803
     ],
     "name": "Rune brutal",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 43
   },
   {
     "ids": [
@@ -6527,7 +6615,8 @@
     ],
     "name": "Comp ogre bow",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 43
   },
   {
     "ids": [
@@ -6832,7 +6921,8 @@
     "name": "Karil's crossbow 100",
     "version": "100",
     "slot": "2h",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -6841,7 +6931,8 @@
     "name": "Karil's crossbow 75",
     "version": "75",
     "slot": "2h",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -6850,7 +6941,8 @@
     "name": "Karil's crossbow 50",
     "version": "50",
     "slot": "2h",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -6859,7 +6951,8 @@
     "name": "Karil's crossbow 25",
     "version": "25",
     "slot": "2h",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -7533,7 +7626,8 @@
     ],
     "name": "Bronze arrow(p+)",
     "version": "Poison+",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -7541,7 +7635,8 @@
     ],
     "name": "Iron arrow(p+)",
     "version": "Poison+",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -7549,7 +7644,8 @@
     ],
     "name": "Steel arrow(p+)",
     "version": "Poison+",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 5
   },
   {
     "ids": [
@@ -7557,7 +7653,8 @@
     ],
     "name": "Mithril arrow(p+)",
     "version": "Poison+",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 20
   },
   {
     "ids": [
@@ -7565,7 +7662,8 @@
     ],
     "name": "Adamant arrow(p+)",
     "version": "Poison+",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 30
   },
   {
     "ids": [
@@ -7573,7 +7671,8 @@
     ],
     "name": "Rune arrow(p+)",
     "version": "Poison+",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 40
   },
   {
     "ids": [
@@ -7581,7 +7680,8 @@
     ],
     "name": "Bronze arrow(p++)",
     "version": "Poison++",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -7589,7 +7689,8 @@
     ],
     "name": "Iron arrow(p++)",
     "version": "Poison++",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -7597,7 +7698,8 @@
     ],
     "name": "Steel arrow(p++)",
     "version": "Poison++",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 5
   },
   {
     "ids": [
@@ -7605,7 +7707,8 @@
     ],
     "name": "Mithril arrow(p++)",
     "version": "Poison++",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 20
   },
   {
     "ids": [
@@ -7613,7 +7716,8 @@
     ],
     "name": "Adamant arrow(p++)",
     "version": "Poison++",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 30
   },
   {
     "ids": [
@@ -7621,7 +7725,8 @@
     ],
     "name": "Rune arrow(p++)",
     "version": "Poison++",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 40
   },
   {
     "ids": [
@@ -7755,7 +7860,8 @@
     ],
     "name": "Bronze javelin(p+)",
     "version": "Poison+",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -7763,7 +7869,8 @@
     ],
     "name": "Iron javelin(p+)",
     "version": "Poison+",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -7771,7 +7878,8 @@
     ],
     "name": "Steel javelin(p+)",
     "version": "Poison+",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 5
   },
   {
     "ids": [
@@ -7779,7 +7887,8 @@
     ],
     "name": "Mithril javelin(p+)",
     "version": "Poison+",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 20
   },
   {
     "ids": [
@@ -7787,7 +7896,8 @@
     ],
     "name": "Adamant javelin(p+)",
     "version": "Poison+",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 30
   },
   {
     "ids": [
@@ -7795,7 +7905,8 @@
     ],
     "name": "Rune javelin(p+)",
     "version": "Poison+",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 40
   },
   {
     "ids": [
@@ -7803,7 +7914,8 @@
     ],
     "name": "Bronze javelin(p++)",
     "version": "Poison++",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -7811,7 +7923,8 @@
     ],
     "name": "Iron javelin(p++)",
     "version": "Poison++",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -7819,7 +7932,8 @@
     ],
     "name": "Steel javelin(p++)",
     "version": "Poison++",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 5
   },
   {
     "ids": [
@@ -7827,7 +7941,8 @@
     ],
     "name": "Mithril javelin(p++)",
     "version": "Poison++",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 20
   },
   {
     "ids": [
@@ -7835,7 +7950,8 @@
     ],
     "name": "Adamant javelin(p++)",
     "version": "Poison++",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 30
   },
   {
     "ids": [
@@ -7843,7 +7959,8 @@
     ],
     "name": "Rune javelin(p++)",
     "version": "Poison++",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 40
   },
   {
     "ids": [
@@ -8279,7 +8396,8 @@
     ],
     "name": "Bronze bolts (p+)",
     "version": "Poison+",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -8287,7 +8405,8 @@
     ],
     "name": "Bronze bolts (p++)",
     "version": "Poison++",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -9619,7 +9738,8 @@
     ],
     "name": "Seercull",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 50
   },
   {
     "ids": [
@@ -11634,14 +11754,16 @@
     ],
     "name": "Dorgeshuun crossbow",
     "slot": "weapon",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "rangedLevel": 28
   },
   {
     "ids": [
       8882
     ],
     "name": "Bone bolts",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 28
   },
   {
     "ids": [
@@ -12204,7 +12326,8 @@
     ],
     "name": "Blurite bolts",
     "version": "Unpoisoned",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 16
   },
   {
     "ids": [
@@ -12212,7 +12335,8 @@
     ],
     "name": "Iron bolts",
     "version": "Unpoisoned",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 26
   },
   {
     "ids": [
@@ -12220,7 +12344,8 @@
     ],
     "name": "Steel bolts",
     "version": "Unpoisoned",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 31
   },
   {
     "ids": [
@@ -12228,7 +12353,9 @@
     ],
     "name": "Mithril bolts",
     "version": "Unpoisoned",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "bolt",
+    "rangedLevel": 36
   },
   {
     "ids": [
@@ -12236,7 +12363,9 @@
     ],
     "name": "Adamant bolts",
     "version": "Unpoisoned",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "bolt",
+    "rangedLevel": 46
   },
   {
     "ids": [
@@ -12244,7 +12373,9 @@
     ],
     "name": "Runite bolts",
     "version": "Unpoisoned",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "bolt",
+    "rangedLevel": 61
   },
   {
     "ids": [
@@ -12252,7 +12383,8 @@
     ],
     "name": "Silver bolts",
     "version": "Unpoisoned",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 26
   },
   {
     "ids": [
@@ -12260,7 +12392,8 @@
     ],
     "name": "Bronze crossbow",
     "slot": "weapon",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -12268,7 +12401,8 @@
     ],
     "name": "Blurite crossbow",
     "slot": "weapon",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "rangedLevel": 16
   },
   {
     "ids": [
@@ -12276,7 +12410,8 @@
     ],
     "name": "Iron crossbow",
     "slot": "weapon",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "rangedLevel": 26
   },
   {
     "ids": [
@@ -12284,7 +12419,8 @@
     ],
     "name": "Steel crossbow",
     "slot": "weapon",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "rangedLevel": 31
   },
   {
     "ids": [
@@ -12292,7 +12428,8 @@
     ],
     "name": "Mithril crossbow",
     "slot": "weapon",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "rangedLevel": 36
   },
   {
     "ids": [
@@ -12300,7 +12437,8 @@
     ],
     "name": "Adamant crossbow",
     "slot": "weapon",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "rangedLevel": 46
   },
   {
     "ids": [
@@ -12308,77 +12446,92 @@
     ],
     "name": "Rune crossbow",
     "slot": "weapon",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "ammoType": "bolt",
+    "rangedLevel": 61
   },
   {
     "ids": [
       9236
     ],
     "name": "Opal bolts (e)",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 1
   },
   {
     "ids": [
       9237
     ],
     "name": "Jade bolts (e)",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 15
   },
   {
     "ids": [
       9238
     ],
     "name": "Pearl bolts (e)",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 26
   },
   {
     "ids": [
       9239
     ],
     "name": "Topaz bolts (e)",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 31
   },
   {
     "ids": [
       9240
     ],
     "name": "Sapphire bolts (e)",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 36
   },
   {
     "ids": [
       9241
     ],
     "name": "Emerald bolts (e)",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 36
   },
   {
     "ids": [
       9242
     ],
     "name": "Ruby bolts (e)",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 46
   },
   {
     "ids": [
       9243
     ],
     "name": "Diamond bolts (e)",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "bolt",
+    "rangedLevel": 46
   },
   {
     "ids": [
       9244
     ],
     "name": "Dragonstone bolts (e)",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "bolt",
+    "rangedLevel": 61
   },
   {
     "ids": [
       9245
     ],
     "name": "Onyx bolts (e)",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "bolt",
+    "rangedLevel": 61
   },
   {
     "ids": [
@@ -12386,7 +12539,8 @@
     ],
     "name": "Blurite bolts (p)",
     "version": "Poison",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 16
   },
   {
     "ids": [
@@ -12394,7 +12548,8 @@
     ],
     "name": "Iron bolts (p)",
     "version": "Poison",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 26
   },
   {
     "ids": [
@@ -12402,7 +12557,8 @@
     ],
     "name": "Steel bolts (p)",
     "version": "Poison",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 31
   },
   {
     "ids": [
@@ -12410,7 +12566,8 @@
     ],
     "name": "Mithril bolts (p)",
     "version": "Poison",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 36
   },
   {
     "ids": [
@@ -12418,7 +12575,8 @@
     ],
     "name": "Adamant bolts (p)",
     "version": "Poison",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 46
   },
   {
     "ids": [
@@ -12426,7 +12584,8 @@
     ],
     "name": "Runite bolts (p)",
     "version": "Poison",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 61
   },
   {
     "ids": [
@@ -12434,7 +12593,8 @@
     ],
     "name": "Silver bolts (p)",
     "version": "Poison",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 26
   },
   {
     "ids": [
@@ -12442,7 +12602,8 @@
     ],
     "name": "Blurite bolts (p+)",
     "version": "Poison+",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 16
   },
   {
     "ids": [
@@ -12450,7 +12611,8 @@
     ],
     "name": "Iron bolts (p+)",
     "version": "Poison+",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 26
   },
   {
     "ids": [
@@ -12458,7 +12620,8 @@
     ],
     "name": "Steel bolts (p+)",
     "version": "Poison+",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 31
   },
   {
     "ids": [
@@ -12466,7 +12629,8 @@
     ],
     "name": "Mithril bolts (p+)",
     "version": "Poison+",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 36
   },
   {
     "ids": [
@@ -12474,7 +12638,8 @@
     ],
     "name": "Adamant bolts (p+)",
     "version": "Poison+",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 46
   },
   {
     "ids": [
@@ -12482,7 +12647,8 @@
     ],
     "name": "Runite bolts (p+)",
     "version": "Poison+",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 61
   },
   {
     "ids": [
@@ -12490,7 +12656,8 @@
     ],
     "name": "Silver bolts (p+)",
     "version": "Poison+",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 26
   },
   {
     "ids": [
@@ -12498,7 +12665,8 @@
     ],
     "name": "Blurite bolts (p++)",
     "version": "Poison++",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 16
   },
   {
     "ids": [
@@ -12506,7 +12674,8 @@
     ],
     "name": "Iron bolts (p++)",
     "version": "Poison++",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 26
   },
   {
     "ids": [
@@ -12514,7 +12683,8 @@
     ],
     "name": "Steel bolts (p++)",
     "version": "Poison++",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 31
   },
   {
     "ids": [
@@ -12522,7 +12692,8 @@
     ],
     "name": "Mithril bolts (p++)",
     "version": "Poison++",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 36
   },
   {
     "ids": [
@@ -12530,7 +12701,8 @@
     ],
     "name": "Adamant bolts (p++)",
     "version": "Poison++",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 46
   },
   {
     "ids": [
@@ -12538,7 +12710,8 @@
     ],
     "name": "Runite bolts (p++)",
     "version": "Poison++",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 61
   },
   {
     "ids": [
@@ -12546,70 +12719,80 @@
     ],
     "name": "Silver bolts (p++)",
     "version": "Poison++",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 26
   },
   {
     "ids": [
       9335
     ],
     "name": "Jade bolts",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 16
   },
   {
     "ids": [
       9336
     ],
     "name": "Topaz bolts",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 31
   },
   {
     "ids": [
       9337
     ],
     "name": "Sapphire bolts",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 36
   },
   {
     "ids": [
       9338
     ],
     "name": "Emerald bolts",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 36
   },
   {
     "ids": [
       9339
     ],
     "name": "Ruby bolts",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 46
   },
   {
     "ids": [
       9340
     ],
     "name": "Diamond bolts",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 46
   },
   {
     "ids": [
       9341
     ],
     "name": "Dragonstone bolts",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 61
   },
   {
     "ids": [
       9342
     ],
     "name": "Onyx bolts",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 61
   },
   {
     "ids": [
       9419
     ],
     "name": "Mith grapple",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -12723,14 +12906,16 @@
     ],
     "name": "Training bow",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 1
   },
   {
     "ids": [
       9706
     ],
     "name": "Training arrows",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -13740,21 +13925,24 @@
     ],
     "name": "Hunters' crossbow",
     "slot": "weapon",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "rangedLevel": 50
   },
   {
     "ids": [
       10158
     ],
     "name": "Kebbit bolts",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 20
   },
   {
     "ids": [
       10159
     ],
     "name": "Long kebbit bolts",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 20
   },
   {
     "ids": [
@@ -13776,7 +13964,8 @@
     ],
     "name": "Willow comp bow",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 20
   },
   {
     "ids": [
@@ -13784,7 +13973,8 @@
     ],
     "name": "Yew comp bow",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 40
   },
   {
     "ids": [
@@ -13792,7 +13982,8 @@
     ],
     "name": "Magic comp bow",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 50
   },
   {
     "ids": [
@@ -15188,7 +15379,9 @@
     ],
     "name": "Dragon arrow",
     "version": "Unpoisoned",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "arrow",
+    "rangedLevel": 60
   },
   {
     "ids": [
@@ -15196,7 +15389,8 @@
     ],
     "name": "Dragon fire arrow",
     "version": "Unlit",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 60
   },
   {
     "ids": [
@@ -15204,7 +15398,8 @@
     ],
     "name": "Dragon fire arrow (lit)",
     "version": "Lit",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 60
   },
   {
     "ids": [
@@ -15212,7 +15407,8 @@
     ],
     "name": "Dragon arrow(p)",
     "version": "Poison",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 60
   },
   {
     "ids": [
@@ -15220,7 +15416,8 @@
     ],
     "name": "Dragon arrow(p+)",
     "version": "Poison+",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 60
   },
   {
     "ids": [
@@ -15228,7 +15425,8 @@
     ],
     "name": "Dragon arrow(p++)",
     "version": "Poison++",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 60
   },
   {
     "ids": [
@@ -15273,7 +15471,9 @@
     "name": "Dark bow",
     "version": "Regular",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "ammoType": "arrow",
+    "rangedLevel": 60
   },
   {
     "ids": [
@@ -15710,7 +15910,8 @@
     ],
     "name": "Cursed goblin bow",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -15766,7 +15967,8 @@
     "name": "New crystal bow (i)",
     "version": "New",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -15775,7 +15977,8 @@
     "name": "Crystal bow full (i)",
     "version": "Full",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -15784,7 +15987,8 @@
     "name": "Crystal bow 9/10 (i)",
     "version": "9/10",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -15793,7 +15997,8 @@
     "name": "Crystal bow 8/10 (i)",
     "version": "8/10",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -15802,7 +16007,8 @@
     "name": "Crystal bow 7/10 (i)",
     "version": "7/10",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -15811,7 +16017,8 @@
     "name": "Crystal bow 6/10 (i)",
     "version": "6/10",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -15820,7 +16027,8 @@
     "name": "Crystal bow 5/10 (i)",
     "version": "5/10",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -15829,7 +16037,8 @@
     "name": "Crystal bow 4/10 (i)",
     "version": "4/10",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -15838,7 +16047,8 @@
     "name": "Crystal bow 3/10 (i)",
     "version": "3/10",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -15847,7 +16057,8 @@
     "name": "Crystal bow 2/10 (i)",
     "version": "2/10",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -15856,7 +16067,8 @@
     "name": "Crystal bow 1/10 (i)",
     "version": "1/10",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -16072,7 +16284,9 @@
     ],
     "name": "Armadyl crossbow",
     "slot": "weapon",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "ammoType": "bolt",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -16396,7 +16610,8 @@
       11875
     ],
     "name": "Broad bolts",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 61
   },
   {
     "ids": [
@@ -17573,7 +17788,9 @@
     ],
     "name": "3rd Age bow",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "ammoType": "arrow",
+    "rangedLevel": 65
   },
   {
     "ids": [
@@ -18098,7 +18315,8 @@
     "name": "Dark bow",
     "version": "Green",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 60
   },
   {
     "ids": [
@@ -18107,7 +18325,8 @@
     "name": "Dark bow",
     "version": "Blue",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 60
   },
   {
     "ids": [
@@ -18116,7 +18335,8 @@
     "name": "Dark bow",
     "version": "Yellow",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 60
   },
   {
     "ids": [
@@ -18125,7 +18345,8 @@
     "name": "Dark bow",
     "version": "White",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 60
   },
   {
     "ids": [
@@ -18157,7 +18378,9 @@
     ],
     "name": "Magic shortbow (i)",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "ammoType": "arrow",
+    "rangedLevel": 50
   },
   {
     "ids": [
@@ -20152,7 +20375,9 @@
     ],
     "name": "Light ballista",
     "slot": "2h",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "ammoType": "javelin",
+    "rangedLevel": 65
   },
   {
     "ids": [
@@ -20160,7 +20385,9 @@
     ],
     "name": "Heavy ballista",
     "slot": "2h",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "ammoType": "javelin",
+    "rangedLevel": 75
   },
   {
     "ids": [
@@ -20168,7 +20395,9 @@
     ],
     "name": "Dragon javelin",
     "version": "Unpoisoned",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "javelin",
+    "rangedLevel": 60
   },
   {
     "ids": [
@@ -20176,7 +20405,8 @@
     ],
     "name": "Dragon javelin(p)",
     "version": "Poison",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 60
   },
   {
     "ids": [
@@ -20184,7 +20414,8 @@
     ],
     "name": "Dragon javelin(p+)",
     "version": "Poison+",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 60
   },
   {
     "ids": [
@@ -20192,7 +20423,8 @@
     ],
     "name": "Dragon javelin(p++)",
     "version": "Poison++",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 60
   },
   {
     "ids": [
@@ -21269,7 +21501,8 @@
     ],
     "name": "Dragon arrow",
     "version": "Last Man Standing",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -21314,7 +21547,8 @@
     "name": "Dark bow",
     "version": "Last Man Standing",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -21821,7 +22055,9 @@
     ],
     "name": "Twisted bow",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "ammoType": "arrow",
+    "rangedLevel": 85
   },
   {
     "ids": [
@@ -21860,7 +22096,9 @@
     ],
     "name": "Dragon hunter crossbow",
     "slot": "weapon",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "ammoType": "bolt",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -22433,7 +22671,8 @@
       21316
     ],
     "name": "Amethyst broad bolts",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 61
   },
   {
     "ids": [
@@ -22441,7 +22680,9 @@
     ],
     "name": "Amethyst javelin",
     "version": "Unpoisoned",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "javelin",
+    "rangedLevel": 50
   },
   {
     "ids": [
@@ -22449,7 +22690,8 @@
     ],
     "name": "Amethyst javelin(p)",
     "version": "Poison",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 50
   },
   {
     "ids": [
@@ -22457,7 +22699,8 @@
     ],
     "name": "Amethyst javelin(p+)",
     "version": "Poison+",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 50
   },
   {
     "ids": [
@@ -22465,7 +22708,8 @@
     ],
     "name": "Amethyst javelin(p++)",
     "version": "Poison++",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 50
   },
   {
     "ids": [
@@ -22473,7 +22717,9 @@
     ],
     "name": "Amethyst arrow",
     "version": "Unpoisoned",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "arrow",
+    "rangedLevel": 50
   },
   {
     "ids": [
@@ -22481,7 +22727,8 @@
     ],
     "name": "Amethyst fire arrow",
     "version": "Unlit",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 50
   },
   {
     "ids": [
@@ -22489,7 +22736,8 @@
     ],
     "name": "Amethyst fire arrow (lit)",
     "version": "Lit",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 50
   },
   {
     "ids": [
@@ -22497,7 +22745,8 @@
     ],
     "name": "Amethyst arrow(p)",
     "version": "Poison",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 50
   },
   {
     "ids": [
@@ -22505,7 +22754,8 @@
     ],
     "name": "Amethyst arrow(p+)",
     "version": "Poison+",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 50
   },
   {
     "ids": [
@@ -22513,7 +22763,8 @@
     ],
     "name": "Amethyst arrow(p++)",
     "version": "Poison++",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 50
   },
   {
     "ids": [
@@ -22933,7 +23184,9 @@
     ],
     "name": "Dragon crossbow",
     "slot": "weapon",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "ammoType": "bolt",
+    "rangedLevel": 64
   },
   {
     "ids": [
@@ -22941,7 +23194,9 @@
     ],
     "name": "Dragon bolts",
     "version": "Unpoisoned",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "bolt",
+    "rangedLevel": 64
   },
   {
     "ids": [
@@ -22949,7 +23204,8 @@
     ],
     "name": "Dragon bolts (p)",
     "version": "Poison",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 64
   },
   {
     "ids": [
@@ -22957,7 +23213,8 @@
     ],
     "name": "Dragon bolts (p+)",
     "version": "Poison+",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 64
   },
   {
     "ids": [
@@ -22965,147 +23222,178 @@
     ],
     "name": "Dragon bolts (p++)",
     "version": "Poison++",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 64
   },
   {
     "ids": [
       21932
     ],
     "name": "Opal dragon bolts (e)",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "bolt",
+    "rangedLevel": 64
   },
   {
     "ids": [
       21934
     ],
     "name": "Jade dragon bolts (e)",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "bolt",
+    "rangedLevel": 64
   },
   {
     "ids": [
       21936
     ],
     "name": "Pearl dragon bolts (e)",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "bolt",
+    "rangedLevel": 64
   },
   {
     "ids": [
       21938
     ],
     "name": "Topaz dragon bolts (e)",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "bolt",
+    "rangedLevel": 64
   },
   {
     "ids": [
       21940
     ],
     "name": "Sapphire dragon bolts (e)",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "bolt",
+    "rangedLevel": 64
   },
   {
     "ids": [
       21942
     ],
     "name": "Emerald dragon bolts (e)",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "bolt",
+    "rangedLevel": 64
   },
   {
     "ids": [
       21944
     ],
     "name": "Ruby dragon bolts (e)",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "bolt",
+    "rangedLevel": 64
   },
   {
     "ids": [
       21946
     ],
     "name": "Diamond dragon bolts (e)",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "bolt",
+    "rangedLevel": 64
   },
   {
     "ids": [
       21948
     ],
     "name": "Dragonstone dragon bolts (e)",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "bolt",
+    "rangedLevel": 64
   },
   {
     "ids": [
       21950
     ],
     "name": "Onyx dragon bolts (e)",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "bolt",
+    "rangedLevel": 64
   },
   {
     "ids": [
       21955
     ],
     "name": "Opal dragon bolts",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 64
   },
   {
     "ids": [
       21957
     ],
     "name": "Jade dragon bolts",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 64
   },
   {
     "ids": [
       21959
     ],
     "name": "Pearl dragon bolts",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 64
   },
   {
     "ids": [
       21961
     ],
     "name": "Topaz dragon bolts",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 64
   },
   {
     "ids": [
       21963
     ],
     "name": "Sapphire dragon bolts",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 64
   },
   {
     "ids": [
       21965
     ],
     "name": "Emerald dragon bolts",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 64
   },
   {
     "ids": [
       21967
     ],
     "name": "Ruby dragon bolts",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 64
   },
   {
     "ids": [
       21969
     ],
     "name": "Diamond dragon bolts",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 64
   },
   {
     "ids": [
       21971
     ],
     "name": "Dragonstone dragon bolts",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 64
   },
   {
     "ids": [
       21973
     ],
     "name": "Onyx dragon bolts",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 64
   },
   {
     "ids": [
@@ -23669,7 +23957,8 @@
     ],
     "name": "Starter bow",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "firesOwnAmmo": true
   },
   {
     "ids": [
@@ -23894,7 +24183,9 @@
     "name": "Craw's bow (u)",
     "version": "Uncharged",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 60,
+    "firesOwnAmmo": true
   },
   {
     "ids": [
@@ -23903,7 +24194,9 @@
     "name": "Craw's bow",
     "version": "Charged",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 60,
+    "firesOwnAmmo": true
   },
   {
     "ids": [
@@ -24864,7 +25157,8 @@
     ],
     "name": "Rain bow",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -25086,7 +25380,8 @@
     "name": "Rune crossbow",
     "version": "Last Man Standing",
     "slot": "weapon",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "rangedLevel": 61
   },
   {
     "ids": [
@@ -25119,7 +25414,8 @@
     "name": "Armadyl crossbow",
     "version": "Last Man Standing",
     "slot": "weapon",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -25207,7 +25503,8 @@
     "name": "Heavy ballista",
     "version": "Last Man Standing",
     "slot": "2h",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "rangedLevel": 75
   },
   {
     "ids": [
@@ -25578,7 +25875,8 @@
     ],
     "name": "Corrupted bow (basic)",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "firesOwnAmmo": true
   },
   {
     "ids": [
@@ -25586,7 +25884,8 @@
     ],
     "name": "Corrupted bow (attuned)",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "firesOwnAmmo": true
   },
   {
     "ids": [
@@ -25594,7 +25893,8 @@
     ],
     "name": "Corrupted bow (perfected)",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "firesOwnAmmo": true
   },
   {
     "ids": [
@@ -25755,7 +26055,8 @@
     ],
     "name": "Crystal bow (basic)",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "firesOwnAmmo": true
   },
   {
     "ids": [
@@ -25763,7 +26064,8 @@
     ],
     "name": "Crystal bow (attuned)",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "firesOwnAmmo": true
   },
   {
     "ids": [
@@ -25771,7 +26073,8 @@
     ],
     "name": "Crystal bow (perfected)",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "firesOwnAmmo": true
   },
   {
     "ids": [
@@ -25907,7 +26210,9 @@
     "name": "Crystal bow",
     "version": "Active",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 70,
+    "firesOwnAmmo": true
   },
   {
     "ids": [
@@ -25916,7 +26221,8 @@
     "name": "Crystal bow (inactive)",
     "version": "Inactive",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -26089,7 +26395,9 @@
     "name": "Crystal bow",
     "version": "New",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 70,
+    "firesOwnAmmo": true
   },
   {
     "ids": [
@@ -27246,7 +27554,8 @@
       24721
     ],
     "name": "Hallowed grapple",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 1
   },
   {
     "ids": [
@@ -29224,7 +29533,8 @@
     "name": "Bow of Faerdhinen (inactive)",
     "version": "Inactive",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 80
   },
   {
     "ids": [
@@ -29233,7 +29543,10 @@
     "name": "Bow of Faerdhinen",
     "version": "Charged",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "ammoType": "arrow",
+    "rangedLevel": 80,
+    "firesOwnAmmo": true
   },
   {
     "ids": [
@@ -29241,7 +29554,9 @@
     ],
     "name": "Bow of Faerdhinen (c)",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 80,
+    "firesOwnAmmo": true
   },
   {
     "ids": [
@@ -29313,7 +29628,9 @@
     "name": "Bow of Faerdhinen (c)",
     "version": "Ithell",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 80,
+    "firesOwnAmmo": true
   },
   {
     "ids": [
@@ -29322,7 +29639,9 @@
     "name": "Bow of Faerdhinen (c)",
     "version": "Iorwerth",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 80,
+    "firesOwnAmmo": true
   },
   {
     "ids": [
@@ -29331,7 +29650,9 @@
     "name": "Bow of Faerdhinen (c)",
     "version": "Trahaearn",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 80,
+    "firesOwnAmmo": true
   },
   {
     "ids": [
@@ -29340,7 +29661,9 @@
     "name": "Bow of Faerdhinen (c)",
     "version": "Cadarn",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 80,
+    "firesOwnAmmo": true
   },
   {
     "ids": [
@@ -29349,7 +29672,9 @@
     "name": "Bow of Faerdhinen (c)",
     "version": "Crwys",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 80,
+    "firesOwnAmmo": true
   },
   {
     "ids": [
@@ -29358,7 +29683,9 @@
     "name": "Bow of Faerdhinen (c)",
     "version": "Meilyr",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 80,
+    "firesOwnAmmo": true
   },
   {
     "ids": [
@@ -29367,7 +29694,9 @@
     "name": "Bow of Faerdhinen (c)",
     "version": "Amlodd",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 80,
+    "firesOwnAmmo": true
   },
   {
     "ids": [
@@ -29444,7 +29773,8 @@
     ],
     "name": "Dragon hunter crossbow (t)",
     "slot": "weapon",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -29452,7 +29782,8 @@
     ],
     "name": "Dragon hunter crossbow (b)",
     "slot": "weapon",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -29802,7 +30133,9 @@
     ],
     "name": "Zaryte crossbow",
     "slot": "weapon",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "ammoType": "bolt",
+    "rangedLevel": 80
   },
   {
     "ids": [
@@ -30006,7 +30339,8 @@
     ],
     "name": "Rune crossbow (or)",
     "slot": "weapon",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "rangedLevel": 61
   },
   {
     "ids": [
@@ -30296,7 +30630,8 @@
     ],
     "name": "Heavy ballista (or)",
     "slot": "2h",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "rangedLevel": 75
   },
   {
     "ids": [
@@ -31754,7 +32089,8 @@
     "name": "Zaryte crossbow",
     "version": "Last Man Standing",
     "slot": "weapon",
-    "category": "crossbow"
+    "category": "crossbow",
+    "rangedLevel": 80
   },
   {
     "ids": [
@@ -31763,7 +32099,8 @@
     "name": "Bow of Faerdhinen (c)",
     "version": "Last Man Standing",
     "slot": "2h",
-    "category": "bow"
+    "category": "bow",
+    "firesOwnAmmo": true
   },
   {
     "ids": [
@@ -31772,7 +32109,9 @@
     "name": "Light ballista",
     "version": "Last Man Standing",
     "slot": "2h",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "ammoType": "javelin",
+    "rangedLevel": 65
   },
   {
     "ids": [
@@ -31805,7 +32144,8 @@
     ],
     "name": "Opal dragon bolts (e)",
     "version": "Last Man Standing",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 64
   },
   {
     "ids": [
@@ -32652,7 +32992,9 @@
     "name": "Venator bow",
     "version": "Charged",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "ammoType": "arrow",
+    "rangedLevel": 80
   },
   {
     "ids": [
@@ -32661,7 +33003,9 @@
     "name": "Venator bow (uncharged)",
     "version": "Uncharged",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "ammoType": "arrow",
+    "rangedLevel": 80
   },
   {
     "ids": [
@@ -32696,7 +33040,9 @@
     "name": "Webweaver bow (u)",
     "version": "Uncharged",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 70,
+    "firesOwnAmmo": true
   },
   {
     "ids": [
@@ -32705,7 +33051,9 @@
     "name": "Webweaver bow",
     "version": "Charged",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 70,
+    "firesOwnAmmo": true
   },
   {
     "ids": [
@@ -33404,7 +33752,9 @@
     ],
     "name": "Dark bow (bh)",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "ammoType": "arrow",
+    "rangedLevel": 60
   },
   {
     "ids": [
@@ -33711,7 +34061,9 @@
     ],
     "name": "Dragon crossbow (cr)",
     "slot": "weapon",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "ammoType": "bolt",
+    "rangedLevel": 64
   },
   {
     "ids": [
@@ -34268,7 +34620,9 @@
     ],
     "name": "Corrupted twisted bow",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "ammoType": "arrow",
+    "rangedLevel": 70
   },
   {
     "ids": [
@@ -34654,7 +35008,9 @@
     ],
     "name": "Bone shortbow",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "ammoType": "arrow",
+    "rangedLevel": 50
   },
   {
     "ids": [
@@ -34757,21 +35113,24 @@
     ],
     "name": "Hunters' sunlight crossbow",
     "slot": "weapon",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "rangedLevel": 66
   },
   {
     "ids": [
       28872
     ],
     "name": "Sunlight antler bolts",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 50
   },
   {
     "ids": [
       28878
     ],
     "name": "Moonlight antler bolts",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 50
   },
   {
     "ids": [
@@ -34894,7 +35253,8 @@
       28991
     ],
     "name": "Atlatl dart",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "atlatl dart"
   },
   {
     "ids": [
@@ -34910,7 +35270,8 @@
     ],
     "name": "Eclipse atlatl",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "ammoType": "atlatl dart"
   },
   {
     "ids": [
@@ -35410,7 +35771,8 @@
     ],
     "name": "Scorching bow",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 77
   },
   {
     "ids": [
@@ -35426,7 +35788,9 @@
     ],
     "name": "Corrupted dark bow",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "ammoType": "arrow",
+    "rangedLevel": 60
   },
   {
     "ids": [
@@ -35466,7 +35830,9 @@
     ],
     "name": "Dark bow (Deadman)",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "ammoType": "arrow",
+    "rangedLevel": 60
   },
   {
     "ids": [
@@ -36879,7 +37245,9 @@
     "name": "Echo venator bow",
     "version": "Charged",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "ammoType": "arrow",
+    "rangedLevel": 80
   },
   {
     "ids": [
@@ -36888,7 +37256,9 @@
     "name": "Echo venator bow (uncharged)",
     "version": "Uncharged",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "ammoType": "arrow",
+    "rangedLevel": 80
   },
   {
     "ids": [
@@ -37368,14 +37738,18 @@
       30694
     ],
     "name": "Castle wars arrow",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "arrow",
+    "rangedLevel": 60
   },
   {
     "ids": [
       30696
     ],
     "name": "Castle wars bolts",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "bolt",
+    "rangedLevel": 64
   },
   {
     "ids": [
@@ -38052,7 +38426,9 @@
     "name": "Bow of Faerdhinen (c)",
     "version": "deadman",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "rangedLevel": 80,
+    "firesOwnAmmo": true
   },
   {
     "ids": [
@@ -38524,7 +38900,9 @@
     ],
     "name": "Nature's recurve",
     "slot": "2h",
-    "category": "Bow"
+    "category": "Bow",
+    "ammoType": "arrow",
+    "rangedLevel": 80
   },
   {
     "ids": [
@@ -38547,7 +38925,8 @@
     ],
     "name": "King's barrage",
     "slot": "2h",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "rangedLevel": 80
   },
   {
     "ids": [
@@ -38902,7 +39281,9 @@
     "name": "Dragon crossbow",
     "version": "Last Man Standing",
     "slot": "weapon",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "ammoType": "bolt",
+    "rangedLevel": 64
   },
   {
     "ids": [
@@ -38917,63 +39298,76 @@
       33553
     ],
     "name": "Seeking bronze arrow",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 1
   },
   {
     "ids": [
       33559
     ],
     "name": "Seeking iron arrow",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 1
   },
   {
     "ids": [
       33565
     ],
     "name": "Seeking steel arrow",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 5
   },
   {
     "ids": [
       33571
     ],
     "name": "Seeking mithril arrow",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 20
   },
   {
     "ids": [
       33577
     ],
     "name": "Seeking adamant arrow",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "arrow",
+    "rangedLevel": 30
   },
   {
     "ids": [
       33583
     ],
     "name": "Seeking rune arrow",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "arrow",
+    "rangedLevel": 40
   },
   {
     "ids": [
       33589
     ],
     "name": "Seeking amethyst arrow",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "arrow",
+    "rangedLevel": 50
   },
   {
     "ids": [
       33595
     ],
     "name": "Seeking dragon arrow",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "arrow",
+    "rangedLevel": 60
   },
   {
     "ids": [
       33601
     ],
     "name": "Seeking broad arrows",
-    "slot": "ammo"
+    "slot": "ammo",
+    "rangedLevel": 50
   },
   {
     "ids": [
@@ -39671,42 +40065,54 @@
     ],
     "name": "Ascension crossbows",
     "slot": "2h",
-    "category": "Crossbow"
+    "category": "Crossbow",
+    "ammoType": "bolt",
+    "rangedLevel": 80
   },
   {
     "ids": [
       34684
     ],
     "name": "Ascension bolts",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "bolt",
+    "rangedLevel": 80
   },
   {
     "ids": [
       34690
     ],
     "name": "Diamond ascension bolts",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "bolt",
+    "rangedLevel": 80
   },
   {
     "ids": [
       34696
     ],
     "name": "Diamond ascension bolts (e)",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "bolt",
+    "rangedLevel": 80
   },
   {
     "ids": [
       34702
     ],
     "name": "Onyx ascension bolts",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "bolt",
+    "rangedLevel": 80
   },
   {
     "ids": [
       34708
     ],
     "name": "Onyx ascension bolts (e)",
-    "slot": "ammo"
+    "slot": "ammo",
+    "ammoType": "bolt",
+    "rangedLevel": 80
   },
   {
     "ids": [

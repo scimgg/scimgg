@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { deriveVictoryStats } from '../../../components/VictoryModalStats';
 import { isNpcTargetable, type NpcActor } from '../../../core/actors/NpcActor';
 import { chebyshevDistanceToRect } from '../../../core/combat/chebyshevDistance';
+import { JUSTICIAR_SET } from '../../../core/combat/wornDamageReduction';
 import {
   clearResolvedArenaConfigs,
   getArenaAllowUnboundedFallback,
@@ -3584,6 +3585,18 @@ describe('Verzik Phase 2 combat', () => {
     expect(engine.playerPosition).toEqual(escapeTile);
   });
 
+  // /w/Justiciar_armour: a +450 crush bonus takes 450/3,000 off a crush hit.
+  it('reduces the stomp, a crush attack, by the full Justiciar set', () => {
+    const engine = setup({ start: 'phase-two-combat', tile: [31, 26], roll: () => 0.999 });
+    engine.setEquipment(JUSTICIAR_SET);
+    const player = engine['worldState'].getPlayer()!;
+    player.equipmentStats = { ...player.equipmentStats, defenceCrush: 450 };
+    advance(engine, 4);
+    expect(engine.getDamageHistory()).toEqual([
+      expect.objectContaining({ source: 'Verzik bounce', baseDamage: 82, effectiveDamage: Math.floor(82 * 0.85) }),
+    ]);
+  });
+
   it('keeps the player on the cabbage mark through five ticks of bounce recovery', () => {
     // A:t21–27 misses the bounce, then takes cabbage damage despite clicking away at +5.
     // E:t165/167 accepts a prayer switch during recovery.
@@ -4072,13 +4085,43 @@ describe('Verzik Phase 2 combat', () => {
     expect(engine.getState().npcs.find(({ npcTypeId }) => npcTypeId === 8385)?.spawnTick).toBe(spawn);
   });
 
+  // A hit is absorbed by the tick it lands on, so a slower attack counts again sooner.
+  it.each([
+    { name: 'a whip', weapon: 4151, delay: 1 },
+    { name: 'a trident', weapon: 11905, delay: 3 },
+  ])('projects damage with $name again from the launch that lands after the last healing tick', ({ weapon, delay }) => {
+    const engine = setup({ start: 'phase-two-combat', mechanics: { infiniteHealth: true }, roll: () => 0 });
+    engine.setBossHp(900);
+    engine.setEquipment({ weapon });
+    const spawn = 3;
+    // "summon +10 heals, +11 takes damage again" (RED_HEALING_END_OFFSET).
+    const until = spawn + 11;
+    advance(engine, spawn);
+    const counts: number[] = [];
+    for (let tick = spawn + 1; tick <= until + 1; tick++) {
+      advance(engine, tick);
+      if ((engine.getAdjustedTheoreticalDps()?.maxHit ?? 0) > 0) counts.push(tick);
+    }
+    expect(counts[0]).toBe(until - delay);
+    // The attack itself takes that long to land.
+    engine.applyAction({ type: 'attackTarget', targetId: VERZIK_ACTOR_ID });
+    const launched = () => engine['worldState'].pendingHits.find(({ sourceId }) => sourceId === 'player');
+    while (launched() === undefined && engine.currentTick < until + 8) advance(engine, engine.currentTick + 1);
+    const hit = launched();
+    expect(hit && hit.impactTick - hit.launchTick).toBe(delay);
+  });
+
   it('starts the Matomenos wandering three ticks after spawning and stops it at absorption', () => {
     const engine = setup({ start: 'phase-two-combat', mechanics: { infiniteHealth: true }, roll: () => 0 });
     engine.setBossHp(900);
     const red = () => engine.getState().npcs.find(({ spawnTick, npcTypeId }) => npcTypeId === 8385 && spawnTick === 3)!;
     const firstStep = 3 + MATOMENOS_CAPTURE.firstStepTick - MATOMENOS_CAPTURE.spawnTick;
+    advance(engine, 2);
+    expect(engine.getAdjustedTheoreticalDps()?.maxHit).toBeGreaterThan(0);
     advance(engine, firstStep - 1);
     expect(red().position).toEqual([27, 26]);
+    // Every hit on her heals her while they are up, so an attack projects as none.
+    expect(engine.getAdjustedTheoreticalDps()).toMatchObject({ maxHit: 0, dps: 0 });
     advance(engine, firstStep);
     expect(red().position).toEqual([26, 25]);
     const absorb = 3 + MATOMENOS_CAPTURE.absorbTick - MATOMENOS_CAPTURE.spawnTick;
@@ -5197,8 +5240,7 @@ describe('Verzik add stats', () => {
     expect(nylo.formulaStats).toMatchObject({
       poisonResistance: 100,
       elementalWeakness: { element: 'fire', percent: 15 },
-      // Not the infoboxes' 0.
-      levels: { attack: 1, strength: 1, defence: 1, ranged: 1, magic: 1 },
+      levels: { attack: 0, strength: 0, defence: 0, ranged: 0, magic: 0 },
     });
     expect(web.formulaStats?.poisonResistance).toBeUndefined();
     expect(web.formulaStats?.elementalWeakness).toBeUndefined();

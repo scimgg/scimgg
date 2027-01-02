@@ -5,6 +5,7 @@
  * AttackStyle.java / WeaponType.
  */
 import { BONE_DAGGER_IDS, DRAGON_DAGGER_IDS, forEachId } from '../data/daggers';
+import { findEquipmentCatalogItem } from '../data/equipmentCatalog';
 import { getEquipmentCombatBaseId } from '../data/equipmentCombatFamilies';
 import { getSpellCastInfo } from '../data/spellCatalog';
 import { DEFAULT_SPELLBOOK, type SpellbookType } from './spellbook';
@@ -163,7 +164,8 @@ export const WEAPON_CATEGORIES: Record<string, WeaponCategory> = {
     styles: [
       { name: 'Pound', attackType: 'Crush', combatStyle: 'Accurate', icon: 'spiked_pound.png' },
       { name: 'Pummel', attackType: 'Crush', combatStyle: 'Aggressive', icon: 'spiked_pummel.png' },
-      { name: 'Spike', attackType: 'Stab', combatStyle: 'Aggressive', icon: 'spiked_spike.png' },
+      // By the wiki's DPS calculator alone: docs/research/dps-calculator-comparison.md.
+      { name: 'Spike', attackType: 'Stab', combatStyle: 'Controlled', icon: 'spiked_spike.png' },
       { name: 'Block', attackType: 'Crush', combatStyle: 'Defensive', icon: 'spiked_block.png' },
     ],
   },
@@ -249,6 +251,16 @@ export const WEAPON_CATEGORIES: Record<string, WeaponCategory> = {
       { name: 'Spell', attackType: 'Magic', combatStyle: 'Defensive Casting' },
     ],
   },
+  // Accurate, Aggressive and Defensive are the cache's combat styles for it (enum 3908, category 13), and crush is the
+  // best attack bonus of every weapon in it that has one. Its style names and icons are the staff's (assumed).
+  polestaff: {
+    name: 'Polestaff',
+    styles: [
+      { name: 'Bash', attackType: 'Crush', combatStyle: 'Accurate', icon: 'staff_bash.png' },
+      { name: 'Pound', attackType: 'Crush', combatStyle: 'Aggressive', icon: 'staff_pound.png' },
+      { name: 'Focus', attackType: 'Crush', combatStyle: 'Defensive', icon: 'staff_focus.png' },
+    ],
+  },
   powered_staff: {
     name: 'Powered Staff',
     styles: [
@@ -269,7 +281,10 @@ export const WEAPON_CATEGORIES: Record<string, WeaponCategory> = {
   },
 };
 
-/** The live client derives this from Varbit 357 (Enum 3908); this static table stands in for it. */
+/**
+ * The live client derives this from Varbit 357 (Enum 3908); this static table stands in for it. A weapon
+ * with no row takes its equipment catalog category ({@link CATALOG_CATEGORY_KEYS}).
+ */
 export const ITEM_WEAPON_CATEGORY: Record<number, string> = {
   29594: 'staff',
 
@@ -337,7 +352,7 @@ export const ITEM_WEAPON_CATEGORY: Record<number, string> = {
   29000: 'bow',
   29591: 'bow', // Scorching bow
   // Webweaver bow, charged (/w/Webweaver_bow, rev 15309891): CombatStyles Bow, speed 4, range 9. It
-  // makes its own arrows. The uncharged bow (27652) cannot fire and stays uncategorized.
+  // makes its own arrows. The uncharged bow (27652) cannot fire (`weaponAttackGap`).
   27655: 'bow',
 
   9185: 'crossbow',
@@ -392,9 +407,7 @@ export const ITEM_WEAPON_CATEGORY: Record<number, string> = {
 
   6914: 'staff',
   4675: 'staff', // Ancient staff
-  11791: 'staff', // Staff of the dead
   21006: 'staff',
-  22296: 'staff', // Staff of light
   // Nightmare, Volatile and Eldritch Nightmare staves: Staff combat styles, 5-tick casts
   // (/w/Nightmare_staff, /w/Eldritch_Nightmare_staff). The Harmonised staff's 4-tick standard
   // autocasts (/w/Harmonised_Nightmare_staff, rev 15344005) are `getSpellCastSpeed`'s.
@@ -412,8 +425,8 @@ export const ITEM_WEAPON_CATEGORY: Record<number, string> = {
   // Blue Moon spear (/w/Blue_Moon_spear, rev 15355018): CombatStyles Bladed Staff, speed 5, range 1.
   // 29849, its Last Man Standing copy, is aliased to it in itemAliases.json, but that alias does not
   // reach `getEquipmentCombatBaseId`, so it needs its own row. It swings like the spear; its special
-  // is unsupported (`registry.ts`). The Staff of the dead family, also bladed staves (/w/Bladed_staff),
-  // stays on `staff` above.
+  // is unsupported (`registry.ts`). The Staff of the dead family are bladed staves too
+  // (/w/Bladed_staff, rev 15355048); the catalog says so, so they need no row.
   28988: 'bladed_staff',
   29849: 'bladed_staff',
 
@@ -467,6 +480,24 @@ export const ITEM_WEAPON_CATEGORY: Record<number, string> = {
 
   21015: 'bulwark', // Dinh's bulwark
 };
+
+/**
+ * By the equipment catalog's name for it, lower-cased as its Last Man Standing rows are. Unarmed is what a weapon without
+ * a category already is. The styles alone do not make a weapon attack: `weaponAttackGap` refuses one whose ammunition or
+ * max hit we do not know.
+ */
+const CATALOG_CATEGORY_KEYS: ReadonlyMap<string, string> = new Map(
+  Object.entries(WEAPON_CATEGORIES)
+    .filter(([key]) => key !== 'unarmed')
+    .map(([key, { name }]) => [name.toLowerCase(), key]),
+);
+
+function catalogWeaponCategoryKey(weaponId: number): string | undefined {
+  const item = findEquipmentCatalogItem(weaponId);
+  return item?.slot === 'weapon' && item.category !== undefined
+    ? CATALOG_CATEGORY_KEYS.get(item.category.toLowerCase())
+    : undefined;
+}
 
 export interface AutocastSpellInfo {
   name: string;
@@ -604,7 +635,9 @@ export function resolveActiveSpell({
 }
 
 export function findWeaponCategoryKey(weaponId: number | undefined): string | undefined {
-  return weaponId === undefined ? undefined : ITEM_WEAPON_CATEGORY[getEquipmentCombatBaseId(weaponId)];
+  if (weaponId === undefined) return undefined;
+  const baseId = getEquipmentCombatBaseId(weaponId);
+  return ITEM_WEAPON_CATEGORY[baseId] ?? catalogWeaponCategoryKey(baseId);
 }
 
 export function getWeaponCategoryKey(weaponId: number | undefined): string {

@@ -89,6 +89,40 @@ describe('monsterData', () => {
     expect(row(14709)).toEqual({ hitpoints: 675, attackSpeed: 6 });
   });
 
+  // The infobox's `assigned by` (/w/Slayer_task): the masters who assign a task covering it. /w/Boss_Slayer
+  // (rev 15412874) names the Doom of Mokhaiotl, Sol Heredit, Yama and all raids as never covered.
+  it.each([
+    ['Zulrah', [2042, 2043, 2044], true],
+    ['Snakeling', [2045, 2046], undefined],
+    ['General Graardor (Bosses) and his sergeants (Goblins)', [2215, 2216, 2217, 2218], true],
+    ['the Inferno (TzHaar)', [7691, 7692, 7693, 7694, 7695, 7696, 7697, 7702, 7703, 7704, 7705, 7706, 7708], true],
+    ['Great Olm', [7553, 7554, 7555], undefined],
+    ['the Theatre of Blood', [8340, 8388, 8372, 8374, 8381, 8382, 8383, 8384, 8385], undefined],
+    ["Tumeken's Warden", [11762], undefined],
+    ['the Fortis Colosseum', [12810, 12811, 12812, 12814, 12815, 12816, 12817, 12818, 12819, 12821], undefined],
+    ['Yama and his void flares', [14176, 14179], undefined],
+    ['the Doom of Mokhaiotl', [14707, 14708, 14709], undefined],
+  ])('gives %s its Slayer task eligibility', (_name, npcIds, eligible) => {
+    for (const npcId of npcIds) expect(requireMonsterFormulaStats(npcId).slayerTaskEligible).toBe(eligible);
+  });
+
+  it('names every monster immune to thralls', () => {
+    const immune = monsters.filter((monster) => monster.immunities.thrall).map((monster) => monster.name);
+    expect(new Set(immune)).toEqual(new Set(['Duke Sucellus', 'Sol Heredit', 'Doom of Mokhaiotl (Shielded)']));
+    expect(requireMonsterFormulaStats(12821).immuneToThralls).toBe(true);
+    expect(requireMonsterFormulaStats(14176)).not.toHaveProperty('immuneToThralls');
+  });
+
+  // A sync that reads the wiki's "Poison" as 0 would let these take venom.
+  it('keeps the NPCs that turn venom into poison apart from those without resistance', () => {
+    const converts = (stats: ReturnType<typeof getMonsterFormulaStats>) => stats?.venomResistance;
+    expect(converts(getMonsterFormulaStats(12191, { hitpoints: 1697 }))).toBe('Poison'); // Awakened Duke
+    expect(converts(getMonsterFormulaStats(12214, 'Awakened'))).toBe('Poison'); // the Leviathan
+    for (const npcId of [14707, 14709]) expect(converts(getMonsterFormulaStats(npcId, 'Delve 8'))).toBe('Poison');
+    expect(converts(getMonsterFormulaStats(14708, 'Delve 8'))).toBe(100);
+    expect(converts(getMonsterFormulaStats(2216))).toBe(0);
+  });
+
   it('fails on a version the data does not have instead of falling back to another', () => {
     expect(() => requireMonsterFormulaStats(11762, 'Delve 8')).toThrow('NPC 11762 (Delve 8)');
   });

@@ -37,8 +37,12 @@ interface MonsterEntry {
   readonly immunities: {
     burn: NpcBurnImmunity | null;
     poison: number;
+    venom: number | 'Poison';
     freeze: number;
+    thrall: boolean;
   };
+  /** A Slayer master assigns a task that covers it; only on the rows where one does. */
+  readonly slayerTask?: true;
   readonly attributes: readonly string[];
   readonly elementalWeakness?: { readonly element: SpellElement; readonly percent: number };
 }
@@ -79,7 +83,10 @@ export function getMonsterFormulaStats(
     burnImmunity: m.immunities.burn,
     freezeResistance: m.immunities.freeze,
     poisonResistance: m.immunities.poison,
+    venomResistance: m.immunities.venom,
     attributes: m.attributes,
+    ...(m.slayerTask === undefined ? {} : { slayerTaskEligible: m.slayerTask }),
+    ...(m.immunities.thrall ? { immuneToThralls: true } : {}),
     ...(m.elementalWeakness === undefined ? {} : { elementalWeakness: m.elementalWeakness }),
     levels: {
       attack: m.levels.attack,

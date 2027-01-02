@@ -222,7 +222,12 @@ export const EQUIPMENT_COMBAT_FAMILIES: readonly EquipmentCombatFamily[] = [
   },
   {
     baseId: 11865,
-    variantIds: [19641, 19645, 19649, 21266, 21890, 23075, 24444, 25900, 25906, 25912, 29818, 33068, 33439, 33445],
+    variantIds: [
+      19641, 19645, 19649, 21266, 21890, 23075, 24444, 25900, 25906, 25912, 29818, 33068, 33439, 33445,
+      // V's helm: no recolor, and its stats are its own, but on a task it is an imbued Slayer helmet, by the wiki's DPS
+      // calculator alone (compared as a black box, 1 January 2027). Its imbue source is arbitrary.
+      33247,
+    ],
   },
   {
     baseId: 25177,

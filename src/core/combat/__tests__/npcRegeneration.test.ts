@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { NpcActor } from '../../actors/NpcActor';
 import { WorldState } from '../../WorldState';
-import { advanceNpcHitpointRegen } from '../npcRegeneration';
+import { advanceNpcRegeneration } from '../npcRegeneration';
 
 function makeNpc(hp: number, hitpointRegenIntervalTicks?: number | false): NpcActor {
   return {
@@ -40,13 +40,13 @@ function register(npc: NpcActor, tick: number): WorldState {
 function hpTrace(npc: NpcActor, from: number, to: number): Map<number, number> {
   const trace = new Map<number, number>();
   for (let tick = from; tick <= to; tick++) {
-    advanceNpcHitpointRegen(npc, tick);
+    advanceNpcRegeneration(npc, tick);
     trace.set(tick, npc.vitals.hp);
   }
   return trace;
 }
 
-describe('NPC hitpoint regeneration', () => {
+describe('NPC regeneration', () => {
   it('heals 1 HP one hundred ticks after the tick following its addition, then every 100 ticks', () => {
     const npc = makeNpc(400);
     register(npc, 7);
@@ -107,5 +107,32 @@ describe('NPC hitpoint regeneration', () => {
     register(dead, 0);
     dead.alive = false;
     expect(hpTrace(dead, 0, 300).get(300)).toBe(400);
+  });
+
+  // /w/Temporary_skill_drain: "Stats are restored at a rate of 1 per 60 seconds"; not a bonus drain.
+  it('restores a level of every drained stat each interval, held health or not, but not Magic Defence', () => {
+    const held = { role: 'boss' as const, bossHealthHeld: true as const };
+    for (const npc of [makeNpc(400), { ...makeNpc(400), ...held } as NpcActor]) {
+      npc.debuffs = { defenceDrain: 30, attackDrain: 1, magicDrain: 2, magicDefenceDrain: 40, boundUntilTick: 9 };
+      register(npc, 0);
+      hpTrace(npc, 0, 100);
+      expect(npc.debuffs).toMatchObject({ defenceDrain: 30, attackDrain: 1, magicDrain: 2 });
+      hpTrace(npc, 101, 301);
+      expect(npc.debuffs).toEqual({
+        defenceDrain: 27,
+        attackDrain: 0,
+        magicDrain: 0,
+        magicDefenceDrain: 40,
+        boundUntilTick: 9,
+      });
+    }
+  });
+
+  it('keeps the drains of an NPC that opts out of the clock', () => {
+    const npc = makeNpc(400, false);
+    npc.debuffs = { defenceDrain: 30 };
+    register(npc, 0);
+    hpTrace(npc, 0, 300);
+    expect(npc.debuffs.defenceDrain).toBe(30);
   });
 });

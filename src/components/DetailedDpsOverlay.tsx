@@ -1,5 +1,6 @@
 import type React from 'react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { readoutTarget } from '../core/combat/readoutTarget';
 import type { SimulationEngine } from '../core/SimulationEngine';
 import type { SpellElement } from '../data/spellCatalog';
 import type { UIPosition } from '../hooks/usePersistedSettings';
@@ -107,7 +108,7 @@ type DetailedDpsOverlayProps = {
   readonly overlayScale?: number;
   readonly engine: SimulationEngine | null;
   readonly dpsProjection?: ReturnType<SimulationEngine['getAdjustedTheoreticalDps']>;
-  readonly simulationState: Pick<SimulationState, 'attackTarget' | 'npcs'>;
+  readonly simulationState: Pick<SimulationState, 'attackTarget' | 'lastAttackTarget' | 'npcs' | 'currentTick'>;
   readonly visible: boolean;
   readonly showDetails?: boolean;
   readonly position?: UIPosition | null;
@@ -146,9 +147,7 @@ export const DetailedDpsOverlay: React.FC<DetailedDpsOverlayProps> = ({
   }, [visible, measuredHeight, onHeightChange]);
   if (!visible) return null;
 
-  const target =
-    simulationState.npcs.find((npc) => npc.id === simulationState.attackTarget) ??
-    simulationState.npcs.find((npc) => npc.role === 'boss');
+  const target = readoutTarget(simulationState.npcs, simulationState, simulationState.currentTick);
   const calculation = dpsProjection === undefined ? (engine?.getAdjustedTheoreticalDps() ?? null) : dpsProjection;
 
   let body: React.ReactNode;
@@ -209,8 +208,8 @@ export const DetailedDpsOverlay: React.FC<DetailedDpsOverlayProps> = ({
             <span className="detailed-dps__unit">dps</span>
           </div>
           <p className="detailed-dps__formula">
-            {formatDamage(calculation.expectedAppliedDamagePerAttack)} damage ÷ {calculation.attackSpeedTicks} ticks (
-            {calculation.attackIntervalSeconds.toFixed(2)}s)
+            {formatDamage(calculation.expectedAppliedDamagePerAttack)} damage ÷{' '}
+            {Number(calculation.attackSpeedTicks.toFixed(2))} ticks ({calculation.attackIntervalSeconds.toFixed(2)}s)
           </p>
         </div>
 

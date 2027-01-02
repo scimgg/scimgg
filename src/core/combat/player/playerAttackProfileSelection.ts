@@ -1,8 +1,8 @@
 import type { BoltEffectKind } from '../../../data/enchantedBolts';
 import { getEquipmentCombatBaseId } from '../../../data/equipmentCombatFamilies';
-import { getSpellCastInfo } from '../../../data/spellCatalog';
 import type { CombatStyle } from '../../../types/attackStyles';
 import type { Raid } from '../../../types/raid';
+import { isDragonArrow } from '../ammoCompatibility';
 import type { ResolvedAttackResources } from '../attackResources';
 import type { WeaponMotion } from '../attackTypes';
 import { CALC_GAPS } from '../combatGaps';
@@ -25,6 +25,7 @@ import { SANGUINESTI_PROC_CHANCE, SANGUINESTI_PROC_DAMAGE, SANGUINESTI_STAFF } f
 import {
   CRYSTAL_ARMOUR_BOW_IDS,
   DRAGON_HUNTER_CROSSBOW_ID,
+  isDemonbaneSpell,
   type OrdinaryModifierInput,
   type OrdinaryModifierStages,
   ordinaryModifierStages,
@@ -32,20 +33,23 @@ import {
 import { isolatedScytheMaximumFractions, isScythe, type ScytheMaximumFractions } from './scythe';
 import { SOULREAPER_MAX_STACKS } from './soulreaper';
 import { getSpecialAttackDef } from './specialAttacks/registry';
-import { isTwinflameDoubleCast, isTwinflameStaff, TWINFLAME_ACCURACY, TWINFLAME_SECOND_HIT } from './twinflame';
+import { isTwinflameDoubleCast, TWINFLAME_SECOND_HIT } from './twinflame';
 
 const DUAL_MACUAHUITL_IDS: ReadonlySet<number> = new Set([28997, 29850]);
 const SCORCHING_BOW_IDS: ReadonlySet<number> = new Set([29591]);
-/** Unmodeled dragonbane weapons that still fail closed against dragons (Dragon hunter wand spell passive). */
-const DRAGONBANE_WEAPON_IDS: ReadonlySet<number> = new Set([30070]);
 const ECLIPSE_ATLATL_IDS: ReadonlySet<number> = new Set([29000, 29851]);
 /**
  * Tonalztics of Ralos, charged (/w/Tonalztics_of_Ralos, rev 15368852): "it hits a target for 0-75% of
  * the player's maximum ranged hit. When charged, the weapon will hit twice, with two independent
  * damage rolls". Charges are not tracked, so it is always charged; the uncharged glaive is not offered.
+ * The article gives the 75% no rounding; that it rounds up is the wiki's DPS calculator's alone.
  */
 const TONALZTICS_ID = 28922;
-const TONALZTICS_MAXIMUM: FormulaRatio = { numerator: 3, denominator: 4 };
+const TONALZTICS_FRACTION: FormulaRatio = { numerator: 3, denominator: 4 };
+const TONALZTICS_MAXIMUM = {
+  maximumFractions: [TONALZTICS_FRACTION, TONALZTICS_FRACTION],
+  maximumRounding: 'ceiling',
+} as const;
 /**
  * Dharok the Wretched's full set, undegraded (RuneLite gameval ItemID BARROWS_DHAROK_HEAD, _WEAPON,
  * _BODY, _LEGS; commit 31bc6440). Degradation is not modeled, so the numbered copies are left out.
@@ -58,9 +62,18 @@ const DHAROK_PLATELEGS_ID = 4722;
  * Sulphur blades (/w/Sulphur_blades, rev 15192275; /w/Multi-hit_weapons, rev 15311031): "two
  * independently rolled hits per attack, hitting twice on the same game tick", each up to half the
  * max hit; "if the combined max hit is odd, one max hit is rounded up while the other is rounded
- * down (e.g., 45 → 22 + 23)".
+ * down (e.g., 45 → 22 + 23)". That the other three hit the same way is the wiki's DPS calculator's alone (compared as a
+ * black box, 1 January 2027). As with Dharok's greataxe, the degraded copies of Torag's hammers are left out.
  */
-const SULPHUR_BLADES_ID = 29084;
+const TWIN_WEAPON_IDS: ReadonlySet<number> = new Set([
+  29084, // Sulphur blades
+  4747, // Torag's hammers
+  29889, // Glacial temotli
+  30957, // Earthbound tecpatl
+]);
+
+/** The dark bow and, with its two arrows assumed for them, its Bounty Hunter, Last Man Standing and corrupted copies. */
+const DARK_BOW_IDS: ReadonlySet<number> = new Set([11235, 20408, 27853, 29599]);
 
 const WHOLE: FormulaRatio = { numerator: 1, denominator: 1 };
 const SLAYER_MELEE_BONUS: FormulaRatio = { numerator: 7, denominator: 6 };
@@ -69,7 +82,7 @@ const HALF: FormulaRatio = { numerator: 1, denominator: 2 };
 const QUARTER: FormulaRatio = { numerator: 1, denominator: 4 };
 const NONE: FormulaRatio = { numerator: 0, denominator: 1 };
 const DRAGON_DAGGER_MODIFIER: FormulaRatio = { numerator: 23, denominator: 20 };
-const ABYSSAL_DAGGER_ACCURACY: FormulaRatio = { numerator: 5, denominator: 4 };
+const ACCURACY_PLUS_25_PERCENT: FormulaRatio = { numerator: 5, denominator: 4 };
 const ABYSSAL_DAGGER_MAX_HIT: FormulaRatio = { numerator: 17, denominator: 20 };
 const THREE_HALVES: FormulaRatio = { numerator: 3, denominator: 2 };
 const DOUBLE: FormulaRatio = { numerator: 2, denominator: 1 };
@@ -77,15 +90,28 @@ const DOUBLE: FormulaRatio = { numerator: 2, denominator: 1 };
 const SWARM_MAXIMUM_FRACTION: FormulaRatio = { numerator: 2, denominator: 5 };
 /** Snapshot's accuracy: "a 43% buff, not a nerf" (Mod Ash, cited on /w/Magic_shortbow, rev 15183117), read there as 10/7. */
 const SNAPSHOT_ACCURACY: FormulaRatio = { numerator: 10, denominator: 7 };
-const BGS_MAX_HIT: FormulaRatio = { numerator: 121, denominator: 100 };
-const AGS_MAX_HIT: FormulaRatio = { numerator: 11, denominator: 8 };
 const EYE_OF_AYAK_MAX_HIT: FormulaRatio = { numerator: 13, denominator: 10 };
-const SARADOMIN_GODSWORD_MAX_HIT: FormulaRatio = { numerator: 11, denominator: 10 };
+/** "the hidden 1.1x multiplier every godsword special possesses (rounded down to an integer)" (/w/Bandos_godsword, rev 15445036). */
+const GODSWORD_MAX_HIT: FormulaRatio = { numerator: 11, denominator: 10 };
 
-const UNIMBUED_SLAYER_HELMET_IDS: ReadonlySet<number> = new Set([
-  11864, 19639, 19643, 19647, 21264, 21888, 23073, 24370, 25898, 25904, 25910, 29816, 33066, 33338, 33340,
+/**
+ * The Slayer helmets and the black masks they are made from: the mask "provides a 16.67% boost to melee damage and
+ * accuracy against the player's current Slayer task", and the imbued one "an additional 15% boost to Ranged and Magic"
+ * (/w/Slayer_helmet, rev 15389555). A helmet keeps the bonus though the mask "will lose all of its charges", so the
+ * charges left on a mask do not matter. Recolored helmets are looked up by the one they copy
+ * (`getEquipmentCombatBaseId`).
+ */
+const UNIMBUED_SLAYER_HEADGEAR_IDS: ReadonlySet<number> = new Set([
+  8901, 8903, 8905, 8907, 8909, 8911, 8913, 8915, 8917, 8919, 8921, 11864,
 ]);
-const IMBUED_SLAYER_HELMET_IDS: ReadonlySet<number> = new Set([11865, 25177, 26674]);
+const IMBUED_SLAYER_HEADGEAR_IDS: ReadonlySet<number> = new Set([
+  11865, 25177, 26674,
+  // Black mask (i): Nightmare Zone, Soul Wars, Emir's Arena.
+  11774, 11775, 11776, 11777, 11778, 11779, 11780, 11781, 11782, 11783, 11784, 25266, 25267, 25268, 25269, 25270, 25271,
+  25272, 25273, 25274, 25275, 25276, 26771, 26772, 26773, 26774, 26775, 26776, 26777, 26778, 26779, 26780, 26781,
+]);
+
+type SingleHitProfile = Extract<PlayerAttackProfile, { readonly kind: 'singleHit' }>;
 
 const ORDINARY_ATTACK_PROFILE: PlayerAttackProfile = {
   kind: 'singleHit',
@@ -119,19 +145,38 @@ const DUAL_MACUAHUITL_PROFILE: PlayerAttackProfile = {
 };
 
 const DRAGON_DAGGER_PROFILE = independentSpecialProfile(DRAGON_DAGGER_MODIFIER, DRAGON_DAGGER_MODIFIER);
-const ABYSSAL_DAGGER_PROFILE = independentSpecialProfile(ABYSSAL_DAGGER_ACCURACY, ABYSSAL_DAGGER_MAX_HIT);
+// Abyssal Puncture: "A single attack roll is performed, meaning that either both hits are successful, or both
+// hits miss" (/w/Abyssal_dagger, rev 15432455).
+const ABYSSAL_DAGGER_PROFILE: PlayerAttackProfile = {
+  kind: 'secondHitIfFirstAccurate',
+  maxHit: { kind: 'staged', stages: [ABYSSAL_DAGGER_MAX_HIT] },
+  first: {
+    accuracy: { kind: 'standard', attackRollStages: [ACCURACY_PLUS_25_PERCENT] },
+    damage: { kind: 'uniformToMaxHit' },
+  },
+  second: { accuracy: { kind: 'guaranteed' }, damage: { kind: 'uniformToMaxHit' } },
+};
 // /w/Dragon_warhammer (3 Oct 2026): Smash "deals 50% more damage"; no accuracy bonus.
 const DRAGON_WARHAMMER_PROFILE: PlayerAttackProfile = {
   kind: 'singleHit',
   maxHit: { kind: 'staged', stages: [THREE_HALVES] },
   hit: { accuracy: { kind: 'standard' }, damage: { kind: 'uniformToMaxHit' } },
 };
-const BANDOS_GODSWORD_PROFILE = singleHitSpecialProfile(DOUBLE, BGS_MAX_HIT);
-const ARMADYL_GODSWORD_PROFILE = singleHitSpecialProfile(ABYSSAL_DAGGER_ACCURACY, AGS_MAX_HIT);
+// "In addition to doubled accuracy, its max hit is boosted twice": the godswords' own 1.1x, floored, "then by a further 1.1x"
+// (/w/Bandos_godsword, rev 15445036) or "a further 1.25x" (/w/Armadyl_godsword, rev 15329390).
+const BANDOS_GODSWORD_PROFILE = singleHitSpecialProfile(DOUBLE, GODSWORD_MAX_HIT, { numerator: 11, denominator: 10 });
+const ARMADYL_GODSWORD_PROFILE = singleHitSpecialProfile(DOUBLE, GODSWORD_MAX_HIT, { numerator: 5, denominator: 4 });
 const TOXIC_BLOWPIPE_PROFILE = singleHitSpecialProfile(DOUBLE, THREE_HALVES);
-const ELDER_MAUL_PROFILE = singleHitSpecialProfile(ABYSSAL_DAGGER_ACCURACY);
-const EYE_OF_AYAK_PROFILE = singleHitSpecialProfile(DOUBLE, EYE_OF_AYAK_MAX_HIT);
-const SARADOMIN_GODSWORD_PROFILE = singleHitSpecialProfile(DOUBLE, SARADOMIN_GODSWORD_MAX_HIT);
+/**
+ * Soul Rend's +30% goes on the built-in spell's base, floored, before the worn and prayer magic damage. That order is the
+ * wiki's DPS calculator's alone (compared as a black box, 1 January 2027).
+ */
+const EYE_OF_AYAK_PROFILE: PlayerAttackProfile = {
+  kind: 'singleHit',
+  maxHit: { kind: 'scaledMagicBase', baseRatio: EYE_OF_AYAK_MAX_HIT, stages: [] },
+  hit: { accuracy: { kind: 'standard', attackRollStages: [DOUBLE] }, damage: { kind: 'uniformToMaxHit' } },
+};
+const SARADOMIN_GODSWORD_PROFILE = singleHitSpecialProfile(DOUBLE, GODSWORD_MAX_HIT);
 /**
  * Sweep (`halberdSweep.ts`): "Damage in all cases is increased by 10% of your max hit"; the second
  * hit on a large target has "-25% accuracy" and lands with the first (/w/Special_attacks, rev 15410960;
@@ -176,21 +221,37 @@ const FANG_TRIM: FormulaRatio = { numerator: 15, denominator: 100 };
 const FANG_MINIMUM: FractionBound = { ratio: FANG_TRIM, rounding: 'floor' };
 /**
  * Eviscerate (/w/Osmumten's_fang, rev of 5 Oct 2026): +50% accuracy, and damage rolls between 15%
- * and 100% of the true max hit, the passive's 85% cap lifted. The special is a stab, so the
- * passive's double accuracy roll applies.
+ * and 100% of the true max hit, the passive's 85% cap lifted. On a Stab style the passive's second
+ * accuracy roll applies, in its raid's form too; off it the special rolls once, as the wiki's DPS
+ * calculator does (compared as a black box, 1 January 2027).
  */
-const EVISCERATE_PROFILE: PlayerAttackProfile = {
-  kind: 'singleHit',
-  maxHit: { kind: 'base' },
-  hit: {
-    accuracy: { kind: 'doubleRoll', attackRollStages: [THREE_HALVES] },
-    damage: {
-      kind: 'uniformMaxHitFractionBounds',
-      minimum: FANG_MINIMUM,
-      maximum: { ratio: WHOLE, rounding: 'floor' },
+function eviscerateProfile(input: PlayerAttackProfileSelectionInput): PlayerAttackProfile {
+  return {
+    kind: 'singleHit',
+    maxHit: { kind: 'base' },
+    hit: {
+      accuracy: { kind: fangAccuracy(input), attackRollStages: [THREE_HALVES] },
+      damage: {
+        kind: 'uniformMaxHitFractionBounds',
+        minimum: FANG_MINIMUM,
+        maximum: { ratio: WHOLE, rounding: 'floor' },
+      },
     },
-  },
-};
+  };
+}
+
+/**
+ * How the fang rolls accuracy: once on Slash and Crush styles, and twice on a stab. Outside the Tombs of Amascut "if either is higher than the
+ * opponent's original defence roll, the attack succeeds"; inside, the check "is performed using the standard
+ * mechanics, but is repeated", so "the opponent's defence is also re-rolled" (/w/Osmumten's_fang, rev 15443579).
+ */
+function fangAccuracy({
+  formulaStyle,
+  raid,
+}: PlayerAttackProfileSelectionInput): 'standard' | 'doubleRoll' | 'repeatedRoll' {
+  if (formulaStyle !== 'melee_stab') return 'standard';
+  return raid === 'tombs_of_amascut' ? 'repeatedRoll' : 'doubleRoll';
+}
 // /w/Accursed_sceptre#Special_attack: +50% accuracy and max hit.
 const CONDEMN_PROFILE = singleHitSpecialProfile(THREE_HALVES, THREE_HALVES);
 // Flames of Ralos (/w/Arkan_blade § Special attack, rev 15255954): "1 hit with 50% increased
@@ -219,7 +280,7 @@ function brutalSwingBand(minimumPercent: number, maximumPercent: number): Accura
   };
 }
 // /w/Abyssal_whip#Special_attack and /w/Dragon_scimitar#Special_attack: +25% accuracy.
-const QUARTER_ACCURACY_PROFILE = singleHitSpecialProfile(ABYSSAL_DAGGER_ACCURACY);
+const QUARTER_ACCURACY_PROFILE = singleHitSpecialProfile(ACCURACY_PLUS_25_PERCENT);
 // /w/Voidwaker#Special_attack: guaranteed magic damage from the ordinary MELEE max hit.
 const VOIDWAKER_PROFILE: PlayerAttackProfile = {
   kind: 'singleHit',
@@ -278,6 +339,12 @@ const BURNING_BARRAGE_ALL_MISS: NonEmptyReadonlyArray<AllMissOutcomeProfile> = [
   { weight: 40, damages: [0, 0, 1] },
   { weight: 40, damages: [0, 0, 2] },
 ];
+
+/**
+ * Observed in game (community encounter recordings): the first two splats land a tick after the swing and the third a
+ * tick after that on every one of the 850 or so specials whose target lived to take it.
+ */
+const BURNING_BARRAGE_IMPACT_DELAY_OFFSETS: NonEmptyReadonlyArray<number> = [0, 0, 1];
 
 /**
  * /w/Dragon_claws § Special attack (rev 15186802), all fractions rounded down. The first attempt
@@ -361,14 +428,16 @@ export type PlayerAttackProfileSelectionInput = {
   readonly headId?: number | undefined;
   readonly bodyId?: number | undefined;
   readonly legsId?: number | undefined;
+  readonly amuletId?: number | undefined;
   readonly formulaStyle?: CombatFormulaStyle | undefined;
   readonly targetSize: number;
   readonly isSpecialAttack: boolean;
   readonly resources?: ResolvedAttackResources | undefined;
   readonly targetAttributes?: readonly string[] | undefined;
+  /** The target's current Magic level, drains included; drives the Twisted bow. */
   readonly targetMagicLevel?: number | undefined;
   readonly targetMagicAttackBonus?: number | undefined;
-  /** The target's Ranged level; drives sapphire bolts. */
+  /** The target's current Ranged level, drains included; drives sapphire bolts. */
   readonly targetRangedLevel?: number | undefined;
   /** Whether the target cannot be poisoned (`isImmuneToPoison`), which stops emerald bolts; unknown is not immune. */
   readonly targetImmuneToPoison?: boolean | undefined;
@@ -387,8 +456,8 @@ export type PlayerAttackProfileSelectionInput = {
   readonly playerMissingPrayerPoints?: number | undefined;
   readonly markOfDarknessActive?: boolean | undefined;
   readonly demonbaneVulnerability?: number | undefined;
-  /** Whether Slayer tasks do not count against the target (`NpcFormulaStats`); unknown is false. */
-  readonly targetIneligibleForSlayerTaskBonus?: boolean | undefined;
+  /** Whether a Slayer task can cover the target (`NpcFormulaStats`), and so the player is on it; unknown is false. */
+  readonly targetSlayerTaskEligible?: boolean | undefined;
   /** Soulreaper axe soul stacks Behead would consume. */
   readonly soulreaperStacks?: number | undefined;
   /** The selected stance; a chinchompa's fuse. */
@@ -424,41 +493,51 @@ export function selectPlayerAttackProfile(selection: PlayerAttackProfileSelectio
     ...selection,
     weaponId: selection.weaponId === undefined ? undefined : getEquipmentCombatBaseId(selection.weaponId),
   };
+  if (isRefusedByTarget(input)) return { kind: 'unsupported', gaps: [CALC_GAPS.REFUSED_BY_TARGET] };
   const profile = selectBasePlayerAttackProfile(input);
   if (profile === null || profile.kind === 'unsupported') return profile;
-  const withSlayer = withSlayerTaskBonus(profile, input);
-  // First of the gear passives, as /w/Maximum_melee_hit lists them. The set fills the head, body and
-  // legs, so neither a Slayer helmet nor Inquisitor's armour can join it today.
-  const wretched = wretchedStrengthBonus(input);
-  const withWretched = wretched === null ? withSlayer : prependMaxHitBonus(withSlayer, wretched);
-  const inquisitor = inquisitorCrushBonus(input);
-  return withChinchompaFuse(inquisitor === null ? withWretched : appendGearBonus(withWretched, inquisitor), input);
+  return withChinchompaFuse(withWretchedStrength(withGearBonuses(profile, input), input), input);
 }
 
 /**
- * Wretched Strength (/w/Dharok_the_Wretched's_equipment, rev 15236529): with the full set, the hit is
- * multiplied by `1 + (maxHp - hp) / 100 × maxHp / 100`; /w/Maximum_melee_hit (rev 15382973) lists the
- * same factor as a passive max-hit multiplier, floored. Max hit only: no accuracy bonus. HP above the
- * maximum counts as nothing missing, a simulator policy (docs/research/dharoks-greataxe.md).
+ * The bonuses of worn gear on top of the profile's own stages: the Slayer helmet's, then Inquisitor's armour's. On an
+ * ordinary attack that follows the profile's stages. On a special it comes before its own multiplier, which is the
+ * wiki's DPS calculator's alone (compared as a black box, 1 January 2027). Its accuracy reads the same either way, so
+ * that the attack roll follows the max hit's order is assumed.
  */
-function wretchedStrengthBonus(input: PlayerAttackProfileSelectionInput): FormulaRatio | null {
-  if (input.formulaStyle === undefined || !input.formulaStyle.startsWith('melee_')) return null;
-  if (
-    input.weaponId !== DHAROKS_GREATAXE_ID ||
-    input.headId !== DHAROK_HELM_ID ||
-    input.bodyId !== DHAROK_PLATEBODY_ID ||
-    input.legsId !== DHAROK_PLATELEGS_ID
-  ) {
-    return null;
-  }
-  if (input.playerCurrentHp === undefined || input.playerMaxHp === undefined) return null;
-  const maxHp = Math.max(1, Math.trunc(input.playerMaxHp));
-  const missing = Math.min(maxHp, Math.max(0, maxHp - Math.trunc(input.playerCurrentHp)));
-  return missing === 0 ? null : { numerator: 10_000 + missing * maxHp, denominator: 10_000 };
+function withGearBonuses(profile: PlayerAttackProfile, input: PlayerAttackProfileSelectionInput): PlayerAttackProfile {
+  const inquisitor = inquisitorCrushBonus(input);
+  if (inquisitor === null) return withSlayerTaskBonus(profile, input);
+  return input.isSpecialAttack
+    ? withSlayerTaskBonus(prependGearBonus(profile, inquisitor), input)
+    : appendGearBonus(withSlayerTaskBonus(profile, input), inquisitor);
 }
 
-function prependMaxHitBonus(profile: PlayerAttackProfile, bonus: FormulaRatio): PlayerAttackProfile {
-  return profile.kind === 'unsupported' ? profile : { ...profile, maxHit: prependMaxHitStage(profile.maxHit, bonus) };
+/**
+ * Wretched Strength (/w/Dharok_the_Wretched's_equipment, rev 15236529): with the full set, the modifier
+ * `1 + (maxHp - hp) / 100 × maxHp / 100` "is applied to a player's hit after the damage roll", so it
+ * scales the damage rolled, floored, not the max hit. No accuracy bonus. HP above the maximum counts as
+ * nothing missing, a simulator policy (docs/research/dharoks-greataxe.md).
+ */
+function withWretchedStrength(
+  profile: PlayerAttackProfile,
+  input: PlayerAttackProfileSelectionInput,
+): PlayerAttackProfile {
+  const wearsSet =
+    input.weaponId === DHAROKS_GREATAXE_ID &&
+    input.headId === DHAROK_HELM_ID &&
+    input.bodyId === DHAROK_PLATEBODY_ID &&
+    input.legsId === DHAROK_PLATELEGS_ID;
+  if (!wearsSet || !input.formulaStyle?.startsWith('melee_')) return profile;
+  if (input.playerCurrentHp === undefined || input.playerMaxHp === undefined) return profile;
+  const maxHp = Math.max(1, Math.trunc(input.playerMaxHp));
+  const missing = Math.min(maxHp, Math.max(0, maxHp - Math.trunc(input.playerCurrentHp)));
+  if (missing === 0) return profile;
+  if (profile.kind !== 'singleHit' || profile.hit.damage.kind !== 'uniformToMaxHit') {
+    throw new TypeError(`Dharok's greataxe deals a single ordinary hit, not ${profile.kind}`);
+  }
+  const bonus: FormulaRatio = { numerator: missing * maxHp, denominator: 10_000 };
+  return { ...profile, hit: { ...profile.hit, damage: { ...profile.hit.damage, postRollBonus: [bonus] } } };
 }
 
 /** A chinchompa's fuse scales only the attack roll, after every gear bonus. */
@@ -498,7 +577,7 @@ function withSlayerTaskBonus(
   profile: PlayerAttackProfile,
   input: PlayerAttackProfileSelectionInput,
 ): PlayerAttackProfile {
-  if (input.targetIneligibleForSlayerTaskBonus === true) return profile;
+  if (input.targetSlayerTaskEligible !== true) return profile;
   const bonus = slayerTaskBonus(input.headId, input.formulaStyle, input.weaponId);
   if (bonus === null) return profile;
   if (
@@ -522,11 +601,12 @@ function withSlayerTaskBonus(
 
 function selectBasePlayerAttackProfile(input: PlayerAttackProfileSelectionInput): PlayerAttackProfile | null {
   if (input.isSpecialAttack) return selectSpecialAttackProfile(input);
-  if (hasUnsupportedOrdinaryModifier(input)) return null;
   if (input.resources?.kind === 'spell') {
-    return isTwinflameStaff(input.weaponId)
-      ? twinflameSpellProfile(input, input.resources.spellId)
-      : ordinaryProfileWithModifiers(input);
+    return isTwinflameDoubleCast(input.weaponId, input.resources.spellId)
+      ? twinflameDoubleCastProfile(input)
+      : input.weaponId === DAWNBRINGER_ID
+        ? halvedByDawnbringer(input)
+        : ordinaryProfileWithModifiers(input);
   }
   if (input.weaponId === DAWNBRINGER_ID) return dawnbringerOrdinaryProfile(input);
   if (isObligator(input.weaponId) && input.weaponMotion === 'thrust' && input.formulaStyle === 'melee_crush') {
@@ -535,17 +615,61 @@ function selectBasePlayerAttackProfile(input: PlayerAttackProfileSelectionInput)
   if (input.weaponId === OSMUMTENS_FANG_ID) return fangOrdinaryProfile(input);
   if (input.weaponId === undefined) return ORDINARY_ATTACK_PROFILE;
   if (input.weaponId === TONALZTICS_ID) return tonalzticsProfile(input);
-  if (input.weaponId === SULPHUR_BLADES_ID) return twinWeaponProfile(input);
+  if (TWIN_WEAPON_IDS.has(input.weaponId)) return twinWeaponProfile(input);
+  if (DARK_BOW_IDS.has(input.weaponId)) return darkBowProfile(input);
   if (isScythe(input.weaponId)) {
     return {
       kind: 'independentMultiHit',
       maxHit: { kind: 'base' },
       accuracy: { kind: 'standard' },
       maximumFractions: input.scytheMaximumFractions ?? isolatedScytheMaximumFractions(input.targetSize),
+      maximumRounding: 'floor',
     };
   }
   if (DUAL_MACUAHUITL_IDS.has(input.weaponId)) return DUAL_MACUAHUITL_PROFILE;
   return ordinaryProfileWithModifiers(input);
+}
+
+type WeaponTargetLimit = {
+  /** The attribute a target needs for the weapon to attack it. */
+  readonly attribute: string;
+  /** The limit covers the spells cast by hand with the weapon wielded too. */
+  readonly includesSpells?: true;
+  readonly refusalMessage?: string;
+};
+
+const RATS_ONLY: WeaponTargetLimit = {
+  attribute: 'rat',
+  includesSpells: true,
+  refusalMessage: 'You can only use this weapon against rats.',
+};
+
+/**
+ * The Bone staff "cannot be used against any other type of monster (including manual cast spells); doing so will
+ * yield the game message You can only use this weapon against rats." (/w/Bone_staff, rev 15192241). That the Bone mace
+ * and shortbow are the same, and that Holy water does nothing except to demons, is the wiki's DPS calculator's alone
+ * (compared as a black box, 1 January 2027). That the mace and shortbow give the staff's message is assumed.
+ */
+export const WEAPON_TARGET_LIMITS: ReadonlyMap<number, WeaponTargetLimit> = new Map([
+  [28792, RATS_ONLY], // Bone mace
+  [28794, RATS_ONLY], // Bone shortbow
+  [28796, RATS_ONLY], // Bone staff
+  [732, { attribute: 'demon' }], // Holy water
+]);
+
+/** An attack the game does not make on this target, whatever its formula would give. */
+function isRefusedByTarget(input: PlayerAttackProfileSelectionInput): boolean {
+  const attributes = input.targetAttributes ?? [];
+  const limit = input.weaponId === undefined ? undefined : WEAPON_TARGET_LIMITS.get(input.weaponId);
+  if (
+    limit !== undefined &&
+    (limit.includesSpells === true || input.resources?.kind !== 'spell') &&
+    !attributes.includes(limit.attribute)
+  ) {
+    return true;
+  }
+  // The Arceuus Demonbane spells "can only be cast on demonic creatures" (/w/Demonbane_spells, rev 15148993).
+  return isDemonbaneSpell(input.resources) && !attributes.includes('demon');
 }
 
 /** The special's registry `profile`; a special without one is unsupported, and none at all is null. */
@@ -557,8 +681,6 @@ function selectSpecialAttackProfile(input: PlayerAttackProfileSelectionInput): P
   switch (def.profile) {
     case undefined:
       return { kind: 'unsupported', gaps: [CALC_GAPS.ANIMATION_ONLY_SPECIAL] };
-    case 'ordinary':
-      return ORDINARY_ATTACK_PROFILE;
     case 'ordinaryWithModifiers':
       return ordinaryProfileWithModifiers(input);
     case 'condemn':
@@ -583,18 +705,21 @@ function selectSpecialAttackProfile(input: PlayerAttackProfileSelectionInput): P
       return SARADOMIN_GODSWORD_PROFILE;
     case 'toxicBlowpipe':
       return TOXIC_BLOWPIPE_PROFILE;
-    case 'elderMaul':
-      return ELDER_MAUL_PROFILE;
     case 'eyeOfAyak':
       return EYE_OF_AYAK_PROFILE;
     case 'eviscerate':
-      return EVISCERATE_PROFILE;
+      return eviscerateProfile(input);
     case 'flamesOfRalos':
       return FLAMES_OF_RALOS_PROFILE;
     case 'brutalSwing':
       return BRUTAL_SWING_PROFILE;
     case 'burningBarrage':
-      return clawSpecialProfile(input, BURNING_BARRAGE_BRANCHES, BURNING_BARRAGE_ALL_MISS);
+      return clawSpecialProfile(
+        input,
+        BURNING_BARRAGE_BRANCHES,
+        BURNING_BARRAGE_ALL_MISS,
+        BURNING_BARRAGE_IMPACT_DELAY_OFFSETS,
+      );
     // Slice and Dice: "Each of the four attacks has the same accuracy as an ordinary attack".
     case 'sliceAndDice':
       return clawSpecialProfile(
@@ -618,6 +743,8 @@ function selectSpecialAttackProfile(input: PlayerAttackProfileSelectionInput): P
       return swarmProfile(input);
     case 'snapshot':
       return snapshotProfile(input);
+    case 'descent':
+      return descentProfile(input);
     case 'sweep':
       return sweepProfile(input.targetSize);
     case 'shieldBash':
@@ -636,12 +763,14 @@ function slayerTaskBonus(
 ): FormulaRatio | null {
   if (headId === undefined || formulaStyle === undefined) return null;
   const canonicalId = getEquipmentCombatBaseId(headId);
-  if (formulaStyle.startsWith('melee_') || (weaponId !== undefined && ECLIPSE_ATLATL_IDS.has(weaponId))) {
-    return UNIMBUED_SLAYER_HELMET_IDS.has(canonicalId) || IMBUED_SLAYER_HELMET_IDS.has(canonicalId)
+  // The Eclipse atlatl takes the melee bonus on its own ranged attacks. A spell cast while holding it is a magic attack.
+  const atlatl = formulaStyle === 'ranged' && weaponId !== undefined && ECLIPSE_ATLATL_IDS.has(weaponId);
+  if (formulaStyle.startsWith('melee_') || atlatl) {
+    return UNIMBUED_SLAYER_HEADGEAR_IDS.has(canonicalId) || IMBUED_SLAYER_HEADGEAR_IDS.has(canonicalId)
       ? SLAYER_MELEE_BONUS
       : null;
   }
-  return IMBUED_SLAYER_HELMET_IDS.has(canonicalId) ? SLAYER_IMBUED_BONUS : null;
+  return IMBUED_SLAYER_HEADGEAR_IDS.has(canonicalId) ? SLAYER_IMBUED_BONUS : null;
 }
 
 function prependGearBonus(profile: PlayerAttackProfile, bonus: FormulaRatio): PlayerAttackProfile {
@@ -737,23 +866,41 @@ function appendGearBonus(profile: PlayerAttackProfile, bonus: FormulaRatio): Pla
 }
 
 function prependMaxHitStage(profile: MaxHitProfile, bonus: FormulaRatio): MaxHitProfile {
-  if (profile.kind === 'rangedLevelAndAmmo') return profile;
-  return profile.kind === 'base'
-    ? { kind: 'staged', stages: [bonus] }
-    : { kind: 'staged', stages: [bonus, ...profile.stages] };
+  switch (profile.kind) {
+    case 'rangedLevelAndAmmo':
+      return profile;
+    case 'base':
+      return { ...profile, kind: 'staged', stages: [bonus] };
+    case 'staged':
+    case 'scaledMagicBase':
+      return { ...profile, stages: [bonus, ...profile.stages] };
+    default:
+      return assertNever(profile);
+  }
 }
 
 function appendMaxHitStage(profile: MaxHitProfile, bonus: FormulaRatio): MaxHitProfile {
-  if (profile.kind === 'rangedLevelAndAmmo') return profile;
-  return profile.kind === 'base'
-    ? { kind: 'staged', stages: [bonus] }
-    : { kind: 'staged', stages: [...profile.stages, bonus] };
+  switch (profile.kind) {
+    case 'rangedLevelAndAmmo':
+      return profile;
+    case 'base':
+      return { ...profile, kind: 'staged', stages: [bonus] };
+    case 'staged': {
+      const [first, ...rest] = profile.stages;
+      return { ...profile, stages: [first, ...rest, bonus] };
+    }
+    case 'scaledMagicBase':
+      return { ...profile, stages: [...profile.stages, bonus] };
+    default:
+      return assertNever(profile);
+  }
 }
 
 function prependAccuracyStage(profile: FormulaAccuracyProfile, bonus: FormulaRatio): FormulaAccuracyProfile {
   switch (profile.kind) {
     case 'standard':
     case 'doubleRoll':
+    case 'repeatedRoll':
       return { ...profile, attackRollStages: [bonus, ...(profile.attackRollStages ?? [])] };
     case 'guaranteed':
       return profile;
@@ -766,6 +913,7 @@ function appendAccuracyStage(profile: FormulaAccuracyProfile, bonus: FormulaRati
   switch (profile.kind) {
     case 'standard':
     case 'doubleRoll':
+    case 'repeatedRoll':
       return { ...profile, attackRollStages: [...(profile.attackRollStages ?? []), bonus] };
     case 'guaranteed':
       return profile;
@@ -820,12 +968,6 @@ function greatestCommonDivisor(first: number, second: number): number {
   }
   return left;
 }
-// No shipped encounter carries the dragon attribute, so this branch looks dead: deleting it makes
-// dragonbane weapons roll a plausible-but-wrong plain hit instead of failing closed.
-function hasUnsupportedOrdinaryModifier(input: PlayerAttackProfileSelectionInput): boolean {
-  const attributes = input.targetAttributes ?? [];
-  return input.weaponId !== undefined && attributes.includes('dragon') && DRAGONBANE_WEAPON_IDS.has(input.weaponId);
-}
 
 function toOrdinaryModifierInput(input: PlayerAttackProfileSelectionInput): OrdinaryModifierInput {
   return {
@@ -833,8 +975,10 @@ function toOrdinaryModifierInput(input: PlayerAttackProfileSelectionInput): Ordi
     headId: input.headId,
     bodyId: input.bodyId,
     legsId: input.legsId,
+    amuletId: input.amuletId,
     resources: input.resources,
     targetAttributes: input.targetAttributes ?? [],
+    targetSize: input.targetSize,
     targetMagicLevel: input.targetMagicLevel ?? 0,
     targetMagicAttackBonus: input.targetMagicAttackBonus ?? 0,
     markOfDarknessActive: input.markOfDarknessActive ?? false,
@@ -845,15 +989,20 @@ function toOrdinaryModifierInput(input: PlayerAttackProfileSelectionInput): Ordi
   };
 }
 
-function ordinaryProfileWithModifiers(input: PlayerAttackProfileSelectionInput): PlayerAttackProfile {
+function ordinaryProfileWithModifiers(input: PlayerAttackProfileSelectionInput): SingleHitProfile {
   const stages = ordinaryModifierStages(toOrdinaryModifierInput(input));
+
+  const maxHit = toMaxHitProfile(stages.maxHitStages);
 
   return {
     kind: 'singleHit',
-    maxHit: toMaxHitProfile(stages.maxHitStages),
+    maxHit: stages.maxHitBonus === undefined ? maxHit : { ...maxHit, flatBonus: stages.maxHitBonus },
     hit: {
       accuracy: toAccuracyProfile(stages.attackRollStages),
-      damage: { kind: 'uniformToMaxHit' },
+      damage: {
+        kind: 'uniformToMaxHit',
+        ...(stages.postRollBonus === undefined ? {} : { postRollBonus: stages.postRollBonus }),
+      },
       ...enchantedBoltEffect(input),
       ...sanguinestiLeech(input),
     },
@@ -917,23 +1066,15 @@ function snapshotProfile(input: PlayerAttackProfileSelectionInput): PlayerAttack
 }
 
 /**
- * A spell cast with the Twinflame staff (`twinflame.ts`): a standard spell's attack roll gets the
- * staff's 10% (its 10% damage is a magic damage bonus, `playerAttackRuntime.ts`), and a Bolt, Blast
- * or Wave adds the second spell, a tick later for 40% of the first hit's damage, floored.
+ * A Bolt, Blast or Wave cast with the Twinflame staff (`twinflame.ts`): the ordinary cast, then the second
+ * spell a tick later for 40% of the first hit's damage, floored.
  */
-function twinflameSpellProfile(input: PlayerAttackProfileSelectionInput, spellId: string): PlayerAttackProfile {
-  if (getSpellCastInfo(spellId)?.spellbook !== 'standard') return ordinaryProfileWithModifiers(input);
+function twinflameDoubleCastProfile(input: PlayerAttackProfileSelectionInput): PlayerAttackProfile {
   const stages = ordinaryModifierStages(toOrdinaryModifierInput(input));
-  const first: HitRollProfile = {
-    accuracy: toAccuracyProfile([...stages.attackRollStages, TWINFLAME_ACCURACY]),
-    damage: { kind: 'uniformToMaxHit' },
-  };
-  const maxHit = toMaxHitProfile(stages.maxHitStages);
-  if (!isTwinflameDoubleCast(input.weaponId, spellId)) return { kind: 'singleHit', maxHit, hit: first };
   return {
     kind: 'priorDamageHits',
-    maxHit,
-    first,
+    maxHit: toMaxHitProfile(stages.maxHitStages),
+    first: { accuracy: toAccuracyProfile(stages.attackRollStages), damage: { kind: 'uniformToMaxHit' } },
     followUps: [
       {
         referenceHitIndex: 0,
@@ -984,20 +1125,19 @@ function boltSpecialProfile(input: PlayerAttackProfileSelectionInput, special: B
 }
 
 /**
- * Each of the two hits rolls 0 to 75% of the max hit, floored (the wiki gives no rounding). Division (/w/Tonalztics_of_Ralos § Special attack, rev 15368852) "increases
+ * Two hits of 0 to 75% of the max hit. Division (/w/Tonalztics_of_Ralos § Special attack, rev 15368852) "increases
  * accuracy by 50%", and against an NPC "the defence reduction from a successful first hit will apply
  * for the calculation of the second hit". The reduction is the registry's Division drain.
  */
 function tonalzticsProfile(input: PlayerAttackProfileSelectionInput): PlayerAttackProfile {
   const stages = ordinaryModifierStages(toOrdinaryModifierInput(input));
-  const maximumFractions: [FormulaRatio, ...FormulaRatio[]] = [TONALZTICS_MAXIMUM, TONALZTICS_MAXIMUM];
   const maxHit = toMaxHitProfile(stages.maxHitStages);
   if (!input.isSpecialAttack) {
     return {
       kind: 'independentMultiHit',
       maxHit,
       accuracy: toAccuracyProfile(stages.attackRollStages),
-      maximumFractions,
+      ...TONALZTICS_MAXIMUM,
     };
   }
   const drain = getSpecialAttackDef(TONALZTICS_ID)?.postHitEffects?.find(
@@ -1007,7 +1147,7 @@ function tonalzticsProfile(input: PlayerAttackProfileSelectionInput): PlayerAtta
     kind: 'independentMultiHit',
     maxHit,
     accuracy: { kind: 'standard', attackRollStages: [...stages.attackRollStages, THREE_HALVES] },
-    maximumFractions,
+    ...TONALZTICS_MAXIMUM,
     ...(drain === undefined ? {} : { defenceDrainBetweenHits: { targetMagicLevelRatio: drain.targetMagicLevelRatio } }),
   };
 }
@@ -1040,10 +1180,9 @@ function clawSpecialProfile(
 }
 
 /**
- * The fang's passive outside the Tombs of Amascut (/w/Osmumten's_fang, rev of 19 Jun 2026): a stab
- * makes "two independent accuracy rolls ... if either is higher than the opponent's original defence
- * roll, the attack succeeds", and a hit "with any attack type" rolls 15-85% of the max hit. Slash
- * and crush styles keep the single roll. ToA's variant is not modeled.
+ * The fang's passive (/w/Osmumten's_fang, rev of 19 Jun 2026): a stab makes two accuracy checks
+ * ({@link fangAccuracy}), and a hit "with any attack type" rolls 15-85% of the max hit. Slash and
+ * crush styles keep the single roll.
  */
 function fangOrdinaryProfile(input: PlayerAttackProfileSelectionInput): PlayerAttackProfile {
   const stages = ordinaryModifierStages(toOrdinaryModifierInput(input));
@@ -1052,12 +1191,7 @@ function fangOrdinaryProfile(input: PlayerAttackProfileSelectionInput): PlayerAt
     kind: 'singleHit',
     maxHit: toMaxHitProfile(stages.maxHitStages),
     hit: {
-      accuracy:
-        input.formulaStyle === 'melee_stab'
-          ? attackRollStages.length === 0
-            ? { kind: 'doubleRoll' }
-            : { kind: 'doubleRoll', attackRollStages }
-          : toAccuracyProfile(attackRollStages),
+      accuracy: { kind: fangAccuracy(input), ...(attackRollStages.length === 0 ? {} : { attackRollStages }) },
       damage: { kind: 'uniformTrimmedMaxHit', trim: FANG_TRIM },
     },
   };
@@ -1065,22 +1199,26 @@ function fangOrdinaryProfile(input: PlayerAttackProfileSelectionInput): PlayerAt
 
 /**
  * Behead (/w/Soulreaper_axe, rev of 2 Oct 2026): per stack consumed, +12% accuracy, +6% max hit
- * and a minimum hit of 6% of that max hit. The stacks' Strength boost is spent before the max hit
- * is worked out, so the caller plans it from the un-stacked Strength level. The wiki is silent on
- * Behead at zero stacks; it is taken as an ordinary hit with no bonus. The minimum floors, which
- * the wiki does not state.
+ * and a minimum hit of 6% of the max hit before that bonus. That it is the unboosted max is the wiki's DPS
+ * calculator's reading (compared as a black box, 1 January 2027); the one captured Behead is a max hit and says
+ * nothing of the minimum. The stacks' Strength boost is spent before the max hit is worked out, so the caller plans
+ * it from the un-stacked Strength level. The wiki is silent on Behead at zero stacks; it is taken as an ordinary hit
+ * with no bonus. The minimum floors, which the wiki does not state.
  */
 function beheadProfile(soulStacks: number): PlayerAttackProfile {
   const stacks = Math.min(SOULREAPER_MAX_STACKS, Math.max(0, Math.floor(soulStacks)));
   if (stacks === 0) return ORDINARY_ATTACK_PROFILE;
+  const bonusPercent = 6 * stacks;
   return {
     kind: 'singleHit',
-    maxHit: { kind: 'staged', stages: [{ numerator: 100 + 6 * stacks, denominator: 100 }] },
+    maxHit: { kind: 'staged', stages: [{ numerator: 100 + bonusPercent, denominator: 100 }] },
     hit: {
       accuracy: { kind: 'standard', attackRollStages: [{ numerator: 100 + 12 * stacks, denominator: 100 }] },
       damage: {
         kind: 'uniformMaxHitFractionBounds',
-        minimum: { ratio: { numerator: 6 * stacks, denominator: 100 }, rounding: 'floor' },
+        // Bounds scale the boosted max hit, so this divides the bonus back out. The floors agree: a max hit and
+        // its bonus lose the same fraction, which is too small to take the minimum below a whole number.
+        minimum: { ratio: { numerator: bonusPercent, denominator: 100 + bonusPercent }, rounding: 'floor' },
         maximum: { ratio: WHOLE, rounding: 'floor' },
       },
     },
@@ -1102,7 +1240,7 @@ function backstabProfile(targetLastDamagedByPlayer: boolean): PlayerAttackProfil
   };
 }
 
-/** The sulphur blades' two halves, each its own accuracy roll, with the ordinary attack's modifiers. */
+/** A twin weapon's two halves ({@link TWIN_WEAPON_IDS}), each its own accuracy roll, with the ordinary attack's modifiers. */
 function twinWeaponProfile(input: PlayerAttackProfileSelectionInput): PlayerAttackProfile {
   const stages = ordinaryModifierStages(toOrdinaryModifierInput(input));
   const accuracy = toAccuracyProfile(stages.attackRollStages);
@@ -1121,6 +1259,41 @@ function twinWeaponProfile(input: PlayerAttackProfileSelectionInput): PlayerAtta
   };
 }
 
+/**
+ * "It fires two arrows per attack which roll independent accuracy checks" (/w/Dark_bow, rev 15430277).
+ * UNSOURCED: no value for the second arrow's hit delay was found, so both land on the first's tick.
+ */
+function darkBowProfile(input: PlayerAttackProfileSelectionInput): PlayerAttackProfile {
+  const stages = ordinaryModifierStages(toOrdinaryModifierInput(input));
+  const arrow: HitRollProfile = {
+    accuracy: toAccuracyProfile(stages.attackRollStages),
+    damage: { kind: 'uniformToMaxHit' },
+  };
+  return { kind: 'independentHits', maxHit: toMaxHitProfile(stages.maxHitStages), hits: [arrow, arrow] };
+}
+
+const DESCENT_OF_DRAGONS = { maxHit: THREE_HALVES, minimum: 8 } as const;
+const DESCENT_OF_DARKNESS = { maxHit: { numerator: 13, denominator: 10 }, minimum: 5 } as const;
+const DESCENT_ARROW_CAP = 48;
+
+/**
+ * The dark bow's special: the ordinary two arrows at the ordinary accuracy, with a higher max hit (x1.5 with dragon arrows,
+ * x1.3 with any other) and a least damage that a miss deals too. Each arrow rolls from that least damage to the max hit,
+ * and deals 48 at most. CALCULATOR ONLY (docs/research/dps-calculator-comparison.md). Dragon fire and seeking dragon arrows
+ * count as any other. The cap was read with dragon arrows; it is assumed for the rest, whose max hit is lower.
+ */
+function descentProfile(input: PlayerAttackProfileSelectionInput): PlayerAttackProfile {
+  const stages = ordinaryModifierStages(toOrdinaryModifierInput(input));
+  const dragonArrow = input.resources?.kind === 'ammo' && isDragonArrow(input.resources.ammoId);
+  const { maxHit, minimum } = dragonArrow ? DESCENT_OF_DRAGONS : DESCENT_OF_DARKNESS;
+  const arrow: HitRollProfile = {
+    accuracy: toAccuracyProfile(stages.attackRollStages),
+    damage: { kind: 'uniformToMaxHitWithin', minimum, cap: DESCENT_ARROW_CAP },
+    missDamage: minimum,
+  };
+  return { kind: 'independentHits', maxHit: toMaxHitProfile([...stages.maxHitStages, maxHit]), hits: [arrow, arrow] };
+}
+
 function mapHitRolls(
   hits: NonEmptyReadonlyArray<HitRollProfile>,
   transform: (hit: HitRollProfile) => HitRollProfile,
@@ -1135,6 +1308,7 @@ function independentSpecialProfile(attackRollStage: FormulaRatio, maxHitStage: F
     maxHit: { kind: 'staged', stages: [maxHitStage] },
     accuracy: { kind: 'standard', attackRollStages: [attackRollStage] },
     maximumFractions: [WHOLE, WHOLE],
+    maximumRounding: 'floor',
   };
 }
 
@@ -1157,13 +1331,26 @@ const DAWNBRINGER_ID = 22516;
 
 /**
  * The Dawnbringer "ignores accuracy rolls, meaning the player will always deal successful hits"
- * (/w/Dawnbringer, rev 15235020). Its max hit, and the magic damage bonus on it, are the ordinary
- * powered-staff path's (`poweredStaffData.ts`).
+ * (/w/Dawnbringer, rev 15235020). Its max hit is a trident's (`poweredStaffData.ts`), halved and floored, then "at
+ * least 2, even when reduced to 0 magic": that the magic damage bonus comes before both is the wiki's DPS calculator's
+ * alone (compared as a black box, 1 January 2027).
  */
 function dawnbringerOrdinaryProfile(input: PlayerAttackProfileSelectionInput): PlayerAttackProfile {
+  const profile = halvedByDawnbringer(input);
+  return {
+    ...profile,
+    maxHit: { ...profile.maxHit, minimum: 2 },
+    hit: { ...profile.hit, accuracy: { kind: 'guaranteed' } },
+  };
+}
+
+/**
+ * The Dawnbringer's halving, last but for the elemental weakness and the tome. That it halves a spell cast by hand with it
+ * too, which rolls accuracy as usual and has no least damage, is the wiki's DPS calculator's alone (1 January 2027).
+ */
+function halvedByDawnbringer(input: PlayerAttackProfileSelectionInput): SingleHitProfile {
   const profile = ordinaryProfileWithModifiers(input);
-  if (profile.kind !== 'singleHit') throw new TypeError(`The Dawnbringer casts a single hit, not ${profile.kind}`);
-  return { ...profile, hit: { ...profile.hit, accuracy: { kind: 'guaranteed' } } };
+  return { ...profile, maxHit: appendMaxHitStage(profile.maxHit, HALF) };
 }
 
 /**
@@ -1198,10 +1385,14 @@ const PULSATE_PROFILE: PlayerAttackProfile = {
   },
 };
 
-function singleHitSpecialProfile(attackRollStage: FormulaRatio, maxHitStage?: FormulaRatio): PlayerAttackProfile {
+/** One hit with an accuracy bonus, and each of `maxHitStages` floored in turn on the max hit. */
+function singleHitSpecialProfile(
+  attackRollStage: FormulaRatio,
+  ...maxHitStages: readonly FormulaRatio[]
+): PlayerAttackProfile {
   return {
     kind: 'singleHit',
-    maxHit: maxHitStage === undefined ? { kind: 'base' } : { kind: 'staged', stages: [maxHitStage] },
+    maxHit: toMaxHitProfile(maxHitStages),
     hit: {
       accuracy: { kind: 'standard', attackRollStages: [attackRollStage] },
       damage: { kind: 'uniformToMaxHit' },

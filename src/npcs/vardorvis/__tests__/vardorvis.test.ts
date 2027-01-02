@@ -9,9 +9,10 @@ import {
 } from '../vardorvis';
 
 describe('Vardorvis health-scaled levels', () => {
-  it('matches the Wiki infobox ranges at full, half and zero health', () => {
+  it('matches the Wiki infobox ranges at full, half and zero health, rounding Defence down', () => {
     expect(scaledVardorvisLevels(1400)).toEqual({ strength: 391, defence: 268 });
-    expect(scaledVardorvisLevels(700)).toEqual({ strength: 457, defence: 225 });
+    // 224.5 between the two ends.
+    expect(scaledVardorvisLevels(700)).toEqual({ strength: 457, defence: 224 });
     expect(scaledVardorvisLevels(0)).toEqual({ strength: 522, defence: 181 });
   });
 

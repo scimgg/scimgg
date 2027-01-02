@@ -72,7 +72,7 @@ From other players and raids:
 
 The sources leave these open:
 
-- Block reduces every hit, typeless included, as it lands and before prayer. Poison and venom are not reduced.
+- Block reduces every hit, typeless included, as it lands. Its place among the other reductions is in [tick eating](../architecture/tick-eating.md). Poison and venom are not reduced.
 - The Strength bonus also counts for Shield Bash, which is made on Pummel.
 - Spells and the next weapon's attacks are locked alike after Block.
 - Outside multicombat Shield Bash hits its target once, since "These effects only occur in multicombat areas".

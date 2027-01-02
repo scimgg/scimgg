@@ -145,7 +145,7 @@ Pinned by `DoomEncounter.test.ts`, `doomPhases.test.ts` and `doomBurrow.test.ts`
 | In those ticks a shield his beam left standing is still the shield: another weapon is resisted, demonbane takes its health, and a larva's blast takes its 100. None of it touches his own health | RSP (the message above; demonbane hits taking it from 98 to 9 after the burrow clip in RSP-1164, the game sending a new charge bar and cancel clip with them; 100 off the shield from a blast 5 times) | "a shield his beam ends stands until his burrowed form": "resists a weapon that is not demonbane…", "still loses health to demonbane…" (policy 15) |
 | A broken shield costs him health: one hit 7 ticks after it breaks (2 ticks after his burrowed form appears), of 4 plus 1 for every two ticks his shielded form had stood when it broke. A shield that ends with his beam costs him nothing | BL-D, normal mode (8 of the 10 shields broken at delves 4 to 8: 17 after 26 ticks, 18 after 29, 21 after 34, 22 after 36 and 37, 23 after 38 and 39, 24 after 40; the other two 6 and 8 higher, as much as a larva's blast takes. Three more, whose break tick is not logged, fit when it is taken 5 ticks before his burrowed form: 20, 21 and 26. None after the three shields his beam ended); RSP-1164 delve 5 (29 after 51 ticks, a hitsplat that is not the player's, with the sound of his being struck) | `doomPhases.test.ts` "what a broken shield costs him": "one hit two ticks after his burrowed form…", "costs him nothing when his beam ends the shield", "never takes his last hitpoint" (policy 26) |
 | That hit is "up to a maximum of 50 damage" | W-S | "is never more than 50…" |
-| His shielded form (14708) is immune to thralls and to poison; his own form (14707) and his burrowed one (14709) are immune to neither. His burrowed form alone has a freeze resistance, of 100. All three are immune to venom | W-D (infobox) | `doomPhases.test.ts` "his forms' own stats and immunities"; "a thrall's hit: is nothing to his shielded form…" |
+| His shielded form (14708) is immune to thralls and to poison; his own form (14707) and his burrowed one (14709) are immune to neither. His burrowed form alone has a freeze resistance, of 100. All three are immune to venom, and "any hits that would inflict venom are converted to poison instead" (`npcPoison.ts`) | W-D (infobox); `/w/Doom_of_Mokhaiotl/Strategies`, rev 15444930 | `doomPhases.test.ts` "his forms' own stats and immunities"; "a thrall's hit: is nothing to his shielded form…" |
 | A larva exploding against it takes 100 | W-S; RLG (three hitsplats of 100) | "a larva killed beside him takes 100 off the shield" |
 | Larvae of all three styles drop from one side, "usually from the south-west, west, north-west or north": the first 5 ticks after the form change, then 4, 5 or 6 ticks apart | W-S; BL (27 of 27; 168 gaps: 59, 55 and 54) | "drops larvae of all three styles…", "spaces its larvae 4, 5 or 6 ticks apart…" |
 | They drop 6 to 12 tiles from his centre, never nearer. With him at the arena's centre every phase drops them on its western half, from due north round to due south. With him off centre, as he is for a shield after a burrow, 3 of the 6 recorded phases dropped them on his eastern side, each the mirror through him of a western spot that would have been off the floor | BL (287 of 287 drops 6 to 12 tiles out, 37 of them in the 6 phases off centre; 38 of 38 phases at centre on the western half); RSP (238 of 238 drops; 61 of 61 phases, all at centre) | `doomPhases.test.ts` "drops them 6 to 12 tiles from him on the floor wherever he stands…" (the side off centre: policy 30) |
@@ -216,7 +216,7 @@ Pinned by `DoomEncounter.test.ts`, `doomPhases.test.ts` and `doomBurrow.test.ts`
 | With any other weapon it incurs "the weapon's attack delay afterwards", in place of the one running ("Fast non-demonbane weapons (e.g. a blowpipe) may be used to overwrite the original attack cooldown") | W-S; BL-D (a Twisted bow at a volatile earth, then at the Doom 5 ticks on, 3 of 3) | "adds the bow's own delay with a bow that is not demonbane…", "after a shot at a node, a plain bow adds its own delay" |
 | Both rows hold whatever the larva prays against: the November 2026 change to attacks of a style it prays against is listed as undone by a hotfix of 11 November 2026, "The previous change was reverted" | W-L; W-D (Changes) | "a shot at a larva praying against it…" (policy 9) |
 | Killed, one explodes for up to 21 in a 3 by 3 (giants 4 by 4), or deals 5 to 10 to the Doom (100 to the shield) instead when he is in it | W-S | "a larva killed beside him takes 100 off the shield" |
-| Holy water one-shots ranged larvae; the Eye of Ayak magic ones | J-2025-08-06 | (holy water cannot be thrown in the simulator; policy 12) |
+| Holy water one-shots ranged larvae; the Eye of Ayak magic ones | J-2025-08-06 | (no test; holy water is an unverified weapon, left out of the presets: policy 12) |
 
 ## Melee punish kill restore (jagex, wiki)
 
@@ -231,9 +231,9 @@ Pinned by `DoomEncounter.test.ts`, `doomPhases.test.ts` and `doomBurrow.test.ts`
 
 The two sets carry W-S's Max Ranged and Budget Inventory setups, Max Ranged first as the page has it,
 with the substitutions `playerPresets.ts` lists and laid out as
-[`docs/design/loadout-presets.md`](../design/loadout-presets.md) asks. Darklight, Slayer's staff (e) and
-the Rosewood blowpipe attack as if unarmed in the simulator, so the sets carry Emberlight, a Purging
-staff autocasting Superior Demonbane and a Toxic blowpipe, and one more Anglerfish for each teleport.
+[`docs/design/loadout-presets.md`](../design/loadout-presets.md) asks. Darklight and Slayer's staff (e) are
+unverified weapons and the Rosewood blowpipe cannot attack in the simulator, so the sets carry
+Emberlight, a Purging staff autocasting Superior Demonbane and a Toxic blowpipe, and one more Anglerfish for each teleport.
 Max (Twisted bow) loads the way the page's setup stands for delve 8: the Twisted bow worn and the Zaryte
 crossbow carried. Pinned by `src/data/__tests__/doomPlayerPresets.test.ts` and, with the pinned cache's
 real items, `doomLoadouts.cache.test.ts`.

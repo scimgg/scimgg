@@ -1,15 +1,16 @@
 import type { BranchSplitSpec, SelectedBranch, WeightedDamageOutcome } from './playerAttackTypes';
 
 /**
- * Floored at 0 because a split's `offset` is a transfer between splats, not a bonus: Burning
- * barrage's second branch moves 1 from each of the first two splats onto the third, which would
- * go negative on a total roll too small to give the first two a point each.
+ * A split's `offset` can be a transfer between splats, not a bonus: Burning barrage's second branch moves 1 from each
+ * of the first two splats onto the third. A total roll too small to give the first two a point each moves nothing, as
+ * in the wiki's DPS calculator (compared as a black box, 1 January 2027); the article does not say.
  */
 export function applyBranchSplit(
   branch: Extract<SelectedBranch, { readonly kind: 'landed' }>,
   split: BranchSplitSpec,
 ): number {
-  return Math.max(0, Math.floor((branch.total * split.fraction.numerator) / split.fraction.denominator) + split.offset);
+  const share = Math.floor((branch.total * split.fraction.numerator) / split.fraction.denominator);
+  return branch.total < (split.offsetFromTotal ?? 0) ? share : share + split.offset;
 }
 
 /** A `bySelectedBranch` splat's damage once the swing's branch is known. */

@@ -5,12 +5,15 @@ import {
   calculatePlayerNpcRollDetails,
   doubleRollHitChance,
   hitChance,
+  magicBonusHitChance,
   steadyStateHitChance,
 } from './formulas';
 import type {
   AccuracyBranchProfile,
   AllMissOutcomeProfile,
   DamageRollProfile,
+  DefenceRollRule,
+  ElementalTomeBonus,
   FormulaAccuracyProfile,
   FormulaRatio,
   FractionBound,
@@ -59,7 +62,9 @@ type PlanningContext = {
   readonly maxHit: number;
   readonly accuracyRolls: AccuracyRolls;
   readonly standardAccuracyMode: StandardAccuracyMode;
+  readonly defenceRollRule?: DefenceRollRule;
   readonly elementalWeaknessPercent: number;
+  readonly elementalTome?: ElementalTomeBonus;
   /** Entry `k` is the defence roll once `k` earlier hits have drained it; see `defenceDrainBetweenHits`. */
   readonly defenceRollsAfterDrains?: NonEmptyReadonlyArray<number>;
 };
@@ -96,18 +101,24 @@ function compileReadyPlan(request: PlayerAttackRequest, profile: SupportedPlayer
     request.equipmentStats,
     request.prayerMultipliers,
   );
-  // Max hit per https://oldschool.runescape.wiki/w/Maximum_magic_hit; applying it last to accuracy is unconfirmed.
+  // A share of the base max hit, on top of every other bonus but the tome's (/w/Maximum_magic_hit, rev 15414371).
   const elementalWeaknessPercent = request.elementalWeaknessPercent ?? 0;
   const elementalWeaknessDamage = Math.floor(
     (Math.floor(request.attacker.magicBaseMaxHit ?? 0) * elementalWeaknessPercent) / 100,
   );
+  const maxHitBeforeTome = applyMaxHitProfile(baseMaxHit, profile.maxHit, request) + elementalWeaknessDamage;
+  const tome = request.elementalTome;
   const context: PlanningContext = {
     formulaStyle: request.formulaStyle,
     delivery: request.delivery,
-    maxHit: applyMaxHitProfile(baseMaxHit, profile.maxHit, request) + elementalWeaknessDamage,
+    // The tome comes last, over the weakness too: "PreRollMaxHit = ⌊PreRollMaxHitBeforeTome × TomeBonus⌋"
+    // (/w/Maximum_magic_hit, rev 15414371).
+    maxHit: tome === undefined ? maxHitBeforeTome : applyRatio(maxHitBeforeTome, tome.maxHit),
     accuracyRolls,
     standardAccuracyMode: request.standardAccuracyMode ?? 'single_roll',
+    ...(request.defenceRollRule === undefined ? {} : { defenceRollRule: request.defenceRollRule }),
     elementalWeaknessPercent,
+    ...(tome === undefined ? {} : { elementalTome: tome }),
     ...(profile.kind === 'independentMultiHit' && profile.defenceDrainBetweenHits !== undefined
       ? {
           defenceRollsAfterDrains: defenceRollsAfterDrains(
@@ -127,7 +138,7 @@ function compileReadyPlan(request: PlayerAttackRequest, profile: SupportedPlayer
       baseAttackRoll: accuracyRolls.attackRoll,
       baseDefenceRoll: accuracyRolls.defenceRoll,
       baseMaxHit,
-      profileMaxHit: context.maxHit,
+      profileMaxHit: highestRoll(profile, context.maxHit),
       ...(elementalWeaknessPercent === 0 ? {} : { elementalWeaknessPercent }),
     },
     hits: compileHits(profile, context),
@@ -145,10 +156,21 @@ function compileReadyPlan(request: PlayerAttackRequest, profile: SupportedPlayer
   };
 }
 
+/** The max hit, with the single hit's post-roll bonus on it when it has one, or held to its hits' cap. */
+function highestRoll(profile: SupportedPlayerAttackProfile, maxHit: number): number {
+  if (profile.kind === 'independentHits' && profile.hits[0].damage.kind === 'uniformToMaxHitWithin') {
+    const { minimum, cap } = profile.hits[0].damage;
+    return Math.min(cap, Math.max(minimum, maxHit));
+  }
+  if (profile.kind !== 'singleHit' || profile.hit.damage.kind !== 'uniformToMaxHit') return maxHit;
+  const { postRollBonus } = profile.hit.damage;
+  return postRollBonus === undefined ? maxHit : maxHit + applyStages(maxHit, postRollBonus);
+}
+
 /**
  * The defence roll after each number of drains, `0` to `hitCount - 1`. Every drain is the same
  * size because it reads the target's Magic level, which the drain does not lower. A target's drain
- * floor holds, as `setNpcDefenceDrain` holds it when the drain lands.
+ * floor holds, as `drainNpcStat` holds it when the drain lands.
  */
 function defenceRollsAfterDrains(
   request: PlayerAttackRequest,
@@ -217,10 +239,8 @@ function compileHits(
     case 'independentMultiHit': {
       const [firstFraction, ...remainingFractions] = profile.maximumFractions;
       return [
-        compileIndependentHit(firstFraction, profile.accuracy, context, 0),
-        ...remainingFractions.map((fraction, index) =>
-          compileIndependentHit(fraction, profile.accuracy, context, index + 1),
-        ),
+        compileIndependentHit(firstFraction, profile, context, 0),
+        ...remainingFractions.map((fraction, index) => compileIndependentHit(fraction, profile, context, index + 1)),
       ];
     }
     case 'secondHitIfFirstAccurate':
@@ -279,7 +299,12 @@ function compileSplitHit(
   const shareAt = (branch: AccuracyBranchProfile) => {
     const share = branch.shares[splatIndex];
     if (share === undefined) throw new RangeError(`Missing branch share for hitsplat ${splatIndex}`);
-    return { fraction: share.fraction, offset: share.offset };
+    const offsetFromTotal = leastTransferTotal(branch);
+    return {
+      fraction: share.fraction,
+      offset: share.offset,
+      ...(offsetFromTotal === 0 ? {} : { offsetFromTotal }),
+    };
   };
   const missAt = (outcome: AllMissOutcomeProfile) => {
     const damage = outcome.damages[splatIndex];
@@ -299,12 +324,24 @@ function compileSplitHit(
   };
 }
 
+/** The least total whose splats can all give up the damage the branch moves off them; 0 when it moves none. */
+function leastTransferTotal({ shares }: AccuracyBranchProfile): number {
+  return Math.max(
+    0,
+    ...shares.map(({ fraction, offset }) =>
+      offset < 0 ? Math.ceil((-offset * fraction.denominator) / fraction.numerator) : 0,
+    ),
+  );
+}
+
 function compileHit(profile: HitRollProfile, gate: HitGate, context: PlanningContext): PlannedHit {
   return {
     ...compileDelivery(context.delivery, profile.impactDelayOffsetTicks),
     gate,
     accuracy: compileAccuracy(profile.accuracy, context),
     damage: compileDamage(profile.damage, context),
+    ...(profile.damage.kind === 'uniformToMaxHitWithin' ? { damageCap: profile.damage.cap } : {}),
+    ...(profile.missDamage === undefined ? {} : { missDamage: profile.missDamage }),
     ...(profile.proc === undefined ? {} : { proc: compileProc(profile.proc, context.maxHit) }),
     ...(profile.hitBonus === undefined ? {} : { hitBonus: profile.hitBonus }),
     ...(profile.boltEffect === undefined ? {} : { boltEffect: profile.boltEffect }),
@@ -339,7 +376,7 @@ function compileProc(profile: HitProcProfile, maxHit: number): HitProcSpec {
 
 function compileIndependentHit(
   fraction: FormulaRatio,
-  accuracy: FormulaAccuracyProfile,
+  { accuracy, maximumRounding }: Extract<SupportedPlayerAttackProfile, { kind: 'independentMultiHit' }>,
   context: PlanningContext,
   hitIndex: number,
 ): PlannedHit {
@@ -354,7 +391,7 @@ function compileIndependentHit(
     damage: {
       kind: 'uniform',
       minimumInclusive: 0,
-      maximumInclusive: applyRatio(context.maxHit, fraction),
+      maximumInclusive: roundFraction(context.maxHit, { ratio: fraction, rounding: maximumRounding }),
     },
   };
 }
@@ -386,22 +423,33 @@ function compileDelivery(delivery: PlayerAttackDelivery, impactDelayOffsetTicks 
 }
 
 function compileAccuracy(profile: FormulaAccuracyProfile, context: PlanningContext): AccuracySpec {
-  const { accuracyRolls: rolls, standardAccuracyMode, elementalWeaknessPercent } = context;
+  const { accuracyRolls: rolls, standardAccuracyMode, elementalWeaknessPercent, elementalTome } = context;
+  // The weakness adds its share of the roll before every other bonus, as it does to the max hit:
+  // docs/research/dps-calculator-comparison.md.
+  const weaknessRoll = applyRatio(rolls.attackRoll, { numerator: elementalWeaknessPercent, denominator: 100 });
   const attackRoll = (stages: readonly FormulaRatio[] | undefined) =>
-    applyRatio(applyStages(rolls.attackRoll, stages ?? []), {
-      numerator: 100 + elementalWeaknessPercent,
-      denominator: 100,
-    });
+    applyStages(rolls.attackRoll, [
+      ...(stages ?? []),
+      ...(elementalTome === undefined ? [] : [elementalTome.attackRoll]),
+    ]) + weaknessRoll;
   switch (profile.kind) {
     case 'standard':
       return {
         kind: 'roll',
-        chance: standardAccuracyChance(attackRoll(profile.attackRollStages), rolls.defenceRoll, standardAccuracyMode),
+        chance: standardAccuracyChance(
+          rollChances(attackRoll(profile.attackRollStages), rolls.defenceRoll, context.defenceRollRule),
+          standardAccuracyMode,
+        ),
       };
     case 'doubleRoll':
       return {
         kind: 'roll',
         chance: doubleRollHitChance(attackRoll(profile.attackRollStages), rolls.defenceRoll),
+      };
+    case 'repeatedRoll':
+      return {
+        kind: 'roll',
+        chance: 1 - (1 - hitChance(attackRoll(profile.attackRollStages), rolls.defenceRoll)) ** 2,
       };
     case 'guaranteed':
       return { kind: 'guaranteed' };
@@ -435,15 +483,36 @@ function compileAccuracyAfterDrains(
   };
 }
 
-function standardAccuracyChance(attackRoll: number, defenceRoll: number, mode: StandardAccuracyMode): number {
-  const singleRoll = hitChance(attackRoll, defenceRoll);
+/** The chance that one attack roll lands, and that the better of two does. */
+type RollChances = { readonly single: number; readonly double: number };
+
+/** A `sometimesReduced` rule is blended in, so that resolving the attack still takes its one random number. */
+function rollChances(attackRoll: number, defenceRoll: number, rule: DefenceRollRule | undefined): RollChances {
+  switch (rule?.kind) {
+    case undefined:
+      return { single: hitChance(attackRoll, defenceRoll), double: doubleRollHitChance(attackRoll, defenceRoll) };
+    case 'sometimesReduced': {
+      const whole = rollChances(attackRoll, defenceRoll, undefined);
+      const reduced = rollChances(attackRoll, applyRatio(defenceRoll, rule.ratio), undefined);
+      const blend = (usual: number, other: number) => (1 - rule.chance) * usual + rule.chance * other;
+      return { single: blend(whole.single, reduced.single), double: blend(whole.double, reduced.double) };
+    }
+    case 'ignored': {
+      const single = magicBonusHitChance(attackRoll, rule.baseMagicLevel);
+      // The Confliction gauntlets' second roll does not help either.
+      return { single, double: single };
+    }
+  }
+}
+
+function standardAccuracyChance({ single, double }: RollChances, mode: StandardAccuracyMode): number {
   switch (mode) {
     case 'single_roll':
-      return singleRoll;
+      return single;
     case 'double_roll':
-      return doubleRollHitChance(attackRoll, defenceRoll);
+      return double;
     case 'steady_state':
-      return steadyStateHitChance(singleRoll, doubleRollHitChance(attackRoll, defenceRoll));
+      return steadyStateHitChance(single, double);
     default:
       return mode;
   }
@@ -457,7 +526,11 @@ function compileDamage(profile: DamageRollProfile, context: PlanningContext): Da
         minimumInclusive: 0,
         maximumInclusive: context.maxHit,
       };
-      return context.formulaStyle === 'magic' ? { kind: 'minimum', base: uniform, minimumDamage: 1 } : uniform;
+      const rolled: DamageSpec =
+        profile.postRollBonus === undefined
+          ? uniform
+          : { kind: 'addFloorScaledCopy', base: uniform, stages: profile.postRollBonus };
+      return context.formulaStyle === 'magic' ? { kind: 'minimum', base: rolled, minimumDamage: 1 } : rolled;
     }
     case 'uniformMaxHitFractionBounds':
       return {
@@ -477,12 +550,23 @@ function compileDamage(profile: DamageRollProfile, context: PlanningContext): Da
       };
     case 'highestOfUniformToMaxHit':
       return highestOfUniformRolls(0, context.maxHit, profile.rolls);
+    case 'uniformToMaxHitWithin':
+      return {
+        kind: 'uniform',
+        minimumInclusive: profile.minimum,
+        maximumInclusive: Math.max(profile.minimum, context.maxHit),
+      };
     default:
       return profile;
   }
 }
 
 function applyMaxHitProfile(baseMaxHit: number, profile: MaxHitProfile, request: PlayerAttackRequest): number {
+  const maxHit = stagedMaxHit(baseMaxHit, profile, request) + (profile.flatBonus ?? 0);
+  return profile.minimum === undefined ? maxHit : Math.max(profile.minimum, maxHit);
+}
+
+function stagedMaxHit(baseMaxHit: number, profile: MaxHitProfile, request: PlayerAttackRequest): number {
   switch (profile.kind) {
     case 'base':
       return baseMaxHit;
@@ -491,6 +575,17 @@ function applyMaxHitProfile(baseMaxHit: number, profile: MaxHitProfile, request:
     case 'rangedLevelAndAmmo':
       if (request.ammoRangedStrength === undefined) throw new TypeError('This max hit needs the ammunition fired');
       return Math.floor(0.5 + ((request.attacker.levels.ranged + 10) * (request.ammoRangedStrength + 64)) / 640);
+    case 'scaledMagicBase': {
+      const { attacker } = request;
+      const magicBaseMaxHit = applyRatio(Math.floor(attacker.magicBaseMaxHit ?? 0), profile.baseRatio);
+      const maxHit = calculateMaxHit(
+        { ...attacker, magicBaseMaxHit },
+        request.formulaStyle,
+        request.equipmentStats,
+        request.prayerMultipliers,
+      );
+      return applyStages(maxHit, profile.stages);
+    }
     default:
       return profile;
   }

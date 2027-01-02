@@ -376,6 +376,28 @@ describe('the melee charge', () => {
     expect(next[next.length - 1]!.engineTick).toBe(swing!.engineTick + SEEN.punishDelay);
   });
 
+  it('leaves a shot its damage in the projection when it would land as the beam fires or later', () => {
+    const { run } = charging();
+    const charge = run.state().charge!;
+    while (run.world.tick < charge.startTick) run.step();
+    const projected: Record<number, boolean> = {};
+    for (; run.world.tick < charge.fireTick; run.step())
+      projected[run.world.tick - charge.fireTick] = (run.engine.getAdjustedTheoreticalDps()?.maxHit ?? 0) > 0;
+    const flight = Object.values(projected).filter(Boolean).length;
+    expect(flight).toBeGreaterThan(0);
+    // Only the last ticks, when a live shot too lands with the beam or after it.
+    for (const [left, hurts] of Object.entries(projected)) expect(hurts, left).toBe(-Number(left) <= flight);
+
+    const landing = (launchTick: number) => {
+      const late = charging().run;
+      while (late.world.tick < launchTick - 1) late.step();
+      const rows = [late.step([attack()]), ...late.stepUntil((row) => row.bossHitsplats.length > 0, 12)];
+      return rows.find((row) => row.bossHitsplats.length > 0)!.engineTick;
+    };
+    expect(landing(charge.fireTick - flight)).toBe(charge.fireTick);
+    expect(landing(charge.fireTick - flight - 1)).toBe(charge.fireTick - 1);
+  });
+
   it('ranged hits do nothing while he charges, and the beam then lands for 99', () => {
     const { run } = charging();
     const charge = run.state().charge!;

@@ -35,7 +35,7 @@ const ITEM = {
   pendantOfAtes: 29893,
   runePouch: 27281,
 } as const;
-/** The page's own pictures, which attack as if unarmed in the simulator and are replaced in place. */
+/** The page's own pictures, which the simulator does not support and are replaced in place. */
 const UNSUPPORTED = { darklight: 6746, slayersStaffE: 21255, holyWater: 732, rosewoodBlowpipe: 31583 } as const;
 
 /** The page's slot `n` (1 to 28). */
@@ -70,7 +70,9 @@ describe('Doom of Mokhaiotl sets', () => {
       (id): id is number => id !== undefined && findEquipmentCatalogItem(id)?.slot === 'weapon',
     );
     for (const weapon of weapons) {
-      expect(describeWeaponVerificationGaps(weapon), `weapon ${weapon}`).not.toContain('Attacks as if unarmed.');
+      expect(describeWeaponVerificationGaps(weapon).join(), `weapon ${weapon}`).not.toMatch(
+        /Attacks as if unarmed|Cannot attack/,
+      );
     }
     for (const id of Object.values(UNSUPPORTED)) expect(weapons.includes(id), `unsupported ${id}`).toBe(false);
     for (const [stat, required] of Object.entries(preset.requirements ?? {})) {

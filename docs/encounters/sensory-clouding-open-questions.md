@@ -168,6 +168,25 @@ The weapon's projectile timing does not give the hit delay:
 **Also unobserved:** the bind is written at the swing, so it survives a player death in the three
 ticks before the projectile lands, although `CombatSystem` discards the pending damage.
 
+## 6c. Scorching shackles: the demonbane bonus
+
+**Shipped:** the special keeps the bow's ordinary demonbane accuracy and damage
+(`profile: 'ordinaryWithModifiers'`) and adds no modifier of its own.
+
+**Damage, from capture 1.** The cast at t8929 hits Yama for **30** on t8932 (`hit id=16`, an ordinary
+splat, so not even the max). The player has 99 Ranged, no Ranged prayer (`prayer_allactive` holds only
+Augury and a protection prayer), the Rapid style and seeking dragon arrows (+60) with the bow (+40), swapped
+in over the magic gear of the Dark Demonbane casts around it: the swap plays one equip sound. The capture
+does not list the gear, but magic gear adds 6 ranged strength at most (Dizana's quiver 3, Avernic treads
+3), so the max hit is `floor((107 × 170 + 320) / 640)` = 28 without the demonbane
+bonus and `floor(28 × 1.36)` = 38 with it on Yama. Ten casts across both captures hit 0, 5, 30, 0, 19, 0, 0,
+0, 0 and 3.
+
+**Accuracy, not from a capture.** Ten casts cannot tell the two hit chances apart. Keeping the accuracy half
+of the same bonus agrees with the wiki's DPS calculator (compared as a black box, 1 January 2027).
+/w/Special_attacks (rev 15445561) says "30% bonus accuracy" in the special's tooltip and "None" in its
+modifier row. **Would settle it:** some hundreds of recorded casts at known stats.
+
 ## 7. Scorching shackles: whether a refused special costs energy
 
 **Shipped:** fully refused against a non-demon (`targetAttribute: 'demon'`) — no energy spent, no

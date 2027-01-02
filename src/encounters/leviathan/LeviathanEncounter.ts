@@ -644,23 +644,33 @@ export class LeviathanEncounter implements Encounter {
         const minimumPercent = this.rangedMinimumPercent(attack, ctx);
         return minimumPercent > 0 ? { minimumPercent, rolls: LEVIATHAN_RANGED_DAMAGE_ROLLS } : null;
       },
-      resolveTargetHitDamage: ({ target, style, damage, launchTick }, ctx) => {
+      resolveTargetHitDamage: ({ target, style, damage, launchTick, projectedLaunch }, ctx) => {
         if (target.id !== LEVIATHAN_ID) return { kind: 'damage', damage, blockStatDrains: false };
         // Magic started inside the pathfinder's area deals "doubled damage" (S, Enrage phase), after its accuracy
         // roll as on the wound; the wound's doubling does not stack on it.
-        const areaDoubled = style === 'magic' && this.areaMagicLaunches.has(launchTick);
+        const areaDoubled =
+          style === 'magic' &&
+          (projectedLaunch
+            ? isInLivePathfinderArea(ctx.world, ctx.player.position)
+            : this.areaMagicLaunches.has(launchTick));
+        const onWound = projectedLaunch
+          ? this.hitsWound(launchTick, ctx.player.position)
+          : this.woundLaunchTick === launchTick;
         // A typeless hit (a recoil) is no attack, though one queued on the wound attack's tick shares its launch tick.
-        if (style !== 'typeless' && this.woundLaunchTick === launchTick) {
+        if (style !== 'typeless' && onWound) {
           // The wound skips the cap; magic "will deal double damage" after its accuracy roll (Strategies,
           // Fight overview). Ranged's roll is `playerDamageRoll`'s, set at launch.
-          this.breakStun(target, ctx.tick);
+          if (!projectedLaunch) this.breakStun(target, ctx.tick);
           return { kind: 'damage', damage: style === 'magic' ? damage * 2 : damage, blockStatDrains: true };
         }
         // The shadow spell that sets off a stun deals nothing, and so counts nothing toward the 25% reset. Recorded
         // (`LEVIATHAN_STUN_CAST_SPLATS`): no hitsplat from any of the 15 stunning casts in the packet logs nor the 151
         // in the recordings. It still shows a 0: no hit resolution hides a splat. Ignored casts hit as usual (open
         // question 21).
-        if (style === 'magic' && launchTick === this.stunCastTick) {
+        const setsOffStun = projectedLaunch
+          ? this.castStuns(projectedLaunch.spellId, launchTick, target)
+          : launchTick === this.stunCastTick;
+        if (style === 'magic' && setsOffStun) {
           return { kind: 'damage', damage: 0, blockStatDrains: true };
         }
         const doubled = areaDoubled ? damage * 2 : damage;
@@ -669,7 +679,7 @@ export class LeviathanEncounter implements Encounter {
         const dealt = this.isStunnedAt(launchTick)
           ? Math.min(doubled, LEVIATHAN_STUNNED_HIT_CAP)
           : reduceSpecialDamage(this.special, launchTick, doubled);
-        this.damageSinceReset += dealt;
+        if (!projectedLaunch) this.damageSinceReset += dealt;
         return { kind: 'damage', damage: dealt, blockStatDrains: true };
       },
       // Enraged orbs (never a bite) pierce the protection prayer outside the pathfinder's area (`orbPiercesPrayer`),
@@ -730,15 +740,7 @@ export class LeviathanEncounter implements Encounter {
       this.woundLaunchTick = info.tick;
       return;
     }
-    // During the stun, a second shadow spell does nothing more.
-    if (info.tick < this.stunnedUntilTick) return;
-    // Policy: a shadow spell during a special, through its end clip, does nothing.
-    if (this.special && info.tick <= this.special.endTick) return;
-    // At or below 540 HP it cannot be stunned, enrage roar or not (Crecket, in game).
-    if (this.enraged || leviathan.vitals.hp <= ENRAGE_HP) return;
-    if (info.spellId === undefined || !SHADOW_SPELLS.has(info.spellId)) return;
-    // One stun at a time: a second shadow spell while the first is in flight does nothing more.
-    if (this.pendingStun !== null) return;
+    if (!this.castStuns(info.spellId, info.tick, leviathan)) return;
     // The stun "will always succeed" (main page), and takes hold `LEVIATHAN_STUN_DELAY_TICKS` after the cast, with
     // its chat. The wound attacks went out 8 ticks after the stun in R2 (1531 → 1539, 1593 → 1601).
     const [px, py] = player.position;
@@ -824,6 +826,19 @@ export class LeviathanEncounter implements Encounter {
       if (launch < tick - AREA_MAGIC_RECORD_TICKS) this.areaMagicLaunches.delete(launch);
     }
     if (isInLivePathfinderArea(ctx.world, from)) this.areaMagicLaunches.add(tick);
+  }
+
+  /** Whether a cast of `spellId` on `tick` sets off a stun. */
+  private castStuns(spellId: string | undefined, tick: number, leviathan: Readonly<NpcActor>): boolean {
+    // During the stun, a second shadow spell does nothing more.
+    if (tick < this.stunnedUntilTick) return false;
+    // Policy: a shadow spell during a special, through its end clip, does nothing.
+    if (this.special && tick <= this.special.endTick) return false;
+    // At or below 540 HP it cannot be stunned, enrage roar or not (docs/encounters/leviathan-policy.md#stun-and-wound).
+    if (this.enraged || leviathan.vitals.hp <= ENRAGE_HP) return false;
+    if (spellId === undefined || !SHADOW_SPELLS.has(spellId)) return false;
+    // One stun at a time: a second shadow spell while the first is in flight does nothing more.
+    return this.pendingStun === null;
   }
 
   /**

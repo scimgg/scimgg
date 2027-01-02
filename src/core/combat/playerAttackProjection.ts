@@ -12,7 +12,7 @@ import type {
   ReadyPlayerAttackPlan,
   SelectedBranch,
 } from './playerAttackTypes';
-import { appliedPlayerHitDamage, hitBonusDamage } from './playerHitApplication';
+import { appliedPlayerHitDamage, hitBonusDamage, landedPlayerHit } from './playerHitApplication';
 
 type Branch = {
   readonly probability: number;
@@ -29,6 +29,7 @@ type ProjectionStep = {
   readonly priorHits: readonly PlannedHit[];
   readonly branches: readonly Branch[];
   readonly application: PlayerDamageApplication;
+  readonly forcedMiss: boolean;
   readonly futureDependencies: ReturnType<typeof collectFutureDependencies>;
 };
 
@@ -44,7 +45,17 @@ type HitOutcome = {
   readonly procActivated?: true;
 };
 
+/** What the attack deals: with {@link ReadyPlayerAttackPlan.forcedMiss} every hit misses, and a bonus on a miss is lost. */
 export function projectPlayerAttack(plan: ReadyPlayerAttackPlan): AttackProjection {
+  return projectHits(plan, plan.forcedMiss === true);
+}
+
+/** What the attack rolls, whether or not the encounter lets it land: for a roll's maximum, or one that another target shares. */
+export function projectPlayerAttackRolls(plan: ReadyPlayerAttackPlan): AttackProjection {
+  return projectHits(plan, false);
+}
+
+function projectHits(plan: ReadyPlayerAttackPlan, forcedMiss: boolean): AttackProjection {
   const [firstHit, ...remainingHits] = plan.hits;
   let branches: readonly Branch[] = seedBranches(plan.branchSelection);
 
@@ -54,6 +65,7 @@ export function projectPlayerAttack(plan: ReadyPlayerAttackPlan): AttackProjecti
     priorHits: [],
     branches,
     application: plan.application,
+    forcedMiss,
     futureDependencies: collectFutureDependencies(plan.hits, 1),
   });
   const projectedHits: [ProjectedHit, ...ProjectedHit[]] = [firstResult.hit];
@@ -67,6 +79,7 @@ export function projectPlayerAttack(plan: ReadyPlayerAttackPlan): AttackProjecti
       priorHits: plan.hits.slice(0, planIndex),
       branches,
       application: plan.application,
+      forcedMiss,
       futureDependencies: collectFutureDependencies(plan.hits, planIndex + 1),
     });
     projectedHits.push(result.hit);
@@ -171,7 +184,7 @@ function projectHit(step: ProjectionStep): ProjectionStepResult {
 
   const recordOutcome = (branch: Branch, outcome: HitOutcome): void => {
     const applied = capTargetHit(
-      appliedPlayerHitDamage(step.hit, outcome.accuracySucceeded, outcome.rolledDamage, step.application),
+      landedPlayerHit(step.hit, outcome.accuracySucceeded, outcome.rolledDamage, step.application).damage,
       step.application.targetHitCap,
     );
     if (outcome.accuracySucceeded) {
@@ -219,8 +232,12 @@ function projectHit(step: ProjectionStep): ProjectionStepResult {
     }
 
     gateProbability += branch.probability;
+    if (step.forcedMiss) {
+      recordOutcome(branch, { accuracySucceeded: false, rolledDamage: 0, probability: branch.probability });
+      continue;
+    }
     if (step.hit.accuracy.kind === 'whenDamagePositive') {
-      visitDamageSpecOutcomes(step.hit.damage, priorDamage, branch.selectedBranch, (rolledDamage, chance) => {
+      visitOwnDamageOutcomes(step.hit, priorDamage, branch.selectedBranch, (rolledDamage, chance) => {
         recordOutcome(branch, {
           accuracySucceeded: rolledDamage > 0,
           rolledDamage,
@@ -257,7 +274,7 @@ function projectHit(step: ProjectionStep): ProjectionStepResult {
       }
       recordOutcome(branch, {
         accuracySucceeded: false,
-        rolledDamage: 0,
+        rolledDamage: step.hit.missDamage ?? 0,
         probability: missProbability * (1 - missBonusChance),
       });
     }
@@ -276,30 +293,25 @@ function projectHit(step: ProjectionStep): ProjectionStepResult {
       });
     }
     if (successChance > 0 && accurateProcChance < 1) {
-      visitDamageSpecOutcomes(
-        step.hit.damage,
-        priorDamage,
-        branch.selectedBranch,
-        (rolledDamage, damageProbability) => {
-          const probability =
-            branch.probability * (1 - procChance) * successChance * (1 - accurateProcChance) * damageProbability;
-          if (bonus !== undefined && bonusChance > 0) {
-            recordOutcome(branch, {
-              accuracySucceeded: true,
-              rolledDamage: hitBonusDamage(bonus, rolledDamage, true),
-              probability: probability * bonusChance,
-              procActivated: true,
-            });
-          }
-          // An outcome that cannot happen must not reach the maxima.
-          if (bonusChance >= 1) return;
+      visitOwnDamageOutcomes(step.hit, priorDamage, branch.selectedBranch, (rolledDamage, damageProbability) => {
+        const probability =
+          branch.probability * (1 - procChance) * successChance * (1 - accurateProcChance) * damageProbability;
+        if (bonus !== undefined && bonusChance > 0) {
           recordOutcome(branch, {
             accuracySucceeded: true,
-            rolledDamage: bonus === undefined ? rolledDamage : hitBonusDamage(bonus, rolledDamage, false),
-            probability: probability * (1 - bonusChance),
+            rolledDamage: hitBonusDamage(bonus, rolledDamage, true),
+            probability: probability * bonusChance,
+            procActivated: true,
           });
-        },
-      );
+        }
+        // An outcome that cannot happen must not reach the maxima.
+        if (bonusChance >= 1) return;
+        recordOutcome(branch, {
+          accuracySucceeded: true,
+          rolledDamage: bonus === undefined ? rolledDamage : hitBonusDamage(bonus, rolledDamage, false),
+          probability: probability * (1 - bonusChance),
+        });
+      });
     }
   }
 
@@ -320,7 +332,7 @@ function projectHit(step: ProjectionStep): ProjectionStepResult {
 
 /**
  * The target's hit cap, in `CombatSystem.applyDamage`'s order for a player's hit on an NPC: after the
- * application multipliers and before the remaining-HP clamp, which the projection does not model
+ * application multipliers and the encounter's own rule, and before the remaining-HP clamp, which the projection does not model
  * (nor an NPC's protection prayer between them; Elysian mitigation is for player targets only). A
  * capped hit is a uniform draw in `[min, max]` there, so here it contributes that draw's mean, and
  * `max` at most, without reading any RNG.
@@ -328,6 +340,18 @@ function projectHit(step: ProjectionStep): ProjectionStepResult {
 function capTargetHit(damage: number, cap: IncomingHitCap | undefined): { expected: number; maximum: number } {
   if (cap === undefined || damage <= cap.above) return { expected: damage, maximum: damage };
   return { expected: (cap.min + cap.max) / 2, maximum: cap.max };
+}
+
+/** The outcomes of the hit's own damage roll, held to its cap. */
+function visitOwnDamageOutcomes(
+  { damage, damageCap }: PlannedHit,
+  priorDamage: readonly number[],
+  selectedBranch: SelectedBranch | null,
+  visit: (damage: number, probability: number) => void,
+): void {
+  visitDamageSpecOutcomes(damage, priorDamage, selectedBranch, (rolled, probability) =>
+    visit(damageCap === undefined ? rolled : Math.min(damageCap, rolled), probability),
+  );
 }
 
 function visitProcDamageOutcomes(proc: HitProcSpec, visit: (damage: number, probability: number) => void): void {
@@ -385,14 +409,12 @@ function accuracySuccessChance(step: ProjectionStep, { priorAccuracy, priorDamag
       const drained = spec.priorHitIndices.filter((index) => {
         const damage = priorDamage[index];
         if (damage === undefined) throw new RangeError(`Missing resolved damage for prior hit ${index}`);
-        return (
-          appliedPlayerHitDamage(
-            getPriorHit(step.priorHits, index),
-            getPriorAccuracy(priorAccuracy, index),
-            damage,
-            step.application,
-          ) > 0
-        );
+        return landedPlayerHit(
+          getPriorHit(step.priorHits, index),
+          getPriorAccuracy(priorAccuracy, index),
+          damage,
+          step.application,
+        ).drains;
       }).length;
       const chance = spec.chances[drained];
       if (chance === undefined) throw new RangeError(`Missing hit chance after ${drained} draining hits`);

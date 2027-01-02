@@ -262,6 +262,7 @@ describe('planPlayerAttack', () => {
         { numerator: 1, denominator: 2 },
         { numerator: 1, denominator: 3 },
       ],
+      maximumRounding: 'floor',
     };
 
     const plan = readyPlan(profile);
@@ -510,10 +511,10 @@ describe('dragon claws Slice and Dice', () => {
     expect(() => readyPlan({ ...profile, impactDelayOffsetTicksBySplat: [0, 0, 1] })).toThrow(RangeError);
   });
 
-  it('keeps every Burning barrage splat on the delivery tick', () => {
+  it('lands the third Burning barrage splat a tick after the other two', () => {
     const burning = selectPlayerAttackProfile({ weaponId: 29577, targetSize: 1, isSpecialAttack: true });
     if (burning === null) throw new TypeError('Expected a Burning barrage profile');
-    expect(readyPlan(burning).hits.map((hit) => hit.impactDelayTicks)).toEqual([3, 3, 3]);
+    expect(readyPlan(burning).hits.map((hit) => hit.impactDelayTicks)).toEqual([3, 3, 4]);
   });
 
   it('lands an all-miss swing as 0-0-0-0 a third of the time and two single points otherwise', () => {

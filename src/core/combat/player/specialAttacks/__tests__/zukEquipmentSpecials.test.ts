@@ -49,6 +49,7 @@ function createLaunch(weaponId = 12926): Parameters<typeof launchPlayerAttack>[0
     },
     hits: [{ damage: 9, accurate: true, style: 'range', attackKind: 'range_arrow', impactDelayTicks: 3 }],
     expectedHit: 9,
+    forcedMiss: false,
     formulaStyle: 'ranged',
     styleIndex: 0,
     finalStyle: 'range',
@@ -150,7 +151,8 @@ describe('Zuk equipment special attacks', () => {
     expect(input.player.specialAttack.energy).toBe(energy - (accepted ? 50 : 0));
     expect(input.player.equipment.weapon).toBe(weaponId);
     expect(input.player.vitals.hp > 40).toBe(accepted);
-    expect(input.deps.random).toHaveBeenCalledTimes(2);
+    // Accuracy, damage and venom.
+    expect(input.deps.random).toHaveBeenCalledTimes(3);
     const hpAfterLaunch = input.player.vitals.hp;
     advancePendingHits(input, delay);
     expect(input.player.vitals.hp).toBe(hpAfterLaunch);
@@ -191,7 +193,8 @@ describe('Zuk equipment special attacks', () => {
     expect(input.target.vitals.hp).toBe(0);
     expect(input.player.vitals.hp).toBe(44);
     expect(input.player.stats.hitpoints.current).toBe(44);
-    expect(input.deps.random).not.toHaveBeenCalled();
+    // Only the venom roll.
+    expect(input.deps.random).toHaveBeenCalledOnce();
   });
 
   it.each([
@@ -243,9 +246,8 @@ describe('Zuk equipment special attacks', () => {
     expect(input.player.vitals.hp).toBe(49);
   });
 
-  it('does not heal when encounter validation forces the launch to miss', () => {
-    const input = createLaunch();
-    input.deps.encounterRules = { validateAttack: () => false };
+  it('does not heal when the encounter forces the launch to miss', () => {
+    const input = { ...createLaunch(), forcedMiss: true };
 
     launchPlayerAttack(input);
 

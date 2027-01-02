@@ -403,6 +403,10 @@ describe('the thrall turn', () => {
     const expected = hits.reduce((sum, entry) => sum + (entry.expectedHit ?? 0), 0);
     expect(expected).toBe(ATTACKS * (f.variant.maxHit / 2));
     expect(Math.abs(actual - expected) / expected).toBeLessThan(0.05);
+    // And the time each took, for the same readout: the thrall's own four ticks.
+    const launches = hits.map(({ attackCycle }) => attackCycle?.launchTick ?? Number.NaN);
+    expect(hits.every(({ attackCycle }) => attackCycle?.intervalTicks === 4)).toBe(true);
+    expect(launches.slice(1).every((launch, index) => launch - launches[index] === 4)).toBe(true);
   });
 
   it('tells the encounter of a credited attack only when the engine commits it', () => {
@@ -509,6 +513,22 @@ describe('a ghost hit next to its target', () => {
     f.runTo(7);
     expect(f.thrallAttackTicks()[0]).toBe(4);
     expect(f.thrallHits()[0]).toMatchObject({ tick: 5, targetId: 'dummy', via: 'thrall' });
+  });
+});
+
+describe('a target immune to thralls', () => {
+  // The Sol Heredit infobox (/w/Sol_Heredit, rev 15444281): `immunethrall = Yes`.
+  it('takes nothing from a thrall that attacks Sol Heredit, whose hits count for no expected damage', () => {
+    const sol = createColosseumActor('sol', 'dummy', DUMMY_POS);
+    // Seeded: an idle thrall wanders at random, and can wander out of reach.
+    const f = fixture({ dummies: [sol], combatSeed: 1 });
+    f.ownerAttacks('dummy');
+    f.runTo(16);
+    f.ownerAttacks('dummy');
+    f.runTo(30);
+    expect(f.thrallHits().length).toBeGreaterThan(4);
+    expect(f.thrallHits().every((hit) => hit.effectiveDamage === 0 && hit.expectedHit === 0)).toBe(true);
+    expect(sol.vitals.hp).toBe(sol.vitals.maxHp);
   });
 });
 

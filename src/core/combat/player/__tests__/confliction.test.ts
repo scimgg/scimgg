@@ -49,6 +49,21 @@ describe('Confliction attack identity', () => {
     expect(identity).toBeNull();
   });
 
+  it.each([
+    [true, { kind: 'charged_staff', weaponId: 27676, targetId: 'target' }],
+    [false, null],
+  ])('identifies an autocast sceptre by its built-in spell alone (cast: %s)', (castsBuiltInSpell, expected) => {
+    expect(
+      resolveConflictionAttackIdentity({
+        equipment: { hands: 31106, weapon: 27676 },
+        formulaStyle: 'magic',
+        attackResources: { kind: 'none', source: 'none' },
+        castsBuiltInSpell,
+        targetId: 'target',
+      }),
+    ).toEqual(expected);
+  });
+
   it('allows a standard spell cast while holding an uncharged one-handed powered weapon', () => {
     const identity = resolveConflictionAttackIdentity({
       equipment: { hands: 31106, weapon: 27662 },

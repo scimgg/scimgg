@@ -18,12 +18,19 @@ const equipmentSlotSchema = z.enum([
   'ring',
 ]);
 
+const ammoTypeSchema = z.enum(['arrow', 'bolt', 'javelin', 'bolt rack', 'atlatl dart']);
+
+export type AmmoType = z.infer<typeof ammoTypeSchema>;
+
 const equipmentRowSchema = z.object({
   ids: z.array(z.number().int().nonnegative()).min(1),
   name: z.string().min(1),
   slot: equipmentSlotSchema,
   category: z.string().optional(),
   version: z.string().optional(),
+  ammoType: ammoTypeSchema.optional(),
+  rangedLevel: z.number().int().positive().optional(),
+  firesOwnAmmo: z.literal(true).optional(),
 });
 
 const equipmentRowsSchema = z.array(equipmentRowSchema);
@@ -38,6 +45,10 @@ export interface EquipmentCatalogItem {
   readonly isTwoHanded: boolean;
   readonly category?: string;
   readonly version?: string;
+  /** On bows, crossbows and ammunition, from the game cache (`scripts/ammunitionParams.ts`). */
+  readonly ammoType?: AmmoType;
+  readonly rangedLevel?: number;
+  readonly firesOwnAmmo?: true;
 }
 
 const rows = equipmentRowsSchema.parse([...generatedEquipment, ...manualEquipment]);
@@ -55,6 +66,9 @@ for (const row of rows) {
       isTwoHanded: row.slot === '2h',
       ...(row.category === undefined ? {} : { category: row.category }),
       ...(row.version === undefined ? {} : { version: row.version }),
+      ...(row.ammoType === undefined ? {} : { ammoType: row.ammoType }),
+      ...(row.rangedLevel === undefined ? {} : { rangedLevel: row.rangedLevel }),
+      ...(row.firesOwnAmmo === undefined ? {} : { firesOwnAmmo: row.firesOwnAmmo }),
     });
   }
 }

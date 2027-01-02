@@ -237,8 +237,11 @@ describe('attacking a larva', () => {
     expect(nextDoomShot(run)).toBe(doom + delay);
   });
 
-  it('lets the next shot go the tick after a demonbane shot at a larva when no delay was running', () => {
-    const { run, id } = withGiant('range', ITEM.scorchingBow);
+  it.each([
+    ['the Scorching bow', ITEM.scorchingBow],
+    ['holy water', ITEM.holyWater],
+  ])('lets the next shot go the tick after one of %s at a larva when no delay was running', (_name, weapon) => {
+    const { run, id } = withGiant('range', weapon);
     const larva = run.step([attack({ id })]);
     expect(larva.playerShot?.target).toBe(id);
     expect(nextDoomShot(run)).toBe(larva.engineTick + 1);
@@ -491,6 +494,27 @@ describe('Scorching shackles on a larva', () => {
 });
 
 describe('the demonic shield', () => {
+  it('leaves the projection nothing but demonbane, which is judged by the weapon in hand and changes nothing', () => {
+    const run = startDoomRun({ seed: 4, mechanics: QUIET });
+    toT0(run);
+    const projected = () => {
+      const landing = { landing: true };
+      Reflect.set(run.encounter, 'landing', landing);
+      const projection = run.engine.getAdjustedTheoreticalDps();
+      expect(Reflect.get(run.encounter, 'landing')).toBe(landing);
+      Reflect.set(run.encounter, 'landing', null);
+      return projection;
+    };
+    expect(projected()?.maxHit).toBeGreaterThan(0);
+    toShield(run);
+    // The Scorching bow.
+    expect(projected()?.maxHit).toBeGreaterThan(0);
+    run.step([equip(ITEM.twistedBow)]);
+    expect(run.state().phase).toBe('shield');
+    expect(projected()).toMatchObject({ maxHit: 0, dps: 0 });
+    expect(projected()?.maximumRolledDamagePerAttack).toBeGreaterThan(0);
+  });
+
   it('comes up two ticks after the attack turn that finds him under three quarters health', () => {
     const run = startDoomRun({ seed: 4, mechanics: QUIET });
     const shield = toShield(run);
@@ -650,6 +674,15 @@ describe('the demonic shield', () => {
       fireTick: hit.engineTick + 17,
     });
     expect(hit.engineTick + 17).toBeGreaterThan(fireTick);
+  });
+
+  it('resists holy water, though it is demonbane (W-S)', () => {
+    const run = startDoomRun({ seed: 4, mechanics: QUIET });
+    toShield(run);
+    run.step([equip(ITEM.holyWater), attack()]);
+    const rows = run.stepUntil((row) => row.messages.includes(DOOM_MESSAGES.shieldResists), 12);
+    expect(rows[rows.length - 1]!.bossHitsplats).toEqual([0]);
+    expect(run.boss()!.vitals.hp).toBe(DOOM_SHIELD_HP);
   });
 
   it('left to charge, he fires the beam for 99, starts to burrow two ticks on and is burrowed five after that', () => {
@@ -1423,7 +1456,11 @@ describe("his forms' own stats and immunities (W-D)", () => {
     toT0(run);
     const boss = run.boss()!;
     const poison = () => applyNpcPoison({ target: boss, sourceId: run.player.id, severity: 20, tick: run.world.tick });
-    const own = () => expect(boss.formulaStats).toEqual(getMonsterFormulaStats(boss.npcTypeId!, 'Delve 8'));
+    const own = () => {
+      // His immunity to thralls is judged as a hit lands, not from his stats.
+      const { immuneToThralls: _, ...stats } = getMonsterFormulaStats(boss.npcTypeId!, 'Delve 8')!;
+      expect(boss.formulaStats).toEqual(stats);
+    };
     boss.debuffs = { ...boss.debuffs, defenceDrain: 20 };
     own();
     expect(boss.formulaStats).toMatchObject({ poisonResistance: 0, freezeResistance: 0 });

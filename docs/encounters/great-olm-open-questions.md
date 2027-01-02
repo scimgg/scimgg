@@ -294,6 +294,10 @@ scaled group raids do not give base-scale (solo) values. Timing, cadence, and me
       Hand. Melee and ranged thralls are taken to follow by their attack style (inference). Still
       unverified: whether thrall or burn damage counts toward the clench threshold (melee thrall
       damage currently does).
+    - *Burns on an off-style part (resolved)*: a burn deals its full damage. `/w/Burn` calls burn damage
+      ranged-coded, which would leave a third of it on the Melee Hand, 0 for one or two stacks. The solo
+      recordings have 798 burn splats there, 677 of 1 and 121 of 2, and no 0. So a burn does not go
+      through the part rules.
     - *Auto-Heal and thralls (one recorder)*: a thrall's hit heals by the tick the thrall attacks, from
       cast + 1 through cast + 16, not by the tick it lands: thralls act before the hands. Observed at
       both edges, in three raids by one recorder: attacks on the cast tick land a tick later as damage

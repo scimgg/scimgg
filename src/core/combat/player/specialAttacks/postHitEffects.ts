@@ -1,4 +1,12 @@
-import { isNpcFreezeImmune, type NpcActor, releaseNpcBinding, setNpcDefenceDrain } from '../../../actors/NpcActor';
+import {
+  type DrainableNpcStat,
+  drainNpcStat,
+  isNpcFreezeImmune,
+  NPC_DRAIN_FIELDS,
+  type NpcActor,
+  npcStatLevel,
+  releaseNpcBinding,
+} from '../../../actors/NpcActor';
 import type { PlayerActor } from '../../../actors/PlayerActor';
 import { layBurnStack } from '../../burnStacks';
 import { applyNpcPoison } from '../../npcPoison';
@@ -45,7 +53,7 @@ export function appliesOnAccurateHit(effect: SpecialAttackEffect): boolean {
 export function isStatDrainEffect(effect: SpecialAttackEffect): boolean {
   return (
     lowersDefence(effect) ||
-    effect.effect === 'drain_magic' ||
+    effect.effect === 'drain_magic_defence' ||
     effect.effect === 'drain_attack' ||
     effect.effect === 'drain_highest_offensive'
   );
@@ -57,9 +65,16 @@ export function lowersDefence(effect: SpecialAttackEffect): boolean {
     effect.effect === 'drain_defence' ||
     effect.effect === 'drain_defence_by_magic' ||
     effect.effect === 'weaken' ||
-    effect.effect === 'condemn'
+    effect.effect === 'condemn' ||
+    (effect.effect === 'drain_attack' && effect.alsoStrengthAndDefence === true)
   );
 }
+
+/**
+ * The stats Warstrike's damage carries into after Defence, in order. The game drains Prayer between
+ * Strength and Attack; NPCs here have no Prayer level, so it takes nothing.
+ */
+const WARSTRIKE_OVERFLOW: readonly DrainableNpcStat[] = ['strength', 'attack', 'magic', 'ranged'];
 
 /**
  * Only `bind` reads this, and only to decide whether freeze immunity applies to it.
@@ -87,66 +102,55 @@ function applyEffects(
       case 'weaken': {
         // /w/Emberlight#Special_attack: additive drains from BASE levels, even on an accurate zero.
         const percent = target.formulaStats?.attributes?.includes('demon') ? 15 : 5;
-        const levels = target.formulaStats?.levels;
-        target.debuffs.attackDrain =
-          (target.debuffs.attackDrain ?? 0) + Math.floor(((levels?.attack ?? 1) * percent) / 100) + 1;
-        target.debuffs.strengthDrain =
-          (target.debuffs.strengthDrain ?? 0) + Math.floor(((levels?.strength ?? 1) * percent) / 100) + 1;
-        setNpcDefenceDrain(
-          target,
-          (target.debuffs.defenceDrain ?? 0) + Math.floor(((levels?.defence ?? 1) * percent) / 100) + 1,
-        );
+        for (const stat of ['attack', 'strength', 'defence'] as const) {
+          drainNpcStat(target, stat, Math.floor((maximumStatLevel(target, stat) * percent) / 100) + 1);
+        }
         break;
       }
       case 'condemn': {
-        // /w/Accursed_sceptre#Special_attack: does not stack or undo a stronger existing drain.
-        setNpcDefenceDrain(
-          target,
-          Math.max(
-            target.debuffs.defenceDrain ?? 0,
-            Math.floor(((target.formulaStats?.levels.defence ?? 1) * 15) / 100),
-          ),
-        );
-        target.debuffs.magicDrain = Math.max(
-          target.debuffs.magicDrain ?? 0,
-          Math.floor(((target.formulaStats?.levels.magic ?? 1) * 15) / 100),
-        );
+        // /w/Accursed_sceptre#Special_attack: 15% off the maximum level, never below 85% of it, so it
+        // neither stacks nor undoes a stronger drain. The 85% is what floors: Yama's 225 goes to 191.
+        // A contract's raised levels start above the maximum read here, and so take a second drain.
+        for (const stat of ['defence', 'magic'] as const) {
+          const maximum = maximumStatLevel(target, stat);
+          const lowest = Math.floor((maximum * 85) / 100);
+          drainNpcStat(target, stat, Math.min(maximum - lowest, npcStatLevel(target, stat) - lowest));
+        }
         break;
       }
       case 'drain_defence': {
         if (effect.onlyFromBaseLevel === true && (target.debuffs.defenceDrain ?? 0) > 0) break;
         if (effect.flat) {
-          setNpcDefenceDrain(target, (target.debuffs.defenceDrain ?? 0) + damage);
+          let left = damage - drainNpcStat(target, 'defence', damage);
+          if (effect.overflows !== true || npcStatLevel(target, 'defence') > 0) break;
+          for (const stat of WARSTRIKE_OVERFLOW) {
+            left -= drainNpcStat(target, stat, left);
+            if (npcStatLevel(target, stat) > 0) break;
+          }
         } else if (effect.percent) {
-          const drain = drainOfCurrentLevel(
-            target.formulaStats?.levels.defence ?? 1,
-            target.debuffs.defenceDrain ?? 0,
-            effect.percent,
-          );
-          setNpcDefenceDrain(target, (target.debuffs.defenceDrain ?? 0) + drain);
+          drainNpcStat(target, 'defence', percentOfCurrentLevel(target, 'defence', effect.percent));
         }
         break;
       }
       case 'drain_defence_by_magic': {
         // The planner's `defenceDrainBetweenHits` assumes this exact amount for a later hit's roll.
-        const magic = Math.max(0, (target.formulaStats?.levels.magic ?? 1) - (target.debuffs.magicDrain ?? 0));
-        const drain = Math.floor(
-          (magic * effect.targetMagicLevelRatio.numerator) / effect.targetMagicLevelRatio.denominator,
-        );
-        setNpcDefenceDrain(target, (target.debuffs.defenceDrain ?? 0) + drain);
+        const { numerator, denominator } = effect.targetMagicLevelRatio;
+        drainNpcStat(target, 'defence', Math.floor((npcStatLevel(target, 'magic') * numerator) / denominator));
         break;
       }
-      case 'drain_magic': {
-        const drain = effect.base + Math.floor((damage * effect.percentOfDamage) / 100);
-        target.debuffs.magicDrain = (target.debuffs.magicDrain ?? 0) + drain;
+      case 'drain_magic_defence': {
+        target.debuffs.magicDefenceDrain = (target.debuffs.magicDefenceDrain ?? 0) + damage;
         break;
       }
       case 'drain_attack': {
-        // /w/Shadow_spells: refused outright once Attack is already down rather than stacking
-        // toward zero. Keyed to Attack alone — a Defence or Magic drain from another source is a
-        // different stat and must not block this.
-        if (target.debuffs.attackDrain) break;
-        target.debuffs.attackDrain = drainOfCurrentLevel(target.formulaStats?.levels.attack ?? 1, 0, effect.percent);
+        // /w/Shadow_spells: refused outright once the stat is already down rather than stacking toward
+        // zero. Each stat is judged alone — a drain on another one must not block it.
+        const stats: readonly DrainableNpcStat[] =
+          effect.alsoStrengthAndDefence === true ? ['attack', 'strength', 'defence'] : ['attack'];
+        for (const stat of stats) {
+          if (target.debuffs[NPC_DRAIN_FIELDS[stat]]) continue;
+          drainNpcStat(target, stat, percentOfCurrentLevel(target, stat, effect.percent));
+        }
         break;
       }
       case 'drain_highest_offensive': {
@@ -203,6 +207,7 @@ function applyEffects(
           pulses: effect.pulses,
           tick,
           firstPulseDelayTicks: effect.firstPulseDelayTicks,
+          ...(effect.lifetimeTicks === undefined ? {} : { lifetimeTicks: effect.lifetimeTicks }),
         });
         break;
       }
@@ -218,29 +223,23 @@ function applyEffects(
  * to the earlier stat, except that Attack and Strength tied for highest are both drained.
  */
 function drainHighestOffensiveStat(target: NpcActor, percent: number): void {
-  const levels = target.formulaStats?.levels;
-  if (levels === undefined) return;
-  target.debuffs ??= {};
-  const debuffs = target.debuffs;
-  const stats = [
-    { key: 'attackDrain', base: levels.attack },
-    { key: 'strengthDrain', base: levels.strength },
-    { key: 'rangedDrain', base: levels.ranged },
-    { key: 'magicDrain', base: levels.magic },
-  ] as const;
-  const current = stats.map(({ key, base }) => Math.max(0, base - (debuffs[key] ?? 0)));
-  const highest = Math.max(...current);
-  const first = current.indexOf(highest);
-  const drained = first === 0 && current[1] === highest ? [0, 1] : [first];
-  for (const index of drained) {
-    const { key, base } = stats[index];
-    const existing = debuffs[key] ?? 0;
-    debuffs[key] = existing + drainOfCurrentLevel(base, existing, percent);
+  if (target.formulaStats === undefined) return;
+  const stats = ['attack', 'strength', 'ranged', 'magic'] as const;
+  const levels = stats.map((stat) => npcStatLevel(target, stat));
+  const highest = Math.max(...levels);
+  const tiedMelee = levels[0] === highest && levels[1] === highest;
+  for (const stat of tiedMelee ? (['attack', 'strength'] as const) : [stats[levels.indexOf(highest)]]) {
+    drainNpcStat(target, stat, percentOfCurrentLevel(target, stat, percent));
   }
 }
 
-function drainOfCurrentLevel(baseLevel: number, existingDrain: number, percent: number): number {
-  return Math.floor((Math.max(0, baseLevel - existingDrain) * percent) / 100);
+/** The level a drain sized from the target's maximum stat reads (`NpcActor.drainReferenceLevels`). */
+function maximumStatLevel(target: NpcActor, stat: DrainableNpcStat): number {
+  return (target.drainReferenceLevels ?? target.formulaStats?.levels)?.[stat] ?? 1;
+}
+
+function percentOfCurrentLevel(target: NpcActor, stat: DrainableNpcStat, percent: number): number {
+  return Math.floor((npcStatLevel(target, stat) * percent) / 100);
 }
 
 function assertNever(value: never): never {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { NpcActor } from '../../../core/actors/NpcActor';
 import type { DamageType } from '../../../core/actors/types';
+import { layBurnStack } from '../../../core/combat/burnStacks';
 import type { EncounterEngineContext, EncounterPlayerAttackContext } from '../../../core/encounters/types';
 import { type GameEvent, isCoreEvent } from '../../../core/events/types';
 import { mulberry32 } from '../../../core/rng';
@@ -215,7 +216,7 @@ function thrallOn(
   };
 }
 
-function ghostThrallDamage(targetId: string, mechanics: Partial<MechanicsConfig> = {}): number[] {
+function ghostThrallHits(targetId: string, mechanics: Partial<MechanicsConfig> = {}) {
   const engine = new SimulationEngine({
     encounter: new RisenOlmEncounter(77),
     startPos: [37, 45],
@@ -233,8 +234,11 @@ function ghostThrallDamage(targetId: string, mechanics: Partial<MechanicsConfig>
   });
   const thrall = thrallOn(engine, targetId);
   for (let t = 0; t < 240; t++) thrall.advance([37, 45]);
-  return thrall.hits().map((hit) => hit.effectiveDamage);
+  return thrall.hits();
 }
+
+const ghostThrallDamage = (targetId: string, mechanics?: Partial<MechanicsConfig>): number[] =>
+  ghostThrallHits(targetId, mechanics).map((hit) => hit.effectiveDamage);
 
 describe('Great Olm part rules on thrall hits', () => {
   it('records a ghost thrall landing whole on the Mage Hand and as a third on the Melee Hand and head', () => {
@@ -256,6 +260,10 @@ describe('Great Olm part rules on thrall hits', () => {
     const head = ghostThrallDamage(OLM_HEAD_ACTOR_ID);
     expect(head.length).toBeGreaterThan(20);
     expect(Math.max(...head)).toBe(1);
+
+    // What the Expected reading counts for each: the mean of 0 0 0 1, and of 0 1 2 3.
+    expect(new Set(ghostThrallHits(OLM_LEFT_CLAW_ACTOR_ID).map((hit) => hit.expectedHit))).toEqual(new Set([0.25]));
+    expect(new Set(ghostThrallHits(OLM_RIGHT_CLAW_ACTOR_ID).map((hit) => hit.expectedHit))).toEqual(new Set([1.5]));
 
     const mageHand = ghostThrallDamage(OLM_RIGHT_CLAW_ACTOR_ID);
     expect(mageHand.length).toBeGreaterThan(20);
@@ -281,6 +289,67 @@ describe('Great Olm part rules on thrall hits', () => {
         { tick: 6 } as EncounterEngineContext,
       );
     expect([0, 1, 2, 3].map(resolve)).toEqual([0, 0, 0, 1].map((damage) => ({ kind: 'damage', damage })));
+  });
+});
+
+describe('Great Olm part rules on the player', () => {
+  function olmFight() {
+    const engine = new SimulationEngine({
+      encounter: new RisenOlmEncounter(77),
+      startPos: [37, 45],
+      objTypeLoader: createOlmTestObjTypeLoader(),
+      mechanics: {
+        infiniteHealth: true,
+        infiniteStamina: true,
+        olmAttacks: false,
+        olmSpecials: false,
+        olmSide: 'east',
+        olmStartPhase: '1',
+      },
+      combatSeed: 77,
+    });
+    engine.advanceTick([37, 45]);
+    return engine;
+  }
+
+  // Observed in game (community encounter recordings, solo): 798 burn splats on the Melee Hand, off-style for Ranged, read one per
+  // stack: 677 of 1, 121 of 2 and no 0. A third of a 1 or a 2 would be 0.
+  it('deals a burn to an off-style hand in full, not at a third', () => {
+    const engine = olmFight();
+    const hand = engine['worldState'].getNpc(OLM_LEFT_CLAW_ACTOR_ID)!;
+    const burn = { target: hand, origin: 'special-attack', sourceId: 'player', pulses: 2, severity: 'normal' } as const;
+    for (let stack = 0; stack < 2; stack++) expect(layBurnStack({ ...burn, tick: engine.currentTick })).toBe(true);
+    const splats: number[] = [];
+    for (let t = 0; t < 8; t++) {
+      engine.advanceTick([37, 45]);
+      for (const { amount, type } of hitsplatsOn(engine.getLastTickEvents(), hand.id)) {
+        if (type === 'burn') splats.push(amount);
+      }
+    }
+    expect(splats).toEqual([2, 2]);
+  });
+
+  it('projects an off-style swing at a third, roll by roll, and an on-style one whole', () => {
+    const engine = olmFight();
+    const projected = (targetId: string) => {
+      engine.setAttackTarget(targetId);
+      const projection = engine.getAdjustedTheoreticalDps();
+      if (!projection) throw new Error('No projection');
+      return projection;
+    };
+    // Unarmed: a melee punch.
+    const meleeHand = projected(OLM_LEFT_CLAW_ACTOR_ID);
+    const mageHand = projected(OLM_RIGHT_CLAW_ACTOR_ID);
+    const max = meleeHand.maximumRolledDamagePerAttack;
+    expect(max).toBeGreaterThan(3);
+    expect([meleeHand.maxHit, mageHand.maxHit]).toEqual([max, Math.floor(max / 3)]);
+    const mean = (share: (roll: number) => number) =>
+      Array.from({ length: max + 1 }, (_, roll) => share(Math.max(1, roll))).reduce((sum, hit) => sum + hit) /
+      (max + 1);
+    expect(meleeHand.expectedAppliedDamagePerAttack).toBeCloseTo(meleeHand.accuracy * mean((roll) => roll));
+    expect(mageHand.expectedAppliedDamagePerAttack).toBeCloseTo(
+      mageHand.accuracy * mean((roll) => Math.floor(roll / 3)),
+    );
   });
 });
 

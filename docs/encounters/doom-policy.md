@@ -120,8 +120,8 @@ is drawn on the tick the cover is given and not on the tick it lasts into, as th
 
 ### 12. Loadout substitutions
 
-Darklight, Slayer's staff (e), the Rosewood blowpipe and holy water attack as if unarmed in the simulator. The
-Wiki's sets carry the page's own next choices in their place: Emberlight, a Purging staff autocasting
+Darklight, Slayer's staff (e) and holy water are unverified weapons in the simulator, and the Rosewood blowpipe
+cannot attack. The Wiki's sets carry the page's own next choices in their place: Emberlight, a Purging staff autocasting
 Superior Demonbane and a Toxic blowpipe. Holy water is left out (the Scorching bow answers ranged larvae), and
 each teleport is one more Anglerfish. Max (Twisted bow) loads with the page's delve 8 swap made: the Twisted
 bow worn and the Zaryte crossbow carried as the special. The inventories follow the loadout layout rules, not

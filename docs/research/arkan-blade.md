@@ -50,11 +50,13 @@ immune to strong burns.
 What plays is not ten pulses one period apart. Observed in game (community encounter recordings),
 34 specials: a fresh burn splats on the special's own impact tick and then every four ticks, eleven
 splats in all. Seven specials on a target that outlived the burn each show exactly those eleven; a
-burn joining one already running keeps that clock. No special that hit 0 started a burn on its impact tick. The recordings
+burn joining one already running keeps that clock. Community encounter recordings of 157 fresh burns agree, and
+show how long a joining one lasts: laid on a pulse tick it has eleven pulses (36 of 36), laid between two it has
+ten, so its last possible pulse is 40 ticks after the hit. No special that hit 0 started a burn on its impact tick. The recordings
 take precedence, as they do for the Scorching bow's six-splat burn.
 
 The simulator registers it as one `burn` post-hit effect with 11 pulses, the first on the impact tick
-(`firstPulseDelayTicks: 0`), and `strong` severity on the shared burn owner
+(`firstPulseDelayTicks: 0`) and the last at most 40 ticks later (`lifetimeTicks`), and `strong` severity on the shared burn owner
 (`src/core/combat/burnStacks.ts`), so it stacks with Burning claws and Scorching bow burns and obeys
 the five-stack cap. As a post-hit effect it lands only on a hit that deals damage.
 

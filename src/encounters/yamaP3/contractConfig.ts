@@ -438,7 +438,9 @@ export const DIVINE_SEVERANCE_CONFIG: YamaContractConfig = {
       // Only the continuously-spawned flares are tougher; `hp` stays at the ordinary 71.
       continuousHp: 81,
     },
-    autoAttacks: { rangedMagicPrayerReduction: { type: 'block' } },
+    // "All of Yama's standard attacks are fully blocked with protection prayers"
+    // (/w/Contract_of_Divine_Severance, rev 15387163; the same line in /w/Yama/Strategies, rev 15442689).
+    autoAttacks: { meleePrayerReduction: { type: 'block' }, rangedMagicPrayerReduction: { type: 'block' } },
     waves: { prayerLockoutTicks: DIVINE_WAVE_PRAYER_LOCKOUT_TICKS },
   }),
   engineRules: {
@@ -552,20 +554,25 @@ export const BLOODIED_BLOWS_CONFIG: YamaContractConfig = {
  */
 const GLYPHIC_MIN_DRAIN_RESISTANCE = 40;
 
+/** What Glyphic Attenuation adds at each prayer-bonus threshold, in percentage points, the highest reached alone. */
+const GLYPHIC_DAMAGE_THRESHOLDS = [
+  { prayerBonus: 50, percent: 47 },
+  { prayerBonus: 40, percent: 32 },
+  { prayerBonus: 30, percent: 17 },
+  { prayerBonus: 20, percent: 7 },
+] as const;
+
 /**
- * "Challenger's prayer bonus increases the damage they deal", as a multiplier of
- * `1 + rate * prayerBonus`. Nothing publishes the rate; it is fitted from the five
- * `DAMAGE_MAX_ME` splats (hitsplat id 43, RuneLite `HitsplatID.java`) across the two captures,
- * which bracket it at ~1.55%. The magic switch scales identically to melee, so the bonus is
- * not melee-only.
- *
- * Two caveats worth knowing before trusting it far from +44/+46. Jagex say the bonus is
- * "larger at the higher thresholds", so the true curve may not be a line through 1.0; this
- * rate is fitted at +44 and +46 only. And the whole window shifts by ~0.03%/point per point of
- * error in the assumed prayer bonus, which is read off the player's own equipment screen
- * rather than the capture.
+ * "Challenger's prayer bonus increases the damage they deal": 0.85% a point, floored, and the threshold's extra. The
+ * curve is the wiki's DPS calculator's, compared as a black box on 1 January 2027 from +3 to +57. It gives all five
+ * `DAMAGE_MAX_ME` splats (hitsplat id 43, RuneLite `HitsplatID.java`) of the two captures, at +44 and +46, and Jagex say
+ * the bonus is "larger at the higher thresholds". No capture reaches it elsewhere. The magic switch scales as melee does,
+ * so the bonus is not melee-only.
  */
-const GLYPHIC_DAMAGE_PER_PRAYER_BONUS = 0.0155;
+function glyphicDamagePercent(prayerBonus: number): number {
+  const threshold = GLYPHIC_DAMAGE_THRESHOLDS.find((step) => prayerBonus >= step.prayerBonus);
+  return Math.floor((85 * prayerBonus) / 100) + (threshold?.percent ?? 0);
+}
 
 export const GLYPHIC_ATTENUATION_CONFIG: YamaContractConfig = {
   kind: 'yama_p3_glyphic',
@@ -577,7 +584,7 @@ export const GLYPHIC_ATTENUATION_CONFIG: YamaContractConfig = {
     prayerDrain: {
       modifyDrainResistance: ({ prayerBonus }) => Math.max(GLYPHIC_MIN_DRAIN_RESISTANCE, 60 - 2 * prayerBonus),
     },
-    outgoingDamageMultiplier: ({ player }) => 1 + GLYPHIC_DAMAGE_PER_PRAYER_BONUS * player.equipmentStats.prayer,
+    outgoingDamageMultiplier: ({ player }) => 1 + glyphicDamagePercent(player.equipmentStats.prayer) / 100,
     /**
      * "The effects of the enchanted ruby and diamond bolts no longer trigger during this contract"
      * (/w/Contract_of_Glyphic_Attenuation § Changes, 11 June 2025, rev 15387161). No source names

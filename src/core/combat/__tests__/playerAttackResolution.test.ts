@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { TargetHitResolution } from '../CombatSystem';
 import { applyBranchSplit, selectWeightedDamage, totalWeight } from '../damageSplit';
 import { resolvePlayerAttack } from '../playerAttackResolution';
 import type {
@@ -224,6 +225,35 @@ describe('resolvePlayerAttack', () => {
     );
 
     expect(result.hits.map((hit) => hit.accuracySucceeded)).toEqual([true, secondAccurate]);
+  });
+
+  // The same rule the projection reads (playerAttackProjection.test.ts).
+  it.each<{ what: string; resolution: TargetHitResolution; secondAccurate: boolean }>([
+    { what: 'still deals damage', resolution: { kind: 'damage', damage: 1 }, secondAccurate: true },
+    { what: 'deals nothing', resolution: { kind: 'damage', damage: 0.9 }, secondAccurate: false },
+    {
+      what: 'cannot be drained',
+      resolution: { kind: 'damage', damage: 9, blockStatDrains: true },
+      secondAccurate: false,
+    },
+    { what: 'absorbs it as healing', resolution: { kind: 'heal', amount: 9 }, secondAccurate: false },
+  ])("rolls a later hit by the target's rule for the first: it $what", ({ resolution, secondAccurate }) => {
+    const resolveTargetHit = vi.fn(() => resolution);
+    const result = resolvePlayerAttack(
+      {
+        ...readyPlan([
+          plannedHit({ damage: { kind: 'fixed', damage: 9 } }),
+          plannedHit({ accuracy: { kind: 'rollByDrainingPriorCount', priorHitIndices: [0], chances: [0.4, 0.6] } }),
+        ]),
+        application: { outgoingDamageMultiplier: 2, specialAttackDamageMultiplier: 1, resolveTargetHit },
+      },
+      () => 0.5,
+    );
+
+    expect(result.hits.map((hit) => hit.accuracySucceeded)).toEqual([true, secondAccurate]);
+    // Asked about the hit as the multipliers leave it; the roll itself stays as rolled.
+    expect(resolveTargetHit).toHaveBeenCalledWith(expect.objectContaining({ damage: 18, accurate: true }));
+    expect(result.hits[0].rolledDamage).toBe(9);
   });
 
   it('treats accurate zero as prior accuracy for both gate predicates', () => {
@@ -485,11 +515,16 @@ describe('damageSplit', () => {
     expect(() => selectWeightedDamage([], 0.5)).toThrow(RangeError);
   });
 
-  it('floors a split transfer at zero so an offset cannot make a splat negative', () => {
-    const takeOne: BranchSplitSpec = { fraction: { numerator: 1, denominator: 2 }, offset: -1 };
-    expect(applyBranchSplit({ kind: 'landed', index: 1, total: 16 }, takeOne)).toBe(7);
-    // A total of 1 gives this splat floor(0.5) = 0, and the -1 transfer would take it to -1.
-    expect(applyBranchSplit({ kind: 'landed', index: 1, total: 1 }, takeOne)).toBe(0);
+  it('moves nothing between splats on a total too small to move from', () => {
+    const takeOne: BranchSplitSpec = { fraction: { numerator: 1, denominator: 2 }, offset: -1, offsetFromTotal: 2 };
+    const giveTwo: BranchSplitSpec = { fraction: { numerator: 0, denominator: 1 }, offset: 2, offsetFromTotal: 2 };
+    const at = (total: number) => {
+      const branch = { kind: 'landed', index: 1, total } as const;
+      return [applyBranchSplit(branch, takeOne), applyBranchSplit(branch, giveTwo)];
+    };
+    expect(at(16)).toEqual([7, 2]);
+    expect(at(2)).toEqual([0, 2]);
+    expect(at(1)).toEqual([0, 0]);
   });
 });
 

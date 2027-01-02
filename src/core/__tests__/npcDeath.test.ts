@@ -3,7 +3,7 @@ import { LobbyEncounter } from '../../encounters/lobby/LobbyEncounter';
 import { createWarbander, WARBAND_SLOT_OFFSETS } from '../../npcs/colosseum/warband';
 import { enqueueEnginePendingHit } from '../../test/helpers/pendingHits';
 import type { NpcActor } from '../actors/NpcActor';
-import { advanceNpcHitpointRegen } from '../combat/npcRegeneration';
+import { advanceNpcRegeneration } from '../combat/npcRegeneration';
 import { setArenaConfig, setDefaultArenaConfig } from '../constants';
 import type { EncounterContext, NpcAttackRequest } from '../encounters/types';
 import {
@@ -164,7 +164,7 @@ describe('NPC life state', () => {
   it('stops regeneration on the lethal transition', () => {
     const actor = npc({ vitals: { hp: 5, maxHp: 10 }, hitpointRegenNextTick: 5 });
     actor.death = { status: 'pending', killTick: 4, processTick: 5, causeStage: 'timer' };
-    advanceNpcHitpointRegen(actor, 5);
+    advanceNpcRegeneration(actor, 5);
     expect(actor.vitals.hp).toBe(5);
   });
 

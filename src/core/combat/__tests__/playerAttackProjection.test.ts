@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { projectPlayerAttack } from '../playerAttackProjection';
+import { projectPlayerAttack, projectPlayerAttackRolls } from '../playerAttackProjection';
 import { resolvePlayerAttack } from '../playerAttackResolution';
 import type {
   DamageSpec,
@@ -401,6 +401,28 @@ describe('projectPlayerAttack', () => {
     expect(projection.maximumAppliedDamagePerAttack).toBe(20);
   });
 
+  it('counts nothing for an attack the encounter makes miss, a hit that waits for an earlier miss included', () => {
+    const attack = plan([
+      hit({ kind: 'fixed', damage: 1 }, { accuracy: { kind: 'roll', chance: 0.5 } }),
+      hit({ kind: 'fixed', damage: 10 }, { gate: { kind: 'ifPriorAccurate', priorHitIndex: 0 } }),
+      hit({ kind: 'fixed', damage: 20 }, { gate: { kind: 'ifPriorInaccurate', priorHitIndex: 0 } }),
+      // An opal bolt's bonus lands on a miss it rolled, but not on a forced one.
+      hit({ kind: 'fixed', damage: 5 }, { hitBonus: { damage: 7, chance: 0.5, rolledBeforeAccuracy: true } }),
+    ]);
+    const forced = projectPlayerAttack({ ...attack, forcedMiss: true });
+
+    expect(forced).toMatchObject({
+      expectedRolledDamagePerAttack: 0,
+      expectedAppliedDamagePerAttack: 0,
+      maximumRolledDamagePerAttack: 0,
+      maximumAppliedDamagePerAttack: 0,
+      appliedDamagePerSecond: 0,
+    });
+    expect(forced.hits.map(({ accuracyProbability }) => accuracyProbability)).toEqual([0, 0, 0, 0]);
+    // What it rolls is unchanged.
+    expect(projectPlayerAttackRolls({ ...attack, forcedMiss: true })).toEqual(projectPlayerAttack(attack));
+  });
+
   it('merges independent hit states while projecting totals and DPS', () => {
     const wideUniform: DamageSpec = { kind: 'uniform', minimumInclusive: 0, maximumInclusive: 1_000 };
 
@@ -521,6 +543,13 @@ describe('projectPlayerAttack with accuracy-dependent procs and rolls', () => {
     expect(projected.maximumRolledDamage).toBe(Math.max(...resolved.map((outcome) => outcome.rolledDamage)));
   });
 
+  it('deals the whole of a product that floating point lands just under', () => {
+    // 100 x 1.13 is 112.99999999999999.
+    const application = { outgoingDamageMultiplier: 1.13, specialAttackDamageMultiplier: 1 };
+    expect(appliedPlayerHitDamage({}, true, 100, application)).toBe(113);
+    expect(appliedPlayerHitDamage({}, true, 99, application)).toBe(111);
+  });
+
   it('reads a dealt-damage follow-up from the earlier hit as dealt, and does not scale it again', () => {
     const projection = projectPlayerAttack(
       plan(
@@ -594,5 +623,52 @@ describe('projectPlayerAttack with accuracy-dependent procs and rolls', () => {
     );
 
     expect(projection.hits[1].accuracyProbability).toBeCloseTo(0.5 * 0.2 + 0.5 * 0.6);
+  });
+
+  it("applies the target's rule to each hit after the multipliers and before its hit cap", () => {
+    const projection = projectPlayerAttack(
+      plan([hit({ kind: 'uniform', minimumInclusive: 0, maximumInclusive: 5 })], {
+        outgoingDamageMultiplier: 2,
+        specialAttackDamageMultiplier: 1,
+        resolveTargetHit: ({ damage }) => ({ kind: 'damage', damage: damage / 3 }),
+        targetHitCap: { above: 2, min: 0, max: 1 },
+      }),
+    );
+
+    // 0-5 rolled, at least 1 when accurate, doubled: 2 2 4 6 8 10. A third, floored: 0 0 1 2 2 3, and the 3 is capped.
+    expect(projection.hits[0].expectedAppliedDamage).toBeCloseTo((0 + 0 + 1 + 2 + 2 + 0.5) / 6);
+    expect(projection.maximumAppliedDamagePerAttack).toBe(2);
+    expect(projection.maximumRolledDamagePerAttack).toBe(5);
+  });
+
+  it('counts a hit its target absorbs as healing as no damage', () => {
+    const projection = projectPlayerAttack(
+      plan([hit({ kind: 'fixed', damage: 20 })], {
+        ...IDENTITY_APPLICATION,
+        resolveTargetHit: ({ damage }) => ({ kind: 'heal', amount: damage }),
+      }),
+    );
+    expect(projection).toMatchObject({ expectedAppliedDamagePerAttack: 0, maximumAppliedDamagePerAttack: 0 });
+  });
+
+  it("rolls a later hit by what the target's rule leaves of the first, as the attack itself does", () => {
+    const division = (resolveTargetHit: PlayerDamageApplication['resolveTargetHit']) =>
+      projectPlayerAttack(
+        plan(
+          [
+            hit({ kind: 'uniform', minimumInclusive: 1, maximumInclusive: 4 }),
+            hit(
+              { kind: 'fixed', damage: 10 },
+              { accuracy: { kind: 'rollByDrainingPriorCount', priorHitIndices: [0], chances: [0.2, 0.6] } },
+            ),
+          ],
+          { ...IDENTITY_APPLICATION, resolveTargetHit },
+        ),
+      ).hits[1].accuracyProbability;
+
+    expect(division(undefined)).toBeCloseTo(0.6);
+    // A third of 1-4: only the 3 and the 4 still deal damage.
+    expect(division(({ damage }) => ({ kind: 'damage', damage: Math.floor(damage / 3) }))).toBeCloseTo(0.4);
+    expect(division(({ damage }) => ({ kind: 'damage', damage, blockStatDrains: true }))).toBeCloseTo(0.2);
   });
 });

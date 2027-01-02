@@ -2847,15 +2847,15 @@ EQUIPMENT_PRESETS.wardens = {
 // https://oldschool.runescape.wiki/w/Doom_of_Mokhaiotl/Strategies?oldid=15434940, Max Ranged first as
 // the page has them, each carrying the tab's whole inventory. Where the page pictures an item the
 // simulator cannot use, the page's own alternative stands in:
-//   - Darklight attacks as if unarmed. The Larvae tab lists "Darklight, Arclight or Emberlight";
-//     Arclight is unsupported too, so both sets carry Emberlight.
-//   - Slayer's staff (e) attacks as if unarmed. The tab asks for "any staff that can auto-cast
+//   - Darklight is not verified. The Larvae tab lists "Darklight, Arclight or Emberlight";
+//     Arclight is not either, so both sets carry Emberlight.
+//   - Slayer's staff (e) is not verified. The tab asks for "any staff that can auto-cast
 //     demonbane spells", Superior Demonbane rather than Dark: both sets carry the Purging staff.
-//   - Rosewood blowpipe (Budget) attacks as if unarmed. The notes ask for the "best available
+//   - Rosewood blowpipe (Budget) cannot attack here. The notes ask for the "best available
 //     blowpipe" and the Summary's budget route names "a toxic blowpipe".
 //   - The Teleport to house tablet and the Mokhaiotl waystone are teleports the simulator does not
 //     have: each is one more Anglerfish.
-// Holy water, the page's one-hit answer to ranged larvae, cannot be thrown in the simulator; neither
+// Holy water, the page's one-hit answer to ranged larvae, is an unverified weapon in the simulator; neither
 // tab carries it, and the Scorching bow answers ranged larvae instead.
 //
 // Layout, the same in both: the worn bow is two-handed and no switch brings an off-hand, so every

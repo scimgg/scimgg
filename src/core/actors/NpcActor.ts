@@ -4,18 +4,21 @@ import type { ActorBase } from './ActorBase';
 import type { ActorId, ActorVitals, NpcCombatState, NpcFormulaStats } from './types';
 
 export interface NpcDebuffs {
-  /** Mutate through `setNpcDefenceDrain` to respect encounter-owned floors. */
+  /**
+   * Levels each stat is down by. Lower them through {@link drainNpcStat}, which holds the floors;
+   * `advanceNpcRegeneration` restores them a level at a time.
+   */
   defenceDrain?: number;
   magicDrain?: number;
-  /**
-   * Drained by Shadow spells (/w/Shadow_spells). Like the two above it, this persists for the
-   * rest of the encounter: OSRS restores a drained NPC stat over time, which no drain in this
-   * sim models, and giving Attack a restoration clock the dragon warhammer's Defence drain does
-   * not have would make the two disagree about the same fight.
-   */
   attackDrain?: number;
   strengthDrain?: number;
   rangedDrain?: number;
+  /**
+   * Total taken off the Magic Defence BONUS, not the Magic level (Soul Rend). Never capped here: "the
+   * full reduction persists if the target's Magic Defence subsequently changes" (/w/Eye_of_ayak, rev
+   * 15414522). Read it through {@link npcDefensiveBonuses}. It is not a level, so it does not recover.
+   */
+  magicDefenceDrain?: number;
   /**
    * Half-open tick window `[boundFromTick, boundUntilTick)` over which the NPC cannot move.
    *
@@ -77,15 +80,20 @@ export interface NpcBurnStack {
   readonly origin: NpcBurnOrigin;
   readonly sourceId: ActorId;
   readonly pulsesRemaining: number;
+  /** Set on a burn with a `LayBurnStackInput.lifetimeTicks`. */
+  readonly laidTick?: number;
 }
 
 /**
- * Ordinary (non-venom) poison on an NPC. Mutate it through `npcPoison.ts` so the severity and
- * its pulse clock stay paired.
+ * Poison or venom on an NPC. Mutate it through `npcPoison.ts` so the severity and its pulse clock stay
+ * paired.
  */
 export interface NpcPoison {
   readonly sourceId: ActorId;
-  /** Counts down one per pulse; damage is derived from it, never stored. */
+  /**
+   * The player's scale (`core/poison.ts`): from `VENOM_THRESHOLD` up it is venom and counts up one per
+   * pulse, below it poison and counts down. Damage is derived from it, never stored.
+   */
   readonly severity: number;
   readonly nextPulseTick: number;
 }
@@ -134,6 +142,14 @@ export interface NpcActor<State extends object = object> extends ActorBase {
   hidden?: boolean;
   /** Minimum Defence level after drains; absent means no encounter-specific cap. */
   defenceDrainFloor?: number;
+  /** Minimum Attack and Strength levels after drains, as {@link defenceDrainFloor}. */
+  attackStrengthDrainFloor?: number;
+  /**
+   * The levels a drain sized from the target's MAXIMUM stat reads (Condemn, Weaken), where they are not
+   * its own: contracted Yama's are his normal form's. Absent means its own levels. A drain sized from
+   * the current level always reads the NPC's own.
+   */
+  readonly drainReferenceLevels?: Readonly<NpcFormulaStats['levels']>;
   /**
    * A hit landing on this NPC above `above` is replaced by a uniform draw in `[min, max]` (Zulrah:
    * over 50 becomes 45-50). Applied at impact, before the remaining-HP clamp. Absent means no cap.
@@ -368,12 +384,55 @@ export function surfaceNpc(npc: NpcActor): void {
   delete npc.targetableFromTick;
 }
 
-/** Store the shared drain once so combat and projections see the same effective Defence. */
-export function setNpcDefenceDrain(npc: NpcActor, drain: number): void {
+export type DrainableNpcStat = 'attack' | 'strength' | 'defence' | 'ranged' | 'magic';
+
+/** Where {@link NpcDebuffs} keeps each level's drain. */
+export const NPC_DRAIN_FIELDS = {
+  attack: 'attackDrain',
+  strength: 'strengthDrain',
+  defence: 'defenceDrain',
+  ranged: 'rangedDrain',
+  magic: 'magicDrain',
+} as const satisfies Record<DrainableNpcStat, keyof NpcDebuffs>;
+
+/** The NPC's level in `stat` after its drains. */
+export function npcStatLevel(
+  npc: Readonly<Pick<NpcActor, 'formulaStats' | 'debuffs'>>,
+  stat: DrainableNpcStat,
+): number {
+  return Math.max(0, (npc.formulaStats?.levels[stat] ?? 1) - (npc.debuffs?.[NPC_DRAIN_FIELDS[stat]] ?? 0));
+}
+
+/**
+ * Lowers `stat` by `amount` levels, never below 0 or the NPC's drain floor, and returns the levels
+ * actually taken. Only those are stored, so what a drain could not take never delays the recovery.
+ */
+export function drainNpcStat(npc: NpcActor, stat: DrainableNpcStat, amount: number): number {
+  const floor =
+    stat === 'defence'
+      ? npc.defenceDrainFloor
+      : stat === 'attack' || stat === 'strength'
+        ? npc.attackStrengthDrainFloor
+        : undefined;
+  const taken = Math.max(0, Math.min(amount, npcStatLevel(npc, stat) - (floor ?? 0)));
+  if (taken === 0) return 0;
   npc.debuffs ??= {};
-  const floor = npc.defenceDrainFloor;
-  npc.debuffs.defenceDrain =
-    floor === undefined ? drain : Math.min(drain, Math.max(0, (npc.formulaStats?.levels.defence ?? 1) - floor));
+  const field = NPC_DRAIN_FIELDS[stat];
+  npc.debuffs[field] = (npc.debuffs[field] ?? 0) + taken;
+  return taken;
+}
+
+/**
+ * The NPC's defence bonuses with its Magic Defence drain taken off: "Magic Defence cannot be reduced below
+ * 0" (/w/Eye_of_ayak, rev 15414522), and a bonus already at or below 0 is left as it is.
+ */
+export function npcDefensiveBonuses(
+  stats: Readonly<NpcFormulaStats>,
+  debuffs: Readonly<NpcDebuffs> | undefined,
+): NpcFormulaStats['defensive'] {
+  const drain = debuffs?.magicDefenceDrain ?? 0;
+  const { magic } = stats.defensive;
+  return { ...stats.defensive, magic: magic > 0 ? Math.max(0, magic - drain) : magic };
 }
 
 export function clearBurnStacks(npc: NpcActor): void {

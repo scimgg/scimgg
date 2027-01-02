@@ -74,9 +74,13 @@ export type CreateYamaActorInput = {
   readonly openingStyle: 'magic' | 'range';
   readonly levelOverrides?: Readonly<Partial<NpcFormulaStats['levels']>>;
   readonly defenceDrainFloor?: number;
+  readonly attackStrengthDrainFloor?: number;
 };
 
 export const YAMA_ACTOR_ID = 'yama';
+
+/** His melee's attack style is Slash (docs/encounters/yama-facts-spec.md); `melee_crush` names its clip and sound. */
+const YAMA_MELEE_DEFENCE = 'melee_slash';
 const YAMA_MELEE_POISON_VARP = 100;
 /** How far from the player he swings at the axe carries (`docs/encounters/yama-facts-spec.md` §6). */
 const YAMA_AXE_REACH_FROM_TARGET = 3;
@@ -209,6 +213,11 @@ export function createYamaActor(input: CreateYamaActorInput) {
     },
     formulaStats: { ...formulaStats, demonbaneVulnerability: 1.2 },
     defenceDrainFloor: input.defenceDrainFloor,
+    attackStrengthDrainFloor: input.attackStrengthDrainFloor,
+    // "Uniquely, stat draining effects which reference Yama's maximum stats only consider his normal form.
+    // For example, the accursed sceptre special attack can drain stats twice" (/w/Yama § Contract variants,
+    // rev 15437789).
+    ...(input.levelOverrides === undefined ? {} : { drainReferenceLevels: baseStats.levels }),
   };
   return yamaDefinition.createActor(actor, {
     openingStyle: input.openingStyle,
@@ -314,6 +323,7 @@ function resolveYamaAttack(
     targetId: target.id,
     style: attack.style,
     attackKind: attack.attackKind,
+    ...(isMelee ? { defenceKind: YAMA_MELEE_DEFENCE } : {}),
     rolledDamage: isMelee ? config.meleeDamage : config.rangedMagicDamage,
     damageBonusPercent: config.wretchedStrength
       ? wretchedDamageBonusPercent(actor.vitals.hp, actor.vitals.maxHp)
@@ -339,7 +349,7 @@ function rollAccuracy(
 ): boolean {
   const attacker = npcFormulaActor(actor);
   if (!attacker) throw new TypeError('Yama cannot roll accuracy without formula stats');
-  const attackStyle = style === 'melee' ? 'melee_slash' : style === 'range' ? 'ranged' : 'magic';
+  const attackStyle = style === 'melee' ? YAMA_MELEE_DEFENCE : style === 'range' ? 'ranged' : 'magic';
   const accuracy = calculateAccuracy(
     attacker,
     playerFormulaActor(target),

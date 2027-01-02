@@ -153,6 +153,8 @@ function visualEndTick({ kind, expiresTick }: WardenHazard): number {
 const SLAM_DAMAGE = {
   source: 'Slam',
   attackType: 'melee',
+  // The style its max hit and his chip's accuracy are rolled in.
+  defenceKind: 'melee_crush',
   prayerReduction: { type: 'reduce', value: 0.75 },
 } satisfies Omit<EnvironmentalDamage, 'baseDamage'>;
 // Whole-percent penetration that gives the documented protected cap of 36 after flooring.

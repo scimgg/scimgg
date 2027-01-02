@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advanceNpcHitpointRegen } from '../../../core/combat/npcRegeneration';
+import { advanceNpcRegeneration } from '../../../core/combat/npcRegeneration';
 import { WorldState } from '../../../core/WorldState';
 import { OLM_HEAD_ACTOR_ID, OLM_LEFT_CLAW_ACTOR_ID, OLM_RIGHT_CLAW_ACTOR_ID } from '../../../npcs/olm/constants';
 import { OLM_REGEN_LIFETIMES } from './fixtures/olmNaturalRegenCapture';
@@ -32,7 +32,7 @@ describe('Olm natural regeneration in solo RuneLogs recordings', () => {
         expect(tick).toBe(deathTick);
         return;
       }
-      advanceNpcHitpointRegen(npc, tick);
+      advanceNpcRegeneration(npc, tick);
     }
     expect.fail(`Expected lethal damage on tick ${deathTick}, ended at ${npc.vitals.hp} HP`);
   });

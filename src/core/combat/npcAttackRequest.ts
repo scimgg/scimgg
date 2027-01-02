@@ -1,4 +1,4 @@
-import type { NpcActor } from '../actors/NpcActor';
+import { type NpcActor, npcDefensiveBonuses, npcStatLevel } from '../actors/NpcActor';
 import type { PlayerActor } from '../actors/PlayerActor';
 import type { DamageType } from '../actors/types';
 import { type DecisionRandom, generatorDecisionRandom } from '../decisionRandom';
@@ -247,21 +247,20 @@ function resolveNpcTarget(input: {
 
 export function npcFormulaActor(npc: Pick<NpcActor, 'npcTypeId' | 'formulaStats' | 'debuffs'>): NpcFormulaActor | null {
   if (!npc.formulaStats) return null;
-  const { levels } = npc.formulaStats;
   const actor = {
     kind: 'npc',
     id: npc.npcTypeId,
     ...npc.formulaStats,
+    defensive: npcDefensiveBonuses(npc.formulaStats, npc.debuffs),
     // Shadow spells drain the stat this NPC ATTACKS with, so the drain has to reach the roll from
     // here; `resolveTarget` in playerAttackRuntime.ts is the defensive half and covers Defence and
     // Magic drains against the player's own rolls.
     levels: {
-      ...levels,
-      attack: Math.max(0, levels.attack - (npc.debuffs?.attackDrain ?? 0)),
-      strength: Math.max(0, levels.strength - (npc.debuffs?.strengthDrain ?? 0)),
-      ranged: Math.max(0, levels.ranged - (npc.debuffs?.rangedDrain ?? 0)),
-      magic: Math.max(0, levels.magic - (npc.debuffs?.magicDrain ?? 0)),
-      defence: Math.max(0, levels.defence - (npc.debuffs?.defenceDrain ?? 0)),
+      attack: npcStatLevel(npc, 'attack'),
+      strength: npcStatLevel(npc, 'strength'),
+      ranged: npcStatLevel(npc, 'ranged'),
+      magic: npcStatLevel(npc, 'magic'),
+      defence: npcStatLevel(npc, 'defence'),
     },
   } satisfies NpcFormulaActor;
   return actor;

@@ -53,7 +53,7 @@ export type PlayerFormulaActor = {
   readonly stance?: CombatFormulaStance;
   readonly magicBaseMaxHit?: number;
   readonly voidSet?: PlayerVoidSet;
-  /** Whole percent added to the prayer Strength multiplier (Soulreaper axe soul stacks). */
+  /** Whole percent of the Strength level added beside the prayer's boost (Soulreaper axe soul stacks). */
   readonly meleeStrengthBonusPercent?: number;
 };
 
@@ -65,6 +65,8 @@ export type NpcFormulaActor = {
   readonly defensive: NpcDefensiveBonuses;
   readonly maxHit?: number;
   readonly magicDefenceUsesDefenceLevel?: boolean;
+  /** `NpcFormulaStats.rollScale`. */
+  readonly rollScale?: { readonly numerator: number; readonly denominator: number };
   /** The Defence level a drain cannot take the target below (`NpcActor.defenceDrainFloor`). */
   readonly defenceDrainFloor?: number;
 };

@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { BLOWPIPE_DART_IDS } from '../../../data/blowpipeDarts';
+import { getMonsterFormulaStats } from '../../../data/monsterData';
+import spells from '../../../data/osrs/spells.json';
 import { ObjType } from '../../../rs/config/objtype/ObjType';
+import type { PlayerEquipment } from '../../../rs/model/PlayerModelLoader';
 import { WIKI_TIERED_PRAYER_ROWS } from '../../../types/__tests__/fixtures/wikiPrayerTable';
 import { createEmptyCombatSupplies } from '../../../types/encounterLoadout';
 import type { EquipmentStats } from '../../../types/equipmentStats';
@@ -20,6 +23,8 @@ import {
 import { DEFAULT_PRAYER_MULTIPLIERS } from '../formulaTypes';
 import { selectPlayerAttackProfile } from '../player/playerAttackProfileSelection';
 import { type PlayerAttackProfile, planPlayerAttack } from '../playerAttackPlanning';
+import { transformPlayerAttackPlan } from '../playerAttackPlanTransforms';
+import type { StandardAccuracyMode } from '../playerAttackProfiles';
 import { projectPlayerAttack } from '../playerAttackProjection';
 import { resolvePlayerAttack } from '../playerAttackResolution';
 import { type PlayerAttackRuntimeInput, planPlayerAttackFromRuntime } from '../playerAttackRuntime';
@@ -280,8 +285,8 @@ describe('planPlayerAttackFromRuntime', () => {
     { where: 'x3 below the cap', raid: undefined, attackMagic: 0, magicDamage: 25, factor: 3, maxHit: 59 },
     { where: 'at the cap', raid: 'tombs_of_amascut', attackMagic: 0, magicDamage: 25, factor: 4, maxHit: 68 },
     { where: 'past the cap', raid: 'tombs_of_amascut', attackMagic: 0, magicDamage: 31, factor: 4, maxHit: 68 },
-    { where: 'negative x3', raid: undefined, attackMagic: -10, magicDamage: -5, factor: 3, maxHit: 28 },
-    { where: 'negative x4', raid: 'tombs_of_amascut', attackMagic: -10, magicDamage: -5, factor: 4, maxHit: 27 },
+    { where: 'negative x3', raid: undefined, attackMagic: -10, magicDamage: -5, factor: 3, maxHit: 29 },
+    { where: 'negative x4', raid: 'tombs_of_amascut', attackMagic: -10, magicDamage: -5, factor: 4, maxHit: 28 },
   ] as const)("multiplies Tumeken's shadow's worn magic bonuses: $where", (row) => {
     const plan = (weapon: number, attackMagic: number) =>
       ready(
@@ -303,6 +308,30 @@ describe('planPlayerAttackFromRuntime', () => {
     // The same roll as another powered staff with the multiplied bonus, which the raid leaves alone.
     const trident = plan(11907, row.attackMagic * row.factor);
     expect(shadow.diagnostics?.baseAttackRoll).toBe(trident.diagnostics?.baseAttackRoll);
+  });
+
+  it('deals 1 a hit, in the projection too, when a magic damage penalty takes more than all of the max hit', () => {
+    // The Cursed amulet of magic's -80%, times 3.
+    const shadow = ready(
+      planPlayerAttackFromRuntime(
+        runtimeInput({
+          player: {
+            ...runtimeInput().player,
+            equipment: { weapon: 27275 },
+            equipmentStats: equipment({ attackMagic: 100, magicDamage: -80 }),
+          },
+          formulaStyle: 'magic',
+          resources: { kind: 'none', source: 'none' },
+        }),
+      ),
+    );
+    expect(shadow.diagnostics?.baseMaxHit).toBe(0);
+    const [{ accuracyProbability, expectedRolledDamage }] = projectPlayerAttack(shadow).hits;
+    expect(accuracyProbability).toBeGreaterThan(0);
+    expect(expectedRolledDamage).toBeCloseTo(accuracyProbability, 12);
+    const random = vi.fn(() => 0);
+    expect(resolvePlayerAttack(shadow, random).hits[0].rolledDamage).toBe(1);
+    expect(random).toHaveBeenCalledTimes(2);
   });
 
   it.each([
@@ -881,6 +910,41 @@ describe('planPlayerAttackFromRuntime', () => {
     expect(plan.hits[0].damage).toEqual({ kind: 'uniform', minimumInclusive: 0, maximumInclusive: 33 });
   });
 
+  // Readings of the wiki's DPS calculator, at 99 in both levels unless given.
+  it.each([
+    { reading: 'on Accurate', max: 19 },
+    { reading: 'on Rapid', style: 1, max: 19 },
+    { reading: 'with 5 ranged strength, which adds nothing', rangedStrength: 5, max: 19 },
+    { reading: 'at 50 Strength', strength: 50, max: 11 },
+    { reading: 'at 60 Ranged, which changes nothing', ranged: 60, max: 19 },
+    { reading: 'with 60 melee strength', meleeStrength: 60, max: 21 },
+    { reading: 'under Rigour', prayers: [PrayerType.Rigour], max: 23 },
+    { reading: 'under Piety, which adds nothing', prayers: [PrayerType.Piety], max: 19 },
+  ])("takes the Hunter's spear's max hit from Strength $reading", (input) => {
+    const { strength = 99, ranged = 99, meleeStrength = 48, rangedStrength = 0, prayers = [], style = 0, max } = input;
+    const plan = ready(
+      planPlayerAttackFromRuntime(
+        runtimeInput({
+          player: {
+            ...runtimeInput().player,
+            stats: {
+              ...BASE_STATS,
+              strength: { current: strength, max: 99 },
+              ranged: { current: ranged, max: 99 },
+            },
+            equipment: { weapon: 29305 },
+            equipmentStats: equipment({ attackRanged: 73, meleeStrength, rangedStrength }),
+            boostPrayers: prayers,
+            selectedAttackStyleIndex: style,
+          },
+          formulaStyle: 'ranged',
+          delivery: { style: 'range', attackKind: 'range_arrow', impactDelayTicks: 2 },
+        }),
+      ),
+    );
+    expect(plan.hits[0].damage).toEqual({ kind: 'uniform', minimumInclusive: 0, maximumInclusive: max });
+  });
+
   // A charged quiver (cape 28951) against the uncharged one (28947). Ranged Strength 101 sits one
   // below a max-hit step, so Sunfire's +1 shows in the max hit as well as in the accuracy roll.
   function sunfireInput(
@@ -1042,6 +1106,7 @@ describe('elemental weakness', () => {
     const profile = selectPlayerAttackProfile({
       weaponId: input.player.equipment.weapon,
       headId: input.player.equipment.head,
+      targetSlayerTaskEligible: true,
       formulaStyle: input.formulaStyle,
       targetSize: 1,
       isSpecialAttack: false,
@@ -1051,24 +1116,24 @@ describe('elemental weakness', () => {
     return { ...input, profile };
   }
 
-  it('adds the weakness share of the base spell damage after gear and Slayer, and boosts the attack roll last', () => {
+  it('adds the weakness share of the base spell damage and of the base attack roll after gear and Slayer', () => {
     const plan = ready(planPlayerAttackFromRuntime(withSelectedProfile(castInput())));
     const baseAttackRoll = plan.diagnostics?.baseAttackRoll ?? 0;
     const defenceRoll = plan.diagnostics?.baseDefenceRoll ?? 0;
-    // Slayer floors first, then the weakness: floor(floor(roll x 1.15) x 1.40).
-    const boostedAttackRoll = Math.floor((Math.floor((baseAttackRoll * 115) / 100) * 140) / 100);
+    // Slayer's multiplier, plus 40% of the roll before it: floor(roll x 1.15) + floor(roll x 0.40).
+    const boostedAttackRoll = Math.floor((baseAttackRoll * 115) / 100) + Math.floor((baseAttackRoll * 40) / 100);
 
     // Water Surge 24 -> floor(24 x 1.25) = 30 -> Slayer floor(30 x 1.15) = 34 -> + floor(24 x 0.40) = 43.
-    expect(plan.diagnostics).toMatchObject({ baseMaxHit: 30, profileMaxHit: 43, baseAttackRoll: 17548 });
+    expect(plan.diagnostics).toMatchObject({ baseMaxHit: 30, profileMaxHit: 43, baseAttackRoll: 17712 });
     expect(defenceRoll).toBe(9612);
-    expect(boostedAttackRoll).toBe(28252);
-    expect(plan.hits[0].accuracy).toEqual({ kind: 'roll', chance: hitChance(28252, 9612) });
-    expect(hitChance(28252, 9612)).toBe(1 - 9614 / 56506);
+    expect(boostedAttackRoll).toBe(27452);
+    expect(plan.hits[0].accuracy).toEqual({ kind: 'roll', chance: hitChance(27452, 9612) });
+    expect(hitChance(27452, 9612)).toBe(1 - 9614 / 54906);
 
     const projection = projectPlayerAttack(plan);
     const resolved = resolvePlayerAttack(plan, vi.fn<() => number>().mockReturnValueOnce(0).mockReturnValue(0.999999));
     expect(projection.maximumRolledDamagePerAttack).toBe(43);
-    expect(projection.hits[0].accuracyProbability).toBeCloseTo(1 - 9614 / 56506, 12);
+    expect(projection.hits[0].accuracyProbability).toBeCloseTo(1 - 9614 / 54906, 12);
     expect(resolved.hits[0]).toMatchObject({ accuracySucceeded: true, rolledDamage: 43 });
   });
 
@@ -1128,6 +1193,457 @@ describe('elemental weakness', () => {
         equipmentStats: MAGIC_STATS,
       }),
     );
+  });
+});
+
+describe('spellbook cast bonuses', () => {
+  type Cast = {
+    readonly spellId: string;
+    readonly equipment?: PlayerEquipment;
+    readonly magicDamage?: number;
+    readonly attackMagic?: number;
+    readonly baseMagicLevel?: number;
+    /** The current level, drained or boosted; the base level unless given. */
+    readonly magicLevel?: number;
+    readonly target?: NpcFormulaStats;
+    readonly markOfDarkness?: boolean;
+    readonly standardAccuracyMode?: StandardAccuracyMode;
+  };
+  const weakTo = (element: 'air' | 'water' | 'earth' | 'fire', percent: number): NpcFormulaStats => ({
+    ...NPC_STATS,
+    elementalWeakness: { element, percent },
+  });
+
+  /** An autocast of `spellId` with its selected profile, planned through the runtime as the engine plans it. */
+  function cast({
+    spellId,
+    equipment: worn = {},
+    magicDamage = 0,
+    attackMagic = 36,
+    baseMagicLevel = 99,
+    magicLevel = baseMagicLevel,
+    target = NPC_STATS,
+    markOfDarkness,
+    standardAccuracyMode,
+  }: Cast): ReadyPlayerAttackPlan {
+    const resources = { kind: 'spell', source: 'none', spellId } as const;
+    const profile = selectPlayerAttackProfile({
+      weaponId: worn.weapon ?? 4675,
+      formulaStyle: 'magic',
+      targetSize: 1,
+      isSpecialAttack: false,
+      resources,
+      targetAttributes: target.attributes,
+      demonbaneVulnerability: target.demonbaneVulnerability,
+      markOfDarknessActive: markOfDarkness,
+    });
+    if (profile === null) throw new TypeError('Expected a player attack profile');
+    return ready(
+      planPlayerAttackFromRuntime(
+        runtimeInput({
+          player: {
+            ...runtimeInput().player,
+            stats: { ...BASE_STATS, magic: { current: magicLevel, max: baseMagicLevel } },
+            equipment: { weapon: 4675, ...worn },
+            equipmentStats: equipment({ attackMagic, magicDamage, attackSpeed: 5, attackRange: 10 }),
+            selectedAttackStyleIndex: 3,
+          },
+          target: { npcTypeId: 1234, formulaStats: target },
+          formulaStyle: 'magic',
+          resources,
+          delivery: { style: 'magic', attackKind: 'magic_fire', impactDelayTicks: 4 },
+          application: { outgoingDamageMultiplier: 1, specialAttackDamageMultiplier: 1 },
+          profile,
+          ...(standardAccuracyMode === undefined ? {} : { standardAccuracyMode }),
+        }),
+      ),
+    );
+  }
+  const maxHit = (input: Cast): number => projectPlayerAttack(cast(input)).hits[0].maximumRolledDamage;
+  /** The chance a cast lands when its 108 x 100 attack roll is multiplied by each ratio in turn. */
+  const chanceWith = (...ratios: readonly number[]) => ({
+    kind: 'roll',
+    chance: hitChance(
+      ratios.reduce((roll, percent) => Math.floor((roll * percent) / 100), 10_800),
+      89 * 108,
+    ),
+  });
+
+  describe('Mark of Darkness', () => {
+    const PURGING_STAFF = { weapon: 29594 };
+    const demon = (demonbaneVulnerability: number): NpcFormulaStats => ({
+      ...NPC_STATS,
+      attributes: ['demon'],
+      demonbaneVulnerability,
+    });
+    const marked = (magicDamage: number, vulnerability: number, weapon: PlayerEquipment = PURGING_STAFF): Cast => ({
+      spellId: 'Dark Demonbane',
+      equipment: weapon,
+      magicDamage,
+      target: demon(vulnerability),
+      markOfDarkness: true,
+    });
+    /** Every damage a landed cast resolves to, one per rolled value. */
+    const landedDamages = (plan: ReadyPlayerAttackPlan, preMarkMax: number): number[] =>
+      Array.from({ length: preMarkMax + 1 }, (_, roll) => {
+        const random = vi
+          .fn<() => number>()
+          .mockReturnValueOnce(0)
+          .mockReturnValue((roll + 0.5) / (preMarkMax + 1));
+        return resolvePlayerAttack(plan, random).hits[0].rolledDamage;
+      });
+
+    // /w/Maximum_magic_hit (rev 15414371), step four: on the rolled damage, floored at each of its two ratios.
+    it('adds its damage to the roll, and projects what it resolves', () => {
+      const plan = cast(marked(40, 1.2));
+      const damages = landedDamages(plan, 42);
+      expect(damages).toEqual(
+        Array.from({ length: 43 }, (_, roll) => Math.max(1, roll + Math.floor((Math.floor(roll / 2) * 120) / 100))),
+      );
+
+      const { hits } = projectPlayerAttack(plan);
+      const mean = damages.reduce((sum, damage) => sum + damage, 0) / damages.length;
+      expect(mean).toBeCloseTo(32.9535, 4);
+      expect(hits[0].expectedRolledDamage / hits[0].accuracyProbability).toBeCloseTo(mean, 10);
+      expect(hits[0].maximumRolledDamage).toBe(67);
+      expect(plan.diagnostics).toMatchObject({ baseMaxHit: 42, profileMaxHit: 67 });
+    });
+
+    it.each([
+      { what: 'a void flare', magicDamage: 37, vulnerability: 2, weapon: PURGING_STAFF, max: 81 }, // 41 + 2 x 20
+      { what: 'without the staff', magicDamage: 40, vulnerability: 1, weapon: { weapon: 4675 }, max: 52 }, // 42 + 10
+      // yama-contract-of-glyphic-attenuation captures: the max-hit splats, 82 and 109, are these times 1.682.
+      { what: 'the captured Judge of Yama', magicDamage: 10, vulnerability: 1, weapon: PURGING_STAFF, max: 49 },
+      { what: 'the captured void flare', magicDamage: 10, vulnerability: 2, weapon: PURGING_STAFF, max: 65 },
+    ])('gives the max hit against $what', ({ magicDamage, vulnerability, weapon, max }) => {
+      expect(maxHit(marked(magicDamage, vulnerability, weapon))).toBe(max);
+    });
+
+    // yama-contract-of-bloodied-blows-packet-data-1.txt: the hits above the contract's minimum, max hit 68.
+    it('can roll every captured hit above the Bloodied Blows minimum', () => {
+      const possible = new Set(landedDamages(cast(marked(45, 1.2)), 43));
+      for (const damage of [57, 61, 65, 67, 68]) expect(possible, `${damage}`).toContain(damage);
+      expect(Math.max(...possible)).toBe(68);
+    });
+
+    it('lets a guaranteed maximum and a minimum hit read the marked max hit', () => {
+      const plan = cast(marked(40, 1.2));
+      const options = { guaranteedAccuracy: false, guaranteedMaximum: false };
+      const maximum = projectPlayerAttack(transformPlayerAttackPlan(plan, { ...options, guaranteedMaximum: true }));
+      expect(maximum.expectedRolledDamagePerAttack).toBe(67);
+      const minimumDamage = vi.fn(() => 48);
+      const floored = transformPlayerAttackPlan(plan, { ...options, minimumDamage });
+      expect(minimumDamage).toHaveBeenCalledWith(67);
+      expect(Math.min(...landedDamages(floored, 42))).toBe(48);
+      expect(Math.max(...landedDamages(floored, 42))).toBe(67);
+    });
+  });
+
+  describe('elemental tomes', () => {
+    const [FIRE, WATER, EARTH] = [20714, 25574, 30064];
+
+    // The Zulrah Magic Only preset's Fire Wave: floor((floor(20 x 1.30) + floor(20 x 0.50)) x 1.10).
+    it('multiplies the max hit last, over the elemental weakness', () => {
+      const wave = { spellId: 'Fire Wave', magicDamage: 30, target: weakTo('fire', 50) };
+      expect(maxHit(wave)).toBe(36);
+      expect(maxHit({ ...wave, equipment: { shield: FIRE } })).toBe(39);
+    });
+
+    it.each([
+      { spellId: 'Fire Wave', shield: FIRE, max: 22, accuracy: 100 },
+      { spellId: 'Water Wave', shield: WATER, max: 22, accuracy: 120 },
+      { spellId: 'Earth Wave', shield: EARTH, max: 22, accuracy: 100 },
+      // Another element, an empty tome, another spellbook.
+      { spellId: 'Water Wave', shield: FIRE, max: 20, accuracy: 100 },
+      { spellId: 'Fire Wave', shield: WATER, max: 20, accuracy: 100 },
+      { spellId: 'Fire Wave', shield: 20716, max: 20, accuracy: 100 },
+      { spellId: 'Water Wave', shield: 25576, max: 20, accuracy: 100 },
+      { spellId: 'Earth Wave', shield: 30066, max: 20, accuracy: 100 },
+      { spellId: 'Ice Barrage', shield: WATER, max: 30, accuracy: 100 },
+      // Accuracy alone for a bind.
+      { spellId: 'Entangle', shield: WATER, max: 5, accuracy: 120 },
+    ])('casts $spellId with shield $shield for $max at $accuracy% accuracy', ({ spellId, shield, max, accuracy }) => {
+      expect(maxHit({ spellId, equipment: { shield } })).toBe(max);
+      expect(cast({ spellId, equipment: { shield } }).hits[0].accuracy).toEqual(chanceWith(accuracy));
+    });
+
+    it("adds the weakness's accuracy to the tome of water's", () => {
+      const target = weakTo('water', 40);
+      expect(cast({ spellId: 'Water Surge', equipment: { shield: WATER }, target }).hits[0].accuracy).toEqual(
+        chanceWith(160),
+      );
+    });
+  });
+
+  // /w/Virtus_robe_top (rev 15315190): 2% a piece, which the worn stats hold, and 5% on Ancient Magicks.
+  it.each([
+    { what: 'the set', equipment: { head: 26241, body: 26243, legs: 26245 }, magicDamage: 6, barrage: 34, surge: 25 },
+    {
+      what: 'the echo set',
+      equipment: { head: 30437, body: 30439, legs: 30441 },
+      magicDamage: 6,
+      barrage: 34,
+      surge: 25,
+    },
+    { what: 'the top alone', equipment: { body: 26243 }, magicDamage: 2, barrage: 31, surge: 24 },
+  ])('raises Virtus to 5% a piece on an Ancient spell only, with $what', ({
+    equipment: worn,
+    magicDamage,
+    barrage,
+    surge,
+  }) => {
+    expect(maxHit({ spellId: 'Ice Barrage', equipment: worn, magicDamage })).toBe(barrage);
+    expect(maxHit({ spellId: 'Fire Surge', equipment: worn, magicDamage })).toBe(surge);
+  });
+
+  // Fire Surge with 25% gear: floor(24 x 1.35) = 32, where multiplying 30 by 1.1 would give 33.
+  it.each([
+    ['Smoke battlestaff', 11998],
+    ['Mystic smoke staff', 12000],
+    ['Twinflame staff', 30634],
+  ])('adds the %s to the magic damage sum and the attack roll of a standard spell', (_name, weapon) => {
+    const surge = { spellId: 'Fire Surge', equipment: { weapon }, magicDamage: 25 };
+    expect(maxHit(surge)).toBe(32);
+    expect(cast(surge).hits[0].accuracy).toEqual(chanceWith(110));
+    const barrage = { spellId: 'Ice Barrage', magicDamage: 25 };
+    expect(cast({ ...barrage, equipment: { weapon } })).toEqual(cast(barrage));
+  });
+
+  it('adds the chaos gauntlets to the base of a Bolt, before gear and weakness, and to nothing else', () => {
+    const hands = 777;
+    expect(maxHit({ spellId: 'Fire Bolt' })).toBe(12);
+    expect(maxHit({ spellId: 'Fire Bolt', equipment: { hands } })).toBe(15);
+    // floor(15 x 1.20) + floor(15 x 0.50), against floor(12 x 1.20) + floor(12 x 0.50) + 3.
+    const geared = { spellId: 'Fire Bolt', magicDamage: 20, target: weakTo('fire', 50) };
+    expect(maxHit({ ...geared, equipment: { hands } })).toBe(25);
+    expect(maxHit({ spellId: 'Fire Blast', equipment: { hands } })).toBe(16);
+  });
+
+  it.each([
+    ['air', 34407, 'Wind'],
+    ['water', 34413, 'Water'],
+    ['earth', 34419, 'Earth'],
+    ['fire', 34425, 'Fire'],
+  ])("adds 2 to the base of the amulet of %s's own element, before weakness, and to no other", (_name, amulet, element) => {
+    const equipment = { amulet };
+    expect(maxHit({ spellId: `${element} Bolt`, equipment })).toBe(14);
+    expect(maxHit({ spellId: `${element} Wave`, equipment })).toBe(22);
+    const other = element === 'Fire' ? 'Wind' : 'Fire';
+    expect(maxHit({ spellId: `${other} Wave`, equipment })).toBe(20);
+    expect(maxHit({ spellId: 'Ice Barrage', equipment })).toBe(maxHit({ spellId: 'Ice Barrage' }));
+    // 22 + floor(22 x 0.40), against 20 + floor(20 x 0.40) + 2.
+    const spellElement = ({ Wind: 'air', Water: 'water', Earth: 'earth', Fire: 'fire' } as const)[
+      element as 'Wind' | 'Water' | 'Earth' | 'Fire'
+    ];
+    expect(maxHit({ spellId: `${element} Wave`, equipment, target: weakTo(spellElement, 40) })).toBe(30);
+  });
+
+  const landing = (input: Cast): number => projectPlayerAttack(cast(input)).hits[0].accuracyProbability;
+
+  describe('the Brimstone ring', () => {
+    const ring = { ring: 22975 };
+    /** Defence rolls of 32218, 6336 and 238896, as read for General Graardor, Jal-Xil and Duke Sucellus. */
+    const defending = (level: number, bonus: number): NpcFormulaStats => ({
+      ...NPC_STATS,
+      levels: { ...NPC_STATS.levels, magic: level - 9 },
+      defensive: { ...NPC_STATS.defensive, magic: bonus - 64 },
+    });
+
+    // The wiki's DPS calculator's accuracy for Wind Surge on an attack roll of 10800.
+    it.each([
+      ['General Graardor', defending(89, 362), 0.1723],
+      ['Jal-Xil', defending(99, 64), 0.7139],
+      ['Duke Sucellus', defending(504, 474), 0.0232],
+    ])('rolls one magic attack in four against nine tenths of the defence roll of %s', (_name, target, shown) => {
+      const roll = (target.levels.magic + 9) * (target.defensive.magic + 64);
+      const chance = landing({ spellId: 'Wind Surge', equipment: ring, target });
+      expect(chance).toBeCloseTo(0.75 * hitChance(10_800, roll) + 0.25 * hitChance(10_800, Math.floor(roll * 0.9)), 12);
+      expect(chance).toBeCloseTo(shown, 4);
+    });
+
+    it('takes one random number for the accuracy, as any other attack does', () => {
+      const draws = (worn: PlayerEquipment) => {
+        const random = vi.fn(() => 0);
+        resolvePlayerAttack(cast({ spellId: 'Wind Surge', equipment: worn }), random);
+        return random.mock.calls.length;
+      };
+      expect(draws(ring)).toBe(draws({}));
+    });
+
+    it('does nothing for melee', () => {
+      const melee = runtimeInput();
+      const withRing = { ...melee, player: { ...melee.player, equipment: { ...melee.player.equipment, ...ring } } };
+      expect(planPlayerAttackFromRuntime(withRing)).toEqual(planPlayerAttackFromRuntime(melee));
+    });
+  });
+
+  describe('a target whose magic defence binding spells ignore', () => {
+    const target: NpcFormulaStats = { ...NPC_STATS, bindingSpellsIgnoreDefence: true };
+    const ICE = { spellId: 'Ice Rush', target } as const;
+
+    // The wiki's DPS calculator's accuracy on the Fremennik warband's archer and seer, whose defence rolls differ.
+    it.each([
+      [99, 99, 16, 0.1144],
+      [70, 70, 16, 0.1144],
+      [99, 112, 16, 0.1831],
+      [99, 99, 10, 0.0715],
+      [99, 99, 134, 0.9572],
+      [99, 112, 134, 1],
+      [99, 99, -40, 0],
+    ])('gives base level %i, at %i now, with %i magic attack its chance', (baseMagicLevel, magicLevel, attackMagic, shown) => {
+      expect(landing({ ...ICE, baseMagicLevel, magicLevel, attackMagic })).toBeCloseTo(shown, 4);
+    });
+
+    it.each([
+      'Ice Barrage',
+      'Entangle',
+      'Ghostly Grasp',
+      'Skeletal Grasp',
+      'Undead Grasp',
+    ])('ignores it for %s, which holds its target', (spellId) => {
+      expect(landing({ ...ICE, spellId })).toBeCloseTo(landing(ICE), 12);
+    });
+
+    it.each([
+      'Blood Barrage',
+      'Smoke Rush',
+      'Shadow Blitz',
+      'Wind Surge',
+    ])('leaves %s to the defence roll', (spellId) => {
+      expect(landing({ ...ICE, spellId })).toBe(landing({ spellId }));
+    });
+
+    it('has no defence roll left for the Brimstone ring or a second Confliction roll to change', () => {
+      const chance = landing(ICE);
+      expect(landing({ ...ICE, equipment: { ring: 22975 } })).toBe(chance);
+      expect(landing({ ...ICE, standardAccuracyMode: 'double_roll' })).toBe(chance);
+      expect(landing({ ...ICE, standardAccuracyMode: 'steady_state' })).toBeCloseTo(chance, 12);
+    });
+  });
+
+  // Base 27 at 99 Magic: floor(27 x 1.3) = 35, then floor(35 x 1.03) = 36. The percentage first would give 35.
+  it.each([
+    [99, 0, 35],
+    [99, 3, 36],
+    [88, 4, 30],
+  ])("multiplies Soul Rend's base before the magic damage bonus: level %i, %i%%", (level, magicDamage, expected) => {
+    const profile = selectPlayerAttackProfile({
+      weaponId: 31113,
+      formulaStyle: 'magic',
+      targetSize: 1,
+      isSpecialAttack: true,
+    });
+    if (profile === null) throw new TypeError('Expected the special to have a profile');
+    const plan = ready(
+      planPlayerAttackFromRuntime(
+        runtimeInput({
+          player: {
+            ...runtimeInput().player,
+            stats: { ...BASE_STATS, magic: { current: level, max: level } },
+            equipment: { weapon: 31113 },
+            equipmentStats: equipment({ magicDamage }),
+          },
+          formulaStyle: 'magic',
+          profile,
+        }),
+      ),
+    );
+    expect(plan.diagnostics?.profileMaxHit).toBe(expected);
+  });
+
+  // /w/Wind_Strike (rev 15341514): "starts at 2 and increases as the player unlocks additional strike spells,
+  // up to 8 at level 13 Magic"; /w/Elemental_spells (rev 15403184): a level 81 Wind Surge hits 21.
+  it.each([
+    {
+      spellId: 'Wind Strike',
+      hits: [
+        [1, 2],
+        [4, 2],
+        [5, 4],
+        [9, 6],
+        [12, 6],
+        [13, 8],
+        [99, 8],
+      ],
+    },
+    {
+      spellId: 'Water Strike',
+      hits: [
+        [5, 4],
+        [13, 8],
+      ],
+    },
+    {
+      spellId: 'Wind Bolt',
+      hits: [
+        [17, 9],
+        [23, 10],
+        [29, 11],
+        [35, 12],
+      ],
+    },
+    {
+      spellId: 'Wind Blast',
+      hits: [
+        [41, 13],
+        [47, 14],
+        [53, 15],
+        [59, 16],
+      ],
+    },
+    {
+      spellId: 'Wind Wave',
+      hits: [
+        [62, 17],
+        [65, 18],
+        [70, 19],
+        [75, 20],
+      ],
+    },
+    {
+      spellId: 'Wind Surge',
+      hits: [
+        [81, 21],
+        [85, 22],
+        [90, 23],
+        [95, 24],
+      ],
+    },
+  ] as const)("gives $spellId the max hit of its tier's highest unlocked spell", ({ spellId, hits }) => {
+    for (const [level, max] of hits) expect(maxHit({ spellId, baseMagicLevel: level }), `level ${level}`).toBe(max);
+  });
+
+  it('reads the tier off the base Magic level, whatever a boost or a drain makes of it', () => {
+    for (const magicLevel of [60, 84, 109]) {
+      expect(maxHit({ spellId: 'Wind Surge', baseMagicLevel: 84, magicLevel }), `at ${magicLevel}`).toBe(21);
+    }
+    expect(maxHit({ spellId: 'Wind Surge', baseMagicLevel: 99, magicLevel: 80 })).toBe(24);
+  });
+
+  it("reaches the catalog's max hit for every spell once its tier is unlocked", () => {
+    const target = { ...NPC_STATS, attributes: ['demon'] }; // for the demonbane spells
+    for (const spell of spells) expect(maxHit({ spellId: spell.name, target }), spell.name).toBe(spell.maxHit);
+  });
+
+  // /w/Dragon_hunter_wand (rev 15288834): 75% accuracy and 40% damage against draconic creatures.
+  it('hits the Great Olm with a Dragon hunter weapon, by spells of any book', () => {
+    const olm = getMonsterFormulaStats(7551, 'Head (Normal)');
+    if (olm === undefined) throw new TypeError("Expected the Olm head's stats");
+    const wand = { weapon: 30070 };
+    const target = { ...olm, levels: NPC_STATS.levels, defensive: NPC_STATS.defensive };
+    expect(maxHit({ spellId: 'Fire Wave', equipment: wand, target })).toBe(28);
+    expect(cast({ spellId: 'Fire Wave', equipment: wand, target }).hits[0].accuracy).toEqual(chanceWith(175));
+    expect(maxHit({ spellId: 'Ice Barrage', equipment: wand, target })).toBe(42);
+    // The head's 50% earth weakness is of the base damage: 28 + 10.
+    expect(maxHit({ spellId: 'Earth Wave', equipment: wand, target })).toBe(38);
+    // So is its accuracy: 75% + 50%, not 1.75 × 1.5.
+    expect(cast({ spellId: 'Earth Wave', equipment: wand, target }).hits[0].accuracy).toEqual(chanceWith(225));
+    expect(maxHit({ spellId: 'Fire Wave', equipment: wand })).toBe(20);
+    // The lance's and the crossbow's own bonuses, on a spell cast by hand.
+    const lance = { spellId: 'Ice Barrage', equipment: { weapon: 22978 }, target };
+    expect(maxHit(lance)).toBe(36);
+    expect(cast(lance).hits[0].accuracy).toEqual(chanceWith(120));
+    expect(maxHit({ ...lance, equipment: { weapon: 21012 } })).toBe(37);
   });
 });
 

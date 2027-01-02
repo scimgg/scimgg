@@ -84,10 +84,18 @@ export interface NpcFormulaStats {
   freezeResistance?: number;
   /** Percent poison resistance from the wiki's `poison_resistance` field; 100 rejects poison. */
   poisonResistance?: number;
+  /**
+   * The wiki's `venom_resistance` field: a percentage, 100 rejecting venom, or `'Poison'` for a target that
+   * turns venom into poison (`turnsVenomIntoPoison`, npcPoison.ts).
+   */
+  venomResistance?: number | 'Poison';
   attributes?: readonly string[];
-  /** Every player magic or arrow hit rolls its maximum (the void flare weakness). */
+  /**
+   * Every player magic or arrow hit rolls its maximum (the void flare weakness). Melee does not, whatever the wiki's DPS
+   * calculator shows: recorded flares lived through melee hits below the maximum (docs/encounters/yama-facts-spec.md).
+   */
   alwaysMaximumPlayerHit?: boolean;
-  /** Every player hit of these delivery styles rolls its maximum, e.g. a Fremennik warbander's weakness. */
+  /** Every player attack of these styles rolls its maximum, e.g. a Fremennik warbander's weakness. */
   alwaysMaximumPlayerHitStyles?: readonly Exclude<DamageType, 'typeless'>[];
   /** Player specials from these base weapon IDs roll their maximum. */
   alwaysMaximumPlayerSpecialAttackWeapons?: readonly number[];
@@ -96,14 +104,24 @@ export interface NpcFormulaStats {
   /** Multiplier on the ACCURACY AND DAMAGE INCREASE a demonbane weapon or spell grants, not on the hit itself. */
   demonbaneVulnerability?: number;
   /**
-   * Slayer tasks do not count against this target, so a Slayer helmet adds neither its damage nor its
-   * accuracy bonus. The helmet's own equipment stats still apply. Absent means the bonus applies.
+   * A Slayer task can cover this target. The simulator then assumes the player is on that task, so a
+   * Slayer helmet adds its damage and accuracy bonus. Absent means no task covers it: the helmet still
+   * gives its own equipment stats.
    */
-  ineligibleForSlayerTaskBonus?: boolean;
+  slayerTaskEligible?: boolean;
+  /** A thrall's attacks on this target deal nothing, judged as each is launched. */
+  immuneToThralls?: boolean;
   /** The wiki's `elemental_weakness` fields: a spell of this element gains `percent` accuracy and base damage. */
   elementalWeakness?: { readonly element: SpellElement; readonly percent: number };
   /** Whether incoming magic rolls against Defence instead of Magic. */
   magicDefenceUsesDefenceLevel?: boolean;
+  /**
+   * Spells that hold their target (`isBindingSpell`) land on it by the caster's magic attack bonus alone
+   * (`magicBonusHitChance`), whatever its defence.
+   */
+  bindingSpellsIgnoreDefence?: boolean;
+  /** Multiplies its whole attack and defence rolls, floored once: the Tombs of Amascut raid level. Absent is 1. */
+  rollScale?: { readonly numerator: number; readonly denominator: number };
   levels: {
     attack: number;
     strength: number;

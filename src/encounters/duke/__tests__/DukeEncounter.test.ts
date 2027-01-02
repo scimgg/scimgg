@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ELYSIAN_SPIRIT_SHIELD_ID } from '../../../core/combat/elysian';
 import { planFirstPartyPlayerAttack } from '../../../core/combat/player/firstPartyPlayerAttack';
+import { ELYSIAN_SPIRIT_SHIELD_ID, JUSTICIAR_SET } from '../../../core/combat/wornDamageReduction';
 import { getArenaAllowUnboundedFallback, getArenaConfig, setArenaConfig } from '../../../core/constants';
 import { exactBearing } from '../../../core/coordinates';
 import { ReplayRecorder } from '../../../core/ReplayRecorder';
@@ -264,6 +264,42 @@ describe('Awakened Duke', () => {
     expect(engine.getDamageHistory()).toContainEqual(
       expect.objectContaining({ source, tick: impactTick, baseDamage: 31, effectiveDamage: 31 }),
     );
+  });
+
+  // /w/Justiciar_armour: a +450 crush bonus takes 450/3,000 off a crush hit.
+  it("reduces his slam by the full Justiciar set, as an NPC's crush attack, but not his icicles", () => {
+    const front: Coordinate = [31, 51];
+    const hits = (equipment: Parameters<SimulationEngine['setEquipment']>[0]) => {
+      const engine = createDukeRun('opening');
+      engine.setEquipment(equipment);
+      const player = engine['worldState'].getPlayer()!;
+      player.equipmentStats = { ...player.equipmentStats, defenceCrush: 450 };
+      pinOffRowAttack(engine, 'slam');
+      startAwakeDukeOpening(engine);
+      advanceTo(engine, 5, front);
+      const roll = mockCombatRolls(engine).mockReturnValue(0);
+      try {
+        // The chip lands on a roll of 0; every damage roll is then the highest.
+        advanceTo(engine, 6, front);
+        roll.mockReturnValue(0.999);
+        advanceTo(engine, 8, front);
+      } finally {
+        roll.mockRestore();
+      }
+      return engine.getDamageHistory().map(({ source, baseDamage, effectiveDamage }) => ({
+        source,
+        baseDamage,
+        effectiveDamage,
+      }));
+    };
+    const plain = hits({});
+    const worn = hits(JUSTICIAR_SET);
+    const slam = plain.find(({ source }) => source === 'Slam')!;
+    expect(slam.effectiveDamage).toBeGreaterThan(20);
+    expect(worn).toEqual(
+      plain.map((hit) => (hit === slam ? { ...hit, effectiveDamage: Math.floor(hit.baseDamage * 0.85) } : hit)),
+    );
+    expect(plain.length).toBeGreaterThan(1);
   });
 
   it('deals Emberlight special attack damage without lowering Duke’s stats', () => {

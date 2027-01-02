@@ -88,12 +88,13 @@ export interface VardorvisState {
   posedUntilTick: number;
 }
 
+/** Defence rounds down, by the wiki's DPS calculator alone (compared as a black box, 1 January 2027). Strength's rounding is unsourced. */
 export function scaledVardorvisLevels(hp: number): { strength: number; defence: number } {
   const lost = VARDORVIS_AWAKENED_MAX_HP - Math.min(Math.max(hp, 0), VARDORVIS_AWAKENED_MAX_HP);
   const fraction = lost / VARDORVIS_AWAKENED_MAX_HP;
   return {
     strength: Math.round(STRENGTH_AT_FULL_HP + (STRENGTH_AT_ZERO_HP - STRENGTH_AT_FULL_HP) * fraction),
-    defence: Math.round(DEFENCE_AT_FULL_HP + (DEFENCE_AT_ZERO_HP - DEFENCE_AT_FULL_HP) * fraction),
+    defence: Math.floor(DEFENCE_AT_FULL_HP + (DEFENCE_AT_ZERO_HP - DEFENCE_AT_FULL_HP) * fraction),
   };
 }
 
@@ -255,7 +256,9 @@ export function createVardorvis(
       alive: true,
       history: new Map(),
       vitals: { hp, maxHp: VARDORVIS_AWAKENED_MAX_HP },
-      formulaStats,
+      // The Slayer helmet's bonus excludes the Awakened variants even on a Vardorvis task
+      // (/w/Slayer_helmet, rev 15389555).
+      formulaStats: { ...formulaStats, slayerTaskEligible: false },
       combat: {
         attackSpeed: VARDORVIS_ATTACK_SPEED,
         attackRange: 1,

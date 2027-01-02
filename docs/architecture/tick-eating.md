@@ -18,11 +18,16 @@ invulnerability window, or a rule that leaves the player on 1 HP: multiple commi
 kill, eating before calculation raises the HP the cap sees, and healing after death cannot revive.
 
 Order at application: keep the calculated offensive damage (bonuses and incoming multipliers
-included) plus a snapshot of calculation-time HP; apply protection-prayer mitigation at its declared
-check timing; cap *that* result to the saved HP; then Elysian mitigation (shield and proc evaluated
-at impact, adding no delay). Prayer-check timing is independent of the HP snapshot. The Bloodied
-Blows capture below rules out cap-before-prayer; Elysian's position after the cap is a simulator
-choice, not a measurement.
+included) plus a snapshot of calculation-time HP; take off Dinh's bulwark's Block, by the stance at impact
+([research](../research/dinhs-bulwark.md)); apply protection-prayer mitigation at its declared
+check timing; cap *that* result to the saved HP; then the Elysian and the full
+Justiciar set together (`wornDamageReduction.ts`), with the gear worn at impact and adding no delay.
+Damage an encounter lands itself (`EnvironmentalDamage`) meets the Elysian and the Justiciar set only where it names the
+defence it meets (`defenceKind`): an NPC's own melee attack whose style is documented, which is Duke's slam and the
+bounce of Verzik's second phase, both crush. The Whisperer's melee is left out, as no source we have gives its style, and
+so are hazards: Vardorvis' axes, Duke's icicles and everything typeless. Prayer-check timing is independent of the HP snapshot. The Bloodied
+Blows capture below rules out cap-before-prayer; the position of the Elysian and Justiciar after the cap, and
+of Block before prayer, are simulator choices, not measurements.
 
 Zuk's blast explicitly permits overkill: it is not limited by calculation-time HP. Clamping HP to
 zero on application is not a substitute for calculation-time capping.

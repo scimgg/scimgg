@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { JUSTICIAR_SET } from '../../../core/combat/wornDamageReduction';
 import type { NpcDefinitionContext } from '../../../core/npcs';
+import { SimulationEngine } from '../../../core/SimulationEngine';
+import { BASE_YAMA_CONFIG } from '../../../encounters/yamaP3/contractConfig';
+import { YamaEncounter } from '../../../encounters/yamaP3/YamaEncounter';
 import { DEFAULT_YAMA_ATTACK_PATTERN } from '../timing';
 import {
   createYamaActor,
@@ -133,4 +137,29 @@ describe('Yama attack timer projection', () => {
   it('reports no timer while both attack mechanics are disabled', () => {
     expect(timerAt(4, { meleeEnabled: false, rangedMagicEnabled: false })).toBeNull();
   });
+});
+
+// docs/encounters/yama-facts-spec.md: "Melee is Slash (Yama infobox)", though its clip and sound go by `melee_crush`.
+it('meets the slash defence with his melee, for the Justiciar set too', () => {
+  const engine = new SimulationEngine({
+    encounter: new YamaEncounter(BASE_YAMA_CONFIG, 7),
+    startPos: [31, 33],
+    combatSeed: 7,
+  });
+  engine.setMechanicsConfig({
+    yamaMelee: true,
+    yamaMageRange: false,
+    waves: false,
+    fireballs: false,
+    voidFlares: false,
+    infiniteHealth: true,
+  });
+  const player = engine['worldState'].getPlayer()!;
+  player.equipment = JUSTICIAR_SET;
+  player.equipmentStats = { ...player.equipmentStats, defenceSlash: 300, defenceCrush: 1500 };
+  for (let tick = 0; tick < 200; tick++) engine.advanceTick([31, 33]);
+  const hits = engine.getDamageHistory().filter((hit) => hit.targetId === 'player' && hit.attackType === 'melee');
+  const landed = hits.filter((hit) => hit.baseDamage > 0);
+  expect(landed.length).toBeGreaterThan(3);
+  for (const hit of landed) expect(hit.effectiveDamage).toBe(Math.floor(hit.baseDamage * 0.9));
 });

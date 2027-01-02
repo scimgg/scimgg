@@ -45,7 +45,9 @@ describe('General Graardor loadouts', () => {
       (id): id is number => id !== undefined && findEquipmentCatalogItem(id)?.slot === 'weapon',
     );
     for (const weapon of weapons) {
-      expect(describeWeaponVerificationGaps(weapon), `weapon ${weapon}`).not.toContain('Attacks as if unarmed.');
+      expect(describeWeaponVerificationGaps(weapon).join(), `weapon ${weapon}`).not.toMatch(
+        /Attacks as if unarmed|Cannot attack/,
+      );
     }
     for (const [stat, required] of Object.entries(preset.requirements ?? {})) {
       expect(required, `requires ${required} ${stat}`).toBeLessThanOrEqual(99);

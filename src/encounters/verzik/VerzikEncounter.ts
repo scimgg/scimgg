@@ -34,7 +34,7 @@ import { NpcDefinitionCollection } from '../../core/npcs';
 import { eventOwner, PLAYER_ACTOR_ID, partnerActorId } from '../../core/players/playerIds';
 import { fmix32 } from '../../core/rng';
 import { actorVisualTarget, npcProjectileSource } from '../../npcs/projectileCue';
-import { createVerzikNpc, footprintDistance, stepToTile, VERZIK_ADD_STATS } from '../../npcs/verzik/actors';
+import { createVerzikNpc, footprintDistance, stepToTile, VERZIK_WEB_STATS } from '../../npcs/verzik/actors';
 import {
   advanceVerzikNylocas,
   createVerzikNylocas,
@@ -1596,7 +1596,7 @@ export class VerzikEncounter implements Encounter {
           tick: ctx.tick,
         }),
         archetypeId: 'Web',
-        formulaStats: structuredClone(VERZIK_ADD_STATS),
+        formulaStats: structuredClone(VERZIK_WEB_STATS),
         blocksNpcMovement: false,
       });
     }

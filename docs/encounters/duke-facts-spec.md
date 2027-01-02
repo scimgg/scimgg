@@ -123,8 +123,8 @@ sleeping and awake forms. Duke's base Defence is 316, his slash defence bonus
 is +65, and his demonbane vulnerability is 70% of the usual bonus. Awakened
 Duke is immune to stat drains. He can be poisoned: the Awakened infobox gives the awake form
 `poisonresistance = 0` and `venomresistance = Poison`, so venom lands on him as poison. The sim uses
-the poison resistance of 0 from the bundled 1,697-HP record. It models no NPC venom, so poisoned
-weapons and damaging Smoke spells poison him, and venom weapons do not. The sim keeps a freeze resistance of 100. The post-quest infobox has
+the poison resistance of 0 from the bundled 1,697-HP record. Poisoned weapons, damaging Smoke spells
+and the blowpipe's venom all poison him; other venom weapons lay nothing in the sim. The sim keeps a freeze resistance of 100. The post-quest infobox has
 that value, but the Awakened infobox and the bundled record (0) do not. It changes nothing, because Duke never
 moves. [Awakened infobox](https://oldschool.runescape.wiki/w/Duke_Sucellus#Awakened),
 [Strategy guide](https://oldschool.runescape.wiki/w/Duke_Sucellus/Strategies).

@@ -17,6 +17,7 @@ import { appliedPlayerHitDamage } from '../playerHitApplication';
 import { notifyNpcOfPlayerAttack } from '../retaliation';
 import { getProjectileTiming } from '../weaponCombatData';
 import { accumulateXpDeltas, computeXpGains } from '../xp';
+import { hasBloodMoonSet, rollBloodMoonSpeedup } from './bloodMoonSet';
 import type { PendingConflictionAttack } from './confliction';
 import { updatePendingConflictionAttack } from './confliction';
 import { captureEquipmentHitEffects } from './equipmentHitEffects';
@@ -28,12 +29,14 @@ import { clearPlayerAttackIntent } from './playerAttackIntent';
 import { applyOnFireSpecialAttackEffects } from './specialAttacks/postHitEffects';
 import type { LaunchHeal, SpecialAttackDef, SpecialAttackEffect } from './specialAttacks/types';
 import { resolveSpellHitEffects, resolveSpellLaunchHeal } from './spellHitEffects';
-import { rollMeleeWeaponPoison } from './weaponPoison';
+import { rollWeaponPoison } from './weaponPoison';
 
 export interface ResolvedSupplementalPlayerTarget {
   readonly target: NpcActor;
   readonly hits: FirstPartyPlayerAttackResult['hits'];
   readonly expectedHit: number;
+  /** {@link FirstPartyPlayerAttackResult.forcedMiss} against this target. */
+  readonly forcedMiss: boolean;
 }
 
 type PlayerAttackLaunchInput = {
@@ -42,6 +45,8 @@ type PlayerAttackLaunchInput = {
   readonly deps: PlayerAutoAttackDeps;
   readonly hits: FirstPartyPlayerAttackResult['hits'];
   readonly expectedHit: number;
+  /** {@link FirstPartyPlayerAttackResult.forcedMiss} against the primary target. */
+  readonly forcedMiss: boolean;
   readonly supplementalTargets?: readonly ResolvedSupplementalPlayerTarget[];
   readonly formulaStyle: CombatFormulaStyle;
   readonly styleIndex: number;
@@ -107,18 +112,25 @@ export function launchPlayerAttack(input: PlayerAttackLaunchInput): void {
       ? rollBranchedEffects(specialPostHitEffects, input.selectedBranchIndex, random)
       : resolveSpellHitEffects(input.spellId, random, input.player.equipment);
   // A poisoned weapon's own roll rides every melee hitsplat, a special's included (/w/Dragon_dagger:
-  // Puncture "can occasionally stack with the poison damage").
-  const meleeWeaponId = input.formulaStyle.startsWith('melee_') ? input.player.equipment.weapon : undefined;
-  const rollPostHitEffects = (): readonly SpecialAttackEffect[] | undefined => {
+  // Puncture "can occasionally stack with the poison damage"), unless the special brings its own chance in
+  // its place (Binding Tentacle).
+  const melee = input.formulaStyle.startsWith('melee_');
+  const specialReplacesPoison = input.onLaunchEffects?.some(({ effect }) => effect === 'poison') ?? false;
+  const rollPostHitEffects = (target: NpcActor): readonly SpecialAttackEffect[] | undefined => {
     const own = rollOwnPostHitEffects();
-    const poison = rollMeleeWeaponPoison(meleeWeaponId, random);
+    const poison = specialReplacesPoison
+      ? undefined
+      : rollWeaponPoison({ equipment: input.player.equipment, target, melee, random });
     return poison === undefined ? own : [...(own ?? []), poison];
   };
-  const forcedMiss = isForcedMiss(input, input.target, firstHit);
+  const { forcedMiss } = input;
+  const bloodMoon = !input.manualCast && hasBloodMoonSet(input.player.equipment);
+  const landedHits = forcedMiss ? 0 : input.hits.filter((hit) => hit.accurate).length;
+  const attackSpeed = input.finalSpeed - (bloodMoon ? rollBloodMoonSpeedup(landedHits, random) : 0);
+  const attackCycle = { launchTick: input.deps.world.tick, intervalTicks: Math.max(1, attackSpeed) };
   const supplementalLaunches = (input.supplementalTargets ?? []).map((supplemental) => ({
     ...supplemental,
     hpAtLaunch: damageableHitpoints(supplemental.target),
-    forcedMisses: supplemental.hits.map((hit) => isForcedMiss(input, supplemental.target, hit)),
   }));
   const onKillEffect = input.isSpecialAttack
     ? input.specialAttackDef?.onKillEffect
@@ -141,9 +153,9 @@ export function launchPlayerAttack(input: PlayerAttackLaunchInput): void {
     outgoingDamageMultiplier: input.outgoingDamageMultiplier,
     specDamageMultiplier: input.specialAttackDamageMultiplier,
     resolveTargetHitDamage: input.deps.resolveTargetHitDamage,
-    getAttackSpeed: () => input.finalSpeed,
+    getAttackSpeed: () => attackSpeed,
     resolveAttack: (): Partial<AttackResolution> => {
-      firstHitPostHitEffects = withEmeraldPoison(rollPostHitEffects(), boltEffect);
+      firstHitPostHitEffects = withEmeraldPoison(rollPostHitEffects(input.target), boltEffect);
       return {
         style: firstHit.style,
         attackKind: firstHit.attackKind,
@@ -160,6 +172,7 @@ export function launchPlayerAttack(input: PlayerAttackLaunchInput): void {
         ammoId: input.resources.kind === 'ammo' ? input.resources.ammoId : undefined,
         ammoSource: input.resources.source,
         expectedHit: input.expectedHit,
+        attackCycle,
         sourceSelfDamageRatio: accuracySucceeded ? firstHit.procSelfDamageRatio : undefined,
         ...(input.ricochets === undefined ? {} : { ricochets: input.ricochets }),
         ...(input.weaponMotion === undefined ? {} : { weaponMotion: input.weaponMotion }),
@@ -181,11 +194,9 @@ export function launchPlayerAttack(input: PlayerAttackLaunchInput): void {
         const heals = ({ immuneToLifeLeech }: NpcActor): boolean => input.isSpecialAttack || !immuneToLifeLeech;
         if (accuracySucceeded && heals(input.target)) restoreAtLaunch(input, launchHeal, firstHit);
         for (const supplemental of supplementalLaunches) {
-          if (!heals(supplemental.target)) continue;
-          for (const [hitIndex, hit] of supplemental.hits.entries()) {
-            if (supplemental.forcedMisses[hitIndex] !== true && hit.accurate) {
-              restoreAtLaunch(input, launchHeal, hit);
-            }
+          if (supplemental.forcedMiss || !heals(supplemental.target)) continue;
+          for (const hit of supplemental.hits) {
+            if (hit.accurate) restoreAtLaunch(input, launchHeal, hit);
           }
         }
       }
@@ -199,10 +210,7 @@ export function launchPlayerAttack(input: PlayerAttackLaunchInput): void {
         },
         ...supplementalLaunches.map((supplemental) => ({
           target: supplemental.target,
-          hits: supplemental.hits.map((hit, hitIndex) => ({
-            hit,
-            landed: supplemental.forcedMisses[hitIndex] !== true && hit.accurate,
-          })),
+          hits: supplemental.hits.map((hit) => ({ hit, landed: !supplemental.forcedMiss && hit.accurate })),
         })),
       ]);
       if (accuracySucceeded && firstHit.procActivated === true && isSanguinestiStaff(input.player.equipment.weapon)) {
@@ -262,20 +270,20 @@ export function launchPlayerAttack(input: PlayerAttackLaunchInput): void {
             attackKind: hit.attackKind,
             rolledDamage: hit.damage,
             ...(hit.maxDamage === undefined ? {} : { maxDamage: hit.maxDamage }),
-            ...hitLanding(hit, supplemental.forcedMisses[hitIndex] === true),
+            ...hitLanding(hit, supplemental.forcedMiss),
             impactDelayTicks: hit.impactDelayTicks,
             spellId: input.spellId,
             usingSpecialAttack: input.isSpecialAttack,
             onKillEffect,
             // Rolled per hitsplat, as on the primary: each square of a Burst/Barrage gets its own
             // independent Smoke chance and its own freeze (judged at launch) and drain eligibility.
-            postHitEffects: rollPostHitEffects(),
+            postHitEffects: rollPostHitEffects(supplemental.target),
             equipmentHitEffects,
             weaponId: input.player.equipment.weapon,
             ammoId: input.resources.kind === 'ammo' ? input.resources.ammoId : undefined,
             ammoSource: input.resources.source,
             // The target's whole expected damage, booked on its first splat only, as on the primary.
-            ...(hitIndex === 0 ? { expectedHit: supplemental.expectedHit } : {}),
+            ...(hitIndex === 0 ? { expectedHit: supplemental.expectedHit, attackCycle } : {}),
           },
         },
         {
@@ -318,7 +326,7 @@ export function launchPlayerAttack(input: PlayerAttackLaunchInput): void {
         ...hitLanding(hit, forcedMiss),
         usingSpecialAttack: input.isSpecialAttack,
         onKillEffect,
-        postHitEffects: laterHitEffects(rollPostHitEffects()),
+        postHitEffects: laterHitEffects(rollPostHitEffects(input.target)),
         equipmentHitEffects,
         sourceSelfDamageRatio: !forcedMiss && hit.accurate ? hit.procSelfDamageRatio : undefined,
         // Damage already dealt (the Twinflame staff's second spell) is not scaled again.
@@ -341,7 +349,7 @@ export function launchPlayerAttack(input: PlayerAttackLaunchInput): void {
     { hits: input.hits, forcedMiss, hpAtLaunch: targetHpAtLaunch },
     ...supplementalLaunches.map((supplemental) => ({
       hits: supplemental.hits,
-      forcedMiss: supplemental.forcedMisses.every(Boolean),
+      forcedMiss: supplemental.forcedMiss,
       hpAtLaunch: supplemental.hpAtLaunch,
     })),
   ]);
@@ -355,7 +363,7 @@ function hitLanding(
   return { accuracySucceeded: !forcedMiss && hit.accurate, ...missDamage(hit, forcedMiss) };
 }
 
-/** A missed hit's damage is only ever a bonus that lands alone (`HitBonusSpec.rolledBeforeAccuracy`). */
+/** A miss deals damage through a bonus that lands alone (`HitBonusSpec.rolledBeforeAccuracy`) or its own minimum (`PlannedHit.missDamage`). */
 function missDamage(
   hit: FirstPartyPlayerAttackResult['hits'][number],
   forcedMiss: boolean,
@@ -502,20 +510,6 @@ function restorePrayer(player: PlayerActor, points: number): void {
   if (player.prayerState.points >= player.prayerState.maxPoints) return;
   player.prayerState.points = Math.min(player.prayerState.maxPoints, player.prayerState.points + points);
   player.stats.prayer.current = player.prayerState.points;
-}
-
-function isForcedMiss(
-  input: PlayerAttackLaunchInput,
-  target: NpcActor,
-  hit: FirstPartyPlayerAttackResult['hits'][number],
-): boolean {
-  return (
-    input.deps.encounterRules?.validateAttack?.(hit.attackKind, target.id, {
-      tick: input.deps.world.tick,
-      player: input.player,
-      world: input.deps.world,
-    }) === false
-  );
 }
 
 interface XpTargetProjection {

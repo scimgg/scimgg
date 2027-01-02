@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { CollisionFlag } from '../../../../rs/collision/CollisionFlag';
 import type { CollisionMap } from '../../../../rs/collision/WalkabilityAnalyzer';
+import { getWeaponCategoryKey } from '../../../../types/attackStyles';
 import { createEmptyCombatSupplies } from '../../../../types/encounterLoadout';
 import { createEmptyStats } from '../../../../types/equipmentStats';
 import type { Coordinate } from '../../../../types/simulation';
@@ -10,6 +11,13 @@ import type { EncounterEngineRules } from '../../../encounters/types';
 import { TickEvents } from '../../../events/TickEvents';
 import { WorldState } from '../../../WorldState';
 import { CombatSystem } from '../../CombatSystem';
+import { npcFormulaActor } from '../../npcAttackRequest';
+import {
+  advanceNpcRegeneration,
+  initializeNpcHitpointRegen,
+  NPC_HITPOINT_REGEN_INTERVAL_TICKS,
+} from '../../npcRegeneration';
+import { weaponAttackGap } from '../../weaponAttackGap';
 import {
   applyBulwarkBlock,
   BULWARK_STANCE_DELAY_TICKS,
@@ -381,4 +389,73 @@ describe('Shield Bash', () => {
     applySpecialAttackEffects(player, npc, 5, [{ effect: 'drain_highest_offensive', percent: 5 }], TICK);
     expect(npc.debuffs).toEqual(drained);
   });
+
+  it('drains what an earlier bash left, never below the floor, and the levels come back', () => {
+    const player = armed();
+    const npc = beside(player, 'primary', 1);
+    if (npc.formulaStats === undefined) throw new Error('fixture needs stats');
+    npc.formulaStats = {
+      ...npc.formulaStats,
+      levels: { ...npc.formulaStats.levels, attack: 1, strength: 1, ranged: 200, magic: 1 },
+    };
+    const bash = () =>
+      applySpecialAttackEffects(player, npc, 5, [{ effect: 'drain_highest_offensive', percent: 5 }], TICK);
+    bash();
+    bash();
+    expect(npc.debuffs).toEqual({ rangedDrain: 19 });
+    expect(npcFormulaActor(npc)?.levels.ranged).toBe(181);
+
+    initializeNpcHitpointRegen(npc, TICK);
+    advanceNpcRegeneration(npc, TICK + 1 + NPC_HITPOINT_REGEN_INTERVAL_TICKS);
+    expect(npcFormulaActor(npc)?.levels.ranged).toBe(182);
+
+    npc.debuffs = {};
+    npc.attackStrengthDrainFloor = 195;
+    npc.formulaStats = { ...npc.formulaStats, levels: { ...npc.formulaStats.levels, attack: 200, strength: 200 } };
+    bash();
+    expect(npc.debuffs).toEqual({ attackDrain: 5, strengthDrain: 5 });
+  });
+
+  it('takes the bonuses of worn gear before its own accuracy, on one hit or two', () => {
+    const profile = (shieldBashDoubled: boolean) =>
+      selectPlayerAttackProfile({
+        weaponId: BLAZING_BULWARK,
+        headId: 11865,
+        bodyId: 24420,
+        legsId: 24421,
+        formulaStyle: 'melee_crush',
+        targetSize: 1,
+        isSpecialAttack: true,
+        targetSlayerTaskEligible: true,
+        shieldBashDoubled,
+      });
+    const slayer = { numerator: 7, denominator: 6 };
+    const inquisitor = { numerator: 1020, denominator: 1000 };
+    const accuracy = { kind: 'standard', attackRollStages: [slayer, inquisitor, { numerator: 6, denominator: 5 }] };
+    expect(profile(false)).toMatchObject({
+      maxHit: { kind: 'staged', stages: [slayer, inquisitor] },
+      hit: { accuracy },
+    });
+    expect(profile(true)).toMatchObject({ kind: 'independentMultiHit', accuracy });
+    expect(profile(true)).toMatchObject({
+      maxHit: { kind: 'staged', stages: expect.arrayContaining([slayer, inquisitor]) },
+    });
+  });
+
+  it('misses a clicked enemy the encounter protects with both hits, and still hits the others', () => {
+    const player = armed();
+    const { world } = attack(player, [beside(player, 'primary', 1), beside(player, 'near', 2)], {
+      validateAttack: (_kind, targetId) => targetId !== 'primary',
+    });
+    expect(world.pendingHits.map((hit) => [hit.targetId, hit.accuracySucceeded]).sort()).toEqual([
+      ['near', true],
+      ['primary', false],
+      ['primary', false],
+    ]);
+  });
+});
+
+it.each([BULWARK, BLAZING_BULWARK])('gives bulwark %i its own attack and category', (weaponId) => {
+  expect(weaponAttackGap(weaponId)).toBeUndefined();
+  expect(getWeaponCategoryKey(weaponId)).toBe('bulwark');
 });

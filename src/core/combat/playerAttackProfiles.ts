@@ -30,14 +30,20 @@ export type FormulaAccuracyProfile =
       readonly attackRollStages?: readonly FormulaRatio[];
     }
   | {
+      /** Two attack rolls against one defence roll. */
       readonly kind: 'doubleRoll';
+      readonly attackRollStages?: readonly FormulaRatio[];
+    }
+  | {
+      /** The whole check made twice, the defence rolled again with it. */
+      readonly kind: 'repeatedRoll';
       readonly attackRollStages?: readonly FormulaRatio[];
     }
   | {
       readonly kind: 'guaranteed';
     };
 
-export type MaxHitProfile =
+export type MaxHitProfile = (
   | {
       readonly kind: 'base';
     }
@@ -51,7 +57,19 @@ export type MaxHitProfile =
        * the fired ammunition alone: prayers, void, other gear and Slayer bonuses never move it (Snapshot).
        */
       readonly kind: 'rangedLevelAndAmmo';
-    };
+    }
+  | {
+      /** The spell's base times `baseRatio`, floored, before the worn magic damage bonus; then `stages` (Soul Rend). */
+      readonly kind: 'scaledMagicBase';
+      readonly baseRatio: FormulaRatio;
+      readonly stages: readonly FormulaRatio[];
+    }
+) & {
+  /** Added to the max hit after every stage (the Colossal blade's, for the target's size). */
+  readonly flatBonus?: number;
+  /** The max hit is at least this, whatever lowered it (the Dawnbringer's 2). Applied last. */
+  readonly minimum?: number;
+};
 
 export type FractionBound = {
   readonly ratio: FormulaRatio;
@@ -69,6 +87,11 @@ export type AllMissOutcomeProfile = {
 export type DamageRollProfile =
   | {
       readonly kind: 'uniformToMaxHit';
+      /**
+       * Adds a copy of the rolled damage scaled by each ratio in turn, flooring at each: Mark of Darkness on a
+       * demonbane spell, or Dharok's Wretched Strength. The max hit is the roll's, so the highest hit is above it.
+       */
+      readonly postRollBonus?: NonEmptyReadonlyArray<FormulaRatio>;
     }
   | {
       readonly kind: 'uniformMaxHitFractionBounds';
@@ -90,6 +113,12 @@ export type DamageRollProfile =
       /** The highest of `rolls` independent rolls from 0 to the max hit (the charged Obligator's Thrust). */
       readonly kind: 'highestOfUniformToMaxHit';
       readonly rolls: number;
+    }
+  | {
+      /** From a fixed `minimum` to the max hit, with every roll above `cap` dealing the cap (the dark bow's special). */
+      readonly kind: 'uniformToMaxHitWithin';
+      readonly minimum: number;
+      readonly cap: number;
     };
 
 export type HitProcProfile = (
@@ -117,6 +146,8 @@ export type HitRollProfile = {
   readonly impactDelayOffsetTicks?: number;
   readonly accuracy: FormulaAccuracyProfile;
   readonly damage: DamageRollProfile;
+  /** What a missed roll still deals; 0 when absent. */
+  readonly missDamage?: number;
   readonly proc?: HitProcProfile;
   readonly hitBonus?: HitBonusSpec;
   readonly boltEffect?: BoltEffect;
@@ -159,6 +190,8 @@ export type PlayerAttackProfile =
       readonly maxHit: MaxHitProfile;
       readonly accuracy: FormulaAccuracyProfile;
       readonly maximumFractions: readonly [FormulaRatio, ...FormulaRatio[]];
+      /** How each hit's fraction of the max hit rounds. */
+      readonly maximumRounding: FractionBound['rounding'];
       /**
        * Each accurate hit lowers the target's Defence by this fraction of its current Magic level,
        * floored, before the next hit rolls: Division against an NPC. The post-hit drain itself is
@@ -175,7 +208,7 @@ export type PlayerAttackProfile =
   | {
       /**
        * Hits that each roll their own accuracy and damage, none gated on another: the twin weapons'
-       * two halves. Unlike `independentMultiHit`, whose fractions all floor, each hit has its own
+       * two halves. Unlike `independentMultiHit`, whose fractions all round one way, each hit has its own
        * roll profile, so the halves of an odd max hit can round apart (45 is 22 + 23).
        */
       readonly kind: 'independentHits';
@@ -209,11 +242,28 @@ export type PlayerAttackProfile =
       readonly gaps: readonly [CalcGap, ...CalcGap[]];
     };
 
+/** A charged elemental tome's multipliers for the spell being cast (`spellBonuses.ts`). */
+export type ElementalTomeBonus = { readonly attackRoll: FormulaRatio; readonly maxHit: FormulaRatio };
+
 export type PlayerAttackDelivery = {
   readonly style: DamageType;
   readonly attackKind: AttackKind;
   readonly impactDelayTicks: number;
 };
+
+/** What a standard accuracy roll makes of the target's defence roll. */
+export type DefenceRollRule =
+  | {
+      /** `chance` of rolling against `ratio` of the defence roll, floored (the Brimstone ring). */
+      readonly kind: 'sometimesReduced';
+      readonly chance: number;
+      readonly ratio: FormulaRatio;
+    }
+  | {
+      /** The defence roll does not count, only the magic attack bonus (`NpcFormulaStats.bindingSpellsIgnoreDefence`). */
+      readonly kind: 'ignored';
+      readonly baseMagicLevel: number;
+    };
 
 export type PlayerAttackRequest = {
   readonly attacker: PlayerFormulaActor;
@@ -230,10 +280,14 @@ export type PlayerAttackRequest = {
   readonly standardAccuracyMode?: StandardAccuracyMode;
   /** Target defence to roll against when it differs from `formulaStyle` (a fixed special). */
   readonly defenceStyle?: CombatFormulaStyle;
+  /** Absent rolls against the whole defence roll. */
+  readonly defenceRollRule?: DefenceRollRule;
   /** The attacking weapon's ranged type; only consulted when the defence roll is ranged. */
   readonly rangedDefenceType: RangedDefenceType;
   /** The target's elemental weakness percent when the cast spell matches its element; absent otherwise. */
   readonly elementalWeaknessPercent?: number;
+  /** Absent when no charged tome helps the spell. */
+  readonly elementalTome?: ElementalTomeBonus;
 };
 
 export type SupportedPlayerAttackProfile = Exclude<PlayerAttackProfile, { readonly kind: 'unsupported' }>;

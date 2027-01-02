@@ -55,13 +55,14 @@ describe('Soulreaper axe max hit', () => {
     // Hack: aggressive slash, +3 Strength.
     selectedAttackStyleIndex = 1,
     meleeStrength = 100,
+    strengthLevel = 99,
   ): FirstPartyPlayerAttackInput {
     const level = { current: 99, max: 99 };
     return {
       player: {
         stats: {
           attack: level,
-          strength: level,
+          strength: { current: strengthLevel, max: 99 },
           defence: level,
           ranged: level,
           magic: level,
@@ -102,37 +103,39 @@ describe('Soulreaper axe max hit', () => {
     isSpecialAttack: boolean,
     selectedAttackStyleIndex?: number,
     meleeStrength?: number,
+    strengthLevel?: number,
   ) {
     const plan = planFirstPartyPlayerAttack(
-      input(soulreaper, isSpecialAttack, selectedAttackStyleIndex, meleeStrength),
+      input(soulreaper, isSpecialAttack, selectedAttackStyleIndex, meleeStrength, strengthLevel),
     );
     if (plan?.kind !== 'ready') throw new TypeError('Expected a ready plan');
     return plan.hits[0].damage;
   }
 
-  it('adds each stack to the Piety percentage rather than multiplying it', () => {
-    // floor(99 x 1.23) = 121 -> 132 effective -> 34; floor(99 x (123 + 30) / 100) = 151 -> 162 -> 42.
+  it("adds the stacks' share of the level to Piety's rather than multiplying it", () => {
+    // floor(99 x 1.23) = 121 -> 132 effective -> 34; 121 + floor(99 x 0.30) = 150 -> 161 -> 41.
     expect(damage(undefined, false)).toEqual({ kind: 'uniform', minimumInclusive: 0, maximumInclusive: 34 });
     expect(damage({ stacks: 5, decayTick: 0 }, false)).toEqual({
       kind: 'uniform',
       minimumInclusive: 0,
-      maximumInclusive: 42,
+      maximumInclusive: 41,
     });
   });
 
   it('builds Behead on the un-stacked max hit', () => {
-    // floor(34 x 1.30) = 44, minimum floor(44 x 0.30) = 13.
+    // floor(34 x 1.30) = 44, minimum floor(34 x 0.30) = 10.
     expect(damage({ stacks: 5, decayTick: 0 }, true)).toEqual({
       kind: 'uniform',
-      minimumInclusive: 13,
+      minimumInclusive: 10,
       maximumInclusive: 44,
     });
   });
 
   // capture weapon-soulreaper-fang-dragonwarhammer-zombieaxe-noxhalberd-tridentoftheswamps-tridentoftheseas-packet-data.txt,
   // ticks 440-473: one swing per stack count, on Chop, Hack, Smash, Block, Block, then Behead on Block,
-  // splatting 32, 34, 36, 37, 38 and 41. The account's own levels are not in the capture; 99 Strength,
-  // Piety and +95 strength is one setup that reproduces every splat.
+  // splatting 32, 34, 36, 37, 38 and 41. The account's own levels are not in the capture; 118 Strength,
+  // Piety and +71 strength is one setup that reproduces every splat. Others do with the prayer's and the stacks'
+  // shares floored as one, so the capture does not settle that.
   it('reproduces the captured stack sequence and Behead', () => {
     const swings: readonly [stacks: number, styleIndex: number, captured: number][] = [
       [0, 0, 32],
@@ -143,9 +146,11 @@ describe('Soulreaper axe max hit', () => {
     ];
     for (const [stacks, styleIndex, captured] of swings) {
       const state = stacks === 0 ? undefined : { stacks, decayTick: 0 };
-      expect(damage(state, false, styleIndex, 95), `${stacks} stacks`).toMatchObject({ maximumInclusive: captured });
+      expect(damage(state, false, styleIndex, 71, 118), `${stacks} stacks`).toMatchObject({
+        maximumInclusive: captured,
+      });
     }
     // 32 x 1.30, floored: the un-stacked Block max, then Behead's bonus.
-    expect(damage({ stacks: 5, decayTick: 0 }, true, 3, 95)).toMatchObject({ maximumInclusive: 41 });
+    expect(damage({ stacks: 5, decayTick: 0 }, true, 3, 71, 118)).toMatchObject({ maximumInclusive: 41 });
   });
 });

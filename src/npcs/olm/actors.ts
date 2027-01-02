@@ -1,6 +1,6 @@
 import type { NpcActor } from '../../core/actors/NpcActor';
 import { createNpcDefinition } from '../../core/npcs';
-import { getMonsterFormulaStats, getMonsterHp } from '../../data/monsterData';
+import { getMonsterFormulaStats, getMonsterHp, requireMonsterFormulaStats } from '../../data/monsterData';
 import type { Coordinate } from '../../types/simulation';
 import {
   OLM_FIRE_WALL_NPC_ID,
@@ -16,7 +16,7 @@ import {
   OLM_RIGHT_CLAW_REGEN_NPC_ID,
   OLM_SIZE,
 } from './constants';
-import { olmScaledHp, olmScaledLevels } from './scaling';
+import { type OlmPart, olmScaledHp, olmScaledLevels } from './scaling';
 
 const OLM_HEAD_FALLBACK_HP = 800;
 const OLM_CLAW_FALLBACK_HP = 600;
@@ -27,11 +27,11 @@ const OLM_CLAW_FALLBACK_HP = 600;
  * Bucket API's row order, which puts the head's Challenge Mode row first, so an id alone would pick
  * Challenge Mode stats.
  */
-const OLM_WIKI_VERSION = {
+const OLM_WIKI_VERSION: Readonly<Record<OlmPart, string>> = {
   head: 'Head (Normal)',
   leftClaw: 'Left claw (Normal)',
   rightClaw: 'Right claw (Normal)',
-} as const;
+};
 
 const NO_NPC_ANIMATIONS = {
   idle: null,
@@ -69,7 +69,8 @@ export interface CreateOlmPartOptions {
 function makeOlmActor(params: {
   readonly id: string;
   readonly npcTypeId: number;
-  readonly wikiVersion?: string;
+  /** Absent for a fire wall, which has no stats of its own to scale. */
+  readonly part?: OlmPart;
   readonly archetypeId: string;
   readonly role: NpcActor['role'];
   /** A claw's death ends a phase, so Infinite Boss Health holds the claws with the head. */
@@ -80,10 +81,10 @@ function makeOlmActor(params: {
   readonly attackStyle: NpcActor['combat']['attackStyle'];
   readonly options: CreateOlmPartOptions;
 }): NpcActor {
-  const { id, npcTypeId, wikiVersion, archetypeId, role, size, defaultHp, attackRange, attackStyle, options } = params;
+  const { id, npcTypeId, part, archetypeId, role, size, defaultHp, attackRange, attackStyle, options } = params;
   const raidScale = options.raidScale ?? 1;
   const maxHp = olmScaledHp(getMonsterHp(npcTypeId) ?? defaultHp, raidScale);
-  const formulaStats = getMonsterFormulaStats(npcTypeId, wikiVersion);
+  const formulaStats = part && getMonsterFormulaStats(npcTypeId, OLM_WIKI_VERSION[part]);
   const hp = options.hp === undefined ? maxHp : Math.max(0, Math.min(maxHp, options.hp));
   return {
     id,
@@ -112,7 +113,12 @@ function makeOlmActor(params: {
     },
     formulaStats: formulaStats && {
       ...formulaStats,
-      levels: olmScaledLevels(formulaStats.levels, raidScale),
+      levels: olmScaledLevels(
+        part,
+        formulaStats.levels,
+        raidScale,
+        requireMonsterFormulaStats(OLM_LEFT_CLAW_NPC_ID, OLM_WIKI_VERSION.leftClaw).levels.magic,
+      ),
     },
     history: new Map([[options.addedTick, [...options.position] as Coordinate]]),
     spawnTick: options.addedTick,
@@ -124,7 +130,7 @@ export function createOlmHeadActor(options: CreateOlmPartOptions): NpcActor {
     makeOlmActor({
       id: OLM_HEAD_ACTOR_ID,
       npcTypeId: OLM_HEAD_NPC_ID,
-      wikiVersion: OLM_WIKI_VERSION.head,
+      part: 'head',
       archetypeId: 'olm_head',
       role: 'boss',
       size: OLM_SIZE,
@@ -147,7 +153,7 @@ export function createOlmLeftClawActor(options: CreateOlmPartOptions): NpcActor 
       ...makeOlmActor({
         id: OLM_LEFT_CLAW_ACTOR_ID,
         npcTypeId: OLM_LEFT_CLAW_NPC_ID,
-        wikiVersion: OLM_WIKI_VERSION.leftClaw,
+        part: 'leftClaw',
         archetypeId: 'olm_left_claw',
         role: 'minion',
         bossHealth: true,
@@ -168,7 +174,7 @@ export function createOlmRightClawActor(options: CreateOlmPartOptions): NpcActor
     makeOlmActor({
       id: OLM_RIGHT_CLAW_ACTOR_ID,
       npcTypeId: OLM_RIGHT_CLAW_NPC_ID,
-      wikiVersion: OLM_WIKI_VERSION.rightClaw,
+      part: 'rightClaw',
       archetypeId: 'olm_right_claw',
       role: 'minion',
       bossHealth: true,

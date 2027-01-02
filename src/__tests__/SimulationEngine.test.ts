@@ -4287,11 +4287,12 @@ describe('SimulationEngine', () => {
       });
     });
 
-    it('emits item_equipped with staff equipSound for staff weapon equip', () => {
+    // The Purging staff, and the Staff of the dead, a bladed staff.
+    it.each([29594, 11791])('emits item_equipped with staff equipSound for staff %i', (itemId) => {
       const eng = makeEngineWithAttackTarget();
-      eng.setInventory(makeInventory([29594]));
+      eng.setInventory(makeInventory([itemId]));
 
-      eng.applyAction({ type: 'equipFromInventory', inventoryIndex: 0, itemId: 29594, slot: 'weapon' });
+      eng.applyAction({ type: 'equipFromInventory', inventoryIndex: 0, itemId, slot: 'weapon' });
       tick(eng);
 
       const equipEvent = eng.getLastTickEvents().find((event) => event.type === 'item_equipped');
@@ -4299,7 +4300,7 @@ describe('SimulationEngine', () => {
       expect(equipEvent).toMatchObject({
         type: 'item_equipped',
         slot: 'weapon',
-        itemId: 29594,
+        itemId,
         equipSound: 'staff',
       });
     });
@@ -5813,7 +5814,7 @@ describe('SimulationEngine attack resources', () => {
 
   it('draws compatible Dizana quiver ammo when equipped ammo is incompatible', () => {
     const engine = makeAdjacentEngine();
-    engine.setEquipment({ weapon: 9185 });
+    engine.setEquipment({ cape: 28951, weapon: 9185 });
     engine.setCombatSupplies(
       withSupplies({
         equippedAmmo: { id: 28991 },

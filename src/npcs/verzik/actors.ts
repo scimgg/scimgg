@@ -5,8 +5,8 @@ import { isArenaFootprintWalkable } from '../../core/npcMovementCollision';
 import { findNpcExactTileRoute } from '../../core/npcRouteFinding';
 import type { Coordinate } from '../../types/simulation';
 
-// Low-defence solo targets until the exact web and combat Nylocas rolls are measured.
-export const VERZIK_ADD_STATS: NpcFormulaStats = {
+// A low-defence target until the web's exact rolls are measured.
+export const VERZIK_WEB_STATS: NpcFormulaStats = {
   levels: { attack: 1, strength: 1, defence: 1, ranged: 1, magic: 1 },
   offensive: { atk: 0, str: 0, ranged: 0, rangedStr: 0, magic: 0, magicStr: 0 },
   defensive: { stab: 0, slash: 0, crush: 0, rangedLight: 0, rangedStandard: 0, rangedHeavy: 0, magic: 0 },

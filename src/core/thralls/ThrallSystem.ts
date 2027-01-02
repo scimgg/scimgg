@@ -55,6 +55,11 @@ export interface ThrallSystemHost {
   emit(event: EmittableGameEvent): void;
   /** False when the encounter's `validateAttack` refuses an attack of `attackKind` on `targetId`. */
   encounterAllowsAttack(attackKind: AttackKind, targetId: ActorId): boolean;
+  /** What a thrall hit launched now would deal to `target` by the encounter's own rule, changing nothing. */
+  projectHitDamage(
+    target: NpcActor,
+    hit: Pick<NpcAttackRequest, 'style' | 'attackKind' | 'impactDelayTicks'> & { readonly damage: number },
+  ): number;
 }
 
 interface GraveNotice {
@@ -130,27 +135,34 @@ export class ThrallSystem {
       0,
       variant.maxHit,
     );
+    // Policy: it still attacks an immune target, for 0, as it does the Doom of Mokhaiotl's shielded form.
+    const immune = target.formulaStats?.immuneToThralls === true;
     const visuals = THRALL_KIND_VISUALS[variant.kind];
     const style = thrallDamageType(variant);
     const impactDelayTicks = visuals.projectileTiming
       ? npcProjectileHitDelay({ ...thrall, position }, target, visuals.projectileTiming)
       : (visuals.impactDelayTicks ?? 1);
+    const delivery = { style, attackKind: ATTACK_KIND[style], impactDelayTicks };
+    // The mean of a uniform, always-accurate 0..max roll (/w/Thrall) as the target takes it, so the HUD's expected
+    // rate stays unbiased.
+    let total = 0;
+    for (let damage = 0; damage <= variant.maxHit && !immune; damage++) {
+      total += this.host.projectHitDamage(target, { ...delivery, damage });
+    }
     thrall.combat.nextActionTick = ctx.tick + THRALL_ATTACK_SPEED;
     return {
       movement,
       attack: {
         attackerId: thrall.id,
         targetId: target.id,
-        style,
-        attackKind: ATTACK_KIND[style],
-        rolledDamage,
+        ...delivery,
+        rolledDamage: immune ? 0 : rolledDamage,
         accuracySucceeded: true,
-        impactDelayTicks,
         // A launched thrall hit lands even if the thrall times out first (design: Attribution).
         sourceDeathPolicy: 'persist',
         creditedToId: PLAYER_ACTOR_ID,
-        // The mean of a uniform, always-accurate 0..max roll (/w/Thrall), so the HUD's expected rate stays unbiased.
-        expectedHit: variant.maxHit / 2,
+        expectedHit: total / (variant.maxHit + 1),
+        attackCycle: { launchTick: ctx.tick, intervalTicks: THRALL_ATTACK_SPEED },
       },
       despawn: false,
     };

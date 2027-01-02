@@ -32,8 +32,10 @@ import {
   type TargetHitParams,
   type TargetHitResolution,
 } from '../CombatSystem';
+import { BULWARK_STANCE_DELAY_TICKS } from '../player/dinhsBulwark';
 import { getSpecialAttackDef } from '../player/specialAttacks/registry';
 import type { SpecialAttackEffect } from '../player/specialAttacks/types';
+import { JUSTICIAR_SET } from '../wornDamageReduction';
 
 const ELYSIAN_SPIRIT_SHIELD = 12817;
 
@@ -1111,6 +1113,65 @@ describe('the last attacker to damage an NPC', () => {
     expect(npc.lastDamagedBy).toBe('player');
     hit(ally, 3);
     expect(npc.lastDamagedBy).toBe('ally');
+  });
+});
+
+describe('the Justiciar set on a queued NPC hit', () => {
+  function takeHit(damage: number, attack: Partial<AttackResolution>, prayer?: PrayerType, blocking = false) {
+    const player = makePlayer();
+    player.equipment = { ...JUSTICIAR_SET, ...(blocking ? { weapon: 21015 } : {}) };
+    if (blocking) {
+      player.selectedAttackStyleIndex = 1;
+      player.bulwarkBlockSinceTick = -BULWARK_STANCE_DELAY_TICKS;
+    }
+    player.equipmentStats = { ...player.equipmentStats, defenceCrush: 450, defenceSlash: 900 };
+    if (prayer !== undefined) player.activePrayer = prayer;
+    const npc = makeNpc();
+    const world = new WorldState();
+    world.actors.set(player.id, player);
+    world.actors.set(npc.id, npc);
+    const system = new CombatSystem({ enablePendingHits: true });
+    const bridge: CombatBridge = { events: new TickEvents() };
+    system.processAttackRequest(
+      world,
+      {
+        attacker: npc,
+        target: player,
+        attack: {
+          style: 'melee',
+          attackKind: 'melee_crush',
+          rolledDamage: damage,
+          accuracySucceeded: true,
+          impactDelayTicks: 1,
+          ...attack,
+        },
+      },
+      bridge,
+    );
+    world.tick = 1;
+    system.processPendingHits(world, bridge);
+    return 99 - player.vitals.hp;
+  }
+
+  it('reduces by the defence bonus of the style the hit is, after prayer', () => {
+    expect(takeHit(40, {})).toBe(34);
+    expect(takeHit(40, { attackKind: 'melee_slash' })).toBe(28);
+    expect(takeHit(40, { style: 'typeless', attackKind: 'typeless' })).toBe(40);
+    const halved = { prayerReduction: { type: 'reduce', value: 0.5 } } as const;
+    expect(takeHit(40, halved, PrayerType.ProtectMelee)).toBe(17);
+  });
+
+  it('reads the defence an attack names when its kind is only its cue', () => {
+    expect(takeHit(40, { attackKind: 'melee_crush', defenceKind: 'melee_slash' })).toBe(28);
+  });
+
+  // docs/architecture/tick-eating.md
+  it("comes last, after the Dinh's bulwark's Block, prayer and the calculation-time Hitpoints cap", () => {
+    const halved = { prayerReduction: { type: 'reduce', value: 0.5 } } as const;
+    // 13 blocked is 10, halved is 5: not 13 halved to 6 and blocked to 4. A typeless kind meets no Justiciar.
+    expect(takeHit(13, { ...halved, attackKind: 'typeless' }, PrayerType.ProtectMelee, true)).toBe(5);
+    // 200 blocked is 160, capped to the 99 Hitpoints, less 15%: not the cap's 99 blocked to 79.
+    expect(takeHit(200, {}, undefined, true)).toBe(84);
   });
 });
 

@@ -70,14 +70,15 @@ to a player's hit after the damage roll":
 
 `1 + (Max HP − Current HP) / 100 × Max HP / 100`
 
-[/w/Maximum_melee_hit](https://oldschool.runescape.wiki/w/Maximum_melee_hit) (rev 15382973) lists the
-same factor among the passive effects, applied as `floor(floor(base damage) × bonus)`. The simulator
-applies it that way, as a max-hit multiplier with no accuracy change, in exact integer arithmetic:
-`floor(maxHit × (10000 + missing × maxHp) / 10000)`
-(`wretchedStrengthBonus` in `src/core/combat/player/playerAttackProfileSelection.ts`).
+The simulator applies it there, to the damage rolled, with no accuracy change, in exact integer
+arithmetic: `hit + floor(hit × missing × maxHp / 10000)`, which is the modifier's floor
+(`withWretchedStrength` in `src/core/combat/player/playerAttackProfileSelection.ts`). The roll itself is
+0 to the ordinary max hit, so only some totals can appear: at 1 of 99 HP a hit is 0, 1, 3, 5, 7, 9, 11
+and so on.
 
 Worked values at 99 maximum HP: 1 HP gives ×1.9702 (the set page's "97.02% higher"), 50 HP gives
-×1.4851. A 29 max hit becomes 57 at 1 HP and 43 at 50 HP.
+×1.4851. A 29 max hit becomes 57 at 1 HP and 43 at 50 HP. An accurate hit averages 28.03 at 1 HP,
+where a uniform 0 to 57 would average 28.5.
 
 The greataxe page says "up to 98.9% bonus damage with 1 hitpoint remaining for a player with 99
 hitpoints". That does not follow from the formula both pages give; the simulator follows the
@@ -88,15 +89,18 @@ Yama contracts' Wretched Strength reads them).
 
 ## Open questions and policies
 
-- **Post-roll or max-hit multiplier.** The set page says the modifier applies to the hit after the
-  damage roll; the Maximum melee hit page treats it as a max-hit multiplier. Both give the same
-  maximum. A floored post-roll multiplier would make the damage distribution non-uniform; the
-  simulator rolls uniformly up to the multiplied maximum.
+- **Post-roll or max-hit multiplier: settled as post-roll, without a capture.**
+  [/w/Maximum_melee_hit](https://oldschool.runescape.wiki/w/Maximum_melee_hit) (rev 15382973) lists the
+  factor among the passive effects, as `floor(floor(base damage) × bonus)`, which as a max-hit
+  multiplier would roll uniformly up to the same maximum. That page is about the maximum, which both
+  readings share, and the set page is explicit about the order. The wiki's DPS calculator, compared as a
+  black box on 1 January 2027, gives the post-roll mean at 1 and at 50 HP. A capture showing one of the
+  totals the floor skips (2, 4 or 6 at 1 of 99 HP) would overturn it.
 - **HP above the maximum.** Boosted HP would make the formula's factor fall below 1. The simulator
   treats it as nothing missing (factor 1). Unverified.
 - **Reduced maximum HP.** Where an encounter lowers the player's maximum HP (the Colosseum's
   Frailty), the simulator uses the lowered maximum. Whether the game uses that or the Hitpoints
   level is unverified.
-- **Order with other passives.** The Maximum melee hit page lists it before Slayer, Salve and
-  Inquisitor's armour, and it is applied first. Of those, the simulator models only the Slayer
-  helmet and Inquisitor's armour, and the set's own helm, body and legs exclude both.
+- **Order with other passives.** Being post-roll, it follows every max-hit bonus. Of the gear bonuses
+  the simulator models, the Slayer helmet and Inquisitor's armour cannot join it: the set fills the
+  head, body and legs.

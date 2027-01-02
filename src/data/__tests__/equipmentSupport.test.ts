@@ -40,8 +40,13 @@ describe('cosmetic equipment capability', () => {
     for (const id of variantIds) expect(passesWeaponCapabilityChecks(id), String(id)).toBe(capable);
   });
 
-  it.each([23330, 33434, 999999])('does not grant weapon capability to %i', (id) => {
+  it.each([33434, 999999])('does not grant weapon capability to %i', (id) => {
     expect(passesWeaponCapabilityChecks(id)).toBe(false);
+  });
+
+  it('leaves the Last Man Standing dark bow unverified, though it shoots as its original does', () => {
+    expect(passesWeaponCapabilityChecks(20408)).toBe(true);
+    expect(getEquipmentVerificationStatus(weapon(20408))).toBe('unverified');
   });
 });
 
@@ -288,8 +293,8 @@ describe('weapons with accepted limitations', () => {
     expect(findEquipmentCatalogItem(id)).toBeUndefined();
   });
 
-  it("leaves Zorya's tome unarmed and unapproved", () => {
-    expect(findWeaponCategoryKey(34725)).toBeUndefined();
+  it("refuses Zorya's tome's attack and leaves it unapproved", () => {
+    expect(describeWeaponVerificationGaps(34725)).toEqual(['Cannot attack: attack styles not modeled.']);
     expect(getEquipmentVerificationStatus(weapon(34725))).toBe('unverified');
   });
 
@@ -313,12 +318,12 @@ describe('weapons with accepted limitations', () => {
         'Ricochet Salve and flat armour exceptions not modeled.',
       ]);
     }
-    expect(describeWeaponVerificationGaps(27612)).toEqual(['Attacks as if unarmed.']);
+    expect(describeWeaponVerificationGaps(27612)).toContain('Cannot attack: uncharged weapon not modeled.');
   });
 
-  it('approves the Bandos godsword with Warstrike draining only Defence, and not its ornament', () => {
+  it('approves the Bandos godsword with Warstrike skipping Prayer, and not its ornament', () => {
     expect(getEquipmentVerificationStatus(weapon(11804))).toBe('verified-with-limitations');
-    expect(describeWeaponVerificationGaps(11804)).toEqual(['Warstrike drains only Defence.']);
+    expect(describeWeaponVerificationGaps(11804)).toEqual(["Warstrike skips the target's Prayer."]);
     expect(getEquipmentVerificationStatus(weapon(20370))).toBe('unverified');
   });
 
@@ -425,7 +430,7 @@ describe('weapons with accepted limitations', () => {
       expect(selectPlayerAttackProfile({ weaponId: id, targetSize: 1, isSpecialAttack: true })).toBeNull();
     }
     expect(getEquipmentVerificationStatus(weapon(23997))).toBe('unverified');
-    expect(describeWeaponVerificationGaps(23997)).toEqual(['Attacks as if unarmed.']);
+    expect(describeWeaponVerificationGaps(23997)).toEqual(['Not checked yet.']);
   });
 
   it("approves the undegraded Dharok's greataxe, and offers no degraded copy of the set", () => {
@@ -597,7 +602,8 @@ describe('weapons with accepted limitations', () => {
     expect(passesWeaponCapabilityChecks(29000)).toBe(false);
     expect(getEquipmentVerificationStatus(weapon(29000))).toBe('unverified');
     expect(isVerifiedEquipmentPiece(weapon(29000))).toBe(false);
-    const reason = capability === 'category' ? 'Attacks as if unarmed.' : 'Attack animation missing.';
+    const reason =
+      capability === 'category' ? 'Cannot attack: attack styles not modeled.' : 'Attack animation missing.';
     expect(describeWeaponVerificationGaps(29000)).toEqual(
       expect.arrayContaining([reason, 'Special attack unavailable.']),
     );
@@ -625,8 +631,25 @@ describe('weapons with known gaps', () => {
     expect(describeWeaponVerificationGaps(3202)).toEqual(['Not checked yet.']); // Rune halberd
   });
 
-  it('names a missing category, the worst gap', () => {
-    expect(describeWeaponVerificationGaps(1317)).toEqual(['Attacks as if unarmed.']); // Adamant 2h sword
+  it.each([
+    [10148, 'Cannot attack: attack styles not modeled.'], // Black salamander
+    [10156, 'Cannot attack: ammunition not modeled.'], // Hunters' crossbow
+    [31583, 'Cannot attack: darts not modeled.'], // Rosewood blowpipe
+    [22335, 'Cannot attack: max hit not modeled.'], // Starter staff
+    [27277, 'Cannot attack: uncharged weapon not modeled.'], // Tumeken's shadow (uncharged)
+    [3689, 'Attacks as if unarmed.'], // Lyre
+  ])('names why %i has no attack of its own before anything else', (id, gap) => {
+    expect(describeWeaponVerificationGaps(id)[0]).toBe(gap);
+    expect(passesWeaponCapabilityChecks(id)).toBe(false);
+  });
+
+  it('keeps the bows and crossbows that now fire unverified, with the passives they lack', () => {
+    for (const id of [843, 4734, 9174, 19481, 21902, 22550, 27853, 28540, 33245]) {
+      expect(getEquipmentVerificationStatus(weapon(id)), String(id)).toBe('unverified');
+    }
+    expect(describeWeaponVerificationGaps(22550)).toEqual(
+      expect.arrayContaining(['Projectile missing.', 'Wilderness passive not modeled.']),
+    );
   });
 
   it("says only the Spike style is unverified on Inquisitor's mace", () => {

@@ -1346,7 +1346,7 @@ export class GreatOlmEncounter implements Encounter {
         return null;
       },
       resolveTargetHitDamage: (params, ctx) => this.resolvePlayerHitOnOlm(params, ctx.tick),
-      // Thrall hits take the same part rules (ghost thralls, `outside-wiki-cox` recordings: see `resolvePlayerHitOnOlm`).
+      // Thrall hits take the same part rules (ghost thralls, observed in community encounter recordings: see `resolvePlayerHitOnOlm`).
       resolveCreditedTargetHits: true,
       onPlayerDamageTaken: (info, { player }) => this.onPlayerDamageTaken(info, player.id),
     };

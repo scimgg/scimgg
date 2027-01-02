@@ -16,6 +16,12 @@ export type ConflictionAttackContext = {
   readonly equipment: PlayerEquipment;
   readonly formulaStyle: CombatFormulaStyle;
   readonly attackResources: ResolvedAttackResources;
+  /**
+   * Whether a special casts the weapon's own spell in place of its attack (`SpecialAttackDef.poweredSpellWeaponId`). That
+   * the gauntlets help the autocast Accursed sceptre's, charged or not, is the wiki's DPS calculator's alone (compared as a
+   * black box, 1 January 2027).
+   */
+  readonly castsBuiltInSpell?: boolean;
   readonly targetId: ActorId;
 };
 
@@ -29,7 +35,7 @@ export function isConflictionAttackEligible(context: ConflictionEligibilityConte
   const weapon = weaponId === undefined ? undefined : findEquipmentCatalogItem(weaponId);
   if (weapon?.isTwoHanded) return false;
 
-  if (context.attackResources.kind === 'spell') {
+  if (context.attackResources.kind === 'spell' || context.castsBuiltInSpell === true) {
     return true;
   }
 

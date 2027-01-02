@@ -107,13 +107,13 @@ describe('Burning claws (29577)', () => {
   it('exists in registry', () => expect(def).toBeDefined());
   it('costs 35% energy after the 22 July 2026 increase', () => expect(def.energyCost).toBe(35));
 
-  it('burns 10 damage over 40 ticks, first pulse a period after the hit', () => {
+  it('burns 10 damage over 40 ticks, the impact tick included', () => {
     const burn = findEffect(def, 'burn');
     expect(burn?.pulses).toBe(10);
     expect(burn?.severity).toBe('normal');
-    // No firstPulseDelayTicks: the default IS one period, and an explicit 0 would pulse on impact.
-    expect(burn?.firstPulseDelayTicks).toBeUndefined();
-    expect((burn?.pulses ?? 0) * BURN_PERIOD_TICKS).toBe(40);
+    // Observed in game (community encounter recordings): docs/research/melee-special-hit-delays.md.
+    expect(burn?.firstPulseDelayTicks).toBe(0);
+    expect(burn?.lifetimeTicks).toBe((burn?.pulses ?? 0) * BURN_PERIOD_TICKS - 1);
   });
 
   it('scales the per-hitsplat burn chance 15/30/45% by which accuracy roll landed', () => {
@@ -137,7 +137,9 @@ describe('Arkan blade (30955) — Flames of Ralos', () => {
   // /w/Arkan_blade: "if the attack is successful, it will apply a strong burn". Observed in game
   // (community encounter recordings): eleven splats, the first on the impact tick.
   it('lays one strong burn on a successful hit only, pulsing from the impact tick', () => {
-    expect(def.postHitEffects).toEqual([{ effect: 'burn', firstPulseDelayTicks: 0, pulses: 11, severity: 'strong' }]);
+    expect(def.postHitEffects).toEqual([
+      { effect: 'burn', firstPulseDelayTicks: 0, pulses: 11, lifetimeTicks: 40, severity: 'strong' },
+    ]);
     expect(def.onFireEffects).toBeUndefined();
   });
 
@@ -235,11 +237,8 @@ describe('Eye of Ayak (31113)', () => {
   it('exists in registry', () => expect(def).toBeDefined());
   it('costs 50% energy', () => expect(def.energyCost).toBe(50));
   it('attackSpeedOverride is 5 ticks', () => expect(def.attackSpeedOverride).toBe(5));
-  it('drains magic: base=0, 100% of damage', () => {
-    const fx = findEffect(def, 'drain_magic');
-    expect(fx).toBeDefined();
-    expect(fx!.base).toBe(0);
-    expect(fx!.percentOfDamage).toBe(100);
+  it('drains Magic Defence, not the Magic level', () => {
+    expect(def.postHitEffects).toEqual([{ effect: 'drain_magic_defence' }]);
   });
 });
 
@@ -357,22 +356,6 @@ describe('post-hit effect formulas', () => {
         expect(debuffs.defenceDrain).toBe(10 + damage);
       }
     });
-  });
-
-  describe('Eye of Ayak drain_magic: base + floor(damage * percentOfDamage / 100)', () => {
-    // Registry: base=0, percentOfDamage=100 → drain = 0 + floor(damage * 100 / 100) = damage
-    const cases: [number, number][] = [
-      [0, 0],
-      [1, 1],
-      [25, 25],
-      [50, 50],
-      [99, 99],
-    ];
-    for (const [damage, expectedDrain] of cases) {
-      it(`damage ${damage} → magic drain ${expectedDrain}`, () => {
-        expect(0 + Math.floor((damage * 100) / 100)).toBe(expectedDrain);
-      });
-    }
   });
 
   describe('Scorching bow (29591) — Scorching shackles', () => {

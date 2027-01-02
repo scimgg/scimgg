@@ -343,6 +343,17 @@ describe('Default attack style index', () => {
     expect(getAutocastSpell(weaponId, CASTING_INDEX, 'ancient')).toBeNull();
   });
 
+  it.each([11791, 22296])('keeps the two casting styles of staff %i where a plain staff has them', (weaponId) => {
+    expect(getWeaponCategory(weaponId).styles.map(({ attackType, combatStyle }) => [attackType, combatStyle])).toEqual([
+      ['Stab', 'Accurate'],
+      ['Slash', 'Aggressive'],
+      ['Crush', 'Defensive'],
+      ['Magic', 'Casting'],
+      ['Magic', 'Defensive Casting'],
+    ]);
+    expect(CASTING_INDEX).toBe(3);
+  });
+
   it('slash sword defaults to Slash (index 1)', () => {
     expect(getDefaultAttackStyleIndex(DRAGON_SCIMITAR)).toBe(1);
     expect(getDefaultAttackStyleIndex(EMBERLIGHT)).toBe(1);
@@ -378,6 +389,18 @@ describe('Default attack style index', () => {
       ['Deflect', 'Defensive'],
     ]);
     expect(category.styles[getDefaultAttackStyleIndex(4151)].name).toBe('Flick');
+  });
+
+  it('makes the spiked Spike Controlled, defaulting to Pummel', () => {
+    const { styles } = getWeaponCategory(24417);
+
+    expect(styles.map(({ name, combatStyle }) => [name, combatStyle])).toEqual([
+      ['Pound', 'Accurate'],
+      ['Pummel', 'Aggressive'],
+      ['Spike', 'Controlled'],
+      ['Block', 'Defensive'],
+    ]);
+    expect(styles[getDefaultAttackStyleIndex(24417)].name).toBe('Pummel');
   });
 
   it("ranks by each style's own attack speed: the Obligator's 3-tick Smash over its 5-tick Thrusts", () => {

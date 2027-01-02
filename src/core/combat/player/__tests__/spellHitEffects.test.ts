@@ -128,9 +128,16 @@ describe('resolveSpellHitEffects', () => {
       { spell: 'Shadow Rush', percent: 11 },
       { spell: 'Shadow Barrage', percent: 16.5 },
     ])('raises $spell drain to $percent percent, unfloored', ({ spell, percent }) => {
-      // 16.5 must survive as a fraction: `drainOfCurrentLevel` floors the integer stat loss once,
+      // 16.5 must survive as a fraction: `percentOfCurrentLevel` floors the integer stat loss once,
       // at the end, so flooring to 16 here would quietly shrink every Blitz/Barrage drain.
       expect(resolveSpellHitEffects(spell, always, SCEPTRE)).toEqual([{ effect: 'drain_attack', percent }]);
+    });
+
+    // /w/Shadow_ancient_sceptre: "lowering the target's Attack, Strength, and Defence levels".
+    it.each([28266, 28476])('adds Strength and Defence to a Shadow drain with sceptre %i', (weapon) => {
+      expect(resolveSpellHitEffects('Shadow Barrage', always, { weapon })).toEqual([
+        { effect: 'drain_attack', percent: 16.5, alsoStrengthAndDefence: true },
+      ]);
     });
 
     it.each([

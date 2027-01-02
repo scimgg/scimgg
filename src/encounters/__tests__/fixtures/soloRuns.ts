@@ -1,3 +1,4 @@
+import type { NpcActor } from '../../../core/actors/NpcActor';
 import type { EncounterEngineRules, NpcAttackRequest } from '../../../core/encounters/types';
 import { mulberry32 } from '../../../core/rng';
 import { type EngineAction, SimulationEngine } from '../../../core/SimulationEngine';
@@ -65,6 +66,8 @@ const wear = (inventoryIndex: number, itemId: number, slot: keyof PlayerEquipmen
   itemId,
   slot,
 });
+const asDemon = (npc: NpcActor): NpcActor =>
+  npc.formulaStats === undefined ? npc : { ...npc, formulaStats: { ...npc.formulaStats, attributes: ['demon'] } };
 const pray = (prayer: PrayerType): EngineAction => ({ type: 'protectionPrayer', prayer });
 
 const swing = (overrides: Partial<NpcAttackRequest> = {}): NpcAttackRequest => ({
@@ -221,10 +224,11 @@ export const SCRIPTED: Readonly<Record<string, ScriptedRun>> = {
   },
   'Arceuus casts, a thrall and a kill': {
     script: {
+      // Demons: the staff casts Dark Demonbane, which the game refuses on anything else.
       npcs: [
         scriptedNpc({ id: 'boss', position: [31, 28], hp: 200 }),
         scriptedNpc({ id: 'add', position: [33, 26], hp: 8, role: 'minion' }),
-      ],
+      ].map(asDemon),
       rules: {
         resolveCreditedTargetHits: true,
         resolveTargetHitDamage: ({ damage, via }) => ({ kind: 'damage', damage: via ? damage + 2 : damage }),

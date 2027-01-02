@@ -134,6 +134,26 @@ export function spellIconName(spellName: string): string {
     .replace(/^_+|_+$/g, '');
 }
 
+const ELEMENTAL_TIERS = ['Strike', 'Bolt', 'Blast', 'Wave', 'Surge'] as const;
+export type ElementalTier = (typeof ELEMENTAL_TIERS)[number];
+
+/** The tier of a standard elemental spell ("Fire Wave" is a Wave), or null for any other spell. */
+export function getElementalTier(spellName: string): ElementalTier | null {
+  const spell = spells.find((candidate) => candidate.name === spellName);
+  if (!spell || spell.element === null) return null;
+  return ELEMENTAL_TIERS.find((tier) => spell.name.endsWith(` ${tier}`)) ?? null;
+}
+
+/** The Arceuus spells that hold their target, which the simulator does not do: only their accuracy can depend on it. */
+const GRASP_SPELLS: ReadonlySet<string> = new Set(['Ghostly Grasp', 'Skeletal Grasp', 'Undead Grasp']);
+
+/** Whether a spell freezes or holds its target: the Ice spells, Entangle and the Grasps. */
+export function isBindingSpell(spellName: string): boolean {
+  return (
+    GRASP_SPELLS.has(spellName) || spells.find((spell) => spell.name === spellName)?.secondaryEffect?.kind === 'freeze'
+  );
+}
+
 /** Combat spells of a book that the player may set as an autocast, in catalog order. */
 export function getAutocastableSpells(spellbook: SpellbookType): readonly OsrsSpell[] {
   return spells.filter((spell) => spell.spellbook === spellbook && !NON_AUTOCAST_SPELLS.has(spell.name));

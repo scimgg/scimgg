@@ -1,3 +1,5 @@
+import { weaponRequiresExternalAmmo } from '../core/combat/ammoCompatibility';
+import { weaponAttackGap } from '../core/combat/weaponAttackGap';
 import { findWeaponCategoryKey } from '../types/attackStyles';
 import type { EquipmentCatalogItem } from './equipmentCatalog';
 import { getEquipmentCombatBaseId } from './equipmentCombatFamilies';
@@ -11,7 +13,7 @@ import {
 import { DEFAULT_ANIMATION_SET, getWeaponAnimationSetWithFallbacks } from './weaponAnimations';
 import { getWeaponCombatVisuals } from './weaponCombatVisuals';
 
-// Bows/crossbows resolve launch ammunition separately; staffs resolve the explicitly cast spell.
+// Bows/crossbows that take ammunition resolve its visuals separately; staffs resolve the explicitly cast spell.
 // Neither can require a weapon-only projectile row in this equipment verification gate.
 const SELF_PROJECTILE_CATEGORIES: ReadonlySet<string> = new Set(['thrown', 'chinchompa', 'powered_staff']);
 
@@ -44,7 +46,7 @@ function hasOwnAttackAnimation(itemId: number): boolean {
 }
 
 /**
- * Would a shot draw anything? Melee, bow and crossbow are exempt, not failing.
+ * Would a shot draw anything? Melee, and bows and crossbows that take ammunition, are exempt, not failing.
  *
  * The record existing is not enough: `projectileId` is -1 for weapons whose visuals carry only
  * an animation, and ProjectileController returns early on a negative id without launching. Every
@@ -52,7 +54,8 @@ function hasOwnAttackAnimation(itemId: number): boolean {
  * here so the next generated entry cannot widen verification by existing.
  */
 function hasProjectileWhenItNeedsOne(itemId: number, category: string): boolean {
-  if (!SELF_PROJECTILE_CATEGORIES.has(category)) {
+  const firesOwnShot = (category === 'bow' || category === 'crossbow') && !weaponRequiresExternalAmmo(itemId);
+  if (!firesOwnShot && !SELF_PROJECTILE_CATEGORIES.has(category)) {
     return true;
   }
   const projectileId = getWeaponCombatVisuals(itemId)?.projectileId;
@@ -70,11 +73,11 @@ function hasProjectileWhenItNeedsOne(itemId: number, category: string): boolean 
  * still pass the checks below, so a listed weapon whose tables later lose an entry fails loudly.
  *
  * Those checks cover what fails worst. A weapon's attack styles, stance timing, hit delay and
- * animation all hang off {@link findWeaponCategoryKey}, a hand-maintained map (the live client
- * reads varbit 357 on equip, and we have no varbit). `getWeaponCategory` answers `unarmed` for
- * anything missing from it, silently, so an unmapped weapon gets Punch / Kick / Block, crush
- * damage and the bare-fist swing. A category alone is not enough either: the animation and
- * projectile tables are each independently incomplete.
+ * animation all hang off {@link findWeaponCategoryKey}: a hand-maintained map, then the equipment
+ * catalog's own category (the live client reads varbit 357 on equip, and we have no varbit).
+ * `getWeaponCategory` answers `unarmed` for anything neither covers, and `weaponAttackGap` refuses that weapon's attack
+ * unless it really fights unarmed. A category alone is not enough either: the ammunition and max hit behind it can be
+ * unknown, and the animation and projectile tables are each independently incomplete.
  *
  * The rule covers the inventory too, because an inventory slot holding a weapon is a gear
  * switch waiting to happen (SimulationEngine's `equipFromInventory`).
@@ -107,10 +110,11 @@ export function passesWeaponCapabilityChecks(weaponId: number): boolean {
 function weaponCapabilityGaps(weaponId: number): readonly string[] {
   const itemId = getEquipmentCombatBaseId(weaponId);
   const category = findWeaponCategoryKey(itemId);
+  const attackGap = weaponAttackGap(itemId);
   if (category === undefined) {
-    return ['Attacks as if unarmed.'];
+    return [attackGap ?? 'Attacks as if unarmed.'];
   }
-  const gaps: string[] = [];
+  const gaps: string[] = attackGap === undefined ? [] : [attackGap];
   if (!hasOwnAttackAnimation(itemId)) gaps.push('Attack animation missing.');
   if (!hasProjectileWhenItNeedsOne(itemId, category)) gaps.push('Projectile missing.');
   return gaps;

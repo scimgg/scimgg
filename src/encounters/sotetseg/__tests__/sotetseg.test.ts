@@ -2243,3 +2243,18 @@ describe('a whole fight', () => {
     60_000,
   );
 });
+
+it('projects a hit as stopping at the maze he owes, and as nothing during it', () => {
+  const { engine, play } = fight(7);
+  play(() => engine.currentTick >= 2);
+  engine.setEquipment({});
+  engine.setAttackTarget('sotetseg');
+  const mazeHp = sotetsegHpAt(bossOf(engine).vitals.maxHp, SOTETSEG_MAZE_SHARES[0]);
+  engine.setBossHp(mazeHp + 2);
+  const projection = engine.getAdjustedTheoreticalDps();
+  expect(projection?.maximumRolledDamagePerAttack).toBeGreaterThan(2);
+  expect(projection?.maxHit).toBe(2);
+  engine.setBossHp(mazeHp);
+  play(() => mazeOf(engine) !== undefined);
+  expect(engine.getAdjustedTheoreticalDps()).toMatchObject({ maxHit: 0, dps: 0 });
+});

@@ -79,6 +79,13 @@ const ITEM_PARAMS: Readonly<Record<number, readonly (readonly [number, number])[
     [2, -2],
     [3, 5],
   ],
+  // Holy water
+  732: [
+    [13, 7],
+    [14, 4],
+    [4, 14],
+    [12, 11],
+  ],
   // Emberlight
   29589: [
     [10, 13],
@@ -109,6 +116,7 @@ export const DOOM_FIXTURE_ITEMS = {
   voidwaker: 27690,
   emberlight: 29589,
   purgingStaff: 29594,
+  holyWater: 732,
   amethystArrow: 21326,
   anglerfish: 13441,
   superRestore: 3024,
@@ -160,6 +168,7 @@ export const DOOM_FIXTURE_SLOTS = {
   elderMaul: 16,
   dragonClaws: 17,
   voidwaker: 18,
+  holyWater: 19,
 } as const;
 
 function fixtureInventory(): Inventory {
@@ -171,6 +180,7 @@ function fixtureInventory(): Inventory {
   inventory[DOOM_FIXTURE_SLOTS.elderMaul] = { id: DOOM_FIXTURE_ITEMS.elderMaul };
   inventory[DOOM_FIXTURE_SLOTS.dragonClaws] = { id: DOOM_FIXTURE_ITEMS.dragonClaws };
   inventory[DOOM_FIXTURE_SLOTS.voidwaker] = { id: DOOM_FIXTURE_ITEMS.voidwaker };
+  inventory[DOOM_FIXTURE_SLOTS.holyWater] = { id: DOOM_FIXTURE_ITEMS.holyWater };
   for (let slot = DOOM_FIXTURE_SLOTS.firstFood; slot <= DOOM_FIXTURE_SLOTS.lastFood; slot++) {
     inventory[slot] = { id: DOOM_FIXTURE_ITEMS.anglerfish };
   }

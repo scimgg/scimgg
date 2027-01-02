@@ -1,5 +1,5 @@
 import type { BoltEffectKind } from '../../data/enchantedBolts';
-import type { Coordinate, PrayerType } from '../../types/simulation';
+import type { AttackCycle, Coordinate, PrayerType } from '../../types/simulation';
 import { log } from '../../util/Logger';
 import type { ActorBase } from '../actors/ActorBase';
 import { clearBurnStacks, clearNpcPoison, type NpcActor } from '../actors/NpcActor';
@@ -38,7 +38,6 @@ import {
   didPrayCorrectly as didPrayCorrectlyShared,
   resolveDamage,
 } from './damageCalculation';
-import { applyElysianDamageMitigation, ELYSIAN_SPIRIT_SHIELD_ID } from './elysian';
 import { applyNpcHealing } from './npcHealing';
 import { damageableHitpoints, isHealthHeld } from './npcHealthHold';
 import { advanceNpcPoison } from './npcPoison';
@@ -52,9 +51,10 @@ import {
   lowersDefence,
 } from './player/specialAttacks/postHitEffects';
 import type { OnKillEffect, SpecialAttackEffect } from './player/specialAttacks/types';
-import { scalePlayerHitDamage } from './playerHitApplication';
+import { nonNegativeDamage, scalePlayerHitDamage } from './playerHitApplication';
 import { RECOIL_DELAY_TICKS, recoilHits, VENGEANCE_OVERHEAD_TEXT, vengeanceDamage } from './recoil';
 import { notifyNpcOfPlayerAttack } from './retaliation';
+import { reduceDamageByWornGear } from './wornDamageReduction';
 
 /** No encounter multipliers in force. See {@link PendingHitDamageMultipliers}. */
 const IDENTITY_DAMAGE_MULTIPLIERS: PendingHitDamageMultipliers = {
@@ -139,7 +139,7 @@ export interface AttackResolution {
   accuracySucceeded: boolean;
   /**
    * The roll failed, but the hit still deals `rolledDamage`, with no minimum: an opal or pearl bolt's
-   * bonus. Without it a miss deals 0 whatever `rolledDamage` says.
+   * bonus, or a dark bow special's least damage. Without it a miss deals 0 whatever `rolledDamage` says.
    */
   dealsDamageOnMiss?: true;
   impactDelayTicks: number;
@@ -167,6 +167,8 @@ export interface AttackResolution {
   ammoId?: number;
   ammoSource?: AttackResourceSource;
   expectedHit?: number;
+  /** On an attack's opening hit, with its `expectedHit`. */
+  attackCycle?: AttackCycle;
   sourceSelfDamageRatio?: {
     readonly numerator: number;
     readonly denominator: number;
@@ -211,6 +213,11 @@ export interface AttackResolution {
    * up, though the NPC can be hit by its other attacks' returns (the Leviathan's orbs, against its bite).
    */
   notReturnable?: true;
+  /**
+   * An NPC's attack whose `attackKind` is its cue, not the defence bonus it meets: the kind that bonus goes by
+   * (Yama's melee, shown as a crush, is a slash). Absent, `attackKind`.
+   */
+  defenceKind?: AttackKind;
 }
 
 export { PLAYER_ACTOR_ID };
@@ -248,6 +255,7 @@ export interface DamageAppliedInfo {
   /** Present only on the hit that took the target from above 0 HP to 0. */
   onKillEffect?: OnKillEffect;
   expectedHit?: number;
+  attackCycle?: AttackCycle;
   /**
    * The launching NPC's type, read off the instance that queued the hit, so a hit that lands after
    * its source was pruned (or its id reused) is still attributed to what fired it.
@@ -270,6 +278,13 @@ export interface TargetHitParams {
    * spells), so an encounter can match a hit to its launch; an undelayed hit's is the tick it lands.
    */
   readonly launchTick: number;
+  /**
+   * Set when this is no landing hit but one the player's attack would land if launched on `launchTick`, with
+   * the spell it casts: for the DPS projection, and for a roll that turns on what an earlier hit deals. Its
+   * launch never reaches `onPlayerAttackStarted`, so an encounter that looks launches up works this one out
+   * from the context, and it must change no state.
+   */
+  readonly projectedLaunch?: { readonly spellId?: string };
   /** Set on a hit of the player's thrall, which is asked about only under `resolveCreditedTargetHits`. */
   readonly via?: 'thrall';
 }
@@ -681,7 +696,7 @@ export class CombatSystem {
     const capAtImpact = npcPlayerHit && request.attack.damageCap === 'impact-hp';
     let attack = request.attack;
     if (npcPlayerHit) {
-      const roll = this.normalizeNonNegativeInt(resolveDamage(attack.rolledDamage, this.randomFor(bridge)));
+      const roll = nonNegativeDamage(resolveDamage(attack.rolledDamage, this.randomFor(bridge)));
       const baseDamage = attack.accuracySucceeded ? roll : 0;
       const boostedDamage = baseDamage + Math.floor((baseDamage * (attack.damageBonusPercent ?? 0)) / 100);
       const scaledDamage = Math.max(0, Math.floor(boostedDamage * (bridge.incomingDamageMultiplier ?? 1)));
@@ -795,6 +810,7 @@ export class CombatSystem {
         onKillEffect: attack.onKillEffect,
         postHitEffects: attack.postHitEffects,
         expectedHit: attack.expectedHit,
+        attackCycle: attack.attackCycle,
         sourceSelfDamageRatio: attack.sourceSelfDamageRatio,
         launchDamageMultipliers: {
           incomingDamageMultiplier: damageBridge.incomingDamageMultiplier,
@@ -806,6 +822,7 @@ export class CombatSystem {
         ...(attack.creditedToId === undefined ? {} : { creditedToId: attack.creditedToId }),
         splashesOnMiss: attack.splashesOnMiss,
         ...(attack.notReturnable ? { notReturnable: true as const } : {}),
+        ...(attack.defenceKind === undefined ? {} : { defenceKind: attack.defenceKind }),
       };
       this.queuePendingHit(world, pendingHit, { source: attacker, target, prayerReduction: attack.prayerReduction });
       return true;
@@ -1035,12 +1052,14 @@ export class CombatSystem {
             onKillEffect: pendingHit.onKillEffect,
             postHitEffects: pendingHit.postHitEffects,
             expectedHit: pendingHit.expectedHit,
+            attackCycle: pendingHit.attackCycle,
             sourceSelfDamageRatio: pendingHit.sourceSelfDamageRatio,
             equipmentHitEffects: pendingHit.equipmentHitEffects,
             prayerCheckAt: pendingHit.prayerCheckAt,
             creditedToId: pendingHit.creditedToId,
             splashesOnMiss: pendingHit.splashesOnMiss,
             notReturnable: pendingHit.notReturnable,
+            defenceKind: pendingHit.defenceKind,
           },
           // The multipliers are the LAUNCH tick's, not this bridge's — see
           // {@link PendingHitDamageMultipliers}. Spreading `{}` would silently leave the
@@ -1213,10 +1232,10 @@ export class CombatSystem {
    * currently have" (/w/Burn). The captures agree: `hit id=74` carries values 1 to 5, never a
    * row of 1s.
    *
-   * `typeless`, though /w/Burn calls burn damage ranged-coded, because that coding only exists
-   * there to feed an NPC's damage-style reductions, which this sim does not model. Typing it
-   * `ranged` here would instead reach `calculateDamage`'s prayer path, and "the Protect from
-   * Missiles prayer will not reduce burn damage".
+   * `typeless` and `'fixed'`, so no encounter rule reduces it, though /w/Burn calls burn damage
+   * ranged-coded for an NPC's damage-style reductions. Observed in game (community encounter
+   * recordings): on Olm's Melee Hand, which takes a third of Ranged, 798 burn splats read one per
+   * stack and none 0 (docs/encounters/great-olm-open-questions.md, item 10).
    */
   processBurnStacks(world: WorldState, bridges: HitBridges, target: NpcActor): void {
     const pulse = advanceBurnStacks(target, world.tick);
@@ -1269,7 +1288,7 @@ export class CombatSystem {
         rolledDamage: pulse.damage,
         accuracySucceeded: true,
         impactDelayTicks: 0,
-        hitsplatType: 'poison',
+        hitsplatType: pulse.kind,
       },
       bridge,
       undefined,
@@ -1338,7 +1357,7 @@ export class CombatSystem {
       maxDamage: override.maxDamage,
       accuracySucceeded: override.accuracySucceeded ?? baseAttack.accuracySucceeded,
       dealsDamageOnMiss: override.dealsDamageOnMiss,
-      impactDelayTicks: this.normalizeNonNegativeInt(override.impactDelayTicks ?? baseAttack.impactDelayTicks),
+      impactDelayTicks: nonNegativeDamage(override.impactDelayTicks ?? baseAttack.impactDelayTicks),
       applyPoison: override.applyPoison,
       prayerReduction: override.prayerReduction ?? baseAttack.prayerReduction,
       spellId: override.spellId ?? baseAttack.spellId,
@@ -1349,6 +1368,7 @@ export class CombatSystem {
       ammoId: override.ammoId,
       ammoSource: override.ammoSource,
       expectedHit: override.expectedHit,
+      attackCycle: override.attackCycle,
       sourceSelfDamageRatio: override.sourceSelfDamageRatio,
       equipmentHitEffects: override.equipmentHitEffects,
       prayerCheckAt: override.prayerCheckAt ?? baseAttack.prayerCheckAt,
@@ -1360,6 +1380,7 @@ export class CombatSystem {
       sourceDeathPolicy: override.sourceDeathPolicy,
       splashesOnMiss: override.splashesOnMiss,
       notReturnable: override.notReturnable,
+      defenceKind: override.defenceKind,
     };
   }
 
@@ -1395,7 +1416,7 @@ export class CombatSystem {
     // block) can produce a true 0-damage (fully blocked) hit. Forcing NPC 0→1
     // made prayed-against attacks (e.g. Yama P3 range/mage) always deal ≥1, so
     // they could never land a 0 and would leave the player stuck at 1 HP.
-    const resolved = this.normalizeNonNegativeInt(resolveDamage(attack.rolledDamage, this.randomFor(bridge)));
+    const resolved = nonNegativeDamage(resolveDamage(attack.rolledDamage, this.randomFor(bridge)));
     const minDamageOnHit = source.kind === 'player' && attack.accuracySucceeded ? 1 : 0;
     // The roll and the hit's maximum take the same steps, so a maximum roll stays the maximum.
     const scaleRoll = (roll: number): number => {
@@ -1442,7 +1463,7 @@ export class CombatSystem {
         this.applyHealingImpact(world, source, target, attack, bridge, targetHit.amount);
         return;
       }
-      baseDamage = this.normalizeNonNegativeInt(targetHit.damage);
+      baseDamage = nonNegativeDamage(targetHit.damage);
       blockStatDrains = targetHit.blockStatDrains === true;
       defenceDrainBlockedMessage = blockStatDrains ? targetHit.defenceDrainBlockedMessage : undefined;
       // A hit its target changed shows no max-hit splat: no capture has one on a changed hit. Leviathan
@@ -1456,6 +1477,7 @@ export class CombatSystem {
       target,
       baseDamage,
       attack.style,
+      attack.defenceKind ?? attack.attackKind,
       world.tick,
       bridge,
       attack.prayerReduction,
@@ -1465,11 +1487,13 @@ export class CombatSystem {
       // `effectiveDamage`, which an overhead can zero on a hit that did land.
       attack.accuracySucceeded ? attack.applyPoison : undefined,
       attack.onKillEffect,
-      attack.expectedHit,
+      attack,
       activePrayerOverride,
       damageCapAtCalculation,
       // A burn or poison pulse is a timer kill: death processing at K+1, never promoted.
-      attack.hitsplatType === 'burn' || attack.hitsplatType === 'poison' ? 'timer' : 'hit-queue',
+      attack.hitsplatType === 'burn' || attack.hitsplatType === 'poison' || attack.hitsplatType === 'venom'
+        ? 'timer'
+        : 'hit-queue',
       attack.creditedToId,
     );
 
@@ -1631,6 +1655,7 @@ export class CombatSystem {
       hpBefore: target.vitals.hp,
       hpAfter: target.vitals.hp,
       expectedHit: attack.expectedHit,
+      attackCycle: attack.attackCycle,
       ...(this.isNpcActor(source) ? { sourceNpcTypeId: source.npcTypeId } : {}),
       ...(attack.creditedToId === undefined ? {} : { creditedToId: attack.creditedToId }),
     });
@@ -1662,7 +1687,7 @@ export class CombatSystem {
       prayedCorrectly: null,
       accurate: attack.accuracySucceeded,
     } satisfies TickEventPayload<'hit_applied'>);
-    if (applyNpcHealing(target, this.normalizeNonNegativeInt(amount), bridge.events) === 0) {
+    if (applyNpcHealing(target, nonNegativeDamage(amount), bridge.events) === 0) {
       bridge.events.emit({
         type: 'hitsplat_spawned',
         targetId: target.id,
@@ -1683,6 +1708,7 @@ export class CombatSystem {
       hpBefore,
       hpAfter: target.vitals.hp,
       expectedHit: attack.expectedHit,
+      attackCycle: attack.attackCycle,
       ...(this.isNpcActor(source) ? { sourceNpcTypeId: source.npcTypeId } : {}),
       ...(attack.creditedToId === undefined ? {} : { creditedToId: attack.creditedToId }),
     });
@@ -1734,13 +1760,6 @@ export class CombatSystem {
     return null;
   }
 
-  private normalizeNonNegativeInt(value: number): number {
-    if (!Number.isFinite(value)) {
-      return 0;
-    }
-    return Math.max(0, Math.floor(value));
-  }
-
   private calculateDamage(
     baseDamage: number,
     attackType?: DamageType,
@@ -1755,12 +1774,13 @@ export class CombatSystem {
     target: ActorBase,
     baseDamage: number,
     attackType: DamageType,
+    defenceKind: AttackKind,
     tick: number,
     bridge: CombatBridge,
     prayerReduction?: PrayerReduction,
     applyPoison?: number,
     onKillEffect?: OnKillEffect,
-    expectedHit?: number,
+    opening?: Pick<AttackResolution, 'expectedHit' | 'attackCycle'>,
     activePrayerOverride?: PrayerType | null,
     damageCapAtCalculation?: number,
     lethalCause: NpcDeathCauseStage = 'hit-queue',
@@ -1780,11 +1800,8 @@ export class CombatSystem {
     const prayerAdjustedDamage = this.calculateDamage(baseDamage, attackType, activePrayer, prayerReduction);
     const cappedDamage = capToCalculationHp(prayerAdjustedDamage, damageCapAtCalculation);
     const mitigatedDamage =
-      cappedDamage > 0 &&
-      this.isNpcActor(source) &&
-      this.isPlayerActor(target) &&
-      target.equipment.shield === ELYSIAN_SPIRIT_SHIELD_ID
-        ? applyElysianDamageMitigation(cappedDamage, this.randomFor(bridge)())
+      this.isNpcActor(source) && this.isPlayerActor(target)
+        ? reduceDamageByWornGear(cappedDamage, target, defenceKind, this.randomFor(bridge))
         : cappedDamage;
     const hitCap = this.isNpcActor(target) ? target.incomingHitCap : undefined;
     const capReplacedDamage =
@@ -1830,7 +1847,8 @@ export class CombatSystem {
       hpAfter: target.vitals.hp,
       applyPoison,
       onKillEffect: hpBefore > 0 && !target.alive ? onKillEffect : undefined,
-      expectedHit,
+      expectedHit: opening?.expectedHit,
+      attackCycle: opening?.attackCycle,
       ...(this.isNpcActor(source) ? { sourceNpcTypeId: source.npcTypeId } : {}),
       ...(creditedToId === undefined ? {} : { creditedToId }),
     };

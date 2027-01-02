@@ -92,8 +92,9 @@ of the original variant". Gameval names no ornament-specific fang animation or g
 ## Bandos godsword
 
 `ItemID.BGS = 11804`, [/w/Bandos_godsword](https://oldschool.runescape.wiki/w/Bandos_godsword) (rev
-15364757). Accepted with one limitation: *Warstrike* drains Defence by the damage dealt, but the
-overflow into Strength, Prayer, Attack, Magic and Ranged that the page describes is not modeled.
+15364757). Accepted with one limitation: *Warstrike* drains Defence by the damage dealt and carries on
+into Strength, Attack, Magic and Ranged, each once the last is at 0 (rev 15445036), but the page's
+Prayer step between Strength and Attack is skipped, because NPCs have no Prayer level here.
 
 - **Animation.** Chop, Slash and Block play `AnimationID.DH_SWORD_UPDATE_SLASH = 7045`, observed in
   game (community encounter recordings): 25 swings in one recording. Smash plays

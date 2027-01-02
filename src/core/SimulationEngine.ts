@@ -97,6 +97,7 @@ import type { NpcActor } from './actors/NpcActor';
 import type { PlayerActor } from './actors/PlayerActor';
 import type { ActorId, DamageType, QueuedDropAction, QueuedEquipmentAction, QueuedItemAction } from './actors/types';
 import { resolveAttackResources } from './combat/attackResources';
+import type { AttackKind } from './combat/attackTypes';
 import {
   type CombatBridge,
   CombatSystem,
@@ -115,7 +116,7 @@ import {
   resolveDamage,
 } from './combat/damageCalculation';
 import { chebyshevDistanceToRect, isInAttackRange, isUnderNpc } from './combat/distance';
-import { advanceNpcHitpointRegen } from './combat/npcRegeneration';
+import { advanceNpcRegeneration } from './combat/npcRegeneration';
 import { phoenixNecklaceHeal } from './combat/phoenixNecklace';
 import { isConflictionAttackEligible } from './combat/player/confliction';
 import {
@@ -129,12 +130,13 @@ import {
   type FirstPartyPlayerAttackProjectionSummary,
   projectFirstPartyPlayerAttack,
 } from './combat/player/firstPartyPlayerAttack';
-import { obligatorMotion, obligatorRangeTiles, obligatorStrip } from './combat/player/obligator';
+import { obligatorRangeTiles, obligatorStrip } from './combat/player/obligator';
 import {
   processPlayerAutoAttack,
   resolveOrdinaryAutocast,
   resolvePlayerAttackParams,
 } from './combat/player/PlayerAutoAttackSystem';
+import { playerAttackImpact, weaponAttackMotion } from './combat/player/playerAttackDelivery';
 import {
   cancelBlockedPlayerAttack,
   canPlayerStartAttackOn,
@@ -154,6 +156,8 @@ import {
 } from './combat/player/specialAttacks/instantSpecial';
 import { hasSpecialAttack } from './combat/player/specialAttacks/registry';
 import type { OnKillEffect } from './combat/player/specialAttacks/types';
+import { resolvedHitDamage } from './combat/playerHitApplication';
+import { readoutTarget } from './combat/readoutTarget';
 import { processNpcRetaliations } from './combat/retaliation';
 import { canCastSpell } from './combat/runeAvailability';
 import {
@@ -162,6 +166,7 @@ import {
   getFormulaStyle,
   getPlayerEffectiveCombatParams,
 } from './combat/weaponCombatData';
+import { reduceDamageByWornGear } from './combat/wornDamageReduction';
 import {
   ACTOR_HISTORY_WINDOW_TICKS,
   DEAD_ACTOR_PRUNE_GRACE_TICKS,
@@ -248,6 +253,7 @@ import { type NextTick, sameTile } from './partners/view';
 import { findPathToAnyTile } from './pathfinder';
 import { applyPlayerInput, type CharacterAction, isPartnerControl, type PlayerInputEngine } from './playerInput';
 import { createPlayerActor } from './players/createPlayerActor';
+import { sendGameMessage } from './players/gameMessage';
 import {
   createEncounterInputs,
   createPartnerRuntime,
@@ -286,7 +292,7 @@ import {
   tickNaturalStatChange,
   withStatCurrent,
 } from './statLevels';
-import { ThrallSystem } from './thralls/ThrallSystem';
+import { ThrallSystem, type ThrallSystemHost } from './thralls/ThrallSystem';
 import { createThrallActor, type ThrallState, thrallDefinition } from './thralls/thrall';
 import {
   BOOK_OF_THE_DEAD_ITEM_ID,
@@ -698,6 +704,7 @@ export class SimulationEngine {
       emit: (event) => this.tickEvents.emit(event),
       encounterAllowsAttack: (attackKind, targetId) =>
         this.getEncounterRules()?.validateAttack?.(attackKind, targetId, this.buildEngineContext(this.user)) !== false,
+      projectHitDamage: (target, hit) => this.projectThrallHitDamage(target, hit),
     });
     this.combatRandomOverride = options.combatRandom;
     this.combatSeed = normalizeCombatSeed(options.combatSeed);
@@ -1244,6 +1251,21 @@ export class SimulationEngine {
     return rule === undefined ? undefined : (hit) => rule(hit, this.buildEngineContext(dealer));
   }
 
+  private projectThrallHitDamage(
+    target: NpcActor,
+    { impactDelayTicks, ...hit }: Parameters<ThrallSystemHost['projectHitDamage']>[1],
+  ): number {
+    const rules = this.getEncounterRules();
+    if (rules?.resolveTargetHitDamage === undefined || rules.resolveCreditedTargetHits !== true) return hit.damage;
+    const ctx = this.buildEngineContext(this.user);
+    return resolvedHitDamage(
+      rules.resolveTargetHitDamage(
+        { ...hit, target, accurate: true, launchTick: ctx.tick, projectedLaunch: {}, via: 'thrall' },
+        { ...ctx, tick: ctx.tick + impactDelayTicks },
+      ),
+    );
+  }
+
   /** The encounter's {@link EncounterEngineRules.npcHitProtectionOverride}, reading the victim's engine context at the check. */
   private npcHitProtectionRule(victim: PlayerRuntime): CombatBridge['npcHitProtectionOverride'] {
     const rule = this.getEncounterRules()?.npcHitProtectionOverride;
@@ -1516,9 +1538,8 @@ export class SimulationEngine {
     });
   }
 
-  /** A chat line only this player reads, so a partner's is never shown. */
   private sendGameMessage(who: PlayerRuntime, segments: readonly OverheadTextSegment[]): void {
-    if (who === this.user) this.tickEvents.emit({ type: 'game_message', kind: 'game', segments });
+    sendGameMessage(this.tickEvents, this.actorOf(who), segments);
   }
 
   /**
@@ -2614,7 +2635,7 @@ export class SimulationEngine {
     // A timer kill made here waits for K+1: its death is never due this turn.
     this.combatSystem.processBurnStacks(this.worldState, hitBridges, npc);
     this.combatSystem.processNpcPoison(this.worldState, hitBridges, npc);
-    advanceNpcHitpointRegen(npc, tick);
+    advanceNpcRegeneration(npc, tick);
     if (!isCurrentActorInstance(this.worldState, npc)) return;
 
     const target = npc.combat.targetId === null ? undefined : this.worldState.actors.get(npc.combat.targetId);
@@ -3078,6 +3099,7 @@ export class SimulationEngine {
       hpBefore: info.hpBefore,
       hpAfter: info.hpAfter,
       expectedHit,
+      ...(dealer === undefined || info.attackCycle === undefined ? {} : { attackCycle: info.attackCycle }),
       ...(viaThrall ? { creditedToId: info.creditedToId, via: 'thrall' as const } : {}),
     });
 
@@ -3863,12 +3885,7 @@ export class SimulationEngine {
 
   public getAdjustedTheoreticalDps(): FirstPartyPlayerAttackProjectionSummary | null {
     const player = this.player();
-    // As the HUD reads it: the remembered target outlasts a manual cast's ended interaction.
-    const targetId = player.attackTarget ?? player.lastAttackTarget;
-    const target = targetId
-      ? (this.worldState.getNpcs().find((npc) => npc.id === targetId) ??
-        this.worldState.getNpcs().find((npc) => npc.role === 'boss'))
-      : this.worldState.getNpcs().find((npc) => npc.role === 'boss');
+    const target = readoutTarget(this.worldState.getNpcs(), player, this.worldState.tick);
 
     if (!target || target.vitals.hp <= 0 || isBulwarkBlocking(player)) {
       return null;
@@ -3897,11 +3914,23 @@ export class SimulationEngine {
       ? 'steady_state'
       : 'single_roll';
 
+    const weaponMotion = weaponAttackMotion(player, formulaStyle);
     // The Obligator's Thrust strip, for its large-target bonus.
-    const thrustStrip =
-      obligatorMotion(player.equipment.weapon, player.selectedAttackStyleIndex) === 'thrust'
-        ? obligatorStrip(player.position, target)
-        : undefined;
+    const thrustStrip = weaponMotion === 'thrust' ? obligatorStrip(player.position, target) : undefined;
+    const targetDistance = chebyshevDistanceToRect(
+      player.position[0],
+      player.position[1],
+      target.position[0],
+      target.position[1],
+      target.size,
+    );
+    const { impactDelayTicks } = playerAttackImpact({
+      weaponId: player.equipment.weapon,
+      formulaStyle,
+      distance: targetDistance,
+      timingSpell: activeSpell,
+      weaponMotion,
+    });
     return projectFirstPartyPlayerAttack({
       player,
       target,
@@ -3911,7 +3940,7 @@ export class SimulationEngine {
       delivery: {
         style: formulaStyleToDamageType(formulaStyle),
         attackKind: formulaStyleToAttackKind(formulaStyle),
-        impactDelayTicks: 0,
+        impactDelayTicks,
       },
       application: { outgoingDamageMultiplier, specialAttackDamageMultiplier: 1 },
       manualCast: false,
@@ -3920,13 +3949,7 @@ export class SimulationEngine {
       ...(encounterRules === undefined ? {} : { encounterRules }),
       encounterContext: engineContext,
       lookupItemStats: (itemId): EquipmentStats | null => this.lookupItemStats(itemId),
-      targetDistance: chebyshevDistanceToRect(
-        player.position[0],
-        player.position[1],
-        target.position[0],
-        target.position[1],
-        target.size,
-      ),
+      targetDistance,
       ...(thrustStrip === undefined ? {} : { obligatorRangeTiles: obligatorRangeTiles(thrustStrip, target) }),
     });
   }
@@ -4573,7 +4596,7 @@ export class SimulationEngine {
     if (slot === 'body') return this.isMetalBodyItem(itemId) ? 'metal_body' : 'fun';
     if (slot === 'weapon') {
       const category = getWeaponCategoryKey(itemId);
-      return category === 'staff' || category === 'powered_staff' ? 'staff' : 'fun';
+      return category === 'staff' || category === 'bladed_staff' || category === 'powered_staff' ? 'staff' : 'fun';
     }
     return 'fun';
   }
@@ -5889,6 +5912,7 @@ export class SimulationEngine {
         hitsplatType: damage.hitsplatType,
         checkedPrayer: damage.checkedPrayer,
         hpAtCalculation: damage.hpAtCalculation,
+        defenceKind: damage.defenceKind,
       },
       who,
     );
@@ -5914,6 +5938,7 @@ export class SimulationEngine {
       hitsplatType,
       checkedPrayer,
       hpAtCalculation,
+      defenceKind,
     }: {
       /** A poison or venom pulse: shows its own splat and is held out of Redemption. */
       damageOverTime?: 'poison' | 'venom';
@@ -5923,6 +5948,8 @@ export class SimulationEngine {
       checkedPrayer?: PrayerType | null;
       /** See {@link EnvironmentalDamage.hpAtCalculation}. */
       hpAtCalculation?: number;
+      /** See {@link EnvironmentalDamage.defenceKind}. */
+      defenceKind?: AttackKind;
     } = {},
     who: PlayerRuntime = this.user,
   ): number {
@@ -5937,10 +5964,12 @@ export class SimulationEngine {
     const hpBefore = player.vitals.hp;
     if (attackType === 'melee') baseDamage = Math.floor(baseDamage * powerOfDeathMeleeMultiplier(player, tick));
     if (damageOverTime === undefined) baseDamage = applyBulwarkBlock(baseDamage, player, tick);
-    const effectiveDamage = capToCalculationHp(
+    const cappedDamage = capToCalculationHp(
       calculatePrayerDamage(baseDamage, attackType, overhead, prayerReduction),
       hpAtCalculation,
     );
+    const effectiveDamage =
+      defenceKind === undefined ? cappedDamage : reduceDamageByWornGear(cappedDamage, player, defenceKind, who.random);
 
     if (!this.mechanicsFor(who).infiniteHealth) {
       endPowerOfDeathOnDamage(player, effectiveDamage);

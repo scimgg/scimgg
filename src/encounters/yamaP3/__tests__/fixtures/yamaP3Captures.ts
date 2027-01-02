@@ -92,6 +92,37 @@ export const YAMA_P3_CAPTURES: Readonly<Record<string, CapturedYamaP3>> = {
 };
 
 /**
+ * The player's melee hits on a void flare (npc 14179) that left it alive, so none was cut short by its hitpoints.
+ * `fromMaximum` is the same weapon's maximum on the same flare, from its max-hit splat (id 43), or null when the
+ * capture shows none. Flare 63851 took 81, 27 and then a killing 32 from one Blue moon spear.
+ */
+export const YAMA_FLARE_MELEE_HITS = [
+  {
+    capture: 'yama-bluemoonspear-full-session-packet-data.txt',
+    index: '63851',
+    tick: 687,
+    recorded: 27,
+    fromMaximum: 81,
+  },
+  // Saradomin godsword specials.
+  {
+    capture: 'yama-contract-forfeit-breath-p3-voidflare-explosions-packet-data.txt',
+    index: '51223',
+    tick: 2423,
+    recorded: 31,
+    fromMaximum: null,
+  },
+  // Inquisitor's mace, at a loadout whose maximum on Yama is over 80.
+  {
+    capture: 'yama-contract-of-glyphic-attenuation-packet-data-p3-void-flare-explosions.txt',
+    index: '40543',
+    tick: 6540,
+    recorded: 5,
+    fromMaximum: null,
+  },
+] as const;
+
+/**
  * Each void flare (npc 14179) from its `add`, in capture ticks: its first hitpoints headbar (id 2),
  * its first fuse headbar (id 75) with the fuse `endtime` in client cycles, its explode sequence, when
  * it stopped being live (death sequence, `del` or the end of the capture) and the player's first

@@ -5,6 +5,8 @@
  * Weird Gloop's terms (https://weirdgloop.org/terms/) require their prior consent for automated API access.
  *
  * Run: OSRS_WIKI_USER_AGENT='<project>/<version> (<contact URL or email>)' npx tsx scripts/sync-osrs-data.ts
+ * With `--cache-only` it requests nothing: it rereads the cache's ammunition facts into the committed `equipment.json`,
+ * as a new pinned cache needs.
  *
  * Identify yourself. The Wiki's API etiquette asks automated clients to send a descriptive
  * User-Agent with a way to contact whoever runs them, and its operator's terms govern automated
@@ -12,8 +14,8 @@
  * and contact; the generic default identifies nobody and the script warns when it is used.
  *
  * The wiki is the origin of these facts. The full OSRS cache that `npm run setup` leaves in
- * .setup-cache/ (scripts/pinnedCache.ts) is read for one thing only: dropping item ids that
- * cannot be equipped (see `loadWearCheck`).
+ * .setup-cache/ (scripts/pinnedCache.ts) is read for two things: dropping item ids that cannot be
+ * equipped, and what bows and crossbows fire (see `loadItemCache`).
  * Licensing, attribution and the transformations applied here are recorded in
  * docs/legal/data-provenance.md; update that file's retrieval date whenever this
  * script is run and its output committed.
@@ -30,6 +32,7 @@ import { CacheSystem } from '../src/rs/cache/CacheSystem';
 import { MemoryStore } from '../src/rs/cache/store/MemoryStore';
 import { Bzip2 } from '../src/rs/compression/Bzip2';
 import { ArchiveObjTypeLoader } from '../src/rs/config/objtype/ObjTypeLoader';
+import { type AmmunitionFacts, readAmmunitionFacts } from './ammunitionParams';
 import { collectCacheRoots } from './cacheRoots';
 import { discoverCacheUsage } from './discoverCacheUsage';
 import { type DownloadLimits, download } from './httpsDownload';
@@ -205,6 +208,7 @@ const MONSTER_FIELDS = [
   'poison_resistance',
   'venom_resistance',
   'freeze_resistance',
+  'assigned_by',
 ] as const;
 
 type WearCheck = (itemId: number) => boolean;
@@ -239,7 +243,11 @@ const EXCLUDED_EQUIPMENT_IDS: ReadonlySet<number> = new Set([
  * and a new item is far more likely wearable than not. The app's inventory falls back to
  * Wear/Wield for exactly those ids (`resolveInventoryActions`).
  */
-async function loadWearCheck(): Promise<{ canWear: WearCheck; dropped: Set<number> }> {
+async function loadItemCache(): Promise<{
+  canWear: WearCheck;
+  dropped: Set<number>;
+  withAmmunitionFacts: (record: EquipmentRecord) => EquipmentRecord;
+}> {
   let zipBytes: Buffer;
   try {
     zipBytes = await readFile(FULL_CACHE_ZIP);
@@ -277,7 +285,14 @@ async function loadWearCheck(): Promise<{ canWear: WearCheck; dropped: Set<numbe
     dropped.add(itemId);
     return false;
   };
-  return { canWear, dropped };
+  // Every version has a row of its own, so a row's first id speaks for it.
+  const withAmmunitionFacts = (record: EquipmentRecord): EquipmentRecord => {
+    const { ammoType: _ammoType, rangedLevel: _rangedLevel, firesOwnAmmo: _firesOwnAmmo, ...rest } = record;
+    const itemId = record.ids[0];
+    const known = itemId !== undefined && objArchive.getFile(itemId);
+    return { ...rest, ...readAmmunitionFacts(record, known ? objTypes.load(itemId).params : undefined) };
+  };
+  return { canWear, dropped, withAmmunitionFacts };
 }
 
 /**
@@ -290,10 +305,11 @@ async function loadWearCheck(): Promise<{ canWear: WearCheck; dropped: Set<numbe
  * the player's defensive stats read the cache while their offensive stats read a
  * dataset, so the two directions of combat could disagree about the same item.
  *
- * `category` is the reason this file still exists: the weapon type is a live varbit
- * the cache cannot express, and the first-party table covers 57 of ~1,582 weapons.
+ * `category` is the reason this file still exists: the weapon type is a live varbit the cache cannot
+ * express, and a weapon with no row in `ITEM_WEAPON_CATEGORY` takes its attack styles from it
+ * (`attackStyles.ts`).
  */
-interface EquipmentRecord {
+interface EquipmentRecord extends AmmunitionFacts {
   readonly ids: readonly number[];
   readonly name: string;
   readonly version?: string;
@@ -408,7 +424,8 @@ interface MonsterRecord {
   readonly attributes: readonly string[];
   readonly elementalWeakness?: { element: string; percent: number };
   readonly attackSpeed?: number;
-  readonly immunities: Record<string, boolean | number | BurnImmunity | null>;
+  readonly slayerTask?: true;
+  readonly immunities: Record<string, boolean | number | BurnImmunity | 'Poison' | null>;
 }
 
 type BurnImmunity = 'Weak' | 'Normal' | 'Strong';
@@ -474,12 +491,16 @@ function buildMonsters(rows: BucketRow[]): MonsterRecord[] {
         ? { elementalWeakness: { element: weaknessElement.toLowerCase(), percent: weaknessPercent } }
         : {}),
       ...(attackSpeed > 0 ? { attackSpeed } : {}),
+      // Which Slayer masters assign it. `slayer_category` alone does not say a task exists: the Doom of Mokhaiotl
+      // has one and no master.
+      ...(list(row.assigned_by).length > 0 ? { slayerTask: true as const } : {}),
       immunities: {
         burn: burnImmunity(row.burn_immune),
         cannon: str(row.cannon_immune) === 'Immune',
         thrall: str(row.thrall_immune) === 'Immune',
         poison: num(row.poison_resistance),
-        venom: num(row.venom_resistance),
+        // "Poison" is a monster that turns venom into poison, not one without resistance.
+        venom: str(row.venom_resistance) === 'Poison' ? 'Poison' : num(row.venom_resistance),
         freeze: num(row.freeze_resistance),
       },
     });
@@ -532,7 +553,14 @@ async function writeJson(name: string, data: unknown): Promise<void> {
   process.stdout.write(`  wrote ${name}\n`);
 }
 
+async function refreshAmmunitionFacts(): Promise<void> {
+  const { withAmmunitionFacts } = await loadItemCache();
+  const records = JSON.parse(await readFile(join(OUT_DIR, 'equipment.json'), 'utf8')) as EquipmentRecord[];
+  await writeJson('equipment.json', records.map(withAmmunitionFacts));
+}
+
 async function main(): Promise<void> {
+  if (process.argv.includes('--cache-only')) return refreshAmmunitionFacts();
   if (USER_AGENT === DEFAULT_USER_AGENT) {
     process.stderr.write(
       'Warning: OSRS_WIKI_USER_AGENT is not set, so requests carry a generic User-Agent with no contact.\n' +
@@ -548,7 +576,7 @@ async function main(): Promise<void> {
     await fetchBucket('infobox_monster', MONSTER_FIELDS),
   ];
 
-  const { canWear, dropped } = await loadWearCheck();
+  const { canWear, dropped, withAmmunitionFacts } = await loadItemCache();
   const keep: WearCheck = (itemId) => !EXCLUDED_EQUIPMENT_IDS.has(itemId) && canWear(itemId);
   const { records: equipment, unpairablePages, aliases } = buildEquipment(bonuses, items, keep);
   const droppedCount = dropped.size;
@@ -601,7 +629,7 @@ async function main(): Promise<void> {
   }
 
   process.stdout.write('\n');
-  await writeJson('equipment.json', equipment);
+  await writeJson('equipment.json', equipment.map(withAmmunitionFacts));
   await writeJson('monsters.json', monsterRecords);
   await writeJson('itemAliases.json', aliases);
 

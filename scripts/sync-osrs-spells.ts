@@ -219,8 +219,8 @@ function field(page: WikiPage, fields: Record<string, string>, key: string): str
  *  - `16`: a fixed base maximum.
  *  - `2, 4, 6, or 8`: a standard elemental spell. Its article says the base maximum rises with the
  *    highest spell of the same tier the player can cast ("up to 8 at level 13 Magic" for Wind
- *    Strike). The simulator stores the tier's top value, the one every spell of a tier reaches once
- *    the player can cast the tier's last spell; it does not model the lower values.
+ *    Strike). The file stores the tier's top value, the one every spell of a tier reaches once the
+ *    player can cast the tier's last spell; the lower ones are in `core/combat/player/spellBonuses.ts`.
  */
 function baseMaxHit(page: WikiPage, damage: string): { maxHit: number } {
   if (/^\d+$/.test(damage)) return { maxHit: Number(damage) };

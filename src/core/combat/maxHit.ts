@@ -60,13 +60,18 @@ function playerMaxHit(
       const equipmentTenths = Math.round(equipmentStats.magicDamage * 10);
       const prayerTenths = Math.round((prayers.magicDamage - 1) * 1000);
       const voidTenths = attacker.voidSet === 'elite_magic' ? 50 : 0;
-      return Math.floor((baseMaxHit * (1000 + equipmentTenths + prayerTenths + voidTenths)) / 1000);
+      // The bonus is a whole amount rounded toward zero, which matters only to a penalty: the Cursed amulet of magic's,
+      // by the wiki's DPS calculator alone (compared as a black box, 1 January 2027).
+      const bonusTenths = equipmentTenths + prayerTenths + voidTenths;
+      // Tumeken's shadow triples a penalty, which can then take more than all of the base.
+      return Math.max(0, baseMaxHit + Math.trunc((baseMaxHit * bonusTenths) / 1000));
     }
     default:
       return style;
   }
 }
 
+/** At least 0: a strength bonus below -64, such as the Sweet nutcracker's staff can leave, would take it lower. */
 function maxHitFromStrength(effectiveStrength: number, strengthBonus: number): number {
-  return Math.floor((effectiveStrength * (strengthBonus + 64) + 320) / 640);
+  return Math.max(0, Math.floor((effectiveStrength * (strengthBonus + 64) + 320) / 640));
 }

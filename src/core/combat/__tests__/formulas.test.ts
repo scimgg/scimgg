@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createEmptyStats, type EquipmentStats } from '../../../types/equipmentStats';
+import { magicAttackEffectiveLevel, meleeAttackEffectiveLevel, rangedAttackEffectiveLevel } from '../effectiveLevels';
 import {
   calculateAccuracy,
   calculateMaxHit,
@@ -148,7 +149,7 @@ describe('player melee formulas', () => {
       (prayed + 8) * 64,
     );
     expect(calculatePlayerNpcRollDetails(attacker, NPC_DEFENDER, 'magic', none, fifteen).attackRoll).toBe(
-      (prayed + 8) * 64,
+      (prayed + 9) * 64,
     );
     expect(calculateMaxHit(attacker, 'melee_slash', none, fifteen)).toBe(Math.floor(((prayed + 8) * 64 + 320) / 640));
     expect(calculateMaxHit(attacker, 'ranged', none, fifteen)).toBe(Math.floor(((prayed + 8) * 64 + 320) / 640));
@@ -168,10 +169,41 @@ describe('player melee formulas', () => {
 
     expect(calculateMaxHit(attacker, 'melee_stab', equipment({ meleeStrength: 100 }), OFFENSIVE_PRAYERS)).toBe(33);
   });
+
+  it('keeps a max hit at 0 under a strength penalty larger than the base', () => {
+    const attacker: PlayerFormulaActor = { kind: 'player', levels: PLAYER_LEVELS, stance: 'Accurate' };
+    expect(calculateMaxHit(attacker, 'melee_crush', equipment({ meleeStrength: -100 }), NO_PRAYERS)).toBe(0);
+  });
 });
 
 describe('player ranged formulas', () => {
   const equipmentStats = equipment({ attackRanged: 36, rangedStrength: 100 });
+
+  // /w/Burst_of_Strength (rev 14872661): "The prayer will now boost Strength levels by 1 if it is under 20"; /w/Sharp_Eye
+  // (rev 14872663) says the same of Ranged. The wiki's DPS calculator gives neither to accuracy nor to a higher prayer.
+  it.each([
+    { level: 19, percent: 5, maxHit: 4 },
+    { level: 19, percent: 0, maxHit: 3 },
+    { level: 1, percent: 10, maxHit: 1 },
+    { level: 1, percent: 5, maxHit: 2 },
+  ])('gives the first damage prayers a level at $level, and a $percent% one $maxHit', ({ level, percent, maxHit }) => {
+    const actor: PlayerFormulaActor = {
+      kind: 'player',
+      levels: { attack: level, strength: level, defence: level, ranged: level, magic: level },
+      stance: 'Aggressive',
+    };
+    const boosted = 1 + percent / 100;
+    const worn = equipment({ meleeStrength: level === 19 ? 16 : 36, rangedStrength: level === 19 ? 16 : 36 });
+    const melee = { ...NO_PRAYERS, strength: boosted };
+    const ranged = { ...NO_PRAYERS, rangedStrength: boosted };
+    expect(calculateMaxHit({ ...actor, stance: 'Accurate' }, 'melee_slash', worn, melee)).toBe(maxHit);
+    expect(calculateMaxHit({ ...actor, stance: 'Longrange' }, 'ranged', worn, ranged)).toBe(maxHit);
+    const aimed = { ...NO_PRAYERS, attack: boosted, ranged: boosted };
+    if (percent < 10) {
+      expect(meleeAttackEffectiveLevel(actor, aimed)).toBe(meleeAttackEffectiveLevel(actor, NO_PRAYERS));
+      expect(rangedAttackEffectiveLevel(actor, aimed)).toBe(rangedAttackEffectiveLevel(actor, NO_PRAYERS));
+    }
+  });
 
   it('applies regular Void to ranged accuracy and strength', () => {
     const attacker: PlayerFormulaActor = {
@@ -226,16 +258,20 @@ describe('player ranged formulas', () => {
 describe('player magic formulas', () => {
   const accuracyEquipment = equipment({ attackMagic: 36 });
 
-  it('gives ordinary spellcasting no style bonus and adds eight', () => {
-    const attacker: PlayerFormulaActor = {
-      kind: 'player',
-      levels: PLAYER_LEVELS,
-      stance: 'Casting',
-    };
+  // /w/Damage_per_second/Magic (rev 15395468): "+9", and "+2 if using Accurate on powered staves".
+  it.each([
+    'Casting',
+    'Defensive Casting',
+    'Manual Cast',
+  ] as const)('adds nine to a %s spell, and no style bonus', (stance) => {
+    const attacker: PlayerFormulaActor = { kind: 'player', levels: PLAYER_LEVELS, stance };
 
     expect(
+      calculatePlayerNpcRollDetails(attacker, NPC_DEFENDER, 'magic', accuracyEquipment, NO_PRAYERS).attackRoll,
+    ).toBe(108 * 100);
+    expect(
       calculatePlayerNpcRollDetails(attacker, NPC_DEFENDER, 'magic', accuracyEquipment, OFFENSIVE_PRAYERS).chance,
-    ).toBe(hitChance(131 * 100, 89 * 100));
+    ).toBe(hitChance(132 * 100, 89 * 100));
   });
 
   it('applies powered-staff Accurate and Longrange style bonuses', () => {
@@ -262,7 +298,8 @@ describe('player magic formulas', () => {
       voidSet: 'magic',
     };
     const elite: PlayerFormulaActor = { ...regular, voidSet: 'elite_magic' };
-    const expected = hitChance(186 * 100, 89 * 100);
+    // floor((floor(99 x 1.25) + 9) x 1.45).
+    const expected = hitChance(191 * 100, 89 * 100);
 
     expect(
       calculatePlayerNpcRollDetails(regular, NPC_DEFENDER, 'magic', accuracyEquipment, OFFENSIVE_PRAYERS).chance,
@@ -270,6 +307,27 @@ describe('player magic formulas', () => {
     expect(
       calculatePlayerNpcRollDetails(elite, NPC_DEFENDER, 'magic', accuracyEquipment, OFFENSIVE_PRAYERS).chance,
     ).toBe(expected);
+  });
+
+  // The effective levels behind four of the wiki calculator's void attack rolls: 29726, 33567, 36072 and 29750.
+  it.each([
+    { magic: 112, prayer: 1, stance: 'Accurate', effective: 178 },
+    { magic: 112, prayer: 1.15, stance: 'Accurate', effective: 201 },
+    { magic: 112, prayer: 1.25, stance: 'Longrange', effective: 216 },
+    { magic: 112, prayer: 1, stance: 'Casting', effective: 175 },
+  ] as const)('multiplies the constants too by magic Void: $stance at prayer x$prayer is $effective', ({
+    magic,
+    prayer,
+    stance,
+    effective,
+  }) => {
+    const caster: PlayerFormulaActor = {
+      kind: 'player',
+      levels: { ...PLAYER_LEVELS, magic },
+      stance,
+      voidSet: 'magic',
+    };
+    expect(magicAttackEffectiveLevel(caster, { ...NO_PRAYERS, magic: prayer })).toBe(effective);
   });
 
   it('combines equipment, prayer, and elite magic Void damage before one final floor', () => {
@@ -309,6 +367,23 @@ describe('player magic formulas', () => {
     const prayers = { ...NO_PRAYERS, magicDamage: prayerDamage };
 
     expect(calculateMaxHit(caster, 'magic', equipment({ magicDamage: gearPercent }), prayers)).toBe(maxHit);
+  });
+
+  // The wiki's DPS calculator, with the Cursed amulet of magic.
+  it.each([
+    { spell: 'Wind Strike', base: 8, maxHit: 2 },
+    { spell: 'Fire Bolt', base: 12, maxHit: 3 },
+    { spell: 'Fire Blast', base: 16, maxHit: 4 },
+    { spell: 'Fire Wave', base: 20, maxHit: 4 },
+    { spell: 'Fire Surge', base: 24, maxHit: 5 },
+  ])('rounds an 80% magic damage penalty on $spell toward zero', ({ base, maxHit }) => {
+    const caster: PlayerFormulaActor = {
+      kind: 'player',
+      levels: PLAYER_LEVELS,
+      stance: 'Casting',
+      magicBaseMaxHit: base,
+    };
+    expect(calculateMaxHit(caster, 'magic', equipment({ magicDamage: -80 }), NO_PRAYERS)).toBe(maxHit);
   });
 });
 

@@ -1,4 +1,4 @@
-import { clearBurnStacks, type NpcActor, type NpcBurnOrigin } from '../actors/NpcActor';
+import { clearBurnStacks, type NpcActor, type NpcBurnOrigin, type NpcBurnStack } from '../actors/NpcActor';
 import type { ActorId, NpcBurnImmunity } from '../actors/types';
 
 /**
@@ -36,6 +36,11 @@ export interface LayBurnStackInput {
    * Applies only to a fresh cadence; joining stacks use the target's existing clock.
    */
   readonly firstPulseDelayTicks?: number;
+  /**
+   * How long the burn lasts: its last possible pulse is this many ticks after it is laid, so one laid between two
+   * pulses of a running cadence can fit fewer than `pulses`. Absent, it always gets `pulses`.
+   */
+  readonly lifetimeTicks?: number;
 }
 
 /**
@@ -52,11 +57,32 @@ export function layBurnStack(input: LayBurnStackInput): boolean {
   if (!canLayBurnStack(target, severity)) return false;
 
   const stacks = target.burnStacks ?? [];
-  if (stacks.length === 0) {
-    target.burnNextPulseTick = tick + (input.firstPulseDelayTicks ?? BURN_PERIOD_TICKS);
+  const { origin, sourceId, pulses, lifetimeTicks } = input;
+  const nextPulseTick =
+    stacks.length === 0 || target.burnNextPulseTick === undefined
+      ? tick + (input.firstPulseDelayTicks ?? BURN_PERIOD_TICKS)
+      : target.burnNextPulseTick;
+  target.burnNextPulseTick = nextPulseTick;
+  if (lifetimeTicks === undefined) {
+    target.burnStacks = [...stacks, { origin, sourceId, pulsesRemaining: pulses }];
+    return true;
   }
-  target.burnStacks = [...stacks, { origin: input.origin, sourceId: input.sourceId, pulsesRemaining: input.pulses }];
+  const ownNextPulseTick =
+    nextPulseTick === tick && cadenceStartedOn(stacks, tick) ? tick + BURN_PERIOD_TICKS : nextPulseTick;
+  const pulsesInLifetime = Math.floor((tick + lifetimeTicks - ownNextPulseTick) / BURN_PERIOD_TICKS) + 1;
+  target.burnStacks = [
+    ...stacks,
+    { origin, sourceId, pulsesRemaining: Math.min(pulses, pulsesInLifetime), laidTick: tick },
+  ];
   return true;
+}
+
+/**
+ * Whether every burning stack was laid on `tick`. The pulse on that tick is the first stack's alone: with two or three
+ * Burning claws burns laid as it lands, it still reads 1 (docs/research/melee-special-hit-delays.md).
+ */
+function cadenceStartedOn(stacks: readonly NpcBurnStack[], tick: number): boolean {
+  return stacks.length > 0 && stacks.every((stack) => stack.laidTick === tick);
 }
 
 export interface BurnPulse {
@@ -75,11 +101,13 @@ export function advanceBurnStacks(target: NpcActor, currentTick: number): BurnPu
   if (target.burnNextPulseTick === undefined || target.burnNextPulseTick > currentTick) return null;
 
   // Counted before the decrement: a stack on its final pulse still deals damage on the pulse that ends it.
-  const pulse: BurnPulse = { sourceId: stacks[0].sourceId, stackCount: stacks.length };
+  const pulsing = cadenceStartedOn(stacks, currentTick) ? 1 : stacks.length;
+  const pulse: BurnPulse = { sourceId: stacks[0].sourceId, stackCount: pulsing };
 
-  const surviving = stacks.flatMap((stack) =>
-    stack.pulsesRemaining <= 1 ? [] : [{ ...stack, pulsesRemaining: stack.pulsesRemaining - 1 }],
-  );
+  const surviving = stacks.flatMap((stack, index) => {
+    if (index >= pulsing) return [stack];
+    return stack.pulsesRemaining <= 1 ? [] : [{ ...stack, pulsesRemaining: stack.pulsesRemaining - 1 }];
+  });
   target.burnStacks = surviving;
   target.burnNextPulseTick = surviving.length === 0 ? undefined : currentTick + BURN_PERIOD_TICKS;
   return pulse;

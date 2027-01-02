@@ -98,7 +98,9 @@ export function createLeviathan(position: Coordinate, hp: number): NpcActor {
       hitpointRegenIntervalTicks: false,
       history: new Map(),
       vitals: { hp, maxHp: LEVIATHAN_MAX_HP },
-      formulaStats,
+      // The Slayer helmet's bonus excludes the Awakened variants even on a Leviathan task
+      // (/w/Slayer_helmet, rev 15389555).
+      formulaStats: { ...formulaStats, slayerTaskEligible: false },
       // Awakened: "immune to stat drains" (Strategies, Awakened mode); see `blockStatDrains`.
       defenceDrainFloor: formulaStats.levels.defence,
       combat: {

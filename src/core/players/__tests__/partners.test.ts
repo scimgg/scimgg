@@ -607,8 +607,8 @@ describe('simulated partners in the engine', () => {
           rules: {
             // The partner's is worth something only on the tick it launches.
             outgoingDamageMultiplier: ({ player, tick }) => (player.id === USER ? 1 : tick === 1 ? 5 : 0),
-            resolveTargetHitDamage: ({ damage, launchTick }, { player }) => {
-              judged.push({ by: player.id, damage, launchTick });
+            resolveTargetHitDamage: ({ damage, launchTick, projectedLaunch }, { player }) => {
+              if (!projectedLaunch) judged.push({ by: player.id, damage, launchTick });
               return { kind: 'damage', damage };
             },
           },
