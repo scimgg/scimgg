@@ -96,7 +96,7 @@ describe('simulated partners in the scene', () => {
     scene.dispose();
   });
 
-  it('on the user’s tile draws both whole, the user’s first, and names the partners apart', async () => {
+  it('on the user’s tile draws only the user, and names the partners apart', async () => {
     const { scene, draw } = await loadedScene();
     const together = [
       partnerState({ position: [30, 30] }),
@@ -104,7 +104,9 @@ describe('simulated partners in the scene', () => {
     ];
     const queue = await drawLoaded(draw, context(stateAt(10, together), 0.5));
     const sorted = queue.commands.filter(isMesh).filter(({ depth }) => depth === 'sorted');
-    expect(sorted.map(({ playerBody }) => playerBody)).toEqual([undefined, 'partner:1', 'partner:2']);
+    expect(sorted.map(({ playerBody }) => playerBody)).toEqual([undefined]);
+    expect(scene['partners'].attachment('partner:1')).toBeNull();
+    expect(scene['partners'].position('partner:1')).toEqual([30, 30]);
     expect(queue.tileMarkerLabels?.map(({ text }) => text)).toEqual(['Mage', 'Tank']);
     const [first, second] = queue.tileMarkerLabels ?? [];
     expect(second.screenY - first.screenY).toBeGreaterThanOrEqual(14);
@@ -116,6 +118,41 @@ describe('simulated partners in the scene', () => {
     const rim = Math.max(...dots.filter(({ zIndex }) => (zIndex ?? 0) < 59.5).map(({ radiusPx }) => radiusPx));
     const user = dots.find(({ zIndex }) => zIndex === 61);
     expect(rim).toBeGreaterThan(user?.radiusPx ?? Number.POSITIVE_INFINITY);
+    scene.dispose();
+  });
+
+  it('draws the first of two partners in one place, and the other once it steps out', async () => {
+    const { scene, draw } = await loadedScene();
+    const one = partnerState();
+    const two = partnerState({ id: 'partner:2', label: 'Tank' });
+    const together = await drawLoaded(draw, context(stateAt(10, [one, two]), 0.5));
+    expect(bodyOf(together, 'partner:1')).not.toEqual([]);
+    expect(bodyOf(together, 'partner:2')).toEqual([]);
+    const apart = draw(context(stateAt(11, [stood(one), moved(two, [[21, 20]], 1536)]), 0.5));
+    expect(bodyOf(apart, 'partner:2')).not.toEqual([]);
+    scene.dispose();
+  });
+
+  it('plays a covered partner’s graphic on undrawn, and shows it once the partner steps out', async () => {
+    const { scene, draw } = await loadedScene();
+    const actorId = 'partner:1';
+    const covered = partnerState({ position: [30, 30] });
+    await drawLoaded(draw, context(stateAt(10, [covered]), 0.5));
+    const update = vi.spyOn(SpotAnimRenderer.prototype, 'upsert');
+    vi.spyOn(SpotAnimRenderer.prototype, 'isLoaded').mockReturnValue(true);
+    const graphicAt = () => {
+      const request = update.mock.calls
+        .map(([call]) => call)
+        .filter(({ spotAnimId }) => spotAnimId === 700)
+        .at(-1);
+      if (request?.transform.kind !== 'dynamic') throw new Error('No graphic');
+      return request.transform.resolve(11, 11.5, null)?.position.slice(0, 2) ?? null;
+    };
+    const events = [partnerEvent(11, { type: 'player_graphic_applied', spotAnimId: 700, sequenceId: 501, actorId })];
+    draw(context(stateAt(11, [covered]), 0.2, { events }));
+    expect(graphicAt()).toBeNull();
+    draw(context(stateAt(11, [partnerState({ position: [25, 25] })]), 0.6, { events }));
+    expect(graphicAt()).toEqual([25.5, 25.5]);
     scene.dispose();
   });
 
@@ -534,6 +571,7 @@ describe('simulated partners live and in replay', () => {
     const listed = [partnerState()];
     partners.place({
       partners: listed,
+      userPosition: [30, 30],
       clock: undefined,
       tickProgress: 0,
       cycle: 300,

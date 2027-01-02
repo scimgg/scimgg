@@ -68,6 +68,9 @@ dropping it, body and graphic included, once it no longer does. With none, each 
 - **Whose event it is.** `eventPlayerActorId` (`src/core/players/playerIds.ts`) is the one reader of a
   player event's optional `actorId`; without one the event is the user's. The user's body never plays a
   partner's animation or graphic.
+- **One player in a place.** As in the game, only one of several players standing in the same place is drawn, and the
+  user before any partner. A covered partner has no body and no graphic on it; its name stays and its projectiles fly. Its clips and graphics
+  play on undrawn, so they show at their own time when it steps out.
 - **What only its player sees.** The user is not shown a partner's Shadow Crash, as in the game:
   `visibleCrashSets` (`FireballController.ts`) is where every drawing of a crash gets its sets.
 - **An attack at several players.** `attackTargetIds` (`src/core/events/types.ts`) reads everyone an

@@ -4,12 +4,13 @@ import { PLAYER_ACTOR_ID } from '../../../core/players/playerIds';
 import { SpotAnimID } from '../../../rs/config/spotanimtype/SpotAnimID';
 import { getTerrainHeightInterpolated } from '../../shared/renderUtils';
 import type { SpotAnimRenderer } from '../SpotAnimRenderer';
-import { updateOneShotSpotAnim } from '../spotAnimPlayback';
+import { getOneShotDurationCycles, updateOneShotSpotAnim } from '../spotAnimPlayback';
 import type { SpotAnimTransform } from '../spotAnimTypes';
 
 const Z_ATTACK_YAMA = 46;
 const Z_ATTACK_PLAYER = 71;
 const CLIENT_TICKS_PER_GAME_TICK = 30;
+const FALLBACK_DURATION_CYCLES = 3 * CLIENT_TICKS_PER_GAME_TICK;
 
 // Non-melee attack timing (from packet data):
 // Server sends everything on the beat tick with delay=30 on Yama's anim/spotanim.
@@ -125,6 +126,13 @@ export class YamaAttackController {
     for (const [actorId, effect] of this.impacts) {
       const instanceId = impactInstanceId(actorId);
       const at = actorId === PLAYER_ACTOR_ID ? user : resolvePartner(actorId);
+      if (!at && effect) {
+        // Hidden while its player is not drawn; it keeps its own clock and shows again with the player.
+        renderer.despawn(instanceId);
+        const duration = getOneShotDurationCycles(renderer, effect.spotAnimId, FALLBACK_DURATION_CYCLES);
+        if (interpolatedTick * CLIENT_TICKS_PER_GAME_TICK >= effect.startCycle + duration) this.impacts.delete(actorId);
+        continue;
+      }
       if (
         at &&
         this.renderEffect(renderer, effect, interpolatedTick, instanceId, at.position, Z_ATTACK_PLAYER, at.yaw2048)
@@ -165,7 +173,7 @@ export class YamaAttackController {
         style: { zIndex },
         heightOffsetMode: 'sequence',
         onActor: true,
-        fallbackDurationCycles: 3 * CLIENT_TICKS_PER_GAME_TICK,
+        fallbackDurationCycles: FALLBACK_DURATION_CYCLES,
       },
       interpolatedTick * CLIENT_TICKS_PER_GAME_TICK,
     );

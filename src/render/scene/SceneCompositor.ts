@@ -2238,6 +2238,7 @@ export class SceneCompositor {
     // this frame's step still counts the clip playing before it. NPCs turn to partners placed here.
     this.partners.place({
       partners: simulationState.partners,
+      userPosition: ctx.playerVisual?.position ?? playerPosition,
       encounter: simulationState.encounter,
       clock: ctx.motionClock,
       tickProgress: (interpolatedTick ?? currentTick) - currentTick,

@@ -4229,6 +4229,7 @@ describe('RenderViewport3D simulated partners', () => {
         if (!context) throw new Error('No frame was built');
         partners.place({
           partners: context.simulationState.partners,
+          userPosition: [0, 0],
           clock: context.motionClock,
           tickProgress: 0,
           cycle: 0,

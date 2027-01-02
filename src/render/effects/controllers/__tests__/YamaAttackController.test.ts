@@ -114,8 +114,11 @@ describe('YamaAttackController', () => {
       'attack-player-impact',
       'attack-player-impact-partner:1',
     ]);
-    // Once the partner is gone only the player's is left.
-    expect(draw(12, null)).toEqual([[40.5, 44.5]]);
+    // While the partner is not drawn only the player's is, and the partner's shows again with it until it is over.
+    expect(draw(11.5, null)).toEqual([[40.5, 44.5]]);
+    expect(draw(12, { position: [23.5, 21.5, 0], yaw2048: 0 })).toHaveLength(2);
+    draw(13, null);
+    expect(controller['impacts'].size).toBe(0);
   });
 
   it('leaves the user alone when only a partner is attacked, and takes down an impact already over', () => {

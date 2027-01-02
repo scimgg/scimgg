@@ -76,6 +76,9 @@ class PartnerMesh implements PlayerBodyMesh {
   }
 }
 
+/** Drawn nearer to each other than this, in tiles, two players stand in the same place. */
+const SAME_PLACE = 0.01;
+
 /** Where and how a partner is drawn this frame. */
 export interface PlacedPartner {
   readonly state: PartnerState;
@@ -96,11 +99,14 @@ interface PartnerActor {
   motion: PlayerMotion | null;
   readonly graphicId: string;
   readonly graphic: PlayerGraphicController;
-  placed: (PlacedPartner & { readonly life: PartnerLife }) | null;
+  /** `covered`: another player stands in the same place and is drawn instead. */
+  placed: (PlacedPartner & { readonly life: PartnerLife; readonly covered: boolean }) | null;
 }
 
 export interface PartnerPlacementInput {
   readonly partners: readonly PartnerState[] | undefined;
+  /** The user's drawn south-west position. */
+  readonly userPosition: ProjectileAimPosition;
   /** Says how long a dead one's body stays, where its rules do; without it, the usual time. */
   readonly encounter?: EncounterSnapshot;
   /** The 3D view's clock; without it (in 2D) each one's path and facing alone place it, as they do the user. */
@@ -140,6 +146,9 @@ export interface PartnerGraphicsInput {
  * A partner is drawn as the user would be given the same tiles, facing, gear and events, by the same
  * code: `PlayerMotion` moves it and `PlayerEventClips` plays its live clips. In replay its clips come from
  * the recording's `PartnerTimeline`.
+ *
+ * Of players in the same place the game draws one, and the user before anyone else. So a partner there has no body and
+ * no graphic on it, while what it fires still flies. Its name stays.
  */
 export class PartnerActors {
   private readonly actors = new Map<ActorId, PartnerActor>();
@@ -158,7 +167,16 @@ export class PartnerActors {
    * Takes on the partners the state lists, drops the others, and works out where each is drawn. Runs before
    * anything that aims at, faces or rides one.
    */
-  place({ partners, encounter, clock, tickProgress, cycle, animationSystem, groundZ }: PartnerPlacementInput): void {
+  place({
+    partners,
+    userPosition,
+    encounter,
+    clock,
+    tickProgress,
+    cycle,
+    animationSystem,
+    groundZ,
+  }: PartnerPlacementInput): void {
     for (const [actorId, actor] of this.actors) {
       if (partnerIn(partners, actorId)) continue;
       this.release(actor);
@@ -167,17 +185,19 @@ export class PartnerActors {
     if (!partners) return;
     this.cycle = cycle;
     this.groundZ = groundZ;
+    const taken = [userPosition];
     for (const partner of partners) {
       let actor = this.actors.get(partner.id);
       if (!actor) {
         actor = this.createActor(partner.id);
         this.actors.set(partner.id, actor);
       }
-      actor.placed = {
-        state: partner,
-        visual: this.move(actor, partnerMotionFacts(partner), clock, tickProgress),
-        life: partnerLife(partner, cycle, () => playerDeathClip(animationSystem, frameBasedSequence), encounter),
-      };
+      const visual = this.move(actor, partnerMotionFacts(partner), clock, tickProgress);
+      const life = partnerLife(partner, cycle, () => playerDeathClip(animationSystem, frameBasedSequence), encounter);
+      const [x, y] = visual.position;
+      const covered = taken.some((other) => Math.hypot(other[0] - x, other[1] - y) < SAME_PLACE);
+      if (!covered && life.kind !== 'gone') taken.push(visual.position);
+      actor.placed = { state: partner, visual, life, covered };
     }
   }
 
@@ -257,10 +277,10 @@ export class PartnerActors {
   readonly position = (actorId: ActorId): ProjectileAimPosition | null =>
     this.actors.get(actorId)?.placed?.visual.position ?? null;
 
-  /** Where a graphic rides a partner: its drawn tile's center on the ground, turned with it; null while not drawn. */
+  /** Where a graphic rides a partner: its drawn tile's center on the ground, turned with it; null while its body is not drawn. */
   attachment(actorId: ActorId): SpotAnimTransform | null {
     const placed = this.actors.get(actorId)?.placed;
-    if (!placed || placed.life.kind === 'gone') return null;
+    if (!placed || placed.covered || placed.life.kind === 'gone') return null;
     const x = placed.visual.position[0] + 0.5;
     const y = placed.visual.position[1] + 0.5;
     return { position: [x, y, this.groundZ(x, y)], yaw2048: placed.visual.facingAngle };
@@ -326,7 +346,8 @@ export class PartnerActors {
         groundZ: this.groundZ,
         sorterCamera: input.sorterCamera,
       });
-      if (posed && !input.hidden)
+      // A covered one is posed all the same, so its clips have moved on when it steps out.
+      if (posed && !input.hidden && !placed.covered)
         queue.commands.push(...posed.mesh.commands(actorId, posed.meshId, posed.modelMatrix, input.zIndex));
     }
   }
@@ -404,6 +425,8 @@ export class PartnerActors {
         playerVisualPosition: placed.visual.position,
         facingAngle: placed.visual.facingAngle,
         playerModelLift: body.lift,
+        // Events hand a graphic over once, so a covered one plays on undrawn and shows again when it steps out.
+        hidden: placed.covered,
       });
     }
   }

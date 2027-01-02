@@ -35,6 +35,8 @@ interface PlayerGraphicUpdateInput {
   readonly playerVisualPosition: readonly [number, number];
   readonly facingAngle: number;
   readonly playerModelLift: number;
+  /** Leaves the graphic undrawn while it plays on, to show again at its own time. */
+  readonly hidden?: boolean;
   /** How far the visible floor stands above the height a ground graphic stands on; absent is 0. */
   readonly resolveGroundGraphicClearance?: (worldX: number, worldY: number) => number;
   readonly spotAnimModelLoader: SpotAnimModelLoader | null;
@@ -109,6 +111,7 @@ export class PlayerGraphicController {
         transformSource: {
           kind: 'dynamic',
           resolve: (_t, _it, terrainHeights) => {
+            if (input.hidden) return null;
             const x = input.playerVisualPosition[0] + 0.5;
             const y = input.playerVisualPosition[1] + 0.5;
             return {
