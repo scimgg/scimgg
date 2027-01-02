@@ -1,4 +1,5 @@
 import type { GearSet } from '../../../core/partners/controller';
+import type { OptionSpecs } from '../../../core/partners/params';
 import { partnerStrategy } from '../../../core/partners/partner';
 import { EQUIPMENT_PRESETS } from '../../../data/playerPresets';
 import { OLM_HEAD_ACTOR_ID, OLM_LEFT_CLAW_ACTOR_ID, OLM_RIGHT_CLAW_ACTOR_ID } from '../../../npcs/olm/constants';
@@ -28,23 +29,40 @@ const MELEE: GearSet = {
   worn: { ...{ weapon: 22325 }, ...MELEE_ARMOR }, // Scythe of vitur
   attack: { attackRange: 1, attackSpeed: 5, meleeReach: 'cardinal' },
 };
+const MAUL: GearSet = {
+  worn: { ...{ weapon: 21003 }, ...MELEE_ARMOR }, // Elder maul
+  attack: { attackRange: 1, attackSpeed: 6, meleeReach: 'cardinal' },
+};
+/** What its special attack takes. */
+const MAUL_ENERGY = 50;
 const MAGIC: GearSet = {
   worn: { ...{ weapon: 27275 }, ...MAGIC_ARMOR }, // Tumeken's shadow
   attack: { attackRange: 10, attackSpeed: 5, meleeReach: 'cardinal' },
 };
 
-export const olmMeleeHand = partnerStrategy<OlmPartnerView, typeof OLM_PARAMS, Record<never, never>>({
+const MELEE_HAND_OPTIONS = {
+  meleeHandFirst: {
+    label: 'Melee Hand First',
+    about:
+      'Specs and melees the Melee Hand until it clenches. In a duo, or when off, it mages the Mage Hand until it dies.',
+    // As recorded players of this role mostly do.
+    default: true,
+  },
+} as const satisfies OptionSpecs;
+
+export const olmMeleeHand = partnerStrategy<OlmPartnerView, typeof OLM_PARAMS, typeof MELEE_HAND_OPTIONS>({
   id: 'olm-melee-hand',
   label: 'Melee Hand',
-  about: 'Attacks the Melee Hand from the far side. Switches to the Mage Hand when the Melee Hand clenches.',
-  loadout: olmLoadout(PRESET, MELEE.worn),
+  about: 'Attacks the Melee Hand from the far side, and the Mage Hand while the Melee Hand is clenched.',
+  loadout: olmLoadout(PRESET, MAUL.worn),
+  options: MELEE_HAND_OPTIONS,
   params: OLM_PARAMS,
-  switchesTo: () => [MELEE, MAGIC, RANGED],
-  create: (params) =>
+  switchesTo: () => [MAUL, MELEE, MAGIC, RANGED],
+  create: (params, { meleeHandFirst }) =>
     olmFighter(
       {
         goal: (view) => {
-          const part = partFor(view, 'melee', params);
+          const part = partFor(view, meleeHandFirst && !inDuo(view) ? 'melee' : 'mage', params);
           // Shut, the hand is left alone: the Mage Hand has the swings, unless P3 is waiting to finish both.
           const helps =
             part === OLM_LEFT_CLAW_ACTOR_ID &&
@@ -58,11 +76,21 @@ export const olmMeleeHand = partnerStrategy<OlmPartnerView, typeof OLM_PARAMS, R
           [OLM_RIGHT_CLAW_ACTOR_ID]: MAGIC,
           [OLM_HEAD_ACTOR_ID]: RANGED,
         },
+        // Only until its first swing of the Scythe: what comes back after that is kept for the next hand.
+        special: ({ meleeHandFresh, self }, goal) =>
+          goal === OLM_LEFT_CLAW_ACTOR_ID && meleeHandFresh && self.special.energy >= MAUL_ENERGY ? MAUL : null,
         stands: (view, goal) => (staysPut(view) ? beside(view) : crossing(view, goal)),
       },
       params,
     ),
 });
+
+/**
+ * In a duo, one player on each side is a tie, which goes to the hand that took more damage. The Scythe on the Melee Hand
+ * would win it and keep him from turning to the Mage Hand's side, so both hit the Mage Hand first, as recorded duos do.
+ * It goes by who is alive.
+ */
+const inDuo = ({ party }: OlmPartnerView): boolean => party.filter(({ alive }) => alive).length === 1;
 
 /**
  * With a runner to lead him, this player stays where it is and takes the attack that comes each loop, as recorded ones

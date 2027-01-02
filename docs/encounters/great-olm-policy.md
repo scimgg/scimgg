@@ -256,8 +256,8 @@ with up to three.
   basic attacks' maximum hits and clench threshold. Everything else goes by the players in the fight, so a lone player at
   scale 5 is still targeted as a lone player.
 - **The roles' supplies** are the same at every scale, and a longer fight outlasts them. Played without a screen, four
-  fights each, a Melee Hand and a Head Runner won 4 of 4 at scale 3, 2 at 5 and none at 7. With a second Head Runner they
-  won 4 at 3 and 5, and 3 at 7. Everyone who died had drunk their last Xeric's aid.
+  fights each, a Melee Hand and a Head Runner won 4 of 4 at scale 3, 1 at 5 and none at 7. With a second Head Runner they
+  won all 4 at each.
 - **Acid Spray and Crystal Bomb** throw the same number at every scale offered. The recordings settle no growth through scale 7
   ([open questions 30 and 34](./great-olm-open-questions.md)).
 - **Damage by scale** uses the community's formulas ([facts](./great-olm-facts-spec.md#olms-stats-by-raid-scale)) and an
@@ -269,4 +269,7 @@ with up to three.
 - **What a partner does** is its role's own choice: see
   [the Head Runner](../architecture/simulated-partners.md#a-role-whose-job-is-where-it-stands) and
   [the Melee Hand](../architecture/simulated-partners.md#olms-melee-hand). Two of the Melee Hand's are not what most
-  recorded players do: it crosses the room when nobody else does, and always in the Head Phase.
+  recorded players do: it crosses the room when nobody else does, and always in the Head Phase. With its "Melee Hand
+  First" option off there is a third: in a team of three or four it kills the Mage Hand first. That it opens on the Melee
+  Hand with the Elder maul, and with every special attack it has the energy for, is a choice. The recordings show only
+  that teams open a phase with special attacks.

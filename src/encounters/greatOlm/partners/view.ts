@@ -1,6 +1,7 @@
 import type { ActorId } from '../../../core/actors/types';
 import { isGreatOlmSnapshot } from '../../../core/encounters/snapshot';
 import { isEncounterVisualEvent, type NpcProjectileCue } from '../../../core/events/encounterVisual';
+import { isCoreEvent } from '../../../core/events/types';
 import type { PartnerObservation, PartnerTick } from '../../../core/partners/observation';
 import { type PartnerView, sameTile, type Tile } from '../../../core/partners/view';
 import { PLAYER_ACTOR_ID } from '../../../core/players/playerIds';
@@ -106,6 +107,8 @@ export interface OlmFacts {
   readonly spits: readonly { readonly tile: Tile; readonly lands: number }[];
   /** Who is burning, and for how much longer: they say so over their heads every eighth tick. */
   readonly burning: readonly { readonly id: ActorId; readonly ticksLeft: number }[];
+  /** This character's own special attack went off on this tick. */
+  readonly spentSpecial: boolean;
   /** Ticks this character still drips acid. */
   readonly dripTicks: number;
   /** The tiles its last tick of movement took it over, the one it stands on included: the next drip pools them all. */
@@ -194,6 +197,9 @@ export function olmFacts({ state, events, self }: PartnerTick): OlmFacts {
       { id: PLAYER_ACTOR_ID, burnTicksRemaining: olm.burnTicksRemaining ?? 0 },
       ...(olm.partners ?? []),
     ].flatMap(({ id, burnTicksRemaining }) => (burnTicksRemaining > 0 ? [{ id, ticksLeft: burnTicksRemaining }] : [])),
+    spentSpecial: events.some(
+      (event) => isCoreEvent(event, 'attack_started') && event.sourceId === me && event.usingSpecialAttack === true,
+    ),
     dripTicks: own?.acidDripTicks ?? 0,
     steps: (me === PLAYER_ACTOR_ID
       ? state.playerMovementPath
@@ -244,6 +250,8 @@ export interface OlmPartnerView extends PartnerView {
   readonly clenched: boolean;
   /** While hits on the Melee Hand heal it, the first tick one hurts it again; else null. */
   readonly hurtsFrom: number | null;
+  /** This character has made no attack on the Melee Hand but special ones since that hand last came up. */
+  readonly meleeHandFresh: boolean;
   /** Which hands the others are on, by their latest attacks. */
   readonly othersOn: readonly OlmHand[];
   /** The others Olm sees and aims at: whoever is in the room, a body on its last ticks included. */
@@ -291,6 +299,7 @@ const newFight = () => ({
   side: null as OlmSide | null,
   health: { mage: 1, melee: 1 } as Readonly<Record<OlmHand, number>>,
   up: new Set() as ReadonlySet<ActorId>,
+  meleeHandFresh: true,
   autoStyle: null as AutoStyle | null,
   lastSetters: [] as readonly ActorId[],
   /** Ticks he has acted since anyone else crossed; to begin with somebody is trusted to. */
@@ -368,14 +377,19 @@ export function createOlmObserver(): (seen: PartnerObservation<OlmFacts>) => Olm
     const nowUp = new Set(npcs.map(({ id }) => id));
     if (nowUp.has(OLM_RIGHT_CLAW_ACTOR_ID) && !fight.up.has(OLM_RIGHT_CLAW_ACTOR_ID))
       fight.health = { ...fight.health, mage: 1 };
-    if (nowUp.has(OLM_LEFT_CLAW_ACTOR_ID) && !fight.up.has(OLM_LEFT_CLAW_ACTOR_ID))
+    if (nowUp.has(OLM_LEFT_CLAW_ACTOR_ID) && !fight.up.has(OLM_LEFT_CLAW_ACTOR_ID)) {
       fight.health = { ...fight.health, melee: 1 };
+      fight.meleeHandFresh = true;
+    }
     fight.up = nowUp;
     fight.health = { mage: facts.bars.mage ?? fight.health.mage, melee: facts.bars.melee ?? fight.health.melee };
 
     fight.autoStyle = facts.auto ?? fight.autoStyle;
     for (const { sourceId, targetId } of attacks) {
-      if (sourceId === self.id) continue;
+      if (sourceId === self.id) {
+        if (targetId === OLM_LEFT_CLAW_ACTOR_ID && !facts.spentSpecial) fight.meleeHandFresh = false;
+        continue;
+      }
       if (targetId === OLM_RIGHT_CLAW_ACTOR_ID) fight.lastAttack.set(sourceId, { hand: 'mage', tick });
       if (targetId === OLM_LEFT_CLAW_ACTOR_ID) fight.lastAttack.set(sourceId, { hand: 'melee', tick });
     }
@@ -466,6 +480,7 @@ export function createOlmObserver(): (seen: PartnerObservation<OlmFacts>) => Olm
       health: fight.health,
       clenched: facts.clenched,
       hurtsFrom: facts.healTicks > 0 ? tick + facts.healTicks + 1 : null,
+      meleeHandFresh: fight.meleeHandFresh,
       othersOn: party.flatMap(({ id, alive }) => {
         const last = fight.lastAttack.get(id);
         return alive && last !== undefined && tick - last.tick <= HABIT_TICKS ? [last.hand] : [];

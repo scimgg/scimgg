@@ -78,7 +78,7 @@ const REVITALISATION: readonly number[] = [20957, 20958, 20959, 20960];
 const PRAYER_ENHANCE: readonly number[] = [20969, 20970, 20971, 20972];
 const STAMINA: readonly number[] = [12631, 12629, 12627, 12625];
 
-/** What no role has a use for, a special attack weapon and what a thrall takes, makes room for supplies. */
+/** What a role does not use makes room for supplies: what a thrall takes, and a special attack weapon it does not open in. */
 const INSTEAD: ReadonlyMap<number, number> = new Map([
   [21003, REVITALISATION[3]], // Elder maul
   [25818, STAMINA[3]], // Book of the dead
@@ -104,12 +104,29 @@ export interface OlmRolePlan {
   /** The part to be fighting, whether or not it can be hurt just now. */
   readonly goal: (view: OlmPartnerView) => OlmPart;
   readonly gear: Readonly<Record<OlmPart, GearSet>>;
+  /** The set to make a special attack on `goal` in next, in place of its `gear`; null for an ordinary attack. */
+  readonly special?: (view: OlmPartnerView, goal: OlmPart) => GearSet | null;
   /** What the role adds to the ground: where its job wants it, and where it would rather be. */
   readonly stands: (view: OlmPartnerView, goal: OlmPart) => OlmGroundPlan;
 }
 
 /** Plays a role from the barrier to the end. */
-export function olmFighter({ goal, gear, stands }: OlmRolePlan, params: OlmParams): PartnerController<OlmPartnerView> {
+export function olmFighter(
+  { goal, gear, special, stands }: OlmRolePlan,
+  params: OlmParams,
+): PartnerController<OlmPartnerView> {
+  const wears = (view: OlmPartnerView): GearSet => {
+    const part = goal(view);
+    return special?.(view, part) ?? gear[part];
+  };
+  /** The special attack bar, on any tick the attack may leave after. Putting on the weapon, clicked before it, unlights it. */
+  const lights = (view: OlmPartnerView): PlayableAction[] => {
+    const part = goal(view);
+    const weapon = special?.(view, part)?.worn.weapon;
+    if (weapon === undefined || !canHurt(view, part)) return [];
+    const { self } = view;
+    return self.special.active && self.equipment.weapon === weapon ? [] : [{ type: 'specialAttackToggle' }];
+  };
   const fight = combatController<OlmPartnerView>(
     {
       target: (view) => {
@@ -117,9 +134,9 @@ export function olmFighter({ goal, gear, stands }: OlmRolePlan, params: OlmParam
         return canHurt(view, part) ? part : null;
       },
       protect,
-      gear: (view) => asWorn(gear[goal(view)], view.self),
+      gear: (view) => asWorn(wears(view), view.self),
       boost: (_view, targetId) => BOOSTS.get(targetId) ?? PrayerType.Augury,
-      prepare: (view) => prepare(view, params),
+      prepare: (view) => [...prepare(view, params), ...lights(view)],
       movement: (view) => olmGround(view, stands(view, goal(view))),
     },
     params,

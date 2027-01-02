@@ -210,6 +210,8 @@ export function staged(
     readonly tick: number;
     readonly by: ActorId;
     readonly at: ActorId;
+    readonly weapon: number | undefined;
+    readonly special: boolean;
     /** The row it stood on, the Melee Hand's side positive. */
     readonly row: number;
     readonly olm: GreatOlmPublicState;
@@ -230,8 +232,11 @@ export function staged(
       for (const event of engine.getLastTickEvents()) {
         if (!isCoreEvent(event, 'attack_started') || !event.sourceId.startsWith('partner')) continue;
         const { sourceId: by, targetId: at } = event;
-        const [, onY] = engine['worldState'].getPlayerById(by)!.position;
-        swings.push({ tick: engine.currentTick, by, at, row: lateralOffset(before.side, onY), olm: before });
+        const { position, equipment } = engine['worldState'].getPlayerById(by)!;
+        swings.push({
+          ...{ tick: engine.currentTick, by, at, weapon: equipment.weapon, special: event.usingSpecialAttack === true },
+          ...{ row: lateralOffset(before.side, position[1]), olm: before },
+        });
       }
     }
   };

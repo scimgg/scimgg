@@ -283,8 +283,8 @@ it a runner is where it is as the head acts:
 | `headRunner.ts` | The role: its weapons, the Mage Hand first, and what "Sets the Head" adds to the plan |
 | `meleeHand.ts` | [The other role](#olms-melee-hand) |
 
-A new role is a file like the last two: which part it is on (`goal`), in what (`gear`) and where it stands (`stands`),
-given to `olmFighter`. The recorded play it follows is in
+A new role is a file like the last two: which part it is on (`goal`), in what (`gear`, and `special` for a special
+attack) and where it stands (`stands`), given to `olmFighter`. The recorded play it follows is in
 [Team roles](../encounters/great-olm-facts-spec.md#team-roles). What that does not settle was chosen:
 
 - **Who sets the head.** Each runner told to stays at a phase's first turn, as recorded ones do. From then on one leaves
@@ -304,7 +304,7 @@ given to `olmFighter`. The recorded play it follows is in
 
 ## Olm's Melee Hand
 
-`meleeHand.ts` is built from the same parts, and differs from the runner in three things:
+`meleeHand.ts` is built from the same parts, and differs from the runner in five things:
 
 - **Where it stands.** On row `+6`, the far half of the Melee Hand: looking to the middle he does not
   see it there, so he turns for the runner. Row `+7` would do as well, but on the west wall lightning starts on it. It
@@ -313,13 +313,24 @@ given to `olmFighter`. The recorded play it follows is in
   last three loops, and when nobody has it crosses between its own swings, as a runner on this hand does. Of two Melee
   Hand players the first in the roster crosses. This was chosen by trying both: beside a user who stood still, 4 of 12
   died standing there and none crossing.
+- **Which hand first.** "Melee Hand First" is on by default: the Melee Hand, as recorded players of this role mostly do in
+  teams of three and four. Switched off, it hits the Mage Hand from the same row until that is down, in a team of any
+  size.
+- **In a duo it starts on the Mage Hand** either way, then goes to the Melee Hand. One player on each side is a tie that
+  goes to the hand that took more damage, so a Scythe on the Melee Hand would keep the head from turning to the Mage
+  Hand's side. Recorded duos mostly do this too. It goes by who is alive.
+- **How it opens.** On a Melee Hand that has just come up it makes Elder maul special attacks while it has the energy, to
+  lower its Defence, then keeps to the Scythe. `view.meleeHandFresh` lasts until its first ordinary attack on that hand,
+  so a clench in between does not lose the second special, and energy that comes back later waits for the next hand.
+  Recorded teams open with special attacks too; the weapon and how many are a choice.
 - **A hand that cannot be hurt.** It swings at full pace, as recorded players do, and the hand clenches when it clenches.
   While it is closed or healing it hits the Mage Hand with the staff, which reaches from there.
 
 In the Head Phase there is no hand to stand beside and the bow reaches from anywhere, so it always crosses, though most
 recorded players stay. That spares the runners hits as well. In P3 it uses the runner's rule from the other side
-(`partFor`): its own hand low, then the Mage Hand, then both finished. Each reads only the health bars, so it works the same
-with a user on either hand.
+(`partFor`): its own hand low, then the Mage Hand, then both finished. In a duo, or with "Melee Hand
+First" off, the Mage Hand is brought low first. Each reads only the health bars, so it works the same with a user on
+either hand.
 
 ## A side each, and two roles on one floor
 

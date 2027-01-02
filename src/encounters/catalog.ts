@@ -184,7 +184,7 @@ export const ENCOUNTER_CATALOG: readonly EncounterCatalogEntry[] = [
     slug: 'olm',
     registered: true,
     replayVersion: 10,
-    partnerReplayVersion: 1,
+    partnerReplayVersion: 2,
   },
   {
     kind: BANDOS_KIND,

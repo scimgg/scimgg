@@ -1,5 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearResolvedArenaConfigs } from '../../../../core/constants';
+import type { OptionChoices } from '../../../../core/partners/partner';
 import { OLM_HEAD_ACTOR_ID, OLM_LEFT_CLAW_ACTOR_ID, OLM_RIGHT_CLAW_ACTOR_ID } from '../../../../npcs/olm/constants';
 import { PrayerType } from '../../../../types/simulation';
 import type { FightRole } from '../../../partnerFight';
@@ -20,10 +21,11 @@ beforeEach(() => clearResolvedArenaConfigs());
 
 const meleeHand: FightRole = { roleId: olmMeleeHand.id };
 const BOTH = [runner(), meleeHand] as const;
+const MAUL = 21003;
 
 const PHASES = [1, 2, 3, 'head'] as const;
-/** How long each phase is played before his health is cut. */
-const STRETCH = 45;
+/** How long each phase is played before his health is cut: past the clench that the opening brings on. */
+const STRETCH = 75;
 /**
  * One fight of both roles beside a user who stands still, from the barrier to the end, which several tests read. After a
  * stretch of each phase Olm's health is cut to what they finish soon. Both have doubles that are misled.
@@ -76,6 +78,8 @@ describe('a whole fight', () => {
       }
     }
     expect(engine.getState().partners?.every(({ alive }) => alive)).toBe(true);
+    // The maul is for its special attack alone.
+    expect(swings.filter(({ weapon, special }) => (weapon === MAUL) !== special)).toEqual([]);
   });
 
   it('has the Melee Hand hit from the rows recorded thumb players hit it from', () => {
@@ -162,7 +166,7 @@ describe('a hand that cannot be hurt', () => {
     const { engine, encounter, until, advance, swings } = staged(BOTH, { olmStartPhase: '2', olmSpecials: false });
     const its = (at: string, since: number) =>
       swings.filter((swing) => swing.by === 'partner:2' && swing.at === at && swing.tick > since);
-    until('its first swings', () => its(OLM_LEFT_CLAW_ACTOR_ID, 0).length > 1, 40);
+    until('its first swing', () => its(OLM_LEFT_CLAW_ACTOR_ID, 0).length > 0, 40);
     const from = engine.currentTick;
     if (how === 'clenched') {
       encounter['leftClawState'] = 'clenched';
@@ -174,14 +178,46 @@ describe('a hand that cannot be hurt', () => {
     advance(TICKS - 2);
     expect(its(OLM_LEFT_CLAW_ACTOR_ID, from)).toEqual([]);
     expect(its(OLM_RIGHT_CLAW_ACTOR_ID, from).length).toBeGreaterThan(1);
-    // Then it goes back to its own.
+    // Then it goes back to its own, with the special attack it still has.
     until('its own again', () => its(OLM_LEFT_CLAW_ACTOR_ID, from).length > 0, 12);
     advance(6);
-    expect(its(OLM_LEFT_CLAW_ACTOR_ID, from).length).toBeGreaterThan(1);
+    expect(its(OLM_LEFT_CLAW_ACTOR_ID, from).map(({ weapon }) => weapon)).toEqual([MAUL, 22325]);
   });
 });
 
-describe('P3', () => {
+describe('with its special attacks', () => {
+  it('opens on a fresh Melee Hand, drains its Defence and then keeps to the Scythe', () => {
+    const { swings, npc, olm, player, until, advance, cut } = staged(BOTH, { olmStartPhase: '2', olmSpecials: false });
+    const its = () => swings.filter(({ by }) => by === 'partner:2');
+    const made = (from = 0) =>
+      its()
+        .slice(from)
+        .map(({ at, weapon, special }) => ({ at, weapon, special }));
+    const opens = { at: OLM_LEFT_CLAW_ACTOR_ID, weapon: MAUL, special: true };
+    const scythe = { at: OLM_LEFT_CLAW_ACTOR_ID, weapon: 22325, special: false };
+
+    until('its first Scythe swing', () => its().at(-1)?.weapon === 22325, 50);
+    expect(made()).toEqual([opens, opens, scythe]);
+    expect(npc(OLM_LEFT_CLAW_ACTOR_ID)?.debuffs?.defenceDrain).toBeGreaterThan(0);
+    // What comes back later is not for a hand it is already hitting.
+    player('partner:2').specialAttack.energy = 100;
+    until('a clench', () => olm().leftClaw.state === 'clenched', 60);
+    const clenched = its().length;
+    expect(made(2)).toEqual(Array(clenched - 2).fill(scythe));
+    advance(12);
+    expect(made(clenched).length).toBeGreaterThan(1);
+    for (const swing of made(clenched)) expect(swing).toMatchObject({ at: OLM_RIGHT_CLAW_ACTOR_ID, special: false });
+
+    // The next phase's is another hand.
+    for (const id of HANDS) cut(id, 0.01);
+    until('P3', () => olm().phase === 3, 150);
+    const before = its().length;
+    until('its first swings there', () => its().length > before + 2, 60);
+    expect(made(before)).toEqual([opens, opens, scythe]);
+  });
+});
+
+describe('the hand it is on', () => {
   /** What each role saw a little into it. */
   let seen: readonly OlmPartnerView[];
   beforeAll(() => {
@@ -191,13 +227,26 @@ describe('P3', () => {
     advance(4);
     seen = minds.map(({ views }) => views[views.length - 1]);
   });
+  type Party = OlmPartnerView['party'];
   /** The hand each role fights with this much of them left, by the prayer it lights; one with nothing left is down. */
-  const goes = (mage: number, melee: number, phase: OlmPhase = 3) =>
+  const goes = (
+    mage: number,
+    melee: number,
+    { phase = 3, party, options }: { phase?: OlmPhase; party?: readonly Party[]; options?: OptionChoices } = {},
+  ) =>
     [olmHeadRunner, olmMeleeHand].map(({ create }, index) => {
       const view = seen[index];
       const npcs = view.npcs.filter(({ id }) => id !== (melee === 0 ? HANDS[0] : mage === 0 ? HANDS[1] : null));
-      const clicks = create().decide({
-        ...{ ...view, phase, npcs, health: { mage, melee }, clenched: false, hurtsFrom: null },
+      const clicks = create({}, index === 1 ? options : undefined).decide({
+        ...{
+          ...view,
+          party: party?.[index] ?? view.party,
+          phase,
+          npcs,
+          health: { mage, melee },
+          clenched: false,
+          hurtsFrom: null,
+        },
         self: { ...view.self, boosts: [] },
       });
       const [lit] = clicks.flatMap((input) =>
@@ -206,7 +255,7 @@ describe('P3', () => {
       return lit === PrayerType.Piety ? 'melee' : lit === PrayerType.Augury ? 'mage' : null;
     });
 
-  it('each leaves a hand that is nearly down until the other is, so that both fall together', () => {
+  it('in P3 each leaves a hand that is nearly down until the other is, so that both fall together', () => {
     expect(goes(1, 1)).toEqual(['mage', 'melee']);
     expect(goes(0.1, 0.5)).toEqual(['melee', 'melee']);
     expect(goes(0.5, 0.1)).toEqual(['mage', 'mage']);
@@ -217,8 +266,66 @@ describe('P3', () => {
   });
 
   it('and only there', () => {
-    expect(goes(0.1, 0.5, 2)).toEqual(['mage', 'melee']);
-    expect(goes(0.5, 0.1, 2)).toEqual(['mage', 'melee']);
+    expect(goes(0.1, 0.5, { phase: 2 })).toEqual(['mage', 'melee']);
+    expect(goes(0.5, 0.1, { phase: 2 })).toEqual(['mage', 'melee']);
+  });
+
+  /** A team of three, and with another player one of four. */
+  const teams = () =>
+    [3, 4].map((size) => seen.map(({ party }) => [...party, { ...party[0], id: 'partner:3' }].slice(0, size - 1)));
+
+  it('is the Melee Hand first in a team of three or four, in every phase', () => {
+    for (const party of teams())
+      for (const phase of [1, 2, 3] as const) expect(goes(1, 1, { phase, party })).toEqual(['mage', 'melee']);
+  });
+
+  it('is the Mage Hand first with that switched off, until it is down or, in P3, low', () => {
+    const options = { meleeHandFirst: false };
+    for (const party of teams()) {
+      for (const phase of [1, 2, 3] as const) {
+        expect(goes(1, 1, { phase, party, options })).toEqual(['mage', 'mage']);
+        expect(goes(0, 1, { phase, party, options })).toEqual(['melee', 'melee']);
+      }
+      expect(goes(0.1, 0.5, { phase: 2, party, options })).toEqual(['mage', 'mage']);
+      expect(goes(0.1, 0.5, { party, options })).toEqual(['melee', 'melee']);
+      expect(goes(0.1, 0.1, { party, options })).toEqual(['mage', 'mage']);
+    }
+  });
+
+  it('with one of three dead, the two left are a duo, on the Mage Hand first', () => {
+    const party = seen.map((view) => view.party.map((one, index) => (index === 0 ? { ...one, alive: false } : one)));
+    expect(goes(1, 1, { phase: 2, party })).toEqual(['mage', 'mage']);
+    expect(goes(1, 1, { party })).toEqual(['mage', 'mage']);
+    expect(goes(0.1, 0.5, { party })).toEqual(['melee', 'melee']);
+    expect(goes(0.1, 0.1, { party })).toEqual(['mage', 'mage']);
+  });
+});
+
+describe('in a duo', () => {
+  it.each([
+    '1',
+    '2',
+  ] as const)('kills the Mage Hand first in P%s, so that he turns to its side on every loop', (olmStartPhase) => {
+    const { partners, beats } = fight({
+      ...{ team: [meleeHand], userRole: runner(), mechanics: { olmStartPhase }, maxTicks: 80 },
+    });
+    const both = beats.filter(({ open }) => open);
+    // Hit, the Melee Hand would clench and be open for few of these.
+    expect(both.length).toBeGreaterThan(12);
+    const left = both.filter(({ to }) => to === 'LEFT').length;
+    expect(left / both.length).toBeGreaterThan(0.4);
+    expect(both.every(({ rows }, index) => index < 3 || rows[1] >= ROW_OFFSET.meleeFar - 1)).toBe(true);
+    expect(partners[0].attacks.made).toBeGreaterThan(8);
+  });
+
+  it('goes to the Melee Hand once the Mage Hand is down', () => {
+    const { npc, until, swings, cut } = staged([meleeHand], { olmStartPhase: '2', olmSpecials: false });
+    until('its first swings', () => swings.length > 2, 40);
+    expect(swings.every(({ at }) => at === OLM_RIGHT_CLAW_ACTOR_ID)).toBe(true);
+    cut(OLM_RIGHT_CLAW_ACTOR_ID, 0.01);
+    until('the Mage Hand down', () => npc(OLM_RIGHT_CLAW_ACTOR_ID)?.alive !== true, 40);
+    until('the Melee Hand', () => swings.at(-1)?.at === OLM_LEFT_CLAW_ACTOR_ID, 20);
+    expect(swings.at(-1)).toMatchObject({ weapon: MAUL, special: true });
   });
 });
 

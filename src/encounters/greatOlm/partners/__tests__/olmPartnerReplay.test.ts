@@ -31,6 +31,7 @@ beforeEach(() => clearResolvedArenaConfigs());
 
 const LANCE = 22978;
 const SHADOW = 27275;
+const MAUL = 21003;
 
 const sets: FightRole = { roleId: olmHeadRunner.id, options: { setsHead: true } };
 const crosses: FightRole = { roleId: olmHeadRunner.id, options: { setsHead: false } };
@@ -95,6 +96,15 @@ const SCENARIOS: Readonly<Record<string, Scenario>> = {
     // While it helps at the Mage Hand.
     handoffs: (states) => [firstWhere(states, (state) => partnersIn(state)[1].equipment.weapon === SHADOW) + 3],
   },
+  'one told to leave the Melee Hand for last, beside a runner': {
+    ...{ phase: '2', team: [sets, { ...meleeHand, options: { meleeHandFirst: false } }], ticks: 150 },
+    // As it turns to the Melee Hand, which it has yet to open on.
+    handoffs: (states) => {
+      const holds = (weapon: number) => (state: SimulationState) => partnersIn(state)[1].equipment.weapon === weapon;
+      const from = firstWhere(states, holds(SHADOW));
+      return [firstWhere(states, (state) => state.currentTick > from && holds(MAUL)(state))];
+    },
+  },
   'one on the Melee Hand with nobody to lead him, through an Auto-Heal': {
     ...{ phase: '3', team: [meleeHand], ticks: 130 },
     handoffs: (states) => {
@@ -116,6 +126,7 @@ const REVIEWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'engine=44,great_olm=10,partners=1': '443cda83',
     // The claws' Magic grows with the raid as their Defence does.
     'engine=45,great_olm=10,partners=1': '136780d1',
+    'engine=45,great_olm=10,partners=2': '136780d1',
   },
   'three, two of whom would set it': {
     'engine=39,great_olm=10,partners=1': '1cee7947',
@@ -125,6 +136,7 @@ const REVIEWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'engine=43,great_olm=10,partners=1': '1cee7947',
     'engine=44,great_olm=10,partners=1': '1cee7947',
     'engine=45,great_olm=10,partners=1': '1cee7947',
+    'engine=45,great_olm=10,partners=2': '1cee7947',
   },
   'one who crosses at once, through a change of hands': {
     'engine=39,great_olm=10,partners=1': '4519f540',
@@ -135,6 +147,7 @@ const REVIEWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'engine=43,great_olm=10,partners=1': '3510f66e',
     'engine=44,great_olm=10,partners=1': '3510f66e',
     'engine=45,great_olm=10,partners=1': '3510f66e',
+    'engine=45,great_olm=10,partners=2': '3510f66e',
   },
   'one who dies': {
     'engine=39,great_olm=10,partners=1': '3c124717',
@@ -144,6 +157,7 @@ const REVIEWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'engine=43,great_olm=10,partners=1': '3c124717',
     'engine=44,great_olm=10,partners=1': '3c124717',
     'engine=45,great_olm=10,partners=1': '3c124717',
+    'engine=45,great_olm=10,partners=2': '3c124717',
   },
   'one on the Melee Hand beside a runner, through a clench': {
     'engine=39,great_olm=10,partners=1': 'ef3df798',
@@ -153,6 +167,11 @@ const REVIEWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'engine=43,great_olm=10,partners=1': 'ef3df798',
     'engine=44,great_olm=10,partners=1': 'ef3df798',
     'engine=45,great_olm=10,partners=1': 'ef3df798',
+    // It opens with the Elder maul.
+    'engine=45,great_olm=10,partners=2': '3bf79d12',
+  },
+  'one told to leave the Melee Hand for last, beside a runner': {
+    'engine=45,great_olm=10,partners=2': 'a816302d',
   },
   'one on the Melee Hand with nobody to lead him, through an Auto-Heal': {
     'engine=39,great_olm=10,partners=1': '4df2460a',
@@ -163,6 +182,8 @@ const REVIEWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'engine=43,great_olm=10,partners=1': '2faccbf1',
     'engine=44,great_olm=10,partners=1': '2faccbf1',
     'engine=45,great_olm=10,partners=1': '2faccbf1',
+    // In a duo it hits the Mage Hand first.
+    'engine=45,great_olm=10,partners=2': '204e9436',
   },
 };
 
@@ -239,7 +260,7 @@ describe('the gear a role switches to', () => {
     const weapons = (roleId: string) =>
       pieces.flatMap((piece) => (piece.roleId === roleId && piece.slot === 'weapon' ? [piece.itemId] : []));
     expect(weapons(olmHeadRunner.id)).toEqual([22323, LANCE, 20997]);
-    expect(weapons(olmMeleeHand.id)).toEqual([22325, SHADOW, 20997]);
+    expect(weapons(olmMeleeHand.id)).toEqual([MAUL, 22325, SHADOW, 20997]);
   });
 
   it.each(pieces)('must all be there when the fight starts, new or recorded: $roleId, $slot $itemId', (piece) => {
@@ -339,6 +360,8 @@ describe.each(Object.keys(SCENARIOS))('a recorded fight: %s', (name) => {
       const rebuilt = reconstructReplayPrefix(runConfig, frames, tick, createOlmTestObjTypeLoader());
       if (rebuilt === null) throw new Error(`tick ${tick} could not be taken over`);
       rebuilt.releaseReplayTakeoverLimits();
+      // The run above may have ended with a Flame Wall up.
+      rebuilt.reapplyArenaConfig();
       const until = Math.min(scenario.ticks, tick + PLAYED_ON);
       const continued = playOn(rebuilt, until);
       // By index: a whole tick's text says nothing a reader can use.

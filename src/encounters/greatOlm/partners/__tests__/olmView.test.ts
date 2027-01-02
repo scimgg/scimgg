@@ -193,6 +193,8 @@ describe('a practice phase jump', () => {
     );
     expect(before.othersOn).toHaveLength(1);
     expect(before.health.mage).toBeLessThan(1);
+    const fresh = () => stage.minds[1].views.slice(-2).map(({ meleeHandFresh }) => meleeHandFresh);
+    expect(fresh()).toEqual([false, true]);
     expect(after).toMatchObject({ phase: 2, health: { mage: 1, melee: 1 }, spheres: [], autoStyle: null });
     expect(after).toMatchObject({ othersOn: [], lastSetters: [], dropsOn: [], acid: [], led: true });
     const from = views.length - 1;
